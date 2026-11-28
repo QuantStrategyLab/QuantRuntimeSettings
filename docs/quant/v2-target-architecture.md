@@ -1,62 +1,77 @@
-# V2 Target Architecture — Frozen Three-Bucket Core, Bayesian Confidence Layer, and Fixed AI Sentinel Boundaries
+# V2 Target Architecture — Full-Lifecycle Capital Ladder, Multi-Asset Scope, Bayesian Governance, and Fixed AI Sentinel Boundaries
 
 - **Status date:** `2026-11-29`
-- **Authorization posture:** Design blueprint only (`live=OFF`, `paper=OFF`, `kelly=OFF`, `stop_loss_return=OFF`, `no_admission=True`, `no_order=True`, `no_capital=True`). Grants no live, paper, order, or capital allocation authority, and writes nothing to Monday `SHADOW` (`CLK-01`) or `policy v0` control budgets, holdings, or orders.
+- **Authorization posture:** Design blueprint only (`live=OFF`, `paper=OFF`, `kelly=OFF`, `stop_loss_return=OFF`, `no_admission=True`, `no_order=True`, `no_capital=True`). Grants no live, paper, order, or capital allocation authority, and writes nothing to Monday `SHADOW` (`CLK-01`), the `policy v0` control pipeline, or any existing frozen services.
 - **Related documents:** [v2-regime-compounding-results.md](v2-regime-compounding-results.md) | [experiment-ledger.md](experiment-ledger.md) | [paper-readiness.md](paper-readiness.md) | [breadth-preregistration.md](breadth-preregistration.md)
 
 ---
 
 ## 1. Design Premise & Historical Research Freeze
 
-This blueprint adopts the design premise that low-frequency personal-account ETF returns are primarily driven by four durable risk premia: broad equity growth, quality/value factor ballast, low-correlation diversifiers (gold and short Treasuries), and slow trend-following drawdown control. Cumulative historical evaluations already stand at `K_trials >= 133` ([experiment-ledger.md](experiment-ledger.md) `L-001`–`L-059`), and `L-059` recorded **`NOT_MET_JOINTLY`** (`Regime_SPYSMA200_Mod135` kept 20y real-ETF `abs(MaxDD)` at `28.10%` `<= 30%`, but trailed whole-share `QQQ` DCA by `-0.8%` at `0%` WHT over the reused `2017–2026` window; independent forward OOS validation remains pending).
+This blueprint defines a single, permanent full-lifecycle architecture so capital growth unlocks pre-specified operational tiers rather than triggering repeated strategy redesigns. Cumulative historical evaluations already stand at `K_trials >= 133` ([experiment-ledger.md](experiment-ledger.md) `L-001`–`L-059`), and `L-059` recorded **`NOT_MET_JOINTLY`** (`Regime_SPYSMA200_Mod135` kept 20y real-ETF `abs(MaxDD)` at `28.10%` `<= 30%`, but trailed whole-share `QQQ` DCA by `-0.8%` at `0%` WHT over the reused `2017–2026` window; independent forward OOS validation remains pending).
 
-To avoid compounding multiple-testing overfitting through further historical parameter tuning, this document freezes the **strategy skeleton**, **Bayesian update scope**, and **AI sentinel boundaries**. No further historical parameter search is authorized; all subsequent validation proceeds strictly via forward-only observation once explicitly authorized.
+No further historical backtest parameter search is authorized. All subsequent validation proceeds strictly via forward-only observation once explicitly authorized.
 
 ---
 
-## 2. Layer 1 — Frozen Three-Bucket Strategy Architecture
+## 2. System-Wide Asset-Class & Platform Disposition
 
-Capital is partitioned into three non-overlapping logical or physical buckets with independent accounting, TWR tracking, and drawdown limits:
+To prevent scope creep across existing repositories, every asset class in the organization has an explicit, fixed disposition:
 
-| Bucket | Role | Fixed Specification | Rebalance & Execution Discipline |
+| Asset Class / Platform Family | Current Disposition | Governance Boundary |
+| --- | --- | --- |
+| **US Equities & ETFs** (`InteractiveBrokersPlatform`, `CharlesSchwabPlatform`, `LongBridgePlatform`, `UsEquityStrategies`, `UsEquitySnapshotPipelines`) | **Active core track** (`SHADOW` / isolated `PAPER` preparation; `live=OFF`, `paper=OFF`) | Sole asset class eligible for Layer 1 buckets below; all existing frozen services remain untouched. |
+| **Crypto / Tokens** (`BinancePlatform`, `CryptoLivePoolPipelines`) | **Dormant until post-`HORIZON` (Phase 14+)** | Zero active trading or capital. 24/7 market structure, exchange custody/counterparty risk, and distinct fee/funding mechanics keep crypto strictly outside Layer 1 US-equity buckets; any future reactivation requires an independent pre-registration, custody risk gate, and Owner sign-off after Phase 14. |
+| **HK Equities** (`HkEquitySnapshotPipelines`) | **Research snapshot only (non-live, non-admitted)** | Not part of Layer 1 buckets; maintained only as read-only snapshot infrastructure. |
+| **A-Shares (`cn_equity`)** | **Permanently frozen / disabled** | Never enabled. |
+
+---
+
+## 3. Layer 0 & Layer 1 — Permanent Four-Slot Capital-Ladder Architecture
+
+### Layer 0 — Off-System Emergency Reserve (Permanent Isolation)
+Personal emergency cash and money-market reserves stay **permanently outside** the quantitative system, are excluded from all allocation denominators, and never top up strategy drawdowns. Short Treasuries (`SHY`) inside Bucket A rotate back into equities on trend signals and therefore do not substitute for Layer 0 reserves.
+
+### Layer 1 — Frozen Four-Slot Skeleton
+Allocation denominator is strictly **Layer 1 investable NAV (after Layer 0, including idle cash inside buckets)**. Bucket C always holds `0%` capital. Governance default starting weights are **`A / B / D = 70% / 30% / 0%`** (not claimed as return-optimal; chosen as a stable governance default):
+
+| Slot | Target Range (Default) | Fixed Specification | Operational & Risk Rules |
 | --- | --- | --- | --- |
-| **Bucket A · Trend-Compounding Core** | Primary growth engine with drawdown control | Blueprint rule `Regime_SPYSMA200_Mod135`: `35% QLD` + `10% QQQ` + `20% GLD` + `35% 1x DualMom` (each of two `17.5%` slots ranks `{QQQ, SPY, XLK, IEF, GLD}` by equal-weight average `1/3/6/12m` total return and allocates to `SHY` if the chosen asset's `6m` return trails `SHY`). Month-end `SPY SMA200 ±2%` fixed hysteresis gate (`QuantPlatformKit` `evaluate_sma_hysteresis_regime`): below lower band routes the `45%` equity core (`35% QLD + 10% QQQ`) to `SHY`; inside the `±2%` band holds prior state; above upper band restores the `45%` equity core. | Month-end close signal, subsequent rebalance at `t+1 Open`, duplicate target tickers merged prior to whole-share flooring. **`±2%` band is permanently fixed** (no volatility-adaptive widening). |
-| **Bucket B · Quality/Value Ballast** | Low-turnover fundamental anchor (quality + value + low-beta) | Ultra-low-turnover buy-and-hold allocation to broad quality/value/dividend ETFs (e.g., `QUAL`, `SCHD`, `AVUV`). Deliberately avoids duplicating Bucket A's Nasdaq-100 growth concentration (`QQQM`), while optional broad-market `VOO` remains distinct from quality/value diversification. Single-stock fundamental screening remains deferred until survivorship-bias-free Point-in-Time (PIT) fundamentals and delisted price history are available. | Buy-and-hold / cashflow-only top-ups; no tactical market timing. |
-| **Bucket C · Control & Benchmark Yardstick** | Read-only benchmark and control comparison surface | Read-only reference to the separate pre-registered `policy v0` control record ([paper-readiness.md](paper-readiness.md), pending Owner sign-off and `paper=OFF`) alongside matched-cashflow passive `SPY` and `QQQ` comparators (`QuantPlatformKit` `evaluate_matched_cashflow_dca_benchmark`). Bucket A and Bucket B never share orders, budgets, or holdings with the Monday `SHADOW` or `policy v0` control pipelines. | Read-only comparison only; follows pre-registered `PREREG-R5` / `paper-readiness.md` gates. |
+| **Bucket A · Trend-Compounding Core** | Remainder (`70%`) | `Regime_SPYSMA200_Mod135`: `35% QLD` + `10% QQQ` + `20% GLD` + `35% 1x DualMom` (two `17.5%` slots ranking `{QQQ, SPY, XLK, IEF, GLD}` by average `1/3/6/12m` total return, each gated against `SHY` `6m` return). Month-end `SPY SMA200 ±2%` fixed hysteresis (`QuantPlatformKit` `evaluate_sma_hysteresis_regime`): below lower band routes the `45%` equity core (`35% QLD + 10% QQQ`) to `SHY`; inside `±2%` holds prior state; above upper band restores the `45%` equity core. | Month-end close signal; subsequent rebalances execute at `t+1 Open`; duplicate target tickers merged prior to whole-share flooring. **`±2%` band is permanently fixed** (no volatility-adaptive widening). |
+| **Bucket B · Quality/Value Ballast** | `25%–35%` (`30%`) | Ultra-low-turnover buy-and-hold allocation to **one** pre-selected quality or value ETF (e.g., `QUAL`, `SCHD`, or `AVUV`; remains equity risk, deliberately avoiding `QQQM` Nasdaq-100 overlap with Bucket A). | Cashflow-only top-ups; no tactical market timing. Unaffordable partial shares stay in cash and are logged honestly. |
+| **Bucket C · Control & Benchmark Yardstick** | `0%` (Read-only) | Read-only reference to the separate pre-registered `policy v0` control record ([paper-readiness.md](paper-readiness.md), pending Owner sign-off, `paper=OFF`) plus matched-cashflow passive `SPY` and `QQQ` comparators (`QuantPlatformKit` `evaluate_matched_cashflow_dca_benchmark`). | Never shares orders, budgets, or holdings with Monday `SHADOW` or `policy v0` control pipelines. |
+| **Bucket D · Pre-Wired Alpha Satellite Slot** | `0%` default; `5%` start after approval, hard cap `<= 20%` | Permanently allowed to stay empty (`0%`). Eligible for evaluation only at Tier 3 (`$50k+`). Two permitted module types (either or split): (1) **Individual Momentum Stocks** (`10–20` names, direct single-stock cap `<= 2%` of total Layer 1 NAV); (2) **Managed Futures Diversifier** (e.g., `DBMF`, noting underlying equity/rate/commodity/FX futures exposure). | **Hard admission & handling rules:** Momentum must demonstrate continuous whole-share buildability across `>= 10` stocks without dropping high-price winners, PIT data (including delistings/halts), and post-cost/tax alpha; Managed Futures must demonstrate whole-portfolio drawdown reduction. Both require **>= 12 months** frozen forward observation before first review. Halted positions retain budget and stale-mark; passive limit breaches block adds and restore on the next compliant window. |
 
-### Broker & Account Allocation Mode
+### Capital-Ladder Tiers & Multi-Broker Progression
 
-Both deployment topologies are supported without altering strategy logic:
-- **Small-capital logical bucketing:** When individual bucket capital is small, enforce logical per-bucket budget caps inside a dedicated, authorized account (separate from frozen live services and separate from the `policy v0` control account) with merged-ticker whole-share sizing. In the audited `2017–2026` reused-window whole-share DCA simulation (`$1,500` initial + `$300/month`, `0%` WHT), `Regime_SPYSMA200_Mod135` recorded `2.0%` mean idle cash and `0.0%` zero-share slots ([v2-regime-compounding-results.md](v2-regime-compounding-results.md) §3).
-- **Scaled multi-broker physical separation:** Once per-bucket capital is large enough that whole-share rounding friction is negligible across separate accounts, buckets may be separated physically across distinct broker platforms (e.g., API-automated Bucket A on IBKR; ultra-low-turnover Bucket B on a zero-commission long-term brokerage) for operational isolation, independent NAV statements, and single-broker outage resilience.
+| Capital Tier | Activated Slots & Broker Topology | Threshold Discipline |
+| --- | --- | --- |
+| **Tier 1 (`$1,500 <= NAV < $15,000`)** | Logical bucketing (`A / B / D = 70% / 30% / 0%`) inside one dedicated, authorized account (separate from existing frozen services and the `policy v0` control account). | Crossing into a tier grants eligibility only; dropping back pauses expansion without forced liquidation or repeated account transfers. |
+| **Tier 2 (`$15,000 <= NAV < $50,000`)** | Same `A / B` weights (`D = 0%`). Physical multi-broker separation (e.g., API-automated Bucket A on one broker; ultra-low-turnover Bucket B on a zero-commission long-term brokerage) permitted only when it lowers fees or improves operational isolation. | Bucket D candidates may run read-only forward observation only. |
+| **Tier 3 (`NAV >= $50,000`)** | Unlocks **evaluation eligibility** for Bucket D (starts at `5%` only after `>= 12m` pre-registered forward evidence + Owner approval; hard cap `<= 20%`; check combined industry concentration between Bucket A leveraged ETFs and Bucket D momentum holdings). | No automatic promotion on capital threshold alone. |
 
----
-
-## 3. Layer 2 — Slow Bayesian Confidence Layer (Permitted vs. Prohibited)
-
-Bayesian updating operates strictly at the **portfolio governance and confidence-scoring level**, never on signal parameters:
-
-- **Permitted (Forward-OOS Confidence & Slow De-Risking Only):**
-  - Initialize each bucket with conservative prior distributions for net excess return vs. matched-cashflow benchmarks, drawdown frequency, and execution cost drift.
-  - Update posteriors monthly or quarterly using **only authorized, bucket-specific forward observations**, tracked **separately by source** (`SHADOW` theoretical fills, `PAPER` simulated fills, and `live` actual fills — never pooled as identical realized samples; disabled channels contribute zero observations).
-  - When posterior confidence drops below pre-registered yellow/red thresholds (persistent underperformance, sustained slippage drift, or drawdown-budget breach), emit a governance alert recommending **weight reduction, contribution pause, or bucket suspension** for Owner review.
-- **Strictly Prohibited:**
-  - **No online parameter mutation:** Bayesian routines must never modify `SMA200` lookback length, `±2%` hysteresis width, `DualMom` lookback windows, or asset weights automatically.
+### Multi-Tier Forward Verification Protocol (Shadow & Dedicated Paper)
+- **Simultaneous 3-tier friction comparison:** Three read-only shadow ledgers (`$1.5k`, `$15k`, `$50k`) consume identical signals, timestamps, and quotes (plus a modeled `$300/month` cashflow assumption) to measure whole-share rounding, idle cash, and modeled fees without cross-tier interference.
+- **Broker execution verification:** A dedicated `DU*` Paper account (strictly isolated from Monday `SHADOW`, `policy v0`, and all existing frozen services) executes **at most one capital tier at a time** so shared cash, order aggregation, and IBKR top-of-book paper fills do not contaminate attribution across tiers. Simulated paper fills are tracked separately from shadow estimates and any future authorized live fills.
 
 ---
 
-## 4. Layer 3 — Fixed AI Sentinel Boundaries
+## 4. Layer 2 — Quarterly Source-Separated Bayesian Confidence Layer
 
-AI tooling (`QuantInternalOps`, `WATCH`, `FUSE`, `QuantPlatformKit` risk modules) is permanently scoped to **three fixed sentinel functions** and nothing else:
+- **Permitted (Governance Scoring & Slow De-Risking Only):** Initialize conservative priors for net excess return vs. matched-cashflow benchmarks, drawdown frequency, and execution cost drift. Update posteriors **quarterly**, strictly **separated by observation source** (`SHADOW` theoretical fills, `PAPER` simulated fills, and `live` actual fills — disabled channels contribute zero samples). Posterior breaches emit yellow/red alerts recommending weight reduction, contribution pause, or bucket suspension for Owner decision.
+- **Strictly Prohibited:** No online mutation of `SMA200` window, `±2%` band, `DualMom` lookbacks, or target weights.
 
-1. **Execution & Cost Reconciliation:** Reconcile broker fills (within authorized active channels only) against theoretical `t+1 Open` reference prices, track bid-ask spread / slippage / commission drift (`OI-COST-3/4`), and verify ex-date splits, cash dividends, withholding tax, and idle cash ratios.
-2. **Safety, `FUSE`, and Isolation Guardrails:** Continuously verify `FUSE` latch integrity, flow-adjusted High-Water Mark (`HWM`), account/bucket isolation (separate from frozen live services and control pipelines), and fail-closed zero-exposure behavior on missing or corrupted data (`is_valid=False` -> `0.0`).
-3. **Structural Assumption-Drift Radar:** Monitor external structural premises (e.g., `QLD` expense/financing spread blowouts, ETF liquidity/delisting risk, sustained breakdown in equity-gold correlation, or Bayesian posterior confidence breaches) and deliver concise diagnostic briefs to the Owner.
+---
 
-### Data Protection & Explicit AI Prohibitions
+## 5. Layer 3 — Fixed AI Sentinel Boundaries
 
-- **Protected storage boundary:** Raw account identifiers, order ledgers, and fill records stay strictly in protected private storage; any public repository summary or issue tracker update contains redacted aggregates only.
-- **No market forecasting or discretionary signal overrides.**
-- **No autonomous parameter tuning or strategy rewriting.**
-- **No autonomous order submission, capital expansion, or switch activation (`live`, `paper`, `kelly`, `stop_loss_return`).**
-- **Annual review cadence only:** Structural changes to Layer 1 require explicit Owner sign-off backed by forward OOS evidence, never ad-hoc backtest re-optimization.
+AI tooling (`QuantInternalOps`, `WATCH`, `FUSE`, `QuantPlatformKit` risk modules) is permanently restricted to **three fixed sentinel functions**:
+
+1. **Execution & Cost Reconciliation:** Reconcile fills (active authorized channels only) against theoretical `t+1 Open` reference prices, track spread/slippage/commission drift (`OI-COST-3/4`), and verify ex-date splits, dividends, withholding tax, and idle cash.
+2. **Safety, `FUSE`, and Isolation Guardrails:** Verify `FUSE` latch integrity, flow-adjusted `HWM`, account/bucket isolation, and fail-closed zero exposure (`is_valid=False` -> `0.0`) on missing or invalid inputs.
+3. **Structural Assumption-Drift Radar:** Monitor external structural premises (e.g., `QLD` financing/expense spread blowouts, ETF liquidity/delisting risk, sustained correlation breakdown, or Bayesian confidence breaches) and deliver concise Owner briefs.
+
+### Data Protection & Explicit Prohibitions
+- **Protected storage boundary:** Raw account identifiers, order ledgers, and fill records stay strictly in protected private storage; public summaries use redacted aggregates only.
+- **No market forecasting, discretionary signal overrides, autonomous parameter tuning, or autonomous order/switch execution (`live`, `paper`, `kelly`, `stop_loss_return`).**
+- **Annual review cadence only:** Any structural change to Layer 1 requires forward OOS evidence and explicit Owner sign-off.
