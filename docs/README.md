@@ -75,10 +75,8 @@ The current package retains configuration and compatibility ownership. Broker cr
 | --- | --- |
 | [PILOT pre-registration (`PREREG-R5`)](quant/pilot-preregistration.md) | Pre-registered `28`-slot `PILOT` protocol, stress windows, research cost model, and simulated re-arming rules (`live=OFF`). |
 | [PILOT results (`Policy v0`)](quant/pilot-results.md) | Deterministic `PREREG-R5` empirical results across unpooled synthetic and real-fund buckets, `US$1,500` viability, and candidate `policy v0`. |
-| [PAPER readiness (Phase 9)](quant/paper-readiness.md) | Phase 9 IBKR `PAPER` entry posture (`policy v0` Option A), whole-share API constraints (`10242/10243`), `OI-COST-3/4` calibration state, and Owner admission gates (`live=OFF`). |
 | [BREADTH pre-registration (Phase 11)](quant/breadth-preregistration.md) | Research-only Phase 11 cross-asset evaluation bars (`< 0.50` tail correlation, PIT `O1`–`O9`, `OI-COST-*`, `DSR`/`PBO`, `no_admission=True`). |
 | [BREADTH screening results (Phase 11)](quant/breadth-screening-results.md) | Empirical `1,773`-session (`2019-11-07`–`2026-11-27`) `< 0.50` lower-tail correlation & `DSR` screening across 16 cross-asset/sector sleeves (`live=OFF`). |
-| [V2 target architecture](quant/v2-target-architecture.md) | Frozen three-bucket core (`Bucket A/B/C`), multi-broker vs. logical bucketing, slow Bayesian confidence layer, and fixed AI sentinel boundaries (`live=OFF`, `no_admission=True`). |
 | [V2 regime & compounding results](quant/v2-regime-compounding-results.md) | Audited zero-`3x` `V2` `t+1` execution, `10y` unadjusted whole-share DCA (`0%`/`30%` WHT), `20y` zero-proxy real-ETF / `27y` synthetic stress, and joint-underlying multi-block bootstrap (`live=OFF`). |
 | [Experiment ledger](quant/experiment-ledger.md) | Append-only `K_trials` registry (`L-001`–`L-059`, `K_trials >= 133`). |
 

@@ -4,7 +4,7 @@
 **Phase:** 2 (`YARDSTICK`, batch `Y1`) — documents only. Defining the cost model authorizes no code edits, data reads, deployments, paper orders, or live orders.
 **Model owner:** `coordinator` (`Q1-1`, `Q1-2`, `Q2-1`, `Q4-2`, `Q5-3`)
 **Sign-off status:** Baseline cost structure for `Y2`/`Y3`. Un-sourced numerical parameters are recorded explicitly as Open Items (`OI-COST-1` through `OI-COST-5`) and are not guessed.
-**Related documents:** [definitions-contract.md](definitions-contract.md) | [rebase-register.md](rebase-register.md) | [decisions-rebase.md](decisions-rebase.md) | [sizing-unit.md](sizing-unit.md) | [paper-readiness.md](paper-readiness.md)
+**Related documents:** [definitions-contract.md](definitions-contract.md) | [rebase-register.md](rebase-register.md) | [decisions-rebase.md](decisions-rebase.md) | [sizing-unit.md](sizing-unit.md)
 
 ## Authorization state
 

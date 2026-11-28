@@ -2,7 +2,7 @@
 
 - **Status date:** `2026-11-29`
 - **Authorization posture:** Research observation only (`live=OFF`, `paper=OFF`, `no_admission=True`, `no_order=True`, `no_capital=True`). Grants no live, paper, order, or capital allocation authority.
-- **Related documents:** [pilot-results.md](pilot-results.md) | [breadth-screening-results.md](breadth-screening-results.md) | [experiment-ledger.md](experiment-ledger.md) | [paper-readiness.md](paper-readiness.md)
+- **Related documents:** [pilot-results.md](pilot-results.md) | [breadth-screening-results.md](breadth-screening-results.md) | [experiment-ledger.md](experiment-ledger.md) | [cost-model.md](cost-model.md)
 
 ---
 
