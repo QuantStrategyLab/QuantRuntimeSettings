@@ -189,8 +189,8 @@ Tier selection uses the same rule as `L-061` (largest grid `λ` with `envelope <
 | Tier | Budget | `λ` | `P80 63/126/252` (worst) | Pre-tax CAGR / MaxDD | `NONE` CAGR / MaxDD | `CN` CAGR / MaxDD | BM `λ` (worst) | BM pre CAGR | BM `NONE` | BM `CN` | `CN` gap (`252d`) |
 | --- | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
 | `CAPITAL_PRESERVATION` | 15% | 0.35 | 14.26 / 14.44 / 13.42 (14.44) | +5.08% / -10.74% | +4.28% / -11.14% | +4.15% / -11.18% | 0.15 (11.65) | +3.57% | +2.75% | +2.94% | +1.21 pp |
-| `BALANCED_COMPOUNDING` | 30% | 0.65 | 28.53 / 27.67 / 25.58 (28.53) | +7.56% / -20.42% | +6.87% / -20.90% | +6.02% / -21.11% | 0.35 (28.72) | +5.42% | +4.74% | +4.25% | +1.77 pp |
-| `GROWTH_COMPOUNDING` | 50% | 1.00 | 43.60 / 42.27 / 38.69 (43.60) | +10.18% / -31.95% | +9.64% / -32.22% | +7.99% / -32.75% | 0.65 (49.34) | +7.88% | +7.42% | +6.04% | +1.95 pp |
+| `BALANCED_COMPOUNDING` | 30% | 0.65 | 28.53 / 27.67 / 25.58 (28.53) | +7.57% / -20.42% | +6.87% / -20.90% | +6.02% / -21.11% | 0.35 (28.72) | +5.43% | +4.74% | +4.25% | +1.77 pp |
+| `GROWTH_COMPOUNDING` | 50% | 1.00 | 43.60 / 42.27 / 38.69 (43.60) | +10.18% / -31.95% | +9.65% / -32.22% | +8.00% / -32.75% | 0.65 (49.34) | +7.89% | +7.43% | +6.05% | +1.95 pp |
 
 The `27`-year panel selects lower `λ` than the `L-061` real window in the two lower tiers (`0.35` vs `0.45`, `0.65` vs `0.90`) and the same `1.00` in growth, which is the expected direction once the dot-com and global-financial-crisis drawdowns enter the sample. The `L-062` curve is also above `L-061` at a given `λ`, so it binds all three tiers.
 
