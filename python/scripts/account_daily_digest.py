@@ -10,7 +10,7 @@ from importlib import import_module
 from types import SimpleNamespace
 
 from account_daily_facts import SIMULATION_MODES
-from daily_digest_notify import MISSING_EVIDENCE_REASONS, block_reason_text, normalize_locale
+from daily_digest_notify import MISSING_EVIDENCE_REASONS, block_reason_text, merge_count_field, normalize_locale
 from digest_target_lifecycle import (
     INACTIVE_STATES,
     TAGGED_STATES,
@@ -299,6 +299,15 @@ def _binding_positive_count(account_fact, keys, name):
     return max(values) if values else None
 
 
+def _binding_unknown_count(account_fact, keys, name):
+    """True when any same-day row for these bindings marked the field unknown."""
+    unknown = account_fact.get('binding_count_unknown') if isinstance(account_fact, Mapping) else None
+    if not isinstance(unknown, Mapping):
+        return False
+    return any(key in keys and isinstance(entry, Mapping) and entry.get(name) is True
+               for key, entry in unknown.items())
+
+
 def _binding_has_activity(binding, outcome, rows, account_fact, inactive_only):
     """Evaluate one binding, never the whole account group."""
     if outcome == 'present' or _binding_has_run(binding, rows):
@@ -391,7 +400,7 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
         inactivity = {_binding_key(binding): _binding_has_activity(
             binding, outcome, rows, account_fact, inactive_only) for binding, outcome, _ in inactive}
         activity = dict(inactivity)
-        inactive_keys = set(activity)
+        binding_keys = {_binding_key(binding) for binding, _ in bindings}
         # Planned-inactive bindings without activity do not prove that the
         # account's active bindings are unconfirmed. Evaluate the remaining
         # bindings, and keep an inactive binding that did run in scope. An
@@ -462,10 +471,23 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
                               and all(_verified_no_trade(row) for row in rows))
         counts = {}
         count_lines = []
+        field_unknown = {}
         for name, label in (('order', '提交订单' if zh else 'Orders submitted'), ('fill', '成交回报' if zh else 'Fill reports')):
             plural = name + 's'
             records = account_fact.get(plural) or []
-            if account_fact.get(plural + '_complete') is True:
+            # Three-valued merge over the aggregated rows plus any row the
+            # aggregator dropped but the facts projection preserved. An
+            # explicit unknown always wins; it is never replaced by a zero.
+            row_status = merge_count_field(
+                (getattr(row, name + '_count'), getattr(row, name + '_count_status', ''))
+                for row in rows
+            )[1]
+            field_is_unknown = (row_status == 'unknown'
+                                or _binding_unknown_count(account_fact, binding_keys, name))
+            field_unknown[name] = field_is_unknown
+            if field_is_unknown:
+                count = None
+            elif account_fact.get(plural + '_complete') is True:
                 count = len(records)
             elif verified_idle_rows and not records:
                 count = 0
@@ -475,15 +497,39 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
                 count = getattr(rows[0], name + '_count')
             else:
                 count = None
-            if count is None and name == 'fill' and any(activity.values()):
-                count = _binding_positive_count(account_fact, inactive_keys, name)
+            # Preserved per-binding evidence can come from a candidate row that
+            # the aggregator dropped. A known zero from the aggregated row must
+            # not hide a positive count observed in another row for the same day.
+            preserved = _binding_positive_count(account_fact, binding_keys, name)
+            if (not field_is_unknown and count is not None and account_fact.get(plural + '_complete') is not True
+                    and preserved is not None and preserved > count):
+                count = None
+            # A recovered fill count is usable only while the fill window is
+            # reliable. An unknown or mixed window keeps it unknown even though
+            # the binding's activity stays visible.
+            if (not field_is_unknown and count is None and any(activity.values()) and name == 'fill'
+                    and not legacy_fill_window_unreliable):
+                count = preserved
             counts[name] = count
             observed = len(records)
             if count is None and not (name == 'fill' and legacy_fill_window_unreliable):
                 # Counts from different runs may cover the same broker records.
-                observed = max([observed, *(getattr(row, name + '_count') for row in rows if _known_count(row, name))])
+                # An inactive binding's preserved count is observed evidence,
+                # never an account-wide verified total.
+                observed = max([observed,
+                                *(preserved or 0,),
+                                *(getattr(row, name + '_count') for row in rows if _known_count(row, name))])
             value = _count_value(count, observed, zh)
             count_lines.append(f'{label} {value}' if zh else f'{label}: {value}')
+        unknown_activity = any(field_unknown.values())
+        known_positive_activity = (
+            any((counts[name] or 0) > 0 for name in ('order', 'fill'))
+            or any(_binding_positive_count(account_fact, binding_keys, name) is not None
+                   for name in ('order', 'fill'))
+            or any(_known_count(row, name) and getattr(row, name + '_count') > 0
+                   for row in rows for name in ('order', 'fill'))
+        )
+        merged_activity = unknown_activity or known_positive_activity
         quiet = sum(_verified_no_trade(row) for row in rows) if receipt_candidates else 0
         blocked = [row for row in rows if _execution_blocked(row)]
         for row in blocked:
@@ -682,14 +728,15 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             details.append('部分委托明细未取得' if zh else 'Some order details are unavailable')
         if counts['fill'] is not None and counts['fill'] > len(fills):
             details.append('部分成交明细未取得' if zh else 'Some fill details are unavailable')
-        account_idle = verified_idle_rows and not orders and not fills
+        account_idle = verified_idle_rows and not orders and not fills and not merged_activity
         full_scope = all(account_fact.get(name + '_complete') is True for name in ('orders', 'fills'))
         all_idle = all_idle and account_idle and full_scope
         filled = (bool(fills) or (not legacy_fill_window_unreliable
                                   and any(_known_count(row, 'fill') and row.fill_count > 0 for row in rows))
                   or (counts['fill'] or 0) > 0)
         pending = (bool(orders) or any(_known_count(row, 'order') and row.order_count > 0 for row in rows)
-                   or (counts['order'] or 0) > 0)
+                   or (counts['order'] or 0) > 0
+                   or bool(_binding_positive_count(account_fact, binding_keys, 'order')))
         partial = any(_order_status(o) == 'partially_filled' or
                       (_number(o.get('filled_quantity')) and _number(o.get('quantity'))
                        and 0 < o['filled_quantity'] < o['quantity']) for o in orders)
@@ -716,9 +763,14 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
                 state = '⏳ 已提交，订单最终状态待确认' if zh else '⏳ Submitted, final order status unconfirmed'
             else:
                 state = '⏳ 已提交，成交待确认' if zh else '⏳ Submitted, fills unconfirmed'
+        elif unknown_activity and not unconfirmed_runs:
+            # An unknown merged count still proves activity; it must never
+            # collapse into today's verified no-trade state. When the run
+            # result itself is unconfirmed, that stronger state wins.
+            state = '有活动，数量未知' if zh else 'Activity present; count unknown'
         elif account_idle:
             state = '😴 无交易' if zh else '😴 No trades'
-        elif receipt_candidates and rows:
+        elif receipt_candidates and rows and not merged_activity:
             uncertain_run_in_state = True
             configured_runs = [
                 binding.get('expected_runs')
@@ -786,7 +838,9 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             summary_counts['snapshot'] += 1
         else:
             summary_counts['unconfirmed'] += 1
-        show_counts = not (all_counts_unknown and clean_execution and ((receipt_candidates and bool(rows)) or snapshot_only or standby_outcomes))
+        show_counts = not (all_counts_unknown and clean_execution and not any(activity.values())
+                           and not merged_activity
+                           and ((receipt_candidates and bool(rows)) or snapshot_only or standby_outcomes))
         core_lines = [state]
         if warning:
             core_lines.append(warning)

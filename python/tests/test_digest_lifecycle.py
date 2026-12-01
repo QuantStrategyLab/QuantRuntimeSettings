@@ -273,6 +273,155 @@ class LifecycleRenderingTests(unittest.TestCase):
         self.assertIn("1 待核实", summary)
         self.assertNotIn("2 待核实", summary)
 
+    def test_dormant_unknown_fill_window_keeps_recovered_fill_count_unknown(self):
+        inactive = binding(lifecycle="dormant", target_id="dormant-target",
+                           candidate_slot="dormant-slot")
+        text, _, outcomes = self.render_pipeline(
+            [inactive],
+            [[row_for(inactive, actually_ran=False, fill_count=1,
+                      account_daily_facts={"fills_window_unknown": True})]],
+        )
+        self.assertEqual(outcomes, ["not_run"])
+        block = self.block(text, "Schwab")
+        self.assertIn("⚠️ 状态为休眠但有活动", block)
+        self.assertIn("成交回报 未知", block)
+        self.assertIn("结算含已确认成交，发生时段未核实", block)
+        self.assertNotIn("成交回报 1笔", block)
+        self.assertNotIn("✅ 有交易", block)
+
+    def test_unknown_field_status_keeps_activity_of_unknown_size(self):
+        for status in ("unknown", "counts_unknown", "unverified"):
+            with self.subTest(status=status):
+                inactive = binding(lifecycle="dormant", target_id="dormant-target",
+                                   candidate_slot="dormant-slot")
+                payload, outcomes, facts = self.pipeline(
+                    [inactive],
+                    [[row_for(inactive, actually_ran=False, fill_count=1,
+                              field_status={"fill_count": status})]],
+                )
+                self.assertEqual(outcomes, ["not_run"])
+                key = (inactive["platform_id"], inactive["opaque_account_uid"])
+                target = (inactive["platform_id"], inactive["opaque_account_uid"],
+                          inactive["target_id"], inactive["strategy_profile"])
+                self.assertTrue(facts[key]["binding_activity"][target])
+                self.assertFalse(any(facts[key]["binding_counts"].values()))
+                text = account_daily_digest.render_account_daily(
+                    payload, [inactive], outcomes, facts=facts,
+                )
+                block = self.block(text, "Schwab")
+                self.assertIn("⚠️ 状态为休眠但有活动", block)
+                self.assertIn("成交回报 未知", block)
+                self.assertNotIn("成交回报 1笔", block)
+                self.assertNotIn("✅ 有交易", block)
+
+    def test_positive_count_from_one_row_is_not_overwritten_by_zero_in_another(self):
+        inactive = binding(lifecycle="dormant", target_id="dormant-target",
+                           candidate_slot="dormant-slot")
+        text, payload, outcomes = self.render_pipeline(
+            [inactive],
+            [[row_for(inactive, actually_ran=False, order_count=2),
+              row_for(inactive, actually_ran=True, order_count=0, fill_count=0)]],
+        )
+        self.assertEqual(outcomes, ["present"])
+        block = self.block(text, "Schwab")
+        self.assertIn("⚠️ 状态为休眠但有活动", block)
+        self.assertIn("⏳ 已提交，成交待确认", block)
+        self.assertIn("提交订单 已见 2 笔，总数未知", block)
+        self.assertNotIn("提交订单 0笔", block)
+        self.assertNotIn("✅ 有交易", block)
+
+    def test_non_run_order_count_is_shown_as_activity(self):
+        inactive = binding(lifecycle="dormant", target_id="dormant-target",
+                           candidate_slot="dormant-slot")
+        text, payload, outcomes = self.render_pipeline(
+            [inactive],
+            [[row_for(inactive, actually_ran=False, order_count=2)]],
+        )
+        self.assertEqual(outcomes, ["not_run"])
+        self.assertEqual(len(payload.runs), 0)
+        block = self.block(text, "Schwab")
+        self.assertIn("⚠️ 状态为休眠但有活动", block)
+        self.assertIn("提交订单 已见 2 笔，总数未知", block)
+        self.assertIn("⏳ 已提交，成交待确认", block)
+        self.assertNotIn("策略未运行，账户交易未知", block)
+        self.assertNotIn("提交订单 2笔", block)
+
+    def test_unknown_fill_in_one_row_is_not_hidden_by_zero_in_another(self):
+        inactive = binding(lifecycle="dormant", target_id="dormant-target",
+                           candidate_slot="dormant-slot")
+        payload, outcomes, facts = self.pipeline(
+            [inactive],
+            [[row_for(inactive, actually_ran=False, fill_count=1,
+                      field_status={"fill_count": "unknown"}),
+              row_for(inactive, actually_ran=True, order_count=0, fill_count=0)]],
+        )
+        self.assertEqual(outcomes, ["present"])
+        key = (inactive["platform_id"], inactive["opaque_account_uid"])
+        target = (inactive["platform_id"], inactive["opaque_account_uid"],
+                  inactive["target_id"], inactive["strategy_profile"])
+        self.assertTrue(facts[key]["binding_count_unknown"][target]["fill"])
+        text = account_daily_digest.render_account_daily(payload, [inactive], outcomes, facts=facts)
+        block = self.block(text, "Schwab")
+        self.assertIn("⚠️ 状态为休眠但有活动", block)
+        self.assertIn("有活动，数量未知", block)
+        self.assertIn("成交回报 未知", block)
+        self.assertNotIn("😴 无交易", block)
+        self.assertNotIn("成交回报 0笔", block)
+        self.assertNotIn("✅ 有交易", block)
+
+    def test_unknown_order_count_in_one_row_is_not_hidden_by_zero_in_another(self):
+        inactive = binding(lifecycle="dormant", target_id="dormant-target",
+                           candidate_slot="dormant-slot")
+        payload, outcomes, facts = self.pipeline(
+            [inactive],
+            [[row_for(inactive, actually_ran=False, order_count=1,
+                      field_status={"order_count": "unknown"}),
+              row_for(inactive, actually_ran=True, order_count=0, fill_count=0)]],
+        )
+        self.assertEqual(outcomes, ["present"])
+        key = (inactive["platform_id"], inactive["opaque_account_uid"])
+        target = (inactive["platform_id"], inactive["opaque_account_uid"],
+                  inactive["target_id"], inactive["strategy_profile"])
+        self.assertTrue(facts[key]["binding_count_unknown"][target]["order"])
+        text = account_daily_digest.render_account_daily(payload, [inactive], outcomes, facts=facts)
+        block = self.block(text, "Schwab")
+        self.assertIn("⚠️ 状态为休眠但有活动", block)
+        self.assertIn("有活动，数量未知", block)
+        self.assertIn("提交订单 未知", block)
+        self.assertNotIn("😴 无交易", block)
+        self.assertNotIn("提交订单 0笔", block)
+        self.assertNotIn("✅ 有交易", block)
+
+    def test_fractional_count_is_not_truncated_into_a_confirmed_number(self):
+        inactive = binding(lifecycle="dormant", target_id="dormant-target",
+                           candidate_slot="dormant-slot")
+        for bad in (1.7, 2.5):
+            with self.subTest(fill_count=bad):
+                payload, outcomes, facts = self.pipeline(
+                    [inactive],
+                    [[row_for(inactive, actually_ran=False, fill_count=bad),
+                      row_for(inactive, actually_ran=True, order_count=0, fill_count=0)]],
+                )
+                self.assertEqual(outcomes, ["present"])
+                text = account_daily_digest.render_account_daily(payload, [inactive], outcomes, facts=facts)
+                block = self.block(text, "Schwab")
+                self.assertNotIn("成交回报 1笔", block)
+                self.assertNotIn("成交回报 0笔", block)
+                self.assertNotIn("😴 无交易", block)
+
+    def test_camel_case_simulation_row_does_not_override_a_real_count(self):
+        inactive = binding(lifecycle="dormant", target_id="dormant-target",
+                           candidate_slot="dormant-slot")
+        payload, outcomes, facts = self.pipeline(
+            [inactive],
+            [[row_for(inactive, actually_ran=False, fill_count=1, executionMode="dry_run",
+                      field_status={"fill_count": "unknown"}),
+              row_for(inactive, actually_ran=True, order_count=0, fill_count=0)]],
+        )
+        text = account_daily_digest.render_account_daily(payload, [inactive], outcomes, facts=facts)
+        block = self.block(text, "Schwab")
+        self.assertNotIn("成交回报 未知", block)
+
     def test_binding_without_lifecycle_keeps_head_stale_presentation(self):
         active = EXPECTED[0]
         text, _, outcomes = self.render_pipeline(

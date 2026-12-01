@@ -1,0 +1,2 @@
+[console_scripts]
+qsl-development-research-review = development_research_review_consumer:main
