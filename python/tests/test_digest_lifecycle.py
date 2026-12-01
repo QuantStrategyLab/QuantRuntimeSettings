@@ -422,6 +422,33 @@ class LifecycleRenderingTests(unittest.TestCase):
         block = self.block(text, "Schwab")
         self.assertNotIn("成交回报 未知", block)
 
+    def test_simulation_only_run_is_not_dormant_activity(self):
+        inactive = binding(lifecycle="dormant", target_id="dormant-target",
+                           candidate_slot="dormant-slot")
+        for mode in ("dry_run", "paper"):
+            with self.subTest(execution_mode=mode):
+                payload, outcomes, facts = self.pipeline(
+                    [inactive],
+                    [[row_for(inactive, actually_ran=True, execution_mode=mode,
+                              order_count=1, fill_count=1)]],
+                )
+                text = account_daily_digest.render_account_daily(payload, [inactive], outcomes, facts=facts)
+                block = self.block(text, "Schwab")
+                self.assertNotIn("状态为休眠但有活动", block)
+
+    def test_additional_fills_keep_recovered_fill_count_unknown(self):
+        inactive = binding(lifecycle="dormant", target_id="dormant-target",
+                           candidate_slot="dormant-slot")
+        payload, outcomes, facts = self.pipeline(
+            [inactive],
+            [[row_for(inactive, actually_ran=False, fill_count=1)]],
+        )
+        key = (inactive["platform_id"], inactive["opaque_account_uid"])
+        facts[key]["additional_fills"] = True
+        text = account_daily_digest.render_account_daily(payload, [inactive], outcomes, facts=facts)
+        block = self.block(text, "Schwab")
+        self.assertNotIn("成交回报 1笔", block)
+
     def test_binding_without_lifecycle_keeps_head_stale_presentation(self):
         active = EXPECTED[0]
         text, _, outcomes = self.render_pipeline(

@@ -310,7 +310,10 @@ def _binding_unknown_count(account_fact, keys, name):
 
 def _binding_has_activity(binding, outcome, rows, account_fact, inactive_only):
     """Evaluate one binding, never the whole account group."""
-    if outcome == 'present' or _binding_has_run(binding, rows):
+    # `rows` has simulated runs removed; a 'present' outcome counts only when a
+    # non-simulated row for this binding exists (a dry_run/paper-only day is not activity).
+    if ((outcome == 'present' and any(_row_matches(row, binding) for row in rows))
+            or _binding_has_run(binding, rows)):
         return True
     key = _binding_key(binding)
     activity = account_fact.get('binding_activity') if isinstance(account_fact, Mapping) else None
@@ -508,7 +511,7 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             # reliable. An unknown or mixed window keeps it unknown even though
             # the binding's activity stays visible.
             if (not field_is_unknown and count is None and any(activity.values()) and name == 'fill'
-                    and not legacy_fill_window_unreliable):
+                    and not legacy_fill_window_unreliable and account_fact.get('additional_fills') is not True):
                 count = preserved
             counts[name] = count
             observed = len(records)
