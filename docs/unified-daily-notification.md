@@ -270,6 +270,36 @@ Required protected configuration:
 | `QSL_NOTIFY_LANG` | `zh` or `en`, including normalized regional variants. Read only by `Configuration.from_environment()`; if absent the result is `en`. `daily_digest.default_locale` and `locales` in `platform-config.json` do not select the language |
 | `QSL_DISPLAY_NAMES_JSON` | Protected runtime account identity mapping for v3 headers; see [account identity sources](display-names.md#private-account-identities-in-the-v3-daily-digest) |
 
+### Target lifecycle
+
+Each `DIGEST_EXPECTED_TARGETS_JSON` binding may carry an optional `lifecycle`
+string. The default is `active`, so existing protected rosters keep their
+current rendering without a value.
+
+| Value | Rendering |
+| --- | --- |
+| `active` | Existing behaviour. |
+| `dormant` | `💤 已休眠（按计划不运行）`; order, asset and holdings lines are suppressed and the account is not counted as `待核实` when every binding is planned-inactive. |
+| `disabled` | `⏹ 已停用（live=OFF）`; the same suppression and counting rules apply. |
+| `experiment` | Normal rendering with a `🧪 实验` header tag. |
+| `frozen` | Normal rendering with a `🧊 冻结` header tag. |
+
+Unknown values fail startup with `digest_lifecycle_invalid`. Lifecycle is
+evaluated per binding: a dormant or disabled binding that unexpectedly produces
+current-day activity is rendered normally and flagged
+`⚠️ 状态为休眠但有活动` even when another binding on the same account is active
+or the candidate also carries older rows. The warning is reserved with the
+account header and is never dropped by the message-length limit. A missing
+planned-inactive sibling does not mark an account with active bindings as
+`全天交易未确认`. The overview counts inactive accounts separately, for
+example `9 账户｜5 待机｜2 休眠/停用｜2 待核实`. A synthetic roster covering
+every accepted value is in
+[`examples/digest-target-bindings.example.json`](../examples/digest-target-bindings.example.json).
+
+Lifecycle is display metadata, not an authorization or collection control. It
+does not enable a strategy, remove a target from evidence reads, or change
+`live=OFF` / paper settings.
+
 ### Separate candidate buckets
 
 Each platform reads exactly one candidate root. An entry in
@@ -453,7 +483,7 @@ runtime, broker, deployment or notification authority.
 Run `Central digest package release` from the default branch. Select the
 protected package environment and configure the fixed previous and candidate
 digests. Start with `verify`. The caller requires successful validation of its
-exact main commit and uploads the three reviewed digest scripts as a same-run
+exact main commit and uploads the reviewed digest scripts as a same-run
 artifact. The shared workflow rebuilds the ZIP from the authenticated active
 package, changing only those existing scripts. Verify checks the candidate
 digest without writes. Select `deploy` to stage that exact ZIP in the private

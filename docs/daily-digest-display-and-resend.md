@@ -118,7 +118,26 @@ Production Cloud Run requires a nonempty protected
 `DIGEST_EXPECTED_TARGETS_JSON` list of approved target bindings; each row also
 requires its existing `candidate_slot`. See the [required protected
 configuration](unified-daily-notification.md#cloud-run-delivery) for the
-production contract. The following synthetic example is only for legacy/offline
+production contract. A binding may also set the optional `lifecycle` field
+(`active` default, `dormant`, `disabled`, `experiment`, `frozen`); unknown
+values are rejected. `dormant` and `disabled` accounts render a planned-inactive
+state and omit order, asset and holdings lines instead of appearing as
+unconfirmed. `experiment` and `frozen` keep normal evidence rendering with a
+header tag. The synthetic [`examples/digest-target-bindings.example.json`](../examples/digest-target-bindings.example.json)
+shows every accepted value.
+
+Where a producer candidate supplies `reason_code`, the account report renders
+the shared reason-catalog text when that catalog is importable and the code
+itself otherwise. It never invents a generic cause. Only a known catalog code or
+a code matching `^[a-z0-9_]{1,64}$` is rendered; uppercase codes such as
+`FUSE_SESSION_BLOCKED` are accepted only when the catalog knows them, and any
+other producer text renders `原因码格式无效` / `Invalid reason code format`.
+`报告缺失（原因未明）` is used only when no reason exists. A stale snapshot
+retains `早于统计区间` and additionally marks the amount `（历史值）`; an
+equity-only snapshot says `快照未含持仓` while an unavailable snapshot says
+`未取得`.
+
+The following synthetic example is only for legacy/offline
 use and is not a complete production binding:
 
 ```json

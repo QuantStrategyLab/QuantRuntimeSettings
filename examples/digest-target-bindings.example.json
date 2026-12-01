@@ -1,0 +1,42 @@
+[
+  {
+    "platform_id": "schwab",
+    "candidate_slot": "synthetic-active",
+    "opaque_account_uid": "synthetic-account-active",
+    "target_id": "synthetic/target-active",
+    "strategy_profile": "synthetic_strategy",
+    "lifecycle": "active"
+  },
+  {
+    "platform_id": "longbridge",
+    "candidate_slot": "synthetic-disabled",
+    "opaque_account_uid": "synthetic-account-disabled",
+    "target_id": "synthetic/target-disabled",
+    "strategy_profile": "synthetic_strategy",
+    "lifecycle": "disabled"
+  },
+  {
+    "platform_id": "binance",
+    "candidate_slot": "synthetic-dormant",
+    "opaque_account_uid": "synthetic-account-dormant",
+    "target_id": "synthetic/target-dormant",
+    "strategy_profile": "synthetic_strategy",
+    "lifecycle": "dormant"
+  },
+  {
+    "platform_id": "firstrade",
+    "candidate_slot": "synthetic-experiment",
+    "opaque_account_uid": "synthetic-account-experiment",
+    "target_id": "synthetic/target-experiment",
+    "strategy_profile": "synthetic_strategy",
+    "lifecycle": "experiment"
+  },
+  {
+    "platform_id": "ibkr",
+    "candidate_slot": "synthetic-frozen",
+    "opaque_account_uid": "synthetic-account-frozen",
+    "target_id": "synthetic/target-frozen",
+    "strategy_profile": "synthetic_strategy",
+    "lifecycle": "frozen"
+  }
+]

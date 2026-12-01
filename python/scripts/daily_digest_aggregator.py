@@ -35,6 +35,7 @@ if str(SCRIPTS) not in sys.path:
 import daily_digest_notify as digest  # noqa: E402
 import daily_digest_delivery_axes as delivery_axes  # noqa: E402
 import merge_digest_candidates as candidate_contract  # noqa: E402
+from digest_target_lifecycle import validate_lifecycle  # noqa: E402
 from notification_mode import consolidation_enabled, routine_mode  # noqa: E402
 
 DEFAULT_PLATFORM_CONFIG = ROOT / "platform-config.json"
@@ -789,6 +790,7 @@ def collect_digest_runs(
     for row in expected:
         if not isinstance(row, Mapping) or not _target_key(row) or not row.get("strategy_profile"):
             raise ValueError("digest_expected_targets_invalid")
+        validate_lifecycle(row)
         key = _target_key(row)
         absent = tuple(row.get(name) for name in adapter.IDENTITY[:4]) not in observed if consolidation_enabled() else key not in current_targets
         if absent and key not in stale_by_target:
