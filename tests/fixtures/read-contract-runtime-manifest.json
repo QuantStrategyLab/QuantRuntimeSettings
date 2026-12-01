@@ -90,20 +90,6 @@
    "symbol": "credentialRotationResponse",
    "file": "web/strategy-switch-console/secretRotation.js",
    "kind": "function"
-  },
-  {
-   "id": "B7.readCurrentStrategies",
-   "effect": "B7",
-   "symbol": "readCurrentStrategies",
-   "file": "web/strategy-switch-console/application/worker/runtime_support.js",
-   "kind": "function"
-  },
-  {
-   "id": "B7.writeCurrentStrategiesCache",
-   "effect": "B7",
-   "symbol": "writeCurrentStrategiesCache",
-   "file": "web/strategy-switch-console/application/worker/runtime_support.js",
-   "kind": "function"
   }
  ],
  "cases": [
@@ -936,7 +922,7 @@
     ],
     "writers": [
      {
-      "id": "B7.writeCurrentStrategiesCache",
+      "id": "B4.credentialRotationResponse",
       "phase": "request"
      }
     ],
@@ -972,7 +958,7 @@
     ],
     "writers": [
      {
-      "id": "B7.writeCurrentStrategiesCache",
+      "id": "B4.credentialRotationResponse",
       "phase": "request"
      }
     ],
@@ -1008,7 +994,7 @@
     ],
     "writers": [
      {
-      "id": "B7.writeCurrentStrategiesCache",
+      "id": "B4.credentialRotationResponse",
       "phase": "request"
      }
     ],
@@ -1198,7 +1184,7 @@
     ],
     "writers": [
      {
-      "id": "B7.writeCurrentStrategiesCache",
+      "id": "B4.credentialRotationResponse",
       "phase": "request"
      }
     ],
@@ -3648,80 +3634,6 @@
    }
   },
   {
-   "id": "positive-entry-B7.readCurrentStrategies",
-   "group": "positive-control",
-   "fixture": "pristine",
-   "provenance": "isolated invocation of B7.readCurrentStrategies with sentinel receiver and arguments; the latch precedes every parameter and body operation",
-   "phases": [
-    {
-     "name": "invoke",
-     "mode": "zero-writer",
-     "label": "isolated invocation phase",
-     "steps": [
-      {
-       "invoke": "B7.readCurrentStrategies"
-      }
-     ]
-    }
-   ],
-   "expected": {
-    "static": "admit",
-    "steps": [
-     {
-      "outcome": "returned",
-      "latched_before_return": [
-       "B7.readCurrentStrategies"
-      ],
-      "touched": []
-     }
-    ],
-    "writers": [
-     {
-      "id": "B7.readCurrentStrategies",
-      "phase": "invoke"
-     }
-    ],
-    "detection": "writer_latch"
-   }
-  },
-  {
-   "id": "positive-entry-B7.writeCurrentStrategiesCache",
-   "group": "positive-control",
-   "fixture": "pristine",
-   "provenance": "isolated invocation of B7.writeCurrentStrategiesCache with sentinel receiver and arguments; the latch precedes every parameter and body operation",
-   "phases": [
-    {
-     "name": "invoke",
-     "mode": "zero-writer",
-     "label": "isolated invocation phase",
-     "steps": [
-      {
-       "invoke": "B7.writeCurrentStrategiesCache"
-      }
-     ]
-    }
-   ],
-   "expected": {
-    "static": "admit",
-    "steps": [
-     {
-      "outcome": "returned",
-      "latched_before_return": [
-       "B7.writeCurrentStrategiesCache"
-      ],
-      "touched": []
-     }
-    ],
-    "writers": [
-     {
-      "id": "B7.writeCurrentStrategiesCache",
-      "phase": "invoke"
-     }
-    ],
-    "detection": "writer_latch"
-   }
-  },
-  {
    "id": "positive-b1-alias",
    "group": "positive-control",
    "fixture": "pristine",
@@ -3924,207 +3836,6 @@
     "writers": [
      {
       "id": "B1.ensureRiskProfileAuthority",
-      "phase": "invoke"
-     }
-    ],
-    "detection": "writer_latch"
-   }
-  },
-  {
-   "id": "positive-b7-alias",
-   "group": "positive-control",
-   "fixture": "pristine",
-   "provenance": "original B7.writeCurrentStrategiesCache through a copied function value",
-   "phases": [
-    {
-     "name": "invoke",
-     "mode": "zero-writer",
-     "label": "scripted invocation phase",
-     "steps": [
-      {
-       "script": "b7-alias"
-      }
-     ]
-    }
-   ],
-   "expected": {
-    "static": "admit",
-    "steps": [
-     {
-      "outcome": "returned"
-     }
-    ],
-    "writers": [
-     {
-      "id": "B7.writeCurrentStrategiesCache",
-      "phase": "invoke"
-     }
-    ],
-    "detection": "writer_latch"
-   }
-  },
-  {
-   "id": "positive-b7-recovered-receiver",
-   "group": "positive-control",
-   "fixture": "pristine",
-   "provenance": "original B7.writeCurrentStrategiesCache through a receiver recovered through valueOf and a runtime-built key",
-   "phases": [
-    {
-     "name": "invoke",
-     "mode": "zero-writer",
-     "label": "scripted invocation phase",
-     "steps": [
-      {
-       "script": "b7-recovered-receiver"
-      }
-     ]
-    }
-   ],
-   "expected": {
-    "static": "admit",
-    "steps": [
-     {
-      "outcome": "returned"
-     }
-    ],
-    "writers": [
-     {
-      "id": "B7.writeCurrentStrategiesCache",
-      "phase": "invoke"
-     }
-    ],
-    "detection": "writer_latch"
-   }
-  },
-  {
-   "id": "positive-b7-caught-sentinel",
-   "group": "positive-control",
-   "fixture": "pristine",
-   "provenance": "original B7.writeCurrentStrategiesCache through a call whose error the caller catches",
-   "phases": [
-    {
-     "name": "invoke",
-     "mode": "zero-writer",
-     "label": "scripted invocation phase",
-     "steps": [
-      {
-       "script": "b7-caught-sentinel"
-      }
-     ]
-    }
-   ],
-   "expected": {
-    "static": "admit",
-    "steps": [
-     {
-      "outcome": "returned",
-      "swallowed": "WriterEntryViolation"
-     }
-    ],
-    "writers": [
-     {
-      "id": "B7.writeCurrentStrategiesCache",
-      "phase": "invoke"
-     }
-    ],
-    "detection": "writer_latch"
-   }
-  },
-  {
-   "id": "positive-b7-noop-input",
-   "group": "positive-control",
-   "fixture": "pristine",
-   "provenance": "original B7.writeCurrentStrategiesCache through an input on which the writer would be a no-op (shown by a preceding debt-mode call that writes nothing)",
-   "phases": [
-    {
-     "name": "noop",
-     "mode": "debt",
-     "label": "no-op proof: the body runs and writes nothing",
-     "allow": [
-      "B7.writeCurrentStrategiesCache"
-     ],
-     "debt": [
-      {
-       "exception": "B7",
-       "operation": "route:/api/config#*"
-      }
-     ],
-     "steps": [
-      {
-       "script": "b7-noop-input"
-      }
-     ]
-    },
-    {
-     "name": "invoke",
-     "mode": "zero-writer",
-     "label": "scripted invocation phase",
-     "steps": [
-      {
-       "script": "b7-noop-input"
-      }
-     ]
-    }
-   ],
-   "initial_state": {
-    "kv": {
-     "current_strategies_cache": "{\"ts\":1,\"data\":{\"synthetic\":true}}"
-    },
-    "b7_payload": {
-     "synthetic": true
-    },
-    "b7_ts": 2
-   },
-   "expected": {
-    "static": "admit",
-    "steps": [
-     {
-      "outcome": "returned"
-     },
-     {
-      "outcome": "returned"
-     }
-    ],
-    "writers": [
-     {
-      "id": "B7.writeCurrentStrategiesCache",
-      "phase": "noop"
-     },
-     {
-      "id": "B7.writeCurrentStrategiesCache",
-      "phase": "invoke"
-     }
-    ],
-    "detection": "writer_latch"
-   }
-  },
-  {
-   "id": "positive-b7-deferred-callback",
-   "group": "positive-control",
-   "fixture": "pristine",
-   "provenance": "original B7.writeCurrentStrategiesCache through a tracked deferred callback after the step returns",
-   "phases": [
-    {
-     "name": "invoke",
-     "mode": "zero-writer",
-     "label": "scripted invocation phase",
-     "steps": [
-      {
-       "script": "b7-deferred-callback"
-      }
-     ]
-    }
-   ],
-   "expected": {
-    "static": "admit",
-    "steps": [
-     {
-      "outcome": "scheduled"
-     }
-    ],
-    "writers": [
-     {
-      "id": "B7.writeCurrentStrategiesCache",
       "phase": "invoke"
      }
     ],

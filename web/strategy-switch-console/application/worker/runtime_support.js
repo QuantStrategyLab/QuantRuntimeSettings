@@ -1755,10 +1755,17 @@ let _memCurrentStrategies = null;
 let _memCurrentStrategiesTs = 0;
 let _memRefreshing = false;  // prevent concurrent background refreshes
 
-// KV free tier caps writes at 1,000/day account-wide and the */5 cron plus every
-// background refresh reaches this helper, so a write is paid for only when the
+// Test-only isolation for the module-level memo; production never resets it.
+export function resetCurrentStrategiesMemo() {
+  _memCurrentStrategies = null;
+  _memCurrentStrategiesTs = 0;
+  _memRefreshing = false;
+}
+
+// KV free tier caps writes at 1,000/day account-wide and only the scheduled cron
+// reaches this helper (ADR 0002 B7 retired), so a write is paid for only when the
 // rendered content changed or the stored entry needs its ts bumped to stay inside
-// the fresh window that cold isolates serve from.
+// the fresh window that cold isolates serve from. GET reads never persist.
 // current_strategies_cache carries per-account execution_evidence.observed_at
 // stamped with new Date() (see accountExecutionEvidence callers), so whole-payload
 // byte equality can never hold; the comparison drops those stamps and keeps the
@@ -1872,7 +1879,7 @@ export async function readCurrentStrategies(accountOptions, env, ctx) {
     }
   }
 
-  // 3) Background refresh when stale (return old data immediately)
+  // 3) Background refresh when stale (return old data immediately; memory only)
   if (currentStrategies && !cacheFresh && !_memRefreshing && hasConfigStore(env) && ctx) {
     _memRefreshing = true;
     ctx.waitUntil((async () => {
@@ -1880,20 +1887,16 @@ export async function readCurrentStrategies(accountOptions, env, ctx) {
         const fresh = await loadCurrentStrategiesSafely(accountOptions, env);
         _memCurrentStrategies = fresh;
         _memCurrentStrategiesTs = Date.now();
-        await writeCurrentStrategiesCache(env, fresh, _memCurrentStrategiesTs);
       } catch { /* keep stale data */ }
       finally { _memRefreshing = false; }
     })());
   }
 
-  // 4) Complete miss — must wait for GitHub
+  // 4) Complete miss — must wait for GitHub, but GET never persists
   if (!currentStrategies) {
     currentStrategies = await loadCurrentStrategiesSafely(accountOptions, env);
     _memCurrentStrategies = currentStrategies;
     _memCurrentStrategiesTs = Date.now();
-    if (hasConfigStore(env) && ctx) {
-      ctx.waitUntil(writeCurrentStrategiesCache(env, currentStrategies, _memCurrentStrategiesTs));
-    }
   }
 
   return currentStrategies;
