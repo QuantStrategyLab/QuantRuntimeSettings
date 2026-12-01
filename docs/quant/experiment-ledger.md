@@ -105,149 +105,51 @@ Slots planned for `PILOT` in [pilot-preregistration.md](pilot-preregistration.md
 | `L-060` | `V2` bucket-B selection among `QUAL` / `SCHD` / `AVUV`: daily lower-tail (`q_{0.10}`) Pearson correlation to the `Regime_SPYSMA200_Mod135` bucket-A daily return series, with `95%` one-sided stationary-bootstrap UCB (`seed=20261128`, `b=5`, `R=1000`, copied from `L-055`); common real trading window only, no index-proxy splice | `2026-12-01` (`v2-risk-tier-design.md` §6) | `V2-DATA-20261201` (`2019-09-26`–`2026-11-27`, `1,802` return observations) | Lowest `95%` UCB; if the best two differ by `< 0.05`, the lower issuer expense ratio (`live=OFF`, `paper=OFF`, `no_admission=True`) | `ADOPT` (`SCHD`; point/UCB `QUAL 0.4366/0.6334`, `SCHD 0.2612/0.4203`, `AVUV 0.2757/0.4110`; `SCHD`–`AVUV` UCB gap `0.0093 < 0.05`; ER `SCHD 0.060%` vs `AVUV 0.25%`, issuer pages retrieved `2026-12-01`) | `1` | `134` |
 | `L-061` | `V2` `λ` calibration: full A+B (`70/30`, `SCHD`) portfolio `w = λ·w_V2 + (1−λ)·SHY`, `λ ∈ {0.05,…,1.00}`, on the `L-059` joint-underlying multi-block bootstrap (`400` paths × `10y`, `t+1` fill, `15 bps` one-way, `seed=20261129`, blocks `63/126/252d`); `P80` of `abs(MaxDD)` per block, worst-of-three and monotone envelope; risk-matched passive `QQQ + SHY` calibrated identically; public `NONE`/`CN` tax presets | `2026-12-01` (`v2-risk-tier-design.md` §1.2, §5) | `V2-DATA-20261201` (`2011-10-20`–`2026-11-27`, `3,797` return observations; the common real-ETF window of all eight holdings) | Pre-registered grid rule: largest grid `λ` whose envelope `P80_worst(λ) <= DD_budget` (`15%`/`30%`/`50%`, growth capped at `1.0`); no new parameter search (`live=OFF`, `paper=OFF`, `no_admission=True`) | `ADOPT` (`CAPITAL_PRESERVATION λ=0.45`, `BALANCED_COMPOUNDING λ=0.90`, `GROWTH_COMPOUNDING λ=1.00`; balanced `CN` after-tax `252d` gap vs risk-matched benchmark `−2.10 pp`, inside the `−3 pp` red-flag bar; full curve in §5.1) | `1` | `135` |
 | `L-062` | `V2` `λ` supplementary calibration on the `L-059` 27-year spliced panel extended with bucket B (supplementary to `L-061`; owner-approved `2026-12-01`): bucket B before `SCHD`'s first session uses `SPY` `adjClose` total return, then real `SCHD`; otherwise identical to `L-061` (A+B `70/30`, `λ` grid `0.05…1.00`, `400` paths × `10y`, `t+1` fill, `15 bps` one-way, blocks `63/126/252d`, `seed=20261129`; same risk-matched `QQQ + SHY` benchmark and `NONE`/`CN` presets) | `2026-12-02` (`v2-risk-tier-design.md` §1.2; supplementary to `L-061`) | `L-059` spliced panel `2000-03-28`–`2026-11-27` (`6,706` return observations); bucket-B splice `2011-10-20` (first real `SCHD` session), `2,909` `SPY` proxy sessions through `2011-10-20`, real `SCHD` returns from `2011-10-21`; A-side proxies are the `L-059` Part F1 reproduction inputs | Same pre-registered grid rule and envelope as `L-061`; tier `λ` is the smaller of the two runs; no alternative proxy tested (`live=OFF`, `paper=OFF`, `no_admission=True`) | `ADOPT` (`CAPITAL_PRESERVATION λ=0.35`, `BALANCED_COMPOUNDING λ=0.65`, `GROWTH_COMPOUNDING λ=1.00`; final min of `L-061`/`L-062` = `0.35/0.65/1.00`; balanced `CN` after-tax `252d` gap `+1.77 pp` vs risk-matched benchmark, no red-flag stop; full curve in §5.3) | `1` | `136` |
-| `R1-H3a-3612` | `R1` H3a momentum lookbacks `{3,6,12}` replacing `{1,3,6,12}`; V2 bucket-A rule otherwise unchanged (pool `QQQ/SPY/XLK/IEF/GLD`, `2` slots, month-end signal, `t+1` open, `15 bps`, whole shares, exposure `<= 1.0`) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.72%` / `-28.05%`, CN `+12.14%` / `-31.38%`; full table §5.4) | `1` | `137` |
-| `R1-H3a-136` | `R1` H3a momentum lookbacks `{1,3,6}` | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.27%` / `-26.46%`, CN `+11.78%` / `-29.63%`; full table §5.4) | `1` | `138` |
-| `R1-H3a-612` | `R1` H3a momentum lookbacks `{6,12}` | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.26%` / `-28.05%`, CN `+11.78%` / `-31.33%`; full table §5.4) | `1` | `139` |
-| `R1-H3b-dropQQQ` | `R1` H3b pool perturbation: drop `QQQ` (`4`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.05%` / `-27.82%`, CN `+11.56%` / `-31.26%`; full table §5.4) | `1` | `140` |
-| `R1-H3b-dropSPY` | `R1` H3b pool perturbation: drop `SPY` (`4`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.80%` / `-28.67%`, CN `+12.22%` / `-32.09%`; full table §5.4) | `1` | `141` |
-| `R1-H3b-dropXLK` | `R1` H3b pool perturbation: drop `XLK` (`4`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.46%` / `-27.92%`, CN `+11.93%` / `-31.23%`; full table §5.4) | `1` | `142` |
-| `R1-H3b-dropIEF` | `R1` H3b pool perturbation: drop `IEF` (`4`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+16.04%` / `-28.04%`, CN `+12.40%` / `-31.40%`; full table §5.4) | `1` | `143` |
-| `R1-H3b-dropGLD` | `R1` H3b pool perturbation: drop `GLD` (`4`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.28%` / `-28.50%`, CN `+11.74%` / `-31.85%`; full table §5.4) | `1` | `144` |
-| `R1-H3b-addEFA` | `R1` H3b pool perturbation: add `EFA` (`6`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.46%` / `-28.04%`, CN `+11.95%` / `-31.23%`; full table §5.4) | `1` | `145` |
-| `R1-H3b-addTLT` | `R1` H3b pool perturbation: add `TLT` (`6`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+14.92%` / `-28.07%`, CN `+11.47%` / `-31.37%`; full table §5.4) | `1` | `146` |
-| `R1-H3c-top1` | `R1` H3c slot perturbation: select top `1` instead of top `2` | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+14.12%` / `-27.70%`, CN `+10.82%` / `-31.02%`; full table §5.4) | `1` | `147` |
-| `R1-H3c-top3` | `R1` H3c slot perturbation: select top `3` instead of top `2` | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-03-01`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.65%` / `-28.22%`, CN `+12.08%` / `-31.58%`; full table §5.4) | `1` | `148` |
-
-### 5.1 `L-061` full `λ` curve and tier selection
-
-Joint-underlying multi-block bootstrap: `400` paths × `10y` (`2,520` invested sessions after a `252`-session warmup), sampled from the `8`-asset daily panel `2011-10-20`–`2026-11-27` (`3,797` observations), `seed=20261129`, `t+1` fill, `15 bps` one-way. `P80` is the `80th` percentile of `abs(MaxDD)` per block; `worst` takes the maximum over the three blocks; `envelope` is the ascending-`λ` cumulative maximum. All values are `abs(MaxDD)` in percent.
-
-| `λ` | `63d` | `126d` | `252d` | worst | envelope |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.05 | 3.79 | 4.72 | 6.00 | 6.00 | 6.00 |
-| 0.10 | 4.44 | 5.49 | 6.82 | 6.82 | 6.82 |
-| 0.15 | 5.56 | 6.45 | 7.77 | 7.77 | 7.77 |
-| 0.20 | 6.63 | 7.66 | 8.84 | 8.84 | 8.84 |
-| 0.25 | 7.94 | 8.93 | 10.03 | 10.03 | 10.03 |
-| 0.30 | 9.44 | 10.35 | 11.24 | 11.24 | 11.24 |
-| 0.35 | 10.98 | 11.62 | 12.39 | 12.39 | 12.39 |
-| 0.40 | 12.55 | 13.09 | 13.74 | 13.74 | 13.74 |
-| 0.45 | 14.14 | 14.85 | 14.97 | 14.97 | 14.97 |
-| 0.50 | 15.72 | 16.38 | 16.56 | 16.56 | 16.56 |
-| 0.55 | 17.40 | 18.03 | 18.05 | 18.05 | 18.05 |
-| 0.60 | 19.05 | 19.73 | 19.76 | 19.76 | 19.76 |
-| 0.65 | 20.66 | 21.40 | 21.43 | 21.43 | 21.43 |
-| 0.70 | 22.31 | 22.85 | 23.09 | 23.09 | 23.09 |
-| 0.75 | 23.96 | 24.47 | 24.76 | 24.76 | 24.76 |
-| 0.80 | 25.57 | 26.07 | 26.41 | 26.41 | 26.41 |
-| 0.85 | 27.26 | 27.64 | 28.04 | 28.04 | 28.04 |
-| 0.90 | 28.91 | 29.21 | 29.55 | 29.55 | 29.55 |
-| 0.95 | 30.54 | 30.90 | 31.16 | 31.16 | 31.16 |
-| 1.00 | 32.12 | 32.59 | 32.77 | 32.77 | 32.77 |
-
-Tier selection (largest grid `λ` with `envelope <= DD_budget`; growth capped at `1.0`). `CAGR` and `MaxDD` are medians over the `400` paths at the `252d` block; after-tax columns use the public presets (`NONE`: `30%` dividend withholding; `CN`: `10%` withholding + `20%` capital gains on annual realised P&L). Dividends use each holding's trailing five-year average cash distribution; capital gains are applied to each path-year's positive net gain after dividends, the annual-realisation approximation permitted by §5.4, not a tax opinion. The risk-matched benchmark is passive `QQQ + SHY`, calibrated by the same rule and the same paths.
-
-| Tier | Budget | `λ` | `P80 63/126/252` (worst) | Pre-tax CAGR / MaxDD | `NONE` CAGR / MaxDD | `CN` CAGR / MaxDD | BM `λ` (worst) | BM pre CAGR | BM `NONE` | BM `CN` | `CN` gap (`252d`) |
-| --- | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| `CAPITAL_PRESERVATION` | 15% | 0.45 | 14.14 / 14.85 / 14.97 (14.97) | +7.47% / -13.57% | +6.71% / -13.81% | +6.14% / -13.87% | 0.30 (14.38) | +6.85% | +6.12% | +5.68% | +0.46 pp |
-| `BALANCED_COMPOUNDING` | 30% | 0.90 | 28.91 / 29.21 / 29.55 (29.55) | +13.41% / -26.45% | +12.84% / -27.00% | +10.91% / -26.99% | 0.80 (29.93) | +15.92% | +15.56% | +13.02% | -2.10 pp |
-| `GROWTH_COMPOUNDING` | 50% | 1.00 | 32.12 / 32.59 / 32.77 (32.77) | +14.71% / -28.98% | +14.18% / -29.58% | +11.97% / -29.60% | 1.00 (35.85) | +19.45% | +19.25% | +15.93% | -3.95 pp |
-
-Red flag: the balanced tier's `CN` after-tax annualised return trails its risk-matched benchmark by `2.10 pp` at `252d` (`1.37 pp` at `63d`, `1.98 pp` at `126d`), inside the `3 pp` bar; no issue comment is drafted. The growth tier trails by `3.95 pp` at `252d`, which is outside this red-flag rule (it applies to the balanced tier only) and is recorded as a limitation, not smoothed over.
-
-Machine-readable curve: `~/workspace/quant-s2/v2-data/checks/l061_lambda_curve.csv` and `l061_benchmark_curve.csv` (outside Git). Full `L-061` JSON incl. per-block tax columns: `l061_calibration.json`.
-
-### 5.2 `L-060` expense-ratio citations (retrieved `2026-12-01`)
-
-| Candidate | Issuer page | Ratio used |
-| --- | --- | --- |
-| `SCHD` | <https://www.schwabassetmanagement.com/products/schd> | `0.060%` total expense ratio (fund page states data as of `11/25/2026`) |
-| `AVUV` | <https://www.avantisinvestors.com/avantis-investments/en-us/avantis-us-small-cap-value-etf/> | `0.25%` net expense ratio |
-| `QUAL` | <https://www.ishares.com/us/products/256101/ishares-msci-usa-quality-factor-etf> | `0.15%` expense ratio |
-
-Tie-break applied: `SCHD 0.060% < AVUV 0.25%`, so `SCHD` wins the `< 0.05` close call. `QUAL` is not part of the tie (highest UCB).
-
-### 5.3 `L-062` supplementary 27-year `λ` curve and final tier selection
-
-`L-061` was calibrated on the `2011-10-20`–`2026-11-27` real common window, which contains no `2000`–`02` or `2008` bear market; §1.2 pre-registers "the same joint-underlying multi-block bootstrap as `L-059`", which used the `27`-year panel. The recorded `L-061` run stays unchanged. One supplementary run, `L-062`, repeats it on that panel so each tier's final `λ` can be the smaller of the two runs.
-
-The panel is the `L-059` Part F1 spliced panel (`2000-03-28`–`2026-11-27`, `6,706` return observations). Its A-side inputs are the reproduction's, recorded in `checks/reproduction_L059.md`, not the older narrative: lagged FRED `DTB3` (not `^IRX`) stands in for `IEF`/`SHY` until their first real session, `GC=F` daily returns clipped at `±25%` stand in for `GLD` before `2004-11-18`, and `QLD` before `2006-06-22` is `2 × QQQ − (0.95%/yr + DTB3)`. Bucket B is the only new splice: `SPY` `adjClose` total return through `2011-10-20` (the first real `SCHD` session, `2,909` proxy sessions), real `SCHD` returns from `2011-10-21`. The proxy is a conservative stand-in for pre-inception `SCHD` coverage, not a claim that `SCHD` existed. Everything else is `L-061` verbatim: A+B `70/30`, `λ ∈ {0.05,…,1.00}`, `400` paths × `10y` (`2,520` invested sessions after a `252`-session warmup), `t+1` fill, `15 bps` one-way, blocks `63/126/252d`, `seed=20261129`, worst-of-three, monotone envelope, and the same risk-matched passive `QQQ + SHY` benchmark and public `NONE`/`CN` presets.
-
-| `λ` | `63d` | `126d` | `252d` | worst | envelope |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.05 | 3.19 | 4.03 | 5.18 | 5.18 | 5.18 |
-| 0.10 | 4.08 | 4.80 | 5.86 | 5.86 | 5.86 |
-| 0.15 | 5.68 | 6.03 | 6.75 | 6.75 | 6.75 |
-| 0.20 | 7.67 | 7.94 | 8.04 | 8.04 | 8.04 |
-| 0.25 | 9.82 | 10.10 | 9.60 | 10.10 | 10.10 |
-| 0.30 | 12.05 | 12.23 | 11.48 | 12.23 | 12.23 |
-| 0.35 | 14.26 | 14.44 | 13.42 | 14.44 | 14.44 |
-| 0.40 | 16.70 | 16.68 | 15.46 | 16.70 | 16.70 |
-| 0.45 | 19.14 | 19.00 | 17.58 | 19.14 | 19.14 |
-| 0.50 | 21.73 | 21.18 | 19.70 | 21.73 | 21.73 |
-| 0.55 | 24.11 | 23.27 | 21.71 | 24.11 | 24.11 |
-| 0.60 | 26.39 | 25.46 | 23.67 | 26.39 | 26.39 |
-| 0.65 | 28.53 | 27.67 | 25.58 | 28.53 | 28.53 |
-| 0.70 | 30.79 | 29.96 | 27.34 | 30.79 | 30.79 |
-| 0.75 | 32.86 | 32.12 | 29.30 | 32.86 | 32.86 |
-| 0.80 | 35.04 | 34.31 | 31.18 | 35.04 | 35.04 |
-| 0.85 | 37.38 | 36.40 | 33.01 | 37.38 | 37.38 |
-| 0.90 | 39.52 | 38.41 | 34.96 | 39.52 | 39.52 |
-| 0.95 | 41.62 | 40.28 | 37.01 | 41.62 | 41.62 |
-| 1.00 | 43.60 | 42.27 | 38.69 | 43.60 | 43.60 |
-
-Tier selection uses the same rule as `L-061` (largest grid `λ` with `envelope <= DD_budget`; growth capped at `1.0`). `CAGR` and `MaxDD` are medians over the `400` paths at the `252d` block.
-
-| Tier | Budget | `λ` | `P80 63/126/252` (worst) | Pre-tax CAGR / MaxDD | `NONE` CAGR / MaxDD | `CN` CAGR / MaxDD | BM `λ` (worst) | BM pre CAGR | BM `NONE` | BM `CN` | `CN` gap (`252d`) |
-| --- | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| `CAPITAL_PRESERVATION` | 15% | 0.35 | 14.26 / 14.44 / 13.42 (14.44) | +5.08% / -10.74% | +4.28% / -11.14% | +4.15% / -11.18% | 0.15 (11.65) | +3.57% | +2.75% | +2.94% | +1.21 pp |
-| `BALANCED_COMPOUNDING` | 30% | 0.65 | 28.53 / 27.67 / 25.58 (28.53) | +7.57% / -20.42% | +6.87% / -20.90% | +6.02% / -21.11% | 0.35 (28.72) | +5.43% | +4.74% | +4.25% | +1.77 pp |
-| `GROWTH_COMPOUNDING` | 50% | 1.00 | 43.60 / 42.27 / 38.69 (43.60) | +10.18% / -31.95% | +9.65% / -32.22% | +8.00% / -32.75% | 0.65 (49.34) | +7.89% | +7.43% | +6.05% | +1.95 pp |
-
-The `27`-year panel selects lower `λ` than the `L-061` real window in the two lower tiers (`0.35` vs `0.45`, `0.65` vs `0.90`) and the same `1.00` in growth, which is the expected direction once the dot-com and global-financial-crisis drawdowns enter the sample. The `L-062` curve is also above `L-061` at a given `λ`, so it binds all three tiers.
-
-**Final per-tier `λ` = min(`L-061`, `L-062`):** `CAPITAL_PRESERVATION 0.35`, `BALANCED_COMPOUNDING 0.65`, `GROWTH_COMPOUNDING 1.00`. The `252d` `P80` at those final `λ` is `13.42%` / `25.58%` / `38.69%`; the worst-of-three envelope is `14.44%` / `28.53%` / `43.60%`. These values remain pending the `V2-S0` freeze (E3) and are not written into `v2_policy_v1.json`.
-
-Red flag: the balanced tier's `CN` after-tax annualised return is `+1.77 pp` ahead of its risk-matched benchmark at `252d` (`+1.01 pp` at `63d`, `+1.27 pp` at `126d`), inside the `3 pp` bar; no issue comment is drafted. All three tiers are ahead on this panel, unlike the `L-061` growth-tier gap.
-
-Limitations: the tax presets reuse the `L-061` trailing five-year dividend-yield vector unchanged, so the proxy years apply `SCHD`'s current yield rather than `SPY`'s historical one, which makes those tax columns conservative; `λ` is calibrated pre-tax and is unaffected. The panel is spliced, not observed: the `27`-year record is a stress sample for drawdown shape, not evidence that `SCHD` or the other pre-inception sleeves existed.
-
-Machine-readable curve: `~/workspace/quant-s2/v2-data/checks/l062_lambda_curve.csv` and `l062_benchmark_curve.csv` (outside Git). Full `L-062` JSON incl. per-block tax columns and the splice audit: `l062_calibration.json`.
+| `R1-H3a-3612` | `R1` H3a momentum lookbacks `{3,6,12}` replacing `{1,3,6,12}`; V2 bucket-A rule otherwise unchanged (pool `QQQ/SPY/XLK/IEF/GLD`, `2` slots, month-end signal, `t+1` open, `15 bps`, whole shares, exposure `<= 1.0`) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.71%` / `-28.04%`, CN `+12.13%` / `-31.37%`; full table §5.4) | `1` | `137` |
+| `R1-H3a-136` | `R1` H3a momentum lookbacks `{1,3,6}` | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.26%` / `-26.45%`, CN `+11.78%` / `-29.63%`; full table §5.4) | `1` | `138` |
+| `R1-H3a-612` | `R1` H3a momentum lookbacks `{6,12}` | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.26%` / `-28.04%`, CN `+11.77%` / `-31.33%`; full table §5.4) | `1` | `139` |
+| `R1-H3b-dropQQQ` | `R1` H3b pool perturbation: drop `QQQ` (`4`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.04%` / `-27.82%`, CN `+11.55%` / `-31.25%`; full table §5.4) | `1` | `140` |
+| `R1-H3b-dropSPY` | `R1` H3b pool perturbation: drop `SPY` (`4`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.79%` / `-28.67%`, CN `+12.21%` / `-32.11%`; full table §5.4) | `1` | `141` |
+| `R1-H3b-dropXLK` | `R1` H3b pool perturbation: drop `XLK` (`4`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.46%` / `-27.90%`, CN `+11.92%` / `-31.24%`; full table §5.4) | `1` | `142` |
+| `R1-H3b-dropIEF` | `R1` H3b pool perturbation: drop `IEF` (`4`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+16.04%` / `-28.04%`, CN `+12.39%` / `-31.39%`; full table §5.4) | `1` | `143` |
+| `R1-H3b-dropGLD` | `R1` H3b pool perturbation: drop `GLD` (`4`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.28%` / `-28.48%`, CN `+11.73%` / `-31.83%`; full table §5.4) | `1` | `144` |
+| `R1-H3b-addEFA` | `R1` H3b pool perturbation: add `EFA` (`6`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.43%` / `-28.04%`, CN `+11.95%` / `-31.22%`; full table §5.4) | `1` | `145` |
+| `R1-H3b-addTLT` | `R1` H3b pool perturbation: add `TLT` (`6`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+14.91%` / `-28.06%`, CN `+11.47%` / `-31.36%`; full table §5.4) | `1` | `146` |
+| `R1-H3c-top1` | `R1` H3c slot perturbation: select top `1` instead of top `2` | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+14.10%` / `-27.69%`, CN `+10.81%` / `-31.02%`; full table §5.4) | `1` | `147` |
+| `R1-H3c-top3` | `R1` H3c slot perturbation: select top `3` instead of top `2` | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | `DIAGNOSTIC` (OOS pre `+15.64%` / `-28.22%`, CN `+12.07%` / `-31.58%`; full table §5.4) | `1` | `148` |
 
 ### 5.4 `R1-H3` dual-momentum robustness and real-ETF window
 
-`R1-H3` is a health check on the existing `Regime_SPYSMA200_Mod135` rule, not a new candidate: it perturbs the momentum lookbacks, the five-asset pool and the slot count, and reports the worst and median result. The baseline itself is not recounted here; it was evaluated in `L-059`. The `12` perturbation variants below each add `1` to `K_trials`, from `136` to `148`. Data version `R1-DATA-20261202`: dataset digest `051069431c3c80ceb6bb260aecf75045cab7708e5fa898b143da7d0bd604781a` and manifest SHA-256 `63b0958a10b7ad42b99876350bd26f69d1fe0b1ce22f819ec454b6c02ac90598` (raw vendor payloads stay outside Git).
+`R1-H3` is a health check on the existing `Regime_SPYSMA200_Mod135` rule, not a new candidate: it perturbs the momentum lookbacks, the five-asset pool and the slot count, and reports worst and median results. The baseline is not recounted here; it was evaluated in `L-059`. The `12` perturbation variants below each add `1` to `K_trials`, from `136` to `148`. Data version `R1-DATA-20261202`: dataset digest `051069431c3c80ceb6bb260aecf75045cab7708e5fa898b143da7d0bd604781a` and manifest SHA-256 `63b0958a10b7ad42b99876350bd26f69d1fe0b1ce22f819ec454b6c02ac90598` (raw vendor payloads stay outside Git).
 
-Execution follows §1 of the pre-registration: month-end close signal, `t+1` open, `15 bps` one-way, whole shares, no leverage, exposure `<= 1.0`; pre-tax and the public `NONE`/`CN` presets; dividends via trailing five-year yields and annual capital-gains realisation, the same approximation as the `L-061` columns. The risk-matched comparator is passive `QQQ + SHY` at `λ = 0.65` (the `L-062` balanced calibration) and V2 balanced is `λ = 0.65` on A+B with `SCHD` at `30%`.
+Execution follows §1 of the pre-registration: month-end close signal, `t+1` open, `15 bps` one-way, whole shares, no leverage, exposure `<= 1.0`; pre-tax and the public `NONE`/`CN` presets; dividends via trailing five-year yields and annual capital-gains realisation, the same approximation as the `L-061` columns. The risk-matched comparator is passive `QQQ + SHY` at the `L-062` balanced benchmark `λ = 0.35`; V2 balanced is `λ = 0.65` on A+B with `SCHD` at `30%`.
 
-The design window starts `2000-03-01`, not `1999-01-01`: the rule needs a full `12`-month momentum window plus the six-month cash gate, the monthly panel starts `2000-03-28`, the first valid signal is `2000-02-29` and the first execution is `2000-03-01`. The `1999` calendar year therefore has no investable signal. The real-ETF-only window is `2007-01-03`–`2026-11-27`, when all holdings (including `QLD` from `2006-06-22`) are real ETFs; it is reported beside the proxied OOS column.
+The pre-registered design window is `1999-01-01`–`2014-12-31`, but the first executable signal is `2000-03-31`: the rule needs a full `12`-month momentum window, `QQQ` starts `1999-03-10`, so the thirteenth monthly close is `2000-03-31` and the first `t+1` execution is `2000-04-03`. The `1999` calendar year has no complete window; design results start at first execution. The real-ETF-only window is `2007-01-03`–`2026-11-27`, when all bucket-A holdings are real ETFs (`QLD` from `2006-06-22`, `GLD` from `2004-11-18`); the V2 balanced comparator is real-only from `2011-10-21`, when `SCHD` starts, and is marked as such in the table.
 
 | Variant | Design pre CAGR / MaxDD | OOS pre CAGR / MaxDD | OOS `NONE` CAGR / MaxDD | OOS `CN` CAGR / MaxDD | Real-only pre CAGR / MaxDD | Real-only `CN` CAGR / MaxDD |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `**baseline**` | `+8.37%` / `-41.19%` | `+15.35%` / `-28.05%` | `+15.14%` / `-28.32%` | `+11.85%` / `-31.37%` | `+14.96%` / `-28.08%` | `+11.69%` / `-31.42%` |
-| `H3a-lookback-3-6-12` | `+8.54%` / `-41.19%` | `+15.72%` / `-28.05%` | `+15.51%` / `-28.31%` | `+12.14%` / `-31.38%` | `+15.20%` / `-28.08%` | `+11.91%` / `-31.41%` |
-| `H3a-lookback-1-3-6` | `+8.43%` / `-42.20%` | `+15.27%` / `-26.46%` | `+15.05%` / `-26.71%` | `+11.78%` / `-29.63%` | `+15.04%` / `-26.51%` | `+11.77%` / `-29.70%` |
-| `H3a-lookback-6-12` | `+8.51%` / `-41.19%` | `+15.26%` / `-28.05%` | `+15.04%` / `-28.32%` | `+11.78%` / `-31.33%` | `+15.02%` / `-28.09%` | `+11.76%` / `-31.39%` |
-| `H3b-drop-QQQ` | `+8.81%` / `-39.76%` | `+15.05%` / `-27.82%` | `+14.80%` / `-28.08%` | `+11.56%` / `-31.26%` | `+15.04%` / `-27.87%` | `+11.77%` / `-31.32%` |
-| `H3b-drop-SPY` | `+8.14%` / `-41.19%` | `+15.80%` / `-28.67%` | `+15.57%` / `-28.94%` | `+12.22%` / `-32.09%` | `+15.19%` / `-28.72%` | `+11.88%` / `-32.11%` |
-| `H3b-drop-XLK` | `+8.42%` / `-40.40%` | `+15.46%` / `-27.92%` | `+15.22%` / `-28.19%` | `+11.93%` / `-31.23%` | `+15.10%` / `-27.95%` | `+11.79%` / `-31.27%` |
-| `H3b-drop-IEF` | `+8.85%` / `-41.15%` | `+16.04%` / `-28.04%` | `+15.82%` / `-28.31%` | `+12.40%` / `-31.40%` | `+15.56%` / `-28.09%` | `+12.17%` / `-31.42%` |
-| `H3b-drop-GLD` | `+8.11%` / `-41.19%` | `+15.28%` / `-28.50%` | `+15.02%` / `-28.81%` | `+11.74%` / `-31.85%` | `+14.89%` / `-28.55%` | `+11.60%` / `-31.86%` |
-| `H3b-add-EFA` | `+8.81%` / `-41.19%` | `+15.46%` / `-28.04%` | `+15.23%` / `-28.31%` | `+11.95%` / `-31.23%` | `+14.95%` / `-28.08%` | `+11.69%` / `-31.26%` |
-| `H3b-add-TLT` | `+8.67%` / `-41.23%` | `+14.92%` / `-28.07%` | `+14.69%` / `-28.32%` | `+11.47%` / `-31.37%` | `+14.94%` / `-28.09%` | `+11.72%` / `-31.42%` |
-| `H3c-top1` | `+9.12%` / `-41.81%` | `+14.12%` / `-27.70%` | `+13.92%` / `-27.90%` | `+10.82%` / `-31.02%` | `+14.72%` / `-27.72%` | `+11.54%` / `-31.05%` |
-| `H3c-top3` | `+8.55%` / `-40.38%` | `+15.65%` / `-28.22%` | `+15.40%` / `-28.49%` | `+12.08%` / `-31.58%` | `+15.30%` / `-28.26%` | `+11.96%` / `-31.66%` |
-| `QQQ + SHY λ=0.65` | `+1.85%` / `-65.13%` | `+12.20%` / `-25.23%` | `+11.72%` / `-25.56%` | `+9.50%` / `-27.33%` | `+11.01%` / `-36.11%` | `+8.41%` / `-37.69%` |
-| `V2 balanced λ=0.65` | `+5.96%` / `-25.60%` | `+10.26%` / `-17.36%` | `+9.59%` / `-17.83%` | `+8.04%` / `-19.82%` | `+9.71%` / `-17.42%` | `+7.65%` / `-19.86%` |
+| `**baseline**` | `+8.24%` / `-39.11%` | `+15.35%` / `-28.03%` | `+15.13%` / `-28.32%` | `+11.85%` / `-31.37%` | `+14.96%` / `-28.08%` | `+11.69%` / `-31.41%` |
+| `H3a-lookback-3-6-12` | `+8.39%` / `-39.11%` | `+15.71%` / `-28.04%` | `+15.50%` / `-28.30%` | `+12.13%` / `-31.37%` | `+15.19%` / `-28.07%` | `+11.92%` / `-31.40%` |
+| `H3a-lookback-1-3-6` | `+8.40%` / `-40.17%` | `+15.26%` / `-26.45%` | `+15.04%` / `-26.70%` | `+11.78%` / `-29.63%` | `+15.04%` / `-26.49%` | `+11.77%` / `-29.69%` |
+| `H3a-lookback-6-12` | `+8.28%` / `-39.11%` | `+15.26%` / `-28.04%` | `+15.03%` / `-28.31%` | `+11.77%` / `-31.33%` | `+15.02%` / `-28.08%` | `+11.77%` / `-31.38%` |
+| `H3b-drop-QQQ` | `+8.49%` / `-39.03%` | `+15.04%` / `-27.82%` | `+14.79%` / `-28.07%` | `+11.55%` / `-31.25%` | `+15.03%` / `-27.86%` | `+11.78%` / `-31.31%` |
+| `H3b-drop-SPY` | `+7.95%` / `-39.11%` | `+15.79%` / `-28.67%` | `+15.57%` / `-28.95%` | `+12.21%` / `-32.11%` | `+15.19%` / `-28.71%` | `+11.88%` / `-32.11%` |
+| `H3b-drop-XLK` | `+8.22%` / `-39.35%` | `+15.46%` / `-27.90%` | `+15.21%` / `-28.19%` | `+11.92%` / `-31.24%` | `+15.09%` / `-27.95%` | `+11.80%` / `-31.27%` |
+| `H3b-drop-IEF` | `+8.63%` / `-39.08%` | `+16.04%` / `-28.04%` | `+15.82%` / `-28.30%` | `+12.39%` / `-31.39%` | `+15.55%` / `-28.08%` | `+12.17%` / `-31.41%` |
+| `H3b-drop-GLD` | `+7.97%` / `-39.11%` | `+15.28%` / `-28.48%` | `+15.03%` / `-28.80%` | `+11.73%` / `-31.83%` | `+14.88%` / `-28.53%` | `+11.60%` / `-31.85%` |
+| `H3b-add-EFA` | `+8.57%` / `-39.11%` | `+15.43%` / `-28.04%` | `+15.21%` / `-28.30%` | `+11.95%` / `-31.22%` | `+14.94%` / `-28.08%` | `+11.70%` / `-31.24%` |
+| `H3b-add-TLT` | `+8.50%` / `-39.11%` | `+14.91%` / `-28.06%` | `+14.69%` / `-28.30%` | `+11.47%` / `-31.36%` | `+14.93%` / `-28.08%` | `+11.73%` / `-31.41%` |
+| `H3c-top1` | `+8.98%` / `-39.44%` | `+14.10%` / `-27.69%` | `+13.90%` / `-27.90%` | `+10.81%` / `-31.02%` | `+14.71%` / `-27.73%` | `+11.54%` / `-31.04%` |
+| `H3c-top3` | `+8.28%` / `-39.16%` | `+15.64%` / `-28.22%` | `+15.40%` / `-28.49%` | `+12.07%` / `-31.58%` | `+15.30%` / `-28.25%` | `+11.98%` / `-31.64%` |
+| `QQQ + SHY λ=0.35` | `+2.63%` / `-37.35%` | `+7.36%` / `-16.19%` | `+6.67%` / `-16.72%` | `+5.83%` / `-17.32%` | `+6.90%` / `-17.97%` | `+5.42%` / `-19.46%` |
+| `V2 balanced λ=0.65` | `+5.77%` / `-24.32%` | `+10.26%` / `-17.36%` | `+9.58%` / `-17.83%` | `+8.04%` / `-19.82%` | `+10.50%` / `-17.42%` | `+8.33%` / `-19.81%` |
 
-OOS ranges across the `12` perturbed variants: pre-tax CAGR `14.12%`–`16.04%` (median `15.35%`), MaxDD `-26.46%`–`-28.67%` (median `-28.05%`); `CN` after-tax CAGR `10.82%`–`12.40%` (median `11.85%`). Design-period pre-tax CAGR is `8.11%`–`9.12%` and MaxDD `-39.76%`–`-42.20%`, so the dot-com and global-financial-crisis drawdowns dominate the design window while the OOS window stays near the `30%` balanced budget.
+OOS ranges across the `12` perturbed variants: pre-tax CAGR `14.10%`–`16.04%` (median `15.36%`), MaxDD `-26.45%`–`-28.67%` (median `-28.04%`); `CN` after-tax CAGR `10.81%`–`12.39%` (median `11.85%`). Design-period pre-tax CAGR is `7.95%`–`8.98%` and MaxDD `-39.03%`–`-40.17%`, so the dot-com and global-financial-crisis drawdowns dominate the design window while the OOS window stays near the `30%` balanced budget.
 
-Gates: DSR `0.9955` (bar `> 0.95`, pass) uses the `13` evaluated series including the baseline and `K_trials = 148`. CSCV `PBO = 0.4149` (bar `< 0.20`). H3 produces no candidate, so the PBO figure is not an admission failure; its reading is fixed below.
+Gates: DSR `0.9955` (bar `> 0.95`, pass) uses the `13` evaluated series including the baseline and `K_trials = 148`. CSCV `PBO = 0.4071` (bar `< 0.20`). H3 produces no candidate, so the PBO figure is not an admission failure; its reading is fixed below.
 
-Reading, as approved: the rule is robust under perturbation (worst and median results above), and DSR `0.9955` passes. `PBO = 0.415` reflects that the `12` variants are near-equivalent (CAGR range `1.9 pp`, MaxDD range `2.2 pp`), so picking the best variant would be overfitting; it does **not** show the baseline rule is overfit. No change to the V2 pool or parameters: "dropping `IEF`/`SPY` looks better" is not a basis for action.
+Reading, as approved: the rule is robust under perturbation (worst and median results above), and DSR `0.9955` passes. `PBO = 0.407` reflects that the `12` variants are near-equivalent (CAGR range `1.9 pp`, MaxDD range `2.2 pp`), so picking the best variant would be overfitting; it does **not** show the baseline rule is overfit. No change to the V2 pool or parameters: "dropping `IEF`/`SPY` looks better" is not a basis for action.
 
-
-Trial count: `L-062` adds one trial, matching `L-060` and `L-061` and the run-level convention used for pre-registered calibration runs. The `λ` grid is a fixed mapping rule, not a search over candidate models; counting each grid point separately would add `20` entries instead. `K_trials` stays `136`.
 
 ## 6. What is and is not a trial
 
