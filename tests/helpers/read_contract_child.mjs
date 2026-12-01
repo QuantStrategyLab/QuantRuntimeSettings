@@ -209,7 +209,6 @@ const readyInstance = async () => {
   return Object.assign(Object.create(RuntimeInstances.prototype), { sql, storage, reviewEnv: env, storageInitialized: true });
 };
 const instanceFor = async () => (instance ||= await readyInstance());
-const writerArgs = [env, { synthetic: true }, 1];
 const runtimeSupport = () => consoleModule("application/worker/runtime_support.js");
 
 const SCRIPTS = {
@@ -229,18 +228,6 @@ const SCRIPTS = {
   },
   "b1-noop-input": async () => { const self = await instanceFor(); return outcome(() => self.ensureRiskProfileAuthority(LEGACY)); },
   "b1-deferred-callback": async () => { const self = await instanceFor(); setTimeout(() => self.ensureRiskProfileAuthority(LEGACY), 0); return { outcome: "scheduled" }; },
-  "b7-alias": async () => { const module = await runtimeSupport(); const alias = module.writeCurrentStrategiesCache; return outcome(() => alias(...writerArgs)); },
-  "b7-recovered-receiver": async () => {
-    const { __test } = await consoleModule("worker.js");
-    return outcome(() => __test.valueOf()[["writeCurrent", "StrategiesCache"].join("")](...writerArgs));
-  },
-  "b7-caught-sentinel": async () => {
-    const module = await runtimeSupport();
-    let swallowed = null;
-    try { await module.writeCurrentStrategiesCache(...writerArgs); } catch (error) { swallowed = error?.name; }
-    return { outcome: "returned", swallowed };
-  },
-  "b7-noop-input": async () => { const module = await runtimeSupport(); return outcome(() => module.writeCurrentStrategiesCache(env, initial.b7_payload, initial.b7_ts)); },
   // Every inventory section in order on the current instance, each sealed by
   // the schema page's scan, then an unknown section; then whether storage
   // was initialized.
@@ -258,11 +245,6 @@ const SCRIPTS = {
       results.push(await call(body));
     }
     return { outcome: "returned", sections: results.map(({ scan: _scan, ...rest }) => rest), initialized: self.storageInitialized };
-  },
-  "b7-deferred-callback": async () => {
-    const module = await runtimeSupport();
-    waitUntil(Promise.resolve().then(() => module.writeCurrentStrategiesCache(...writerArgs)).catch(error => { emit({ t: "async_error", name: error?.name, phase: current.name }); }));
-    return { outcome: "scheduled" };
   },
 };
 

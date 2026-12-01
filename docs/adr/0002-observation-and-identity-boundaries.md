@@ -86,42 +86,50 @@ recomputed.
 
 | Id | Debt | Expires |
 | --- | --- | --- |
-| B0 | Shared lazy-initialization DDL/ALTER before ordinary dispatch on both named objects | 2027-01-13 (N1 interim deadline consolidated from 2026-12-14 within the 60-day window) |
-| B1 | Risk-authority import in risk and settings reads | 2027-01-13 (bounded re-date from 2026-12-14 within the 60-day window) |
-| B2 | Cycle-health lazy checkpoint migration | 2027-01-13 (bounded re-date from 2026-12-14 within the 60-day window) |
-| B3 | Runtime-stop receipt reconciliation on GET | 2027-01-13 (bounded re-date from 2026-12-14 within the 60-day window) |
-| B4 | Credential-rotation settlement on GET | 2027-01-13 (bounded re-date from 2026-12-14 within the 60-day window) |
+| B0 | Shared lazy-initialization DDL/ALTER before ordinary dispatch on both named objects | 2027-03-14 (Owner-approved 2026-12-01 bounded replan; N1 interim consolidated) |
+| B1 | Risk-authority import in risk and settings reads | 2027-03-14 (Owner-approved 2026-12-01 bounded replan) |
+| B2 | Cycle-health lazy checkpoint migration | 2027-03-14 (Owner-approved 2026-12-01 bounded replan) |
+| B3 | Runtime-stop receipt reconciliation on GET | 2027-03-14 (Owner-approved 2026-12-01 bounded replan) |
+| B4 | Credential-rotation settlement on GET | 2027-03-14 (Owner-approved 2026-12-01 bounded replan) |
 | B5 | `binance_detail_read` table creation | Retired (table creation moved to `binance_detail_put`; missing-table reads return empty without DDL) |
 | B6 | Fresh Desk readback admission, snapshot and alarm on GET | Retired (`GET /api/desk/readbacks` uses pure zero-write `desk_readback_read`; admission/snapshot/alarm writes stay on explicit `POST` command paths only) |
-| B7 | Config/current-strategy durable cache refresh on GET | 2027-01-13 |
-| I1 | Technical keys rendered as account names (IBKR isolated in PR #1172; non-IBKR fallback and schema defaults remain) | 2027-01-13 (bounded re-date from 2026-12-14 within the 60-day window) |
-| I2 | Legacy `(platform, key)` joins without a canonical boundary | 2027-01-13 (review checkpoint) |
-| P1 | Projections without a declared scope/completeness contract | 2027-01-13 |
+| B7 | Config/current-strategy durable cache refresh on GET | Retired (the scheduled `[triggers] crons` refresh writes the cache; GET serves stale or computes without persisting) |
+| I1 | Technical keys rendered as account names (IBKR isolated in PR #1172; non-IBKR fallback and schema defaults remain) | 2027-03-14 (Owner-approved 2026-12-01 bounded replan) |
+| I2 | Legacy `(platform, key)` joins without a canonical boundary | 2027-03-14 (Owner-approved 2026-12-01 bounded replan; review checkpoint) |
+| P1 | Projections without a declared scope/completeness contract | 2027-03-14 (Owner-approved 2026-12-01 bounded replan) |
 
-Pre-`2026-12-14` disposition summary: `B5` is retired (`binance_detail_read`
-performs no DDL and returns `{ ok: true, report: null }` when
-`binance_detail_daily` is absent, while `binance_detail_put` validates input
-and creates the table explicitly). `B0` (N1 interim), `B1`, `B2`, `B3`, `B4`,
-and `I1` are re-dated inside ADR 0002's 60-day window from `2026-11-14` to
-`2027-01-13` with per-entry `expiry_basis` records in
-`tests/fixtures/read-contract-exceptions.json`: `B1` and `B2` require new
-explicit import/migration commands and GET contract changes on absent or
-legacy v1 rows; `B3` and `B4` require decoupling polling GET side-effects
-while preserving pending-operation servicing paths; `B0`'s N1 interim scope
-consolidates with full `B0` preamble/missing-table work; and `I1`'s remaining
-non-IBKR fallback and schema defaults align with the `R3`/`I2` checkpoint
-after PR `#1172` isolated IBKR titles and confirmations. `B6` is retired alongside `9A` pure no-write GET (`desk_readback_read`). `B7`, `I2`,
-`P1`, and full `B0` remain at `2027-01-13`.
+Owner disposition on `2026-12-01` (E8): `B0`, `B1`, `B2`, `B3`, `B4`, `I1`,
+`I2`, and `P1` are renewed to `2027-03-14` under bounded replans recorded in
+`tests/fixtures/read-contract-exceptions.json`; the register's `expiry_basis`
+is `Owner-approved 2026-12-01 (E8)`. The replans carry the follow-up change
+and target date per entry: `B0` routes the N1 projections before
+initialization and adds missing-table handling; `B1` adds an explicit
+risk-authority import command and absent-authority read semantics; `B2` adds
+an explicit cycle-health migration command and legacy-v1 GET semantics; `B3`
+and `B4` decouple polling GET side-effects into explicit reconcile paths while
+preserving pending-operation servicing; `I1` aligns its exit with the `I2`
+canonical-identity decision, promises no stored-payload migration, and adds a
+check that deleting the entry fails; `I2` produces the
+inventory-informed canonical-identity plan or bounded adapter decision; and
+`P1` closes the undeclared-scope enforcement gap and adds R4 metadata in
+batches. `B5` remains retired (`binance_detail_read` performs no DDL and
+returns `{ ok: true, report: null }` when `binance_detail_daily` is absent,
+while `binance_detail_put` validates input and creates the table explicitly).
+`B6` remains retired alongside `9A` pure no-write GET (`desk_readback_read`).
+`B7` is retired: the tracked `wrangler.toml.example` deployment source declares
+a 20-minute `[triggers] crons` refresh, shorter than the 90-minute KV fresh
+window, and GET now serves stale or computes without persisting.
 
 `tests/read_contract_boundaries_validation.mjs` runs in the `Validate`
 workflow. It fails when a route branch or internal action is unclassified or
 stale, when an operation reaches an exception the register does not list, when
 an excepted helper gains or loses a call site without a register change, when a
 helper no longer exists, and once a deadline has passed. A deadline is an
-inclusive UTC date: an entry due 2027-01-13 is still valid on that date and
-fails the suite from 2027-01-14 (UTC). B0 and B1 are also
+inclusive UTC date: an entry due 2027-03-14 is still valid on that date and
+fails the suite from 2027-03-15 (UTC). B0 and B1 are also
 reproduced under the read-only trap in `tests/helpers/read_only_storage.mjs`
-(while retired B5 is verified zero-write under the same trap);
+(while retired B5 is verified zero-write under the same trap, and retired B7 is
+verified zero-write on GET by `tests/console_current_strategies_kv_dedup_validation.mjs`);
 when a write disappears the suite fails until the entry is closed. With the
 trap armed before construction, construction writes nothing and B0 reproduces
 on the first ordinary initialization, `fetch` and `alarm`. The runtime
