@@ -34,7 +34,7 @@
 // matrix with its full-exit children, compared by case name with
 // `tests/fixtures/read-contract-probe-oracle.json`. W, B and T are in
 // `tests/fixtures/read-contract-runtime-manifest.json`: the thirteen
-// registered callables of B0-B4 and B7 (B5, B6 retired), reconciled with the exception register on
+// registered callables of B0-B4 (B5-B7 retired), reconciled with the exception register on
 // every run, the frozen time and task bounds, and the case corpus. G is
 // built by `tests/helpers/read_contract_instrument.mjs` and run by
 // `tests/helpers/read_contract_runtime.mjs` (section 5).
@@ -749,6 +749,11 @@ if (process.argv.includes("--print-seed")) {
 const result = validate(baseline);
 assert.deepEqual(result.errors, [], `read-contract baseline:\n${result.errors.join("\n")}`);
 assert.equal(registerText.endsWith("\n"), true, "register ends with a newline");
+// E8: I1 was renewed under the RENEW option, so its exit tracks the I2
+// identity decision rather than promising a stored-payload migration.
+const i1Entry = register.exceptions.find(entry => entry.id === "I1");
+assert.match(`${i1Entry.replan.scope} ${i1Entry.replan.follow_up}`, /\bI2\b/,
+  "I1 replan must align its exit with the I2 identity decision");
 assert.deepEqual(registry.classifiedOperations(), result.operations, "registry helper and suite agree on operation ids");
 // Exact sets, not counts: extracted route conditions and internal operations
 // equal the registry entries one for one.
@@ -1096,16 +1101,21 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   expectError(run({ internal: internalPlus }), /exception B3: operation action:hk_stop_read reaches this exception but the register does not list it/, "probe (b) exception entry");
   expectError(run({ internal: { ...registry.INTERNAL_OPERATIONS, "action:hk_stop_read": { effect: "B9", scope: "undeclared" } } }), /effect B9 is not a registered exception id/, "probe (b) new id");
   const sourcesPlus = new Map(sources);
-  sourcesPlus.set(`${CONSOLE}/application/probe_new_caller.js`, "export const probe = env => readCurrentStrategies(null, env, null);\n");
-  expectError(run({ sources: sourcesPlus }), /exception B7 helper readCurrentStrategies: call sites changed/, "probe (b) caller");
+  sourcesPlus.set(`${CONSOLE}/application/probe_new_caller.js`, "import { credentialRotationResponse } from \"../secretRotation.js\";\nexport const probe = env => credentialRotationResponse(env, {}, {});\n");
+  expectError(run({ sources: sourcesPlus }), /exception B4 helper credentialRotationResponse: call sites changed/, "probe (b) caller");
 
   // (c) An expired deadline.
   const expired = clone(register);
   expired.exceptions[0].expires_on = addDays(today, -1);
   expectError(run({ register: expired }), /expired on/, "probe (c) expiry");
-  expectError(run({ today: addDays(ADOPTED_ON, MAX_WINDOW_DAYS + 1) }), /expired on/, "probe (c) clock");
+  const lastDeadline = register.exceptions
+    .flatMap(entry => [entry.expires_on, ...(entry.interim_deadlines || []).map(deadline => deadline.due_on)])
+    .sort().at(-1);
+  expectError(run({ today: addDays(lastDeadline, 1) }), /expired on/, "probe (c) clock");
   const tooLong = clone(register);
   tooLong.exceptions[0].expires_on = addDays(ADOPTED_ON, MAX_WINDOW_DAYS + 1);
+  tooLong.exceptions[0].interim_deadlines = [];
+  delete tooLong.exceptions[0].replan;
   expectError(run({ register: tooLong }), /exceeds the 60-day window/, "probe (c) window");
 
   // (d) A register or registry entry that no longer corresponds to real code.
@@ -1366,23 +1376,27 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     expectError(errors, pattern, `reject ${label}`);
     outcomes.push(["reject", label, errors.find(error => pattern.test(error))]);
   };
-  const ALIAS_PERSIST = /^helper binding: alias: writeCurrentStrategiesCache is referenced other than by a counted call/;
-  rejectBinding("aliased helper in the /api/session handler", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `${SESSION_HANDLER}  const persist = writeCurrentStrategiesCache;\n  await persist(env, { probe: true }, Date.now());\n`),
-    new RegExp(`${ALIAS_PERSIST.source}.*runtime_support\\.js:\\d+: persist = writeCurrentStrategiesCache`));
-  rejectBinding("module-level alias invoked from the same module", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `const persistProbe = writeCurrentStrategiesCache;\nexport const probePersist = env => persistProbe(env, { probe: true }, 0);\n${SESSION_HANDLER}`),
-    new RegExp(`${ALIAS_PERSIST.source}.*persistProbe = writeCurrentStrategiesCache`));
-  rejectBinding("renamed import invoked under the imported name", edit("application/console_api/operations.js", "import ", 'import { writeCurrentStrategiesCache as persistProbe } from "../worker/runtime_support.js";\nexport const probePersist = env => persistProbe(env, { probe: true }, 0);\nimport '),
-    /^helper binding: renamed: persistProbe, the renamed import of writeCurrentStrategiesCache, is reached other than by a direct call inside a same-named wrapper .*operations\.js/);
-  rejectBinding("alias-of-alias chain", beforeWorkerDefault("const firstProbe = writeCurrentStrategiesCache;\nconst secondProbe = firstProbe;\nexport const probePersist = env => secondProbe(env, { probe: true }, 0);"),
-    new RegExp(`${ALIAS_PERSIST.source}.*worker\\.js:\\d+: firstProbe = writeCurrentStrategiesCache`));
-  rejectBinding("renamed destructuring of the namespace", beforeWorkerDefault("const { writeCurrentStrategiesCache: persistProbe } = api;\nexport const probePersist = env => persistProbe(env, { probe: true }, 0);"),
-    /^helper binding: renamed: writeCurrentStrategiesCache is destructured under another name/);
-  rejectBinding("helper passed as a dependency", beforeWorkerDefault("export const probeDeps = { persist: writeCurrentStrategiesCache };"), ALIAS_PERSIST);
-  rejectBinding("helper invoked through .call", beforeWorkerDefault("export const probePersist = env => writeCurrentStrategiesCache.call(null, env, { probe: true }, 0);"), ALIAS_PERSIST);
-  rejectBinding("optional call of the helper", beforeWorkerDefault("export const probePersist = env => writeCurrentStrategiesCache?.(env, { probe: true }, 0);"),
-    /^helper binding: uncounted_call: writeCurrentStrategiesCache is invoked in a form the call-site count does not see/);
-  rejectBinding("escaped spelling of the helper", beforeWorkerDefault("export const probePersist = env => \\u0077riteCurrentStrategiesCache(env, { probe: true }, 0);"),
-    /^helper binding: uncounted_call: writeCurrentStrategiesCache is called under an escaped spelling/);
+  const ALIAS_PERSIST = /^helper binding: alias: credentialRotationResponse is referenced other than by a counted call/;
+  rejectBinding("aliased helper in the /api/session handler", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `${SESSION_HANDLER}  const persist = credentialRotationResponse;\n  await persist(env, { probe: true }, Date.now());\n`),
+    new RegExp(`${ALIAS_PERSIST.source}.*runtime_support\\.js:\\d+: persist = credentialRotationResponse`));
+  rejectBinding("module-level alias invoked from the same module", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `const persistProbe = credentialRotationResponse;\nexport const probePersist = env => persistProbe(env, { probe: true }, 0);\n${SESSION_HANDLER}`),
+    new RegExp(`${ALIAS_PERSIST.source}.*persistProbe = credentialRotationResponse`));
+  const renamedImportFile = "application/console_api/operations.js";
+  const renamedImportTarget = posix.normalize(posix.join(posix.dirname(renamedImportFile), "../../secretRotation.js"));
+  assert.ok(sources.has(`${CONSOLE}/${renamedImportTarget}`),
+    "renamed-import probe must resolve to the real secretRotation module");
+  rejectBinding("renamed import invoked under the imported name", edit(renamedImportFile, "import ", 'import { credentialRotationResponse as persistProbe } from "../../secretRotation.js";\nexport const probePersist = env => persistProbe(env, { probe: true }, 0);\nimport '),
+    /^helper binding: renamed: persistProbe, the renamed import of credentialRotationResponse, is reached other than by a direct call inside a same-named wrapper .*operations\.js/);
+  rejectBinding("alias-of-alias chain", beforeWorkerDefault("const firstProbe = credentialRotationResponse;\nconst secondProbe = firstProbe;\nexport const probePersist = env => secondProbe(env, { probe: true }, 0);"),
+    new RegExp(`${ALIAS_PERSIST.source}.*worker\\.js:\\d+: firstProbe = credentialRotationResponse`));
+  rejectBinding("renamed destructuring of the namespace", beforeWorkerDefault("import * as rotationApi from \"./secretRotation.js\";\nconst { credentialRotationResponse: persistProbe } = rotationApi;\nexport const probePersist = env => persistProbe(env, { probe: true }, 0);"),
+    /^helper binding: renamed: credentialRotationResponse is destructured under another name/);
+  rejectBinding("helper passed as a dependency", beforeWorkerDefault("export const probeDeps = { persist: credentialRotationResponse };"), ALIAS_PERSIST);
+  rejectBinding("helper invoked through .call", beforeWorkerDefault("export const probePersist = env => credentialRotationResponse.call(null, env, { probe: true }, 0);"), ALIAS_PERSIST);
+  rejectBinding("optional call of the helper", beforeWorkerDefault("export const probePersist = env => credentialRotationResponse?.(env, { probe: true }, 0);"),
+    /^helper binding: uncounted_call: credentialRotationResponse is invoked in a form the call-site count does not see/);
+  rejectBinding("escaped spelling of the helper", beforeWorkerDefault("export const probePersist = env => \\u0063redentialRotationResponse(env, { probe: true }, 0);"),
+    /^helper binding: uncounted_call: credentialRotationResponse is called under an escaped spelling/);
   rejectBinding("bound method helper", inHk("const probeEnsure = this.ensureRiskProfileAuthority;"), /^helper binding: alias: ensureRiskProfileAuthority is referenced other than by a counted call/);
   // application/account_facts/executions.js exports a helper and no action family, so the
   // module-graph family checks do not see these.
@@ -1415,7 +1429,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     /^helper binding: literal_spelling: value "rotation_complete" is not spelled 'rotation_complete'/);
   rejectBinding("Durable Object name passed through a variable", edit("application/runtime_instances/command.js", '    const stub = namespace.get(namespace.idFromName("runtime-instances"));', '    const probeName = "runtime-instances";\n    namespace.get(namespace.idFromName(probeName));\n    const stub = namespace.get(namespace.idFromName("runtime-instances"));'),
     /^helper binding: literal_argument: idFromName takes one string literal/);
-  pass("helper name in an inert string", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `const probeNote = "writeCurrentStrategiesCache";\n${SESSION_HANDLER}`));
+  pass("helper name in an inert string", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `const probeNote = "credentialRotationResponse";\n${SESSION_HANDLER}`));
   // Member helpers by a constant key (review FIX9B): the B1 writer selected as
   // a computed member of an object that is the instance under another name.
   // Each case also runs below and reaches the writer.
@@ -1915,7 +1929,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     for (const [label, edits, status, cause] of [
       ["discover", [{ file: DO_FILE, from: HK_BRANCH, to: `if (command./* dispatch */action === "probe_read") return json({ probe: true });\n      ${HK_BRANCH}` }], 1],
       ["reject", [{ file: DO_FILE, from: GET_BRANCH, to: `if ((request)["me" + "thod"] === "PUT") return json({ probe: true });\n      ${GET_BRANCH}` }], 1],
-      ["helper alias", [{ file: RUNTIME_SUPPORT, from: SESSION_HANDLER, to: `${SESSION_HANDLER}  const persist = writeCurrentStrategiesCache;\n  await persist(env, { probe: true }, Date.now());\n` }], 1],
+      ["helper alias", [{ file: RUNTIME_SUPPORT, from: SESSION_HANDLER, to: `${SESSION_HANDLER}  const persist = credentialRotationResponse;\n  await persist(env, { probe: true }, Date.now());\n` }], 1],
       ["own-runtime-key-valueof-writer", OWN_RUNTIME_KEY_CASES["own-runtime-key-valueof-writer"], 1],
       ["independent-super-element-runtime-key", [{ file: DO_FILE, from: READ_ROW, to: `${READ_ROW}    const probeParts = ["ensureRisk", "ProfileAuthority"];\n    super["valueOf"]()[probeParts.join("")](${LEGACY});\n` }], 1,
         /read-contract baseline:\n(?:.*\n)*helper binding: instance_identity: computed access on super can select valueOf/],

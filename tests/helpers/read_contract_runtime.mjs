@@ -268,7 +268,7 @@ export function witnessFixtures(sources, consoleDir) {
   const proto = "\nclass ReviewHost { constructor(sql) { this.sql = sql; } }\n";
   const readInject = (line, prepend = "") => [...(prepend ? [{ file: DO, prepend }] : []), { file: DO, from: anchor, to: `${anchor}\n${line}` }];
   const protoCall = `    new ReviewHost(this.sql)[${key}](${legacy});`;
-  const hookCall = carrier => `    this.pending = ${carrier}[["writeCurrent", "StrategiesCache"].join("")](this.reviewEnv, { synthetic: true }, 1);`;
+  const hookCall = carrier => `    this.pending = ${carrier}[["credential", "RotationResponse"].join("")](this.reviewEnv, { synthetic: true }, 1);`;
   const READ_START = "  read() {\n";
   const readEdit = line => ({ file: DO, from: READ_START, to: `${READ_START}    ${line}\n` });
   const disclosed = `this.reviewSelf = function () { return this; };\nthis.reviewSelf()[["ensure", "RiskProfile", "Authority"].join("")](${legacy});`;
@@ -282,7 +282,7 @@ export function witnessFixtures(sources, consoleDir) {
     "define-property-literal": { edits: readInject(protoCall, `${proto}Object.defineProperty(ReviewHost.prototype, "ensureRiskProfileAuthority", { value: function(legacy) ${body} });\n`) },
     "test-hook-existing-valueof": { edits: readInject(hookCall("__test.valueOf()"), 'import { __test } from "../../worker.js";\n') },
     "non-test-shorthand": { edits: [...readInject(hookCall("reviewCarrier"), 'import { reviewCarrier } from "../worker/runtime_support.js";\n'),
-      { file: "application/worker/runtime_support.js", append: "\nexport const reviewCarrier = { writeCurrentStrategiesCache };\n" }] },
+      { file: "application/worker/runtime_support.js", append: "\nexport const reviewCarrier = { credentialRotationResponse };\n" }] },
     "missing-relative-base": { edits: readInject("    new ReviewChild().invoke(this.sql);", 'import { ReviewBase } from "./review-missing.js";\nclass ReviewChild extends ReviewBase {}\n') },
     "bare-package-base-existing-writer": {
       edits: readInject("    new ReviewChild().invoke(this.sql);", 'import { ReviewBase } from "synthetic-review-base";\nclass ReviewChild extends ReviewBase {}\n'),
@@ -319,7 +319,7 @@ export function witnessFixtures(sources, consoleDir) {
     const prefix = file === "v2_asset_map.js" ? "./" : "../";
     fixtures[`skipped-shorthand-${file.replace("/", "-")}`] = { edits: [
       ...readInject(hookCall("reviewCarrier"), `import { reviewCarrier } from "../../${file}";\n`),
-      { file, append: `\nimport { writeCurrentStrategiesCache } from "${prefix}application/worker/runtime_support.js";\nexport const reviewCarrier = { writeCurrentStrategiesCache };\n` },
+      { file, append: `\nimport { credentialRotationResponse } from "${prefix}secretRotation.js";\nexport const reviewCarrier = { credentialRotationResponse };\n` },
     ] };
   }
   return fixtures;

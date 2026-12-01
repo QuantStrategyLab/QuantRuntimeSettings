@@ -290,7 +290,7 @@ readbacks, credentials and alert-delivery routes intact.
   schema DDL/ALTER once per cold instance before command dispatch (exception B0
   in `tests/fixtures/read-contract-exceptions.json`; construction itself runs no
   SQL). These routes are therefore not yet no-write under rule R1; their
-  deadline is consolidated with full B0 on 2027-01-13. Their responses are
+  deadline is consolidated with full B0 on 2027-03-14. Their responses are
   unchanged, and this contract is the declared scope/completeness contract the
   operation registry cites for them.
 
