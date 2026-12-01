@@ -222,7 +222,6 @@ Execution follows §1 of the pre-registration: month-end close signal, `t+1` ope
 The pre-registered design window is `1999-01-01`–`2014-12-31`, but the first executable signal is `2000-03-31`: the rule needs a full `12`-month momentum window, `QQQ` starts `1999-03-10`, so the thirteenth monthly close is `2000-03-31` and the first `t+1` execution is `2000-04-03`. The `1999` calendar year has no complete window; design results start at first execution. The `2015-01-01`–`2026-11-27` window is the pre-registered OOS record, but that history has already informed the `L-057`–`L-062` evaluations, so it is not a fresh holdout. The real-ETF-only window is `2007-01-03`–`2026-11-27`, when all bucket-A holdings are real ETFs (`QLD` from `2006-06-22`, `GLD` from `2004-11-18`); the V2 balanced comparator is real-only from `2011-10-21`, when `SCHD` starts, and is marked as such in the table.
 
 | Variant | Design pre CAGR / MaxDD | OOS pre CAGR / MaxDD | OOS `NONE` CAGR / MaxDD | OOS `CN` CAGR / MaxDD | Real-only pre CAGR / MaxDD | Real-only `CN` CAGR / MaxDD |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `baseline (bucket A)` | `+8.24%` / `-39.11%` | `+15.35%` / `-28.03%` | `+15.13%` / `-28.32%` | `+11.83%` / `-31.37%` | `+14.96%` / `-28.08%` | `+11.67%` / `-31.40%` |
 | `H3a-lookback-3-6-12` | `+8.39%` / `-39.11%` | `+15.71%` / `-28.04%` | `+15.50%` / `-28.30%` | `+12.12%` / `-31.38%` | `+15.19%` / `-28.07%` | `+11.90%` / `-31.40%` |
 | `H3a-lookback-1-3-6` | `+8.40%` / `-40.17%` | `+15.26%` / `-26.45%` | `+15.04%` / `-26.70%` | `+11.76%` / `-29.62%` | `+15.04%` / `-26.49%` | `+11.75%` / `-29.68%` |
@@ -239,7 +238,7 @@ The pre-registered design window is `1999-01-01`–`2014-12-31`, but the first e
 | `QQQ + SHY λ=0.35` | `+2.63%` / `-37.35%` | `+7.36%` / `-16.19%` | `+6.67%` / `-16.72%` | `+5.83%` / `-17.32%` | `+6.90%` / `-17.97%` | `+5.42%` / `-19.46%` |
 | `V2 balanced λ=0.65` | `+5.77%` / `-24.32%` | `+10.26%` / `-17.36%` | `+9.58%` / `-17.83%` | `+8.04%` / `-19.82%` | `+10.50%` / `-17.42%` | `+8.33%` / `-19.81%` |
 
-OOS ranges across the `12` perturbed variants: pre-tax CAGR `14.10%`–`16.04%` (median `15.36%`), MaxDD `-26.45%`–`-28.67%` (median `-28.04%`); `CN` after-tax CAGR `10.81%`–`12.39%` (median `11.85%`). Design-period pre-tax CAGR is `7.95%`–`8.98%` and MaxDD `-39.03%`–`-40.17%`, so the dot-com and global-financial-crisis drawdowns dominate the design window while the OOS window stays near the `30%` balanced budget.
+OOS ranges across the `12` perturbed variants: pre-tax CAGR `14.10%`–`16.04%` (median `15.36%`), MaxDD `-26.45%`–`-28.67%` (median `-28.04%`); `CN` after-tax CAGR `10.79%`–`12.38%` (median `11.83%`). Design-period pre-tax CAGR is `7.95%`–`8.98%` and MaxDD `-39.03%`–`-40.17%`, so the dot-com and global-financial-crisis drawdowns dominate the design window while the OOS window stays near the `30%` balanced budget.
 
 Gates: DSR `0.9955` (bar `> 0.95`, pass) uses the `13` evaluated series including the baseline and `K_trials = 148`. CSCV `PBO = 0.4071` (bar `< 0.20`). H3 produces no candidate, so the PBO figure is not an admission failure; its reading is fixed below.
 
