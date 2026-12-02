@@ -1,6 +1,6 @@
 # Phase 2 YARDSTICK — Experiment Ledger (Q4-3)
 
-**Status date:** 2026-12-02 (`L-060`–`L-062` recorded; `R1-H3` robustness twelve variants recorded; next available ID `L-063`)
+**Status date:** 2026-12-02 (`L-060`–`L-062` recorded; `R1-H3` and `R1-H1` recorded; next available ID `L-063`)
 **Phase:** 2 (`YARDSTICK`, batch `Y3` / `PILOT`) — documents and empirical ledger record only (`live=OFF`, `kelly=OFF`, `stop_loss_return=OFF`).
 **Ledger owner:** `coordinator` (`Q4-3`, apparatus; outcomes reflect pre-registered bars verbatim)
 **Related documents:** [frozen-baselines.md](frozen-baselines.md) | [pilot-preregistration.md](pilot-preregistration.md) | [pilot-results.md](pilot-results.md) | [definitions-contract.md](definitions-contract.md) | [cost-model.md](cost-model.md) | [rebase-register.md](rebase-register.md) | [decisions-rebase.md](decisions-rebase.md) | [sizing-unit.md](sizing-unit.md)
@@ -117,6 +117,9 @@ Slots planned for `PILOT` in [pilot-preregistration.md](pilot-preregistration.md
 | `R1-H3b-addTLT` | `R1` H3b pool perturbation: add `TLT` (`6`-asset pool) | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | Original metrics INVALID (initial-capital path defect): old OOS pre `+14.91%` / `-28.06%`, CN `+11.45%` / `-31.37%`; final OOS pre `+14.87%` / `-28.07%`, CN `+11.41%` / `-31.38%`; see §5.4 | `1` | `146` |
 | `R1-H3c-top1` | `R1` H3c slot perturbation: select top `1` instead of top `2` | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | Original metrics INVALID (initial-capital path defect): old OOS pre `+14.10%` / `-27.69%`, CN `+10.79%` / `-31.03%`; final OOS pre `+14.04%` / `-27.69%`, CN `+10.73%` / `-31.03%`; see §5.4 | `1` | `147` |
 | `R1-H3c-top3` | `R1` H3c slot perturbation: select top `3` instead of top `2` | `2026-12-02` (`r1-research-preregistration.md` §2 H3) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Robustness diagnostic with no admission bar; DSR/PBO judged at hypothesis level (`live=OFF`, `paper=OFF`, `no_admission=True`) | Original metrics INVALID (initial-capital path defect): old OOS pre `+15.64%` / `-28.22%`, CN `+12.05%` / `-31.59%`; final OOS pre `+15.57%` / `-28.22%`, CN `+11.99%` / `-31.59%`; see §5.4 | `1` | `148` |
+| `R1-H1a` | H1a: bucket-A `QLD / QQQ / GLD / dual-momentum` sleeves weighted inversely to `63`-day realised volatility, monthly; V2 signal and components unchanged | `2026-12-02` (`r1-research-preregistration.md` §2 H1) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2011-10-21`–`2026-11-27` | Gates §3.1–§3.4; H1b/H1c also report the design-period drawdown (`live=OFF`, `paper=OFF`, `no_admission=True`) | `NOT_ADOPTED` (gates 1, 2, 4 pass; gate 3 fails on family PBO `0.2566 > 0.2`; final OOS pre `+12.43%` / `-17.00%`, CN `+9.78%` / `-19.97%`; see §5.5) | `1` | `149` |
+| `R1-H1b` | H1b: portfolio-level volatility target, annualised target `16.48%` = bucket-A design-period realised volatility, scaled by `21`-day realised volatility, cap `1.0` | `2026-12-02` (`r1-research-preregistration.md` §2 H1) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2011-10-21`–`2026-11-27` | Gates §3.1–§3.4; H1b/H1c also report the design-period drawdown (`live=OFF`, `paper=OFF`, `no_admission=True`) | `NOT_ADOPTED` (gates 1, 2, 4 pass; gate 3 fails on family PBO `0.2566 > 0.2`; final OOS pre `+12.18%` / `-21.54%`, CN `+9.50%` / `-24.78%`; see §5.5) | `1` | `150` |
+| `R1-H1c` | H1c: H1b with a `63`-day volatility window | `2026-12-02` (`r1-research-preregistration.md` §2 H1) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2011-10-21`–`2026-11-27` | Gates §3.1–§3.4; H1b/H1c also report the design-period drawdown (`live=OFF`, `paper=OFF`, `no_admission=True`) | `NOT_ADOPTED` (gates 1, 2, 4 pass; gate 3 fails on family PBO `0.2566 > 0.2`; final OOS pre `+11.87%` / `-21.46%`, CN `+9.26%` / `-24.69%`; see §5.5) | `1` | `151` |
 
 ### 5.1 `L-061` full `λ` curve and tier selection
 
@@ -264,6 +267,34 @@ Gates: DSR `0.995385` (bar `> 0.95`, pass) uses the `13` evaluated series includ
 Reading, as approved: the rule is robust under perturbation (worst and median results above), and DSR `0.995385` passes. `PBO = 0.4145` reflects that the `12` variants are near-equivalent (CAGR range `1.9 pp`, MaxDD range `2.2 pp`), so picking the best variant would be overfitting; it does **not** show the baseline rule is overfit. No change to the V2 pool or parameters: "dropping `IEF`/`SPY` looks better" is not a basis for action.
 
 
+### 5.5 `R1-H1` volatility-scaled bucket-A variants and STOP outcome
+
+Correction (`2026-12-02`): the H1 values reported before the whole-share path fix are **INVALID (initial-capital path defect)** and are not recorded as results here. Final numbers come from QPK `8f92e77a0ef466e7c5f85f01a110c5ae26d3f553`, merged as `b348b143e11f987b87f7cc4a4f95ce0b7c14cccf`; result JSON `checks/r1_h1_results_final.json` SHA-256 `b3470824d0112fe2c22fca97ad00e4db635594416b62758f782daed08e823028`, data digest `051069431c3c80ceb6bb260aecf75045cab7708e5fa898b143da7d0bd604781a`.
+
+H1a weights the four bucket-A sleeves by inverse `63`-day realised volatility; H1b/H1c target the bucket-A design-period volatility `16.48%` with `21`/`63`-day windows and cap `λ` at `1.0`. In every case the full portfolio adds the `SCHD` bucket-B sleeve at `30%`, residual exposure goes to `SHY`, and execution uses month-end signals, `t+1` open, `15 bps`, whole shares and the public `NONE`/`CN` tax presets. The comparator is `QQQ + SHY` at the `L-062` balanced benchmark `λ = 0.35`; V2 balanced is `λ = 0.65`. The design window is `2000-04-03`–`2014-12-31` (first executable signal), OOS `2015-01-01`–`2026-11-27`; the real-only column starts `2011-10-21`, when real `SCHD` begins, because every H1 portfolio carries the `30%` bucket-B sleeve.
+
+| Variant | Design pre CAGR / MaxDD | OOS pre CAGR / MaxDD | OOS `NONE` CAGR / MaxDD | OOS `CN` CAGR / MaxDD | Real-only pre CAGR / MaxDD | 252d P80 (worst block) | CN excess vs benchmark (90% CI) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `H1a 63d inverse-vol sleeves` | `+7.28%` / `-24.93%` | `+12.43%` / `-17.00%` | `+11.88%` / `-17.39%` | `+9.78%` / `-19.97%` | `+12.57%` / `-17.00%` | `21.46%` | `+4.72 pp` (`+1.54`, `+7.88`) |
+| `H1b 21d portfolio vol target` | `+7.17%` / `-38.13%` | `+12.18%` / `-21.54%` | `+11.59%` / `-21.96%` | `+9.50%` / `-24.78%` | `+13.05%` / `-21.56%` | `25.57%` | `+4.83 pp` (`+1.34`, `+8.30`) |
+| `H1c 63d portfolio vol target` | `+7.04%` / `-38.09%` | `+11.87%` / `-21.46%` | `+11.29%` / `-21.84%` | `+9.26%` / `-24.69%` | `+12.90%` / `-21.49%` | `24.90%` | `+4.61 pp` (`+1.18`, `+7.90`) |
+| `QQQ + SHY λ=0.35` | `+2.51%` / `-37.35%` | `+7.33%` / `-16.19%` | `+6.63%` / `-16.72%` | `+5.79%` / `-17.32%` | `+6.88%` / `-17.97%` | — | — |
+| `V2 balanced λ=0.65` | `+5.79%` / `-24.34%` | `+10.22%` / `-17.36%` | `+9.54%` / `-17.83%` | `+8.00%` / `-19.83%` | `+9.65%` / `-17.43%` | — | — |
+
+Gates:
+
+| Gate | H1a | H1b | H1c |
+| --- | --- | --- | --- |
+| 1. OOS `abs(MaxDD) <= 30%` and `252d` P80 `<= 30%` | pass (`17.00%`, `21.46%`) | pass (`21.54%`, `25.57%`) | pass (`21.46%`, `24.90%`) |
+| 2. CN excess `> 0` with `90%` CI lower `> 0` | pass (`+4.72 pp`, lower `+1.54`) | pass (`+4.83 pp`, lower `+1.34`) | pass (`+4.61 pp`, lower `+1.18`) |
+| 3. DSR `> 0.95`; CSCV `PBO < 0.2` | **fail**: family DSR `0.993446`; family PBO `0.256566`; global DSR `UNCOMPUTABLE` | same family | same family |
+| 4. Neighbouring parameters (H1a `42`/`126`; H1b `42`; H1c `42`/`126`) | pass (P80 `21.35%`–`21.59%`, lower `+1.36`–`+1.64`) | pass (P80 `24.58%`, lower `+1.10`) | pass (P80 `24.58%`–`26.27%`, lower `+0.50`) |
+
+Global DSR is recorded as `UNCOMPUTABLE`: the gate is defined against the then-current `K_trials` (`151` after H1), but the ledger has no per-trial Sharpe for all historical trials, so the family figure cannot be presented as the global DSR. The family DSR (`0.993446`) and family PBO (`0.256566`) are shown separately and are not a substitute.
+
+Outcome: **no H1 variant becomes a candidate**. H1a passes gates 1, 2 and 4 with the lowest OOS drawdown (`-17.00%`) and CN `+9.78%`, and is recorded as **V3 discussion material** for the annual architecture review; it does not enter bucket-D forward observation and does not change V2. H1b/H1c are not advanced; their design-period drawdowns (`-38.13%`/`-38.09%`) show the volatility target did not soften the 2000–02 stress. No V2 pool or parameter changes.
+
+
 ## 6. What is and is not a trial
 
 - **A trial:** a hypothesis test or a parameter-set evaluation whose outcome could change a verdict, a recommendation or a constant, and that is run on history overlapping a sample already used.
@@ -280,7 +311,7 @@ The `UsEquityStrategies` repository carries its own trial records. They are **no
 | `docs/research/tqqq-sma-trial-journal.md` | A twelve-slot `SMA`-window and cost journal for a frozen `TQQQ` `SMA` study; the entrypoint is synthetic-only and no historical attempts are backfilled. |
 | `docs/research/soxl-derisk-only-202610-forward-preregistration.md` | A pre-registered `20`-session forward observation, collection not activated; historical backtests ending `2026-08-25` are marked reference only and contaminated. |
 
-Whether these overlap the `Y2` sample, whether they are independent of `L-001` to `L-062` and `R1-H3`, and whether the Kelly `48` belongs in `K_trials` are open questions for the coordinator and, for the denominator, the owner. Until decided, `K_trials = 148` (`23` historical `Y3` seed entries + `18` exploratory registry entries across `L-024`–`L-026` + `28` `PILOT` entries across `L-027`–`L-054` + `16` `BREADTH` screening entries in `L-055` + `12` `BREADTH` allocation/rebalance entries in `L-056` + `18` `V2` DCA/regime evaluations in `L-057` + `12` plateau/bootstrap checks in `L-058` + `6` audited `t+1` clean re-validation strategies in `L-059` + `1` bucket-B selection in `L-060` + `1` `λ` calibration in `L-061` + `1` supplementary `λ` calibration in `L-062` + `12` `R1-H3` robustness variants) is a running floor and any `DSR` computed from it carries that caveat.
+Whether these overlap the `Y2` sample, whether they are independent of `L-001` to `L-062`, `R1-H3` and `R1-H1`, and whether the Kelly `48` belongs in `K_trials` are open questions for the coordinator and, for the denominator, the owner. Until decided, `K_trials = 151` (`23` historical `Y3` seed entries + `18` exploratory registry entries across `L-024`–`L-026` + `28` `PILOT` entries across `L-027`–`L-054` + `16` `BREADTH` screening entries in `L-055` + `12` `BREADTH` allocation/rebalance entries in `L-056` + `18` `V2` DCA/regime evaluations in `L-057` + `12` plateau/bootstrap checks in `L-058` + `6` audited `t+1` clean re-validation strategies in `L-059` + `1` bucket-B selection in `L-060` + `1` `λ` calibration in `L-061` + `1` supplementary `λ` calibration in `L-062` + `12` `R1-H3` robustness variants + `3` `R1-H1` volatility variants) is a running floor and any `DSR` computed from it carries that caveat.
 
 ## Sources
 
