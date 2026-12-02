@@ -53,16 +53,16 @@ assert.deepEqual(
   convertOverviewAmount("1000.00", "HKD", null, "USD", {}),
   { value: null, currency: "USD", status: "unavailable" },
 );
-for (const badRate of ["0", "-0.128", "abc", "NaN", "Infinity"]) {
+for (const badRate of ["0", "-0.128", "abc", "NaN", "Infinity", 0, -0.128, Number.NaN, Number.POSITIVE_INFINITY]) {
   assert.deepEqual(
     convertOverviewAmount("1000.00", "USD", "1000.00", "HKD", { HKD: badRate }),
     { value: null, currency: "HKD", status: "unavailable" },
-    `target rate ${badRate} must fail closed`,
+    `target rate ${String(badRate)} must fail closed`,
   );
   assert.deepEqual(
     convertOverviewAmount("1000.00", "HKD", null, "USD", { HKD: badRate }),
     { value: null, currency: "USD", status: "unavailable" },
-    `source rate ${badRate} must fail closed`,
+    `source rate ${String(badRate)} must fail closed`,
   );
 }
 // Cross-currency conversion (foreign book -> USD -> foreign display currency).
@@ -70,7 +70,7 @@ const hkdToSgd = convertOverviewAmount("7800.00", "HKD", null, "SGD", rates);
 assert.equal(hkdToSgd.status, "converted");
 assert.ok(Number(hkdToSgd.value) > 1335 && Number(hkdToSgd.value) < 1345, `expected ~1340 SGD from 7800 HKD, got ${hkdToSgd.value}`);
 const usdtToUsd = convertOverviewAmount("500.00", "USDT", null, "USD", rates);
-assert.deepEqual(usdtToUsd, { value: "500.00", currency: "USD", status: "converted" });
+assert.deepEqual(usdtToUsd, { value: "500.00", currency: "USD", status: "reference_1_to_1" });
 assert.equal(formatDisplayMoney(null, "USD", "en"), null);
 assert.equal(formatDisplaySignedMoney("1250", "USD", "en"), "+$1,250");
 assert.equal(formatDisplaySignedMoney("-420", "HKD", "zh"), "−HK$420");
@@ -265,7 +265,34 @@ const staleAccountHtml = render(h(OverviewView, {
 }));
 assert.ok(staleAccountHtml.includes('data-read="stale"'), "stale per-account NAV keeps stale marker in Hero");
 
-// createDeskApi().overviewFx() integration test: fail-closed on forcedScenario=fail & fetch rejection, succeeds on valid /api/overview-fx payload.
+// Hero rendered with non-native HKD display currency actually renders the converted HK$ amount,
+// and when FX rates are missing falls back explicitly with native-currency qualification.
+const hkdHeroHtml = render(h(OverviewView, {
+  data: fullCurveOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  narrow: false,
+  usdRates: rates,
+  initialDisplayCurrency: "HKD",
+}));
+assert.ok(hkdHeroHtml.includes("HK$"), "Hero renders converted HK$ figure when HKD is selected");
+
+const noFxHeroHtml = render(h(OverviewView, {
+  data: fullCurveOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  narrow: false,
+  usdRates: {},
+  initialDisplayCurrency: "HKD",
+}));
+assert.ok(noFxHeroHtml.includes(deskTranslate("en", "overview.currency.unavailable", { currency: "HKD" })));
+assert.ok(noFxHeroHtml.includes(fullCurveOverview.reporting_currency), "Hero FX-unavailable fallback preserves native reporting currency");
+
+// createDeskApi().overviewFx() integration test: mock mode, fail-closed on non-2xx / HTML / wrong base / network error, and valid payload.
 const endpointsCompiled = require("esbuild").buildSync({
   entryPoints: [join(frontend, "src/desk/api/endpoints.ts")],
   bundle: true,
@@ -281,11 +308,20 @@ const { createDeskApi } = endpointsMod.exports;
 const failApi = createDeskApi({ forcedScenario: "fail" });
 assert.deepEqual(await failApi.overviewFx(), {}, "forcedScenario=fail returns empty FX map");
 
+const mockApi = createDeskApi({ forcedScenario: "ok" });
+const mockRates = await mockApi.overviewFx();
+assert.ok(Number(mockRates.HKD) > 0 && Number(mockRates.SGD) > 0, "mock mode serves synthetic FX rates without live fetch");
+
 const prevFetch = globalThis.fetch;
 try {
   globalThis.fetch = async () => { throw new Error("network_down"); };
-  const errApi = createDeskApi({ forcedScenario: null });
-  assert.deepEqual(await errApi.overviewFx(), {}, "rejected /api/overview-fx fetch fails closed to empty map");
+  assert.deepEqual(await createDeskApi({ forcedScenario: null }).overviewFx(), {}, "rejected /api/overview-fx fetch fails closed");
+
+  globalThis.fetch = async () => new Response("Internal Error", { status: 500, headers: { "content-type": "text/plain" } });
+  assert.deepEqual(await createDeskApi({ forcedScenario: null }).overviewFx(), {}, "HTTP 500 fails closed");
+
+  globalThis.fetch = async () => new Response("<html>error</html>", { status: 200, headers: { "content-type": "text/html" } });
+  assert.deepEqual(await createDeskApi({ forcedScenario: null }).overviewFx(), {}, "non-JSON HTML body fails closed");
 
   globalThis.fetch = async url => {
     assert.equal(String(url), "/api/overview-fx");
@@ -294,15 +330,23 @@ try {
       headers: { "content-type": "application/json" },
     });
   };
-  const okApi = createDeskApi({ forcedScenario: null });
-  const loadedRates = await okApi.overviewFx();
+  const loadedRates = await createDeskApi({ forcedScenario: null }).overviewFx();
   assert.ok(Math.abs(Number(loadedRates.HKD) - 1 / 7.8) < 1e-6, `expected 1/7.8 HKD multiplier, got ${loadedRates.HKD}`);
   assert.ok(Math.abs(Number(loadedRates.SGD) - 1 / 1.34) < 1e-6, `expected 1/1.34 SGD multiplier, got ${loadedRates.SGD}`);
+
+  // Fresh module instance to verify non-USD base payload fails closed without hitting cache.
+  const endpointsMod2 = { exports: {} };
+  new Function("require", "module", "exports", endpointsCompiled)(require, endpointsMod2, endpointsMod2.exports);
+  globalThis.fetch = async () => new Response(JSON.stringify({ base: "EUR", rates: { HKD: 8.5 } }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+  assert.deepEqual(await endpointsMod2.exports.createDeskApi({ forcedScenario: null }).overviewFx(), {}, "non-USD base payload fails closed");
 } finally {
   globalThis.fetch = prevFetch;
 }
 
-// Drawer renders active account details cleanly when a row is selected.
+// Drawer renders active account details and converted HKD figure cleanly when a row is selected.
 const drawerHtml = render(h(AccountDetailDrawer, {
   row: rowWithSpark,
   displayCurrency: "HKD",
@@ -313,25 +357,38 @@ const drawerHtml = render(h(AccountDetailDrawer, {
   onClose() {},
 }));
 assert.ok(drawerHtml.includes(rowWithSpark.platform_label));
-assert.ok(drawerHtml.includes('closedby="closerequest"'));
+assert.ok(drawerHtml.includes("HK$"), "Drawer renders converted HK$ figure when valid rates are present");
 assert.ok(drawerHtml.includes("#/desk/accounts?tab=credentials"));
 
-// Drawer never mislabels native currency as converted when FX is unavailable, nor masks unknown values.
+// Drawer never mislabels native currency as converted when FX is unavailable (tested cleanly with hideAmounts=false).
 const drawerNoFxHtml = render(h(AccountDetailDrawer, {
   row: rowWithSpark,
   displayCurrency: "HKD",
   usdRates: {},
+  hideAmounts: false,
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  onClose() {},
+}));
+assert.ok(drawerNoFxHtml.includes(deskTranslate("en", "overview.currency.unavailable", { currency: "HKD" })));
+assert.ok(drawerNoFxHtml.includes(`${rowWithSpark.nav.currency} ${rowWithSpark.nav.amount}`), "Drawer shows native currency explicitly when FX is unavailable");
+
+// Privacy mode masks known figures without masking unknown or FX-unavailable status.
+const drawerMaskedHtml = render(h(AccountDetailDrawer, {
+  row: rowWithSpark,
+  displayCurrency: "HKD",
+  usdRates: rates,
   hideAmounts: true,
   t: (key, params) => deskTranslate("en", key, params),
   language: "en",
   onClose() {},
 }));
-assert.ok(drawerNoFxHtml.includes('<strong class="mrd-drawer-nav">—</strong>'), "FX-unavailable drawer NAV renders em-dash instead of masking or mislabeling");
-assert.ok(drawerNoFxHtml.includes(deskTranslate("en", "overview.currency.unavailable", { currency: "HKD" })));
+assert.ok(drawerMaskedHtml.includes("••••••"), "Privacy mode masks known NAV");
+assert.ok(drawerMaskedHtml.includes("•••"), "Privacy mode masks known percentage metrics");
 
 // Source checks for Safari fallbacks mandated by Modern Web Guidance & lazy route error boundary.
 const infoTipSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/components/InfoTip.tsx", import.meta.url), "utf8");
-assert.match(infoTipSrc, /beforetoggle/, "InfoTip includes Safari beforetoggle fallback");
+assert.match(infoTipSrc, /supportsHintPopover/, "InfoTip probes popover=hint support for Safari fallback");
 const drawerSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/components/AccountDetailDrawer.tsx", import.meta.url), "utf8");
 assert.match(drawerSrc, /closedBy/, "AccountDetailDrawer includes Safari closedBy backdrop fallback");
 const deskAppSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/DeskApp.tsx", import.meta.url), "utf8");

@@ -66,7 +66,8 @@ export function convertOverviewAmount(
   }
 
   if (target === "USD") {
-    return { value: inUsd.toFixed(2), currency: "USD", status: src === "USD" ? "native" : "converted" };
+    const status: FxConversionStatus = src === "USD" ? "native" : src === "USDT" ? "reference_1_to_1" : "converted";
+    return { value: inUsd.toFixed(2), currency: "USD", status };
   }
   if (target === "USDT") {
     return { value: inUsd.toFixed(2), currency: "USDT", status: src === "USDT" ? "native" : "reference_1_to_1" };

@@ -3,7 +3,7 @@
  * - Native `popover="hint"` + `interestfor` (hover/focus/long-press) + `popovertarget`
  *   with `popovertargetaction="toggle"` (click/tap/Enter open & dismiss).
  * - Explicit `role="tooltip"`, `aria-controls`, `aria-describedby`, and `aria-expanded` synced via `toggle`.
- * - Safari fallback: switches unsupported `popover="hint"` to `popover="auto"` scoped to this popover on `beforetoggle`.
+ * - Safari fallback: detects unsupported `popover="hint"` on mount and downgrades to `popover="auto"` immediately.
  */
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -16,6 +16,8 @@ function supportsHintPopover(): boolean {
   } catch {
     return false;
   }
+  // Per HTML spec, `popover` is an enumerated IDL attribute: engines without `"hint"`
+  // reflect `"manual"` (the invalid-value default) instead of `"hint"`.
   return (probe as HTMLElement & { popover: string }).popover === "hint";
 }
 
@@ -24,27 +26,20 @@ export function InfoTip({ label, text }: { label: string; text: string }) {
   const id = `mrd-tip-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const popRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
+  const [popoverMode, setPopoverMode] = useState<"hint" | "auto">("hint");
 
   useEffect(() => {
     const el = popRef.current as (HTMLDivElement & { popover?: string }) | null;
     if (!el) return;
+    if ("popover" in el && !supportsHintPopover()) {
+      setPopoverMode("auto");
+    }
     const onToggle = (event: Event) => {
       const state = (event as Event & { newState?: string }).newState;
       setOpen(state === "open");
     };
-    const needsFallback = "popover" in el && !supportsHintPopover();
-    const onBeforeToggle = (event: Event) => {
-      const newState = (event as Event & { newState?: string }).newState;
-      if (newState === "open" && el.getAttribute("popover") === "hint") {
-        el.popover = "auto";
-      }
-    };
     el.addEventListener("toggle", onToggle);
-    if (needsFallback) el.addEventListener("beforetoggle", onBeforeToggle);
-    return () => {
-      el.removeEventListener("toggle", onToggle);
-      if (needsFallback) el.removeEventListener("beforetoggle", onBeforeToggle);
-    };
+    return () => el.removeEventListener("toggle", onToggle);
   }, []);
 
   const triggerAttrs = {
@@ -54,7 +49,7 @@ export function InfoTip({ label, text }: { label: string; text: string }) {
   } as Record<string, string>;
 
   const popAttrs = {
-    popover: "hint",
+    popover: popoverMode,
   } as Record<string, string>;
 
   return (

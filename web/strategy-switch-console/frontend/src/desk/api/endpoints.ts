@@ -191,10 +191,16 @@ export function createDeskApi(options: DeskApiOptions): DeskApi {
       return fetchJson(`${PERF_BENCH_API}?start=${window.start}&end=${window.end}`);
     },
     async overviewFx() {
-      if (options.forcedScenario === "fail") return Object.freeze({});
+      const scenario = options.forcedScenario ?? (sources.overview === "mock" ? "ok" : null);
+      if (scenario === "fail") return Object.freeze({});
+      if (scenario) {
+        // Synthetic ECB-like multipliers for offline/mock desk previews (no live network call).
+        return Object.freeze({ HKD: "0.128205", SGD: "0.746268" });
+      }
       try {
         return await loadOverviewUsdRates();
       } catch {
+        console.warn("[DeskApi] overviewFx fetch failed; failing closed");
         return Object.freeze({});
       }
     },

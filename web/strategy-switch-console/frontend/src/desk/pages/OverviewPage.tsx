@@ -222,6 +222,7 @@ export function OverviewPage({ api, t, language, sharedRibbon }: {
   const narrow = useNarrow();
   const [localRibbon, setLocalRibbon] = useState<RibbonState>({ state: "loading" });
   const [usdRates, setUsdRates] = useState<Readonly<Record<string, string>>>(() => Object.freeze({}));
+  const [fxRetryTick, setFxRetryTick] = useState(0);
 
   useEffect(() => {
     if (sharedRibbon) return;
@@ -244,7 +245,7 @@ export function OverviewPage({ api, t, language, sharedRibbon }: {
       },
     );
     return () => { alive = false; };
-  }, [api]);
+  }, [api, fxRetryTick]);
 
   const ribbon = sharedRibbon ?? localRibbon;
 
@@ -262,13 +263,25 @@ export function OverviewPage({ api, t, language, sharedRibbon }: {
       language={language}
       narrow={narrow}
       usdRates={usdRates}
+      onRequestFxRefresh={() => setFxRetryTick(n => n + 1)}
     />
   );
 }
 
 /** Ready-state overview driven by the N1 payload, ribbon read, and injected FX map,
     with local view-only UI controls (currency, privacy mask, scope, account detail drawer). */
-export function OverviewView({ data, source, ribbon, t, language, narrow, usdRates = {}, initialScopeTargetId = null }: {
+export function OverviewView({
+  data,
+  source,
+  ribbon,
+  t,
+  language,
+  narrow,
+  usdRates = {},
+  initialScopeTargetId = null,
+  initialDisplayCurrency = "USD",
+  onRequestFxRefresh,
+}: {
   data: N1Overview;
   source: DeskResult<N1Overview>["source"];
   ribbon: RibbonState;
@@ -277,8 +290,10 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
   narrow: boolean;
   usdRates?: Readonly<Record<string, string>>;
   initialScopeTargetId?: string | null;
+  initialDisplayCurrency?: DisplayCurrency;
+  onRequestFxRefresh?: () => void;
 }) {
-  const [displayCurrency, setDisplayCurrency] = useState<DisplayCurrency>("USD");
+  const [displayCurrency, setDisplayCurrency] = useState<DisplayCurrency>(initialDisplayCurrency);
   const [hideAmounts, setHideAmounts] = useState(false);
   const [scopeTargetId, setScopeTargetId] = useState<string | null>(initialScopeTargetId);
   const [drawerTargetId, setDrawerTargetId] = useState<string | null>(null);
@@ -309,6 +324,13 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
     : null;
   const fxMissing = heroConverted.status === "unavailable"
     && (selectedBook ? selectedBook.nav.status !== "unknown" : totals.nav !== null);
+  const heroNativeFallback = fxMissing
+    ? selectedBook && selectedBook.nav.status !== "unknown"
+      ? t("overview.drawer.native", { amount: hideAmounts ? "••••••" : `${selectedBook.nav.currency} ${selectedBook.nav.amount}` })
+      : totals.nav !== null
+        ? t("overview.drawer.native", { amount: hideAmounts ? "••••••" : `${data.reporting_currency} ${totals.nav}` })
+        : null
+    : null;
 
   const activeDayChange = selectedBook ? selectedBook.day_change : totals.day_change;
   const dayRatio = activeDayChange ? formatSignedPercent(activeDayChange.ratio) : null;
@@ -395,7 +417,12 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
                     key={code}
                     type="button"
                     aria-pressed={displayCurrency === code}
-                    onClick={() => setDisplayCurrency(code)}
+                    onClick={() => {
+                      setDisplayCurrency(code);
+                      if (code !== "USD" && code !== "USDT" && !usdRates[code] && onRequestFxRefresh) {
+                        onRequestFxRefresh();
+                      }
+                    }}
                   >
                     {code}
                   </button>
@@ -469,6 +496,7 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
             {fxMissing ? (
               <p className="mrd-ov-coverage" role="status">
                 {t("overview.currency.unavailable", { currency: displayCurrency })}
+                {heroNativeFallback ? ` · ${heroNativeFallback}` : ""}
               </p>
             ) : null}
             {!selectedBook && totals.status !== "complete" ? (
