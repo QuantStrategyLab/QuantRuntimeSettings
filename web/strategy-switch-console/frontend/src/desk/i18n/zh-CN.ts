@@ -72,6 +72,7 @@ export const zh = {
   "nav.performance": "业绩",
   "nav.alerts": "提醒",
   "nav.logs": "日志",
+  "nav.governance": "治理中心",
   "nav.hotkey": "快捷键 {key}",
   "nav.alert_badge": "{count} 条未处理提醒",
   "gateway.all_reachable": "网关可达",

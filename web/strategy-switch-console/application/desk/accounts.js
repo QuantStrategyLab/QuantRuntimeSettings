@@ -149,7 +149,6 @@ function brokerReadback9a(ownTargets, readbacks9a, now) {
       },
     };
   }
-  if (!matched.length) return undefined;
   const targetHasDrift = (r) => r.overall === "drift"
     || r.comparisons?.saved_vs_platform?.status === "drift"
     || r.comparisons?.platform_vs_observed?.status === "drift"
