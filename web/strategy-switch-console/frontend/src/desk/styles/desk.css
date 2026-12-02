@@ -60,9 +60,9 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
   height: 40px;
   margin-bottom: 18px;
   border-radius: 14px;
-  background: conic-gradient(from 200deg, var(--mrd-violet), var(--mrd-sky), var(--mrd-mint), var(--mrd-amber), var(--mrd-violet));
+  background: var(--mrd-violet);
 }
-.mrd-mark i { width: 16px; height: 16px; border-radius: 50%; background: var(--mrd-bg); }
+.mrd-mark i { width: 14px; height: 14px; border-radius: 4px; background: var(--mrd-on-accent); }
 .mrd-dock-item {
   position: relative;
   display: flex;

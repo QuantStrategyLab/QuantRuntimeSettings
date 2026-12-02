@@ -60,7 +60,7 @@
   --mrd-violet: #0058CC;
   --mrd-sky: #0058CC;
   --mrd-unknown: #5F687A;
-  /* Chart lines per series: p portfolio, b1-b4 main benchmarks (SPY QQQ IWM DIA), x1-x3 SOXX URTH EEM. */
+  /* Chart lines per series: p portfolio, b1-b4 main benchmarks, x1-x3 secondary ETFs. */
   --mrd-p: #0058CC;
   --mrd-b1: #5F687A;
   --mrd-b2: #0C6E46;
@@ -201,7 +201,7 @@
   --mrd-violet: #6BB0FF;
   --mrd-sky: #6BB0FF;
   --mrd-unknown: #949EB2;
-  /* Chart lines per series: p portfolio, b1-b4 main benchmarks (SPY QQQ IWM DIA), x1-x3 SOXX URTH EEM. */
+  /* Chart lines per series: p portfolio, b1-b4 main benchmarks, x1-x3 secondary ETFs. */
   --mrd-p: #6BB0FF;
   --mrd-b1: #94A3B8;
   --mrd-b2: #34D399;
