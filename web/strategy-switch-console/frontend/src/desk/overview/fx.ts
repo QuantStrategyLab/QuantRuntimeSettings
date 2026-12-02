@@ -111,8 +111,9 @@ export function formatDisplaySignedMoney(
 ): string | null {
   const value = finiteDecimal(amount);
   if (value === null) return null;
-  const formatted = formatDisplayMoney(Math.abs(value).toFixed(decimals), currency, language, decimals);
+  const rounded = Math.abs(value).toFixed(decimals);
+  const formatted = formatDisplayMoney(rounded, currency, language, decimals);
   if (formatted === null) return null;
-  if (value === 0) return formatted;
+  if (Number(rounded) === 0) return formatted;
   return `${value > 0 ? "+" : "\u2212"}${formatted}`;
 }

@@ -125,7 +125,7 @@ export function AccountDetailDrawer({
             </div>
             <div>
               <dt>{t("overview.risk.drawdown")}</dt>
-              <dd>{ddPct ?? "—"} / {ddLimit ?? "—"}</dd>
+              <dd>{ddPct === null ? "—" : hideAmounts ? "•••" : ddPct} / {ddLimit ?? "—"}</dd>
             </div>
             <div>
               <dt>{t("overview.drawer.config")}</dt>

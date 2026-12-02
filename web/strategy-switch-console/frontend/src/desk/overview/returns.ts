@@ -16,6 +16,8 @@ export interface ReturnSummary {
 
 const DAY_MS = 86_400_000;
 const MAX_ANCHOR_GAP_DAYS = 5;
+// Explicit allowlist of cash-flow-qualified portfolio return bases (fail closed on mixed/unadjusted/unknown).
+const QUALIFIED_RETURN_BASES = new Set<string>(["native_ibkr_twr"]);
 
 function parseIsoDay(raw: string | null | undefined): number | null {
   if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
@@ -35,7 +37,7 @@ function ratioFromIndexed(startVal: number, endVal: number): string | null {
 export function portfolioReturnSummary(data: N1Overview): ReturnSummary {
   const day = data.totals.day_change?.ratio ?? null;
   const curve = data.equity_curve.status === "unknown" ? null : data.equity_curve.value;
-  if (!curve || curve.return_basis === "nav_change_unadjusted" || curve.return_basis === "unavailable") {
+  if (!curve || !QUALIFIED_RETURN_BASES.has(curve.return_basis)) {
     return { day, month30d: null, ytd: null, annualized: null, period: null };
   }
 

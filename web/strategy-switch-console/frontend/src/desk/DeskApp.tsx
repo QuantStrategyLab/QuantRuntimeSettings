@@ -26,21 +26,18 @@ const StrategiesPage = lazy(() => import("./pages/StrategiesPage").then(m => ({ 
 
 class DeskRouteBoundary extends Component<
   { t: DeskTranslate; children: ReactNode },
-  { failed: boolean; retries: number }
+  { failed: boolean }
 > {
-  state = { failed: false, retries: 0 };
-  static getDerivedStateFromError(): Partial<{ failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
   }
   componentDidCatch(error: Error): void {
     console.error("[DeskRouteBoundary]", error?.message ?? "route_render_failed");
   }
   private handleRetry = (): void => {
-    if (this.state.retries > 0) {
-      window.location.reload();
-      return;
-    }
-    this.setState(prev => ({ failed: false, retries: prev.retries + 1 }));
+    // React.lazy caches rejected dynamic import promises, so reload immediately to re-fetch chunks.
+    window.location.reload();
   };
   render(): ReactNode {
     if (this.state.failed) {

@@ -170,7 +170,6 @@ function BookCard({
       data-config={row.config.state}
       data-drawdown={row.drawdown.state}
       data-selected={selected ? "true" : "false"}
-      onClick={() => onOpenDetail(row)}
     >
       <header>
         <div className="mrd-ov-book-id">
@@ -181,10 +180,7 @@ function BookCard({
           type="button"
           className="mrd-ov-detail-btn"
           aria-label={`${row.platform_label} ${row.account_ref} ${t("overview.book.open_detail")}`}
-          onClick={event => {
-            event.stopPropagation();
-            onOpenDetail(row);
-          }}
+          onClick={() => onOpenDetail(row)}
         >
           {t("overview.book.open_detail")}
         </button>
@@ -241,8 +237,11 @@ export function OverviewPage({ api, t, language, sharedRibbon }: {
     if (!api.overviewFx) return;
     let alive = true;
     api.overviewFx().then(
-      rates => { if (alive) setUsdRates(rates); },
-      () => { if (alive) setUsdRates(Object.freeze({})); },
+      rates => { if (alive) setUsdRates(Object.freeze({ ...rates })); },
+      () => {
+        console.warn("[OverviewPage] overviewFx unavailable; failing closed");
+        if (alive) setUsdRates(Object.freeze({}));
+      },
     );
     return () => { alive = false; };
   }, [api]);
@@ -268,8 +267,8 @@ export function OverviewPage({ api, t, language, sharedRibbon }: {
 }
 
 /** Ready-state overview driven by the N1 payload, ribbon read, and injected FX map,
-    with local view-only UI controls (currency, privacy mask, scope, drawer, risk preview). */
-export function OverviewView({ data, source, ribbon, t, language, narrow, usdRates = {} }: {
+    with local view-only UI controls (currency, privacy mask, scope, account detail drawer). */
+export function OverviewView({ data, source, ribbon, t, language, narrow, usdRates = {}, initialScopeTargetId = null }: {
   data: N1Overview;
   source: DeskResult<N1Overview>["source"];
   ribbon: RibbonState;
@@ -277,13 +276,13 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
   language: Language;
   narrow: boolean;
   usdRates?: Readonly<Record<string, string>>;
+  initialScopeTargetId?: string | null;
 }) {
   const [displayCurrency, setDisplayCurrency] = useState<DisplayCurrency>("USD");
   const [hideAmounts, setHideAmounts] = useState(false);
-  const [scopeTargetId, setScopeTargetId] = useState<string | null>(null);
+  const [scopeTargetId, setScopeTargetId] = useState<string | null>(initialScopeTargetId);
   const [drawerTargetId, setDrawerTargetId] = useState<string | null>(null);
   const observedTier = inferObservedTier(data.totals.drawdown?.limit_ratio);
-  const [previewTier, setPreviewTier] = useState<RiskTierId | null>(null);
 
   const stale = data.freshness.data_status !== "ready";
   const totals = data.totals;
@@ -325,8 +324,11 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
         usdRates,
       )
     : null;
-  const dayAmount = dayAmountConverted?.value
+  const dayAmount = dayAmountConverted !== null && dayAmountConverted.value !== null
     ? formatDisplaySignedMoney(dayAmountConverted.value, displayCurrency, language, 0)
+    : null;
+  const selectedBookNavStale = selectedBook && selectedBook.nav.status === "stale"
+    ? t("overview.book.nav_stale", { age: formatAge(selectedBook.nav.age_seconds, language) ?? UNKNOWN })
     : null;
 
   const selectedBookPaths = selectedBook
@@ -450,13 +452,20 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
               <NavFigure text={heroNavText} masked={hideAmounts} />
               <span className="mrd-ov-range">{selectedBook ? "30D" : (equity?.range ?? t("read.unknown_mark"))}</span>
             </div>
-            <p className="mrd-ov-day" data-sign={dayRatio === null || dayAmount === null ? "unknown" : hideAmounts ? "flat" : signOfPercent(dayRatio)}>
-              {dayRatio === null || dayAmount === null
+            <p className="mrd-ov-day" data-sign={dayRatio === null ? "unknown" : hideAmounts ? "flat" : signOfPercent(dayRatio)}>
+              {dayRatio === null
                 ? t("overview.day.unknown")
                 : hideAmounts
                   ? "•••"
-                  : t("overview.day_change", { ratio: dayRatio, amount: dayAmount })}
+                  : dayAmount !== null
+                    ? t("overview.day_change", { ratio: dayRatio, amount: dayAmount })
+                    : dayRatio}
             </p>
+            {selectedBookNavStale ? (
+              <p className="mrd-ov-coverage" data-read="stale" role="status">
+                {selectedBookNavStale}
+              </p>
+            ) : null}
             {fxMissing ? (
               <p className="mrd-ov-coverage" role="status">
                 {t("overview.currency.unavailable", { currency: displayCurrency })}
@@ -534,7 +543,11 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
               viewBox="0 0 720 200"
               preserveAspectRatio="none"
               role="img"
-              aria-label={t("overview.curve.aria", { start: equity?.history_starts ?? UNKNOWN, low: curve.min.toFixed(1), high: curve.max.toFixed(1) })}
+              aria-label={t("overview.curve.aria", {
+                start: equity?.history_starts ?? UNKNOWN,
+                low: hideAmounts ? "•••" : curve.min.toFixed(1),
+                high: hideAmounts ? "•••" : curve.max.toFixed(1),
+              })}
             >
               {curve.drawdownPath ? <path className="mrd-ov-curve-dd" d={curve.drawdownPath} /> : null}
               <path className="mrd-ov-curve-area" d={curve.areaPath ?? ""} />
@@ -612,35 +625,27 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
         {data.book.status === "partial" ? <p className="mrd-ov-note" role="status">{t("n1.partial", { coverage: coverageText(data.book.coverage) })}</p> : null}
       </section>
 
-      {/* Set-and-forget Risk Level selector + Live Risk Envelope */}
+      {/* Read-only Risk Level Reference + Live Risk Envelope */}
       <div className="mrd-card mrd-ov-risk">
         <div className="mrd-ov-section-head">
           <span className="mrd-label">{t("overview.tier.title")}</span>
           <InfoTip label={t("overview.tier.tip_label")} text={t("overview.tier.tip")} />
         </div>
-        <div className="mrd-ov-tier-grid" role="group" aria-label={t("overview.tier.title")}>
+        <div className="mrd-ov-tier-grid" aria-label={t("overview.tier.title")}>
           {RISK_TIERS.map(tier => {
             const isObserved = observedTier === tier.id;
-            const isPreview = previewTier === tier.id;
             return (
-              <div
+              <article
                 key={tier.id}
                 className="mrd-ov-tier"
-                data-active={isObserved || isPreview ? "true" : "false"}
+                data-active={isObserved ? "true" : "false"}
                 data-observed={isObserved ? "true" : "false"}
                 data-tier-tone={tier.tone}
               >
-                <button
-                  type="button"
-                  className="mrd-ov-tier-btn"
-                  aria-pressed={isPreview}
-                  onClick={() => setPreviewTier(prev => (prev === tier.id ? null : tier.id))}
-                >
+                <div className="mrd-ov-tier-btn">
                   <span className="mrd-ov-tier-head">
                     <strong className="mrd-ov-tier-name">{t(`overview.tier.${tier.id}.name` as DeskKey)}</strong>
-                    {isObserved ? <span className="mrd-ov-tier-pill">{t("overview.tier.observed")}</span>
-                      : isPreview ? <span className="mrd-ov-tier-pill">{t("overview.tier.preview")}</span>
-                      : null}
+                    {isObserved ? <span className="mrd-ov-tier-pill">{t("overview.tier.observed")}</span> : null}
                   </span>
                   <span className="mrd-ov-tier-limit">
                     <span className="mrd-ov-tier-limit-lbl">{t("overview.tier.limit_label")}</span>
@@ -652,12 +657,12 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
                     ))}
                   </span>
                   <span className="mrd-ov-tier-summary">{t(`overview.tier.${tier.id}.summary` as DeskKey)}</span>
-                </button>
+                </div>
                 <details className="mrd-ov-tier-details">
                   <summary>{t("overview.tier.details")}</summary>
                   <p>{t(`overview.tier.${tier.id}.params` as DeskKey)}</p>
                 </details>
-              </div>
+              </article>
             );
           })}
         </div>

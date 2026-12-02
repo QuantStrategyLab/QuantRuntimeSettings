@@ -74,6 +74,8 @@ assert.deepEqual(usdtToUsd, { value: "500.00", currency: "USD", status: "convert
 assert.equal(formatDisplayMoney(null, "USD", "en"), null);
 assert.equal(formatDisplaySignedMoney("1250", "USD", "en"), "+$1,250");
 assert.equal(formatDisplaySignedMoney("-420", "HKD", "zh"), "−HK$420");
+assert.equal(formatDisplaySignedMoney("-0.001", "USD", "en", 0), "$0", "nonzero value rounding to 0 has no sign");
+assert.equal(formatDisplaySignedMoney("0", "USD", "en", 0), "$0");
 
 // 2. Return summary calculation: honest null when history does not cover a period.
 const overview = golden("overview", "ok");
@@ -123,6 +125,14 @@ assert.equal(portfolioReturnSummary(sparseOld).month30d, null, "stale anchor >5d
 const unadjusted = structuredClone(fullCurveOverview);
 unadjusted.equity_curve.value.return_basis = "nav_change_unadjusted";
 assert.equal(portfolioReturnSummary(unadjusted).month30d, null, "unadjusted NAV basis never publishes period returns");
+
+const mixedBasis = structuredClone(fullCurveOverview);
+mixedBasis.equity_curve.value.return_basis = "mixed";
+assert.equal(portfolioReturnSummary(mixedBasis).month30d, null, "mixed basis fails closed on allowlist");
+
+const customBasis = structuredClone(fullCurveOverview);
+customBasis.equity_curve.value.return_basis = "unknown_future_basis";
+assert.equal(portfolioReturnSummary(customBasis).month30d, null, "unrecognized basis fails closed on allowlist");
 
 // Single-account raw NAV sparkline never produces a monthly/YTD/annualized return (cash-flow fail-closed).
 const rowWithSpark = structuredClone(overview.book.value[0]);
@@ -199,15 +209,97 @@ for (const language of ["zh", "en"]) {
   assert.ok(html.includes('<dialog class="mrd-drawer"'), `${language}: native dialog drawer`);
   assert.ok(html.includes('closedby="closerequest"'), `${language}: closedby=closerequest`);
 
-  // 3-tier risk levels localized with zero untranslated English leaks in zh-CN and zero Chinese in en (including attributes).
-  assert.ok(html.includes(t("overview.tier.conservative.name")));
-  assert.ok(html.includes(t("overview.tier.moderate.name")));
-  assert.ok(html.includes(t("overview.tier.aggressive.name")));
+  // 3-tier risk levels localized with actual literal checks (no raw overview.* keys or English leaks in zh-CN).
+  assert.doesNotMatch(html, /\boverview\.[a-z_.]+\b/, `${language}: no untranslated overview.* keys`);
   if (language === "zh") {
-    assert.doesNotMatch(html, /DD_budget|Sticky NO-NEW-RISK|V2-S0 Baseline|Full Calibration/, "no untranslated English risk params in zh-CN");
+    for (const zhLiteral of ["保守 · 严控回撤", "稳健 · 均衡增长", "进取 · 追求弹性", "日收益率", "月收益率（近 30 天）", "今年以来", "年化收益率", "全部综合"]) {
+      assert.ok(html.includes(zhLiteral), `zh HTML must include literal "${zhLiteral}"`);
+    }
+    assert.doesNotMatch(
+      html,
+      /DD_budget|Sticky NO-NEW-RISK|V2-S0 Baseline|Full Calibration|Risk Level Reference|Conservative ·|Moderate ·|Aggressive ·/,
+      "no untranslated English risk params or tier titles in zh-CN",
+    );
   } else {
+    for (const enLiteral of ["Conservative · Capital First", "Moderate · Balanced Growth", "Aggressive · Higher Upside", "Daily Return", "Monthly (30D)", "Year to Date", "Annualized", "All Accounts"]) {
+      assert.ok(html.includes(enLiteral), `en HTML must include literal "${enLiteral}"`);
+    }
     assert.doesNotMatch(html, /[\u4e00-\u9fff]/, "no Chinese characters anywhere in English overview HTML or attributes");
   }
+}
+
+// Known zero day_change renders $0 and 0.0% (never overview.day.unknown).
+const zeroDayOverview = structuredClone(fullCurveOverview);
+zeroDayOverview.totals.day_change = { amount: "0", ratio: "0" };
+const zeroDayHtml = render(h(OverviewView, {
+  data: zeroDayOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  narrow: false,
+  usdRates: rates,
+}));
+assert.ok(zeroDayHtml.includes("$0"), "known zero day change renders $0");
+assert.equal(zeroDayHtml.includes(deskTranslate("en", "overview.day.unknown")), false, "known zero day change never renders unknown");
+
+// Selecting an account with stale NAV preserves stale qualification and age inside the Hero.
+const staleAccountOverview = structuredClone(fullCurveOverview);
+staleAccountOverview.book.value[0].nav = {
+  status: "stale",
+  amount: "50000.00",
+  currency: "USD",
+  usd: "50000.00",
+  observed_at: "2030-07-01T10:00:00Z",
+  age_seconds: 18000,
+};
+const staleAccountHtml = render(h(OverviewView, {
+  data: staleAccountOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  narrow: false,
+  usdRates: rates,
+  initialScopeTargetId: staleAccountOverview.book.value[0].target_id,
+}));
+assert.ok(staleAccountHtml.includes('data-read="stale"'), "stale per-account NAV keeps stale marker in Hero");
+
+// createDeskApi().overviewFx() integration test: fail-closed on forcedScenario=fail & fetch rejection, succeeds on valid /api/overview-fx payload.
+const endpointsCompiled = require("esbuild").buildSync({
+  entryPoints: [join(frontend, "src/desk/api/endpoints.ts")],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  logLevel: "silent",
+  write: false,
+}).outputFiles[0].text;
+const endpointsMod = { exports: {} };
+new Function("require", "module", "exports", endpointsCompiled)(require, endpointsMod, endpointsMod.exports);
+const { createDeskApi } = endpointsMod.exports;
+
+const failApi = createDeskApi({ forcedScenario: "fail" });
+assert.deepEqual(await failApi.overviewFx(), {}, "forcedScenario=fail returns empty FX map");
+
+const prevFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async () => { throw new Error("network_down"); };
+  const errApi = createDeskApi({ forcedScenario: null });
+  assert.deepEqual(await errApi.overviewFx(), {}, "rejected /api/overview-fx fetch fails closed to empty map");
+
+  globalThis.fetch = async url => {
+    assert.equal(String(url), "/api/overview-fx");
+    return new Response(JSON.stringify({ base: "USD", rates: { HKD: 7.8, SGD: 1.34 } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const okApi = createDeskApi({ forcedScenario: null });
+  const loadedRates = await okApi.overviewFx();
+  assert.ok(Math.abs(Number(loadedRates.HKD) - 1 / 7.8) < 1e-6, `expected 1/7.8 HKD multiplier, got ${loadedRates.HKD}`);
+  assert.ok(Math.abs(Number(loadedRates.SGD) - 1 / 1.34) < 1e-6, `expected 1/1.34 SGD multiplier, got ${loadedRates.SGD}`);
+} finally {
+  globalThis.fetch = prevFetch;
 }
 
 // Drawer renders active account details cleanly when a row is selected.

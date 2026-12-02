@@ -370,13 +370,15 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
 .mrd-ov-note { margin: 0; font-size: 12px; color: var(--mrd-ink-3); }
 
 .mrd-ov-book-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
-.mrd-ov-book { display: grid; gap: 7px; padding: 15px; border-radius: 16px; background: var(--mrd-panel); border: 1px solid var(--mrd-line); min-width: 0; cursor: pointer; }
+.mrd-ov-book { position: relative; display: grid; gap: 7px; padding: 15px; border-radius: 16px; background: var(--mrd-panel); border: 1px solid var(--mrd-line); min-width: 0; }
 .mrd-ov-book:hover, .mrd-ov-book[data-selected="true"], .mrd-ov-tier[data-active="true"] { background: var(--mrd-panel); border-color: var(--mrd-violet); box-shadow: var(--mrd-shadow); }
+.mrd-ov-book:has(.mrd-ov-detail-btn:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mrd-ov-book > header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .mrd-ov-book-id, .mrd-ov-tier-limit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .mrd-ov-detail-btn, .mrd-ov-scope-pill, .mrd-ov-bench-link, .mrd-info-btn { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--mrd-line); border-radius: 999px; background: var(--mrd-panel-2); color: var(--mrd-ink-2); font: 500 11.5px/1.2 var(--font-sans); padding: 4px 10px; text-align: center; text-decoration: none; cursor: pointer; }
+.mrd-ov-book .mrd-ov-detail-btn::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
 .mrd-ov-detail-btn:hover, .mrd-info-btn:hover, .mrd-ov-privacy-btn[aria-pressed="true"], .mrd-ov-scope-pill[aria-pressed="true"], .mrd-ov-bench-link { color: var(--mrd-violet); border-color: var(--mrd-violet); background: var(--mrd-tint); }
-.mrd-ov-detail-btn:focus-visible, .mrd-ov-scope-pill:focus-visible, .mrd-ov-bench-link:focus-visible, .mrd-info-btn:focus-visible, .mrd-ov-tier-btn:focus-visible, .mrd-ov-privacy-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.mrd-ov-detail-btn:focus-visible, .mrd-ov-scope-pill:focus-visible, .mrd-ov-bench-link:focus-visible, .mrd-info-btn:focus-visible, .mrd-ov-privacy-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mrd-ov-platform { font-size: 11.5px; font-weight: 550; color: var(--mrd-ink-2); }
 .mrd-ov-account { font: 10.5px var(--font-mono); color: var(--mrd-ink-3); }
 .mrd-ov-book-figures { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -408,7 +410,7 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
 .mrd-ov-hero-chart, .mrd-ov-tier-details { padding-top: 12px; border-top: 1px solid var(--mrd-line); }
 .mrd-ov-tier-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
 .mrd-ov-tier { align-content: start; }
-.mrd-ov-tier-btn { padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.mrd-ov-tier-btn { padding: 0; border: 0; background: none; color: inherit; text-align: left; }
 .mrd-ov-tier-name { font-size: 14px; font-weight: 600; }
 .mrd-ov-tier-pill { padding: 2px 8px; border-radius: 999px; background: var(--mrd-tint); color: var(--mrd-violet); font: 600 10.5px/1.4 var(--font-sans); }
 .mrd-ov-tier-limit-val { font: 600 22px/1.1 var(--font-mono); }
@@ -421,6 +423,7 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
 .mrd-ov-risk-divider { height: 1px; background: var(--mrd-line); margin: 14px 0 12px; }
 .mrd-info-btn { width: 18px; height: 18px; padding: 0; font-weight: 600; }
 .mrd-info-pop { max-width: 280px; padding: 10px 12px; border: 1px solid var(--mrd-line); border-radius: 12px; background: var(--mrd-panel); color: var(--mrd-ink-2); font: 12px/1.5 var(--font-sans); box-shadow: var(--mrd-shadow); }
+.mrd-info-pop[popover]:not(:popover-open) { display: none; }
 @supports (position-area: block-end) { .mrd-info-pop[popover] { inset: auto; margin: 6px 0 0; position-area: block-end span-inline-end; position-try-fallbacks: flip-block, flip-inline; } }
 .mrd-drawer { margin: 0 0 0 auto; width: min(440px, 100vw); height: 100dvh; max-width: 100vw; max-height: 100dvh; padding: 0; border: 0; border-left: 1px solid var(--mrd-line); background: var(--mrd-panel); color: var(--mrd-ink); box-shadow: var(--mrd-shadow); }
 .mrd-drawer::backdrop { background: var(--mrd-scrim); backdrop-filter: blur(4px); }
