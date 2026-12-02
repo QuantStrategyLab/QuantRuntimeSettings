@@ -146,6 +146,17 @@ function BookCard({
     if (runRead.status === "stale") run = `${t("read.stale", { age: formatAge(runRead.age_seconds, language) ?? "\u2014" })} · ${run}`;
   }
 
+function brokerBadge(platform: string): { code: string; tone: string } {
+  const p = platform.toLowerCase();
+  if (p.includes("schwab")) return { code: "SC", tone: "schwab" };
+  if (p.includes("ibkr") || p.includes("interactive")) return { code: "IB", tone: "ibkr" };
+  if (p.includes("firstrade")) return { code: "FT", tone: "firstrade" };
+  if (p.includes("longbridge")) return { code: "LB", tone: "longbridge" };
+  if (p.includes("binance")) return { code: "BN", tone: "binance" };
+  return { code: platform.slice(0, 2).toUpperCase() || "AC", tone: "other" };
+}
+
+  const badge = brokerBadge(row.platform_label);
   return (
     <article
       className="mrd-ov-book"
@@ -155,8 +166,11 @@ function BookCard({
     >
       <header>
         <div className="mrd-ov-book-id">
-          <span className="mrd-ov-platform">{row.platform_label}</span>
-          <span className="mrd-ov-account">{row.account_ref}</span>
+          <span className="mrd-ov-monogram" data-broker={badge.tone} aria-hidden="true">{badge.code}</span>
+          <div className="mrd-ov-book-title">
+            <span className="mrd-ov-platform">{row.platform_label}</span>
+            <span className="mrd-ov-account">{row.account_ref}</span>
+          </div>
         </div>
         <button
           type="button"

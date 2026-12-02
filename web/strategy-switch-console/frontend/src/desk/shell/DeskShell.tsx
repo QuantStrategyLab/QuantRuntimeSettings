@@ -43,9 +43,13 @@ export function DeskShell(props: DeskShellProps) {
   const { page, t, alertCount, alertUnknown = false, lock, nextRun = null, userLogin = null, onSignOut, onNavigate, children, ...bar } = props;
   return (
     <div className="mrd" data-page={page} data-access={lock ? "locked" : "open"}>
-      <Dock page={page} t={t} alertCount={lock ? null : alertCount} alertUnknown={!lock && alertUnknown} locked={Boolean(lock)} onNavigate={onNavigate} />
+      <div className="mrd-shell-bar">
+        <div className="mrd-shell-bar-inner">
+          <Dock page={page} t={t} alertCount={lock ? null : alertCount} alertUnknown={!lock && alertUnknown} locked={Boolean(lock)} onNavigate={onNavigate} />
+          <TopBar page={page} t={t} lock={lock} nextRun={lock ? null : nextRun} userLogin={lock ? null : userLogin} onSignOut={lock ? undefined : onSignOut} {...bar} />
+        </div>
+      </div>
       <main className="mrd-main" id="mrd-main">
-        <TopBar page={page} t={t} lock={lock} nextRun={lock ? null : nextRun} userLogin={lock ? null : userLogin} onSignOut={lock ? undefined : onSignOut} {...bar} />
         {children}
       </main>
     </div>
