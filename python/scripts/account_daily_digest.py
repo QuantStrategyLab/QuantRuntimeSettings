@@ -321,10 +321,14 @@ def _binding_has_activity(binding, outcome, rows, account_fact, inactive_only):
         return True
     key = _binding_key(binding)
     activity = account_fact.get('binding_activity') if isinstance(account_fact, Mapping) else None
-    if isinstance(activity, Mapping) and activity.get(key):
-        return True
+    if isinstance(activity, Mapping):
+        if activity.get(key):
+            return True
+        if any(activity.values()):
+            return False
     # Account-scoped order/fill facts cannot be attributed to one binding, so
-    # they are used only when the whole account is planned-inactive.
+    # they are used only when the whole account is planned-inactive and no
+    # binding attribution already accounts for the activity.
     return inactive_only and bool(account_fact.get('orders') or account_fact.get('fills'))
 
 
@@ -741,8 +745,10 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
         account_idle = verified_idle_rows and not orders and not fills and not merged_activity
         full_scope = all(account_fact.get(name + '_complete') is True for name in ('orders', 'fills'))
         all_idle = all_idle and account_idle and full_scope
-        filled = (bool(fills) or (not legacy_fill_window_unreliable
-                                  and any(_known_count(row, 'fill') and row.fill_count > 0 for row in rows))
+        filled = (bool(fills)
+                  or (not legacy_fill_window_unreliable
+                      and (any(_known_count(row, 'fill') and row.fill_count > 0 for row in rows)
+                           or bool(_binding_positive_count(account_fact, binding_keys, 'fill'))))
                   or (counts['fill'] or 0) > 0)
         pending = (bool(orders) or any(_known_count(row, 'order') and row.order_count > 0 for row in rows)
                    or (counts['order'] or 0) > 0

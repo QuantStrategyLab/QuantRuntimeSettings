@@ -452,14 +452,46 @@ class LifecycleRenderingTests(unittest.TestCase):
     def test_multi_binding_recovered_fill_counts_stay_unknown(self):
         first = binding(lifecycle="dormant", target_id="dormant-a", candidate_slot="slot-a")
         second = binding(lifecycle="disabled", target_id="dormant-b", candidate_slot="slot-b")
+        other = binding(opaque_account_uid="other-account", target_id="other-target",
+                        candidate_slot="other-slot")
         text, _, _ = self.render_pipeline(
-            [first, second],
+            [first, second, other],
             [[row_for(first, actually_ran=False, fill_count=1)],
-             [row_for(second, actually_ran=False, fill_count=2)]],
+             [row_for(second, actually_ran=False, fill_count=2)],
+             []],
         )
         block = self.block(text, "Schwab")
+        self.assertIn("⚠️ 状态为休眠但有活动", block)
+        self.assertIn("✅ 有交易", block)
+        self.assertIn("成交回报 已见 2 笔，总数未知", block)
         self.assertNotIn("成交回报 2笔", block)
         self.assertNotIn("成交回报 1笔", block)
+        self.assertNotIn("策略未运行，账户交易未知", block)
+        summary = next(line for line in text.splitlines() if line.startswith("📋"))
+        self.assertIn("1 有交易", summary)
+        self.assertIn("1 待核实", summary)
+        self.assertNotIn("2 待核实", summary)
+
+    def test_attributed_inactive_activity_keeps_silent_sibling_disabled(self):
+        dormant = binding(lifecycle="dormant", target_id="dormant-target",
+                          candidate_slot="dormant-slot")
+        disabled = binding(lifecycle="disabled", target_id="disabled-target",
+                           candidate_slot="disabled-slot")
+        order = {"id": "synthetic-order", "occurred_at": "2026-10-15T12:30:00+08:00",
+                 "symbol": "ABC", "quantity": 1, "side": "buy",
+                 "status": "open", "asset_type": "stock"}
+        text, _, outcomes = self.render_pipeline(
+            [dormant, disabled],
+            [[row_for(dormant, actually_ran=False,
+                      account_daily_facts={"orders": [order]})],
+             []],
+            locale="en",
+        )
+        self.assertEqual(outcomes, ["not_run", "missing"])
+        block = self.block(text, "Schwab")
+        self.assertIn("⚠️ State is dormant but activity was found", block)
+        self.assertIn("⏹ Disabled (live=OFF)", block)
+        self.assertNotIn("Report missing", block)
 
     def test_unknown_activity_is_not_standing_by_in_the_summary(self):
         dormant = binding(lifecycle="dormant", target_id="dormant-target",
