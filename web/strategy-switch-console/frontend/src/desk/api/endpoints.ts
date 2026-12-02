@@ -5,6 +5,7 @@
  * every endpoint, so the desk can be reviewed without a session.
  */
 import { getJson } from "../../api/client.ts";
+import { loadOverviewUsdRates } from "../../overviewUsd.ts";
 import type {
   AlertDelivery, Alerts, Credentials, DeskSession, Logs, SwitchTargets,
 } from "../contract/types";
@@ -112,6 +113,8 @@ export interface DeskApi {
   logs(cursor?: string): Promise<DeskResult<Logs>>;
   /** Raw `qsl.performance_benchmarks.v1` body for the strategy window; the caller validates it. */
   benchmarks(window: { start: string; end: string }, source: DeskSource, scenario: MockScenario | null): Promise<unknown>;
+  /** Same-origin `/api/overview-fx` reference USD multipliers; fails closed to an empty map. */
+  overviewFx?(): Promise<Readonly<Record<string, string>>>;
 }
 
 export function createDeskApi(options: DeskApiOptions): DeskApi {
@@ -186,6 +189,14 @@ export function createDeskApi(options: DeskApiOptions): DeskApi {
       }
       // Public, market-only GET with the strategy curve's actual first and last observation dates.
       return fetchJson(`${PERF_BENCH_API}?start=${window.start}&end=${window.end}`);
+    },
+    async overviewFx() {
+      if (options.forcedScenario === "fail") return Object.freeze({});
+      try {
+        return await loadOverviewUsdRates();
+      } catch {
+        return Object.freeze({});
+      }
     },
   };
 }

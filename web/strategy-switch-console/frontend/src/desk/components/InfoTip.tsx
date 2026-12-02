@@ -51,7 +51,7 @@ export function InfoTip({ label, text }: { label: string; text: string }) {
   const triggerAttrs = {
     interestfor: id,
     popoverTarget: id,
-    popoverTargetAction: "show",
+    popoverTargetAction: "toggle",
   } as Record<string, string>;
 
   const popAttrs = {
@@ -64,6 +64,8 @@ export function InfoTip({ label, text }: { label: string; text: string }) {
         type="button"
         className="mrd-info-btn"
         aria-label={label}
+        aria-controls={id}
+        aria-describedby={open ? id : undefined}
         aria-expanded={open}
         {...triggerAttrs}
       >

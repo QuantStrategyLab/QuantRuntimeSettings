@@ -333,7 +333,7 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
 .mrd-ov-cell { flex: 1 1 auto; height: 7px; border-radius: 2px; background: var(--mrd-line); }
 .mrd-ov-meter[data-tone="ok"] .mrd-ov-cell[data-on="1"], .mrd-ov-tier[data-tier-tone="ok"] .mrd-ov-tier-bar[data-on="1"] { background: var(--mrd-mint); }
 .mrd-ov-meter[data-tone="warn"] .mrd-ov-cell[data-on="1"], .mrd-ov-tier[data-tier-tone="warn"] .mrd-ov-tier-bar[data-on="1"] { background: var(--mrd-amber); }
-.mrd-ov-meter[data-tone="over"] .mrd-ov-cell[data-on="1"] { background: var(--mrd-coral); }
+.mrd-ov-meter[data-tone="over"] .mrd-ov-cell[data-on="1"], .mrd-ov-tier[data-tier-tone="over"] .mrd-ov-tier-bar[data-on="1"] { background: var(--mrd-coral); }
 .mrd-ov-tier[data-tier-tone="accent"] .mrd-ov-tier-bar[data-on="1"] { background: var(--mrd-violet); }
 .mrd-ov-meter-unknown { margin-left: 4px; font: 11px var(--font-mono); color: var(--mrd-ink-3); }
 
@@ -362,6 +362,7 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
 .mrd-ov-book-id, .mrd-ov-tier-limit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .mrd-ov-detail-btn, .mrd-ov-scope-pill, .mrd-ov-bench-link, .mrd-info-btn { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--mrd-line); border-radius: 999px; background: var(--mrd-panel-2); color: var(--mrd-ink-2); font: 500 11.5px/1.2 var(--font-sans); padding: 4px 10px; text-align: center; text-decoration: none; cursor: pointer; }
 .mrd-ov-detail-btn:hover, .mrd-info-btn:hover, .mrd-ov-privacy-btn[aria-pressed="true"], .mrd-ov-scope-pill[aria-pressed="true"], .mrd-ov-bench-link { color: var(--mrd-violet); border-color: var(--mrd-violet); background: var(--mrd-tint); }
+.mrd-ov-detail-btn:focus-visible, .mrd-ov-scope-pill:focus-visible, .mrd-ov-bench-link:focus-visible, .mrd-info-btn:focus-visible, .mrd-ov-tier-btn:focus-visible, .mrd-ov-privacy-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mrd-ov-platform { font-size: 11.5px; font-weight: 550; color: var(--mrd-ink-2); }
 .mrd-ov-account { font: 10.5px var(--font-mono); color: var(--mrd-ink-3); }
 .mrd-ov-book-figures { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }

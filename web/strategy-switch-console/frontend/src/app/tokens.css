@@ -12,7 +12,7 @@
   --text-secondary: #4A5262;
   --text-muted: #5F687A;
   --border: #E4E7EE;
-  --border-strong: #CDD2DD;
+  --border-strong: #848D9E;
   --border-stronger: #555E6F;
   --accent: #0058CC;
   --accent-tint: #EDF4FF;
@@ -49,7 +49,7 @@
   --mrd-panel: #FFFFFF;
   --mrd-panel-2: #F0F2F6;
   --mrd-line: #E4E7EE;
-  --mrd-highlight: #FFFFFF;
+  --mrd-highlight: #EEF2F8;
   --mrd-mint: #0C6E46;
   --mrd-amber: #8F5100;
   --mrd-coral: #B02238;
@@ -58,15 +58,15 @@
   --mrd-tint: #EDF4FF;
   --mrd-scrim: #0A0C116B;
   --mrd-violet: #0058CC;
-  --mrd-sky: #0058CC;
-  --mrd-unknown: #5F687A;
+  --mrd-sky: #0284C7;
+  --mrd-unknown: #6B7280;
   /* Chart lines per series: p portfolio, b1-b4 main benchmarks, x1-x3 secondary ETFs. */
   --mrd-p: #0058CC;
-  --mrd-b1: #5F687A;
+  --mrd-b1: #475569;
   --mrd-b2: #0C6E46;
   --mrd-b3: #9333EA;
   --mrd-b4: #B86B06;
-  --mrd-x1: #2563C9;
+  --mrd-x1: #0E7490;
   --mrd-x2: #333A48;
   --mrd-x3: #6F7C8C;
   --mrd-button: #0058CC;
@@ -155,7 +155,7 @@
   --text-secondary: #A6B0C2;
   --text-muted: #8892A6;
   --border: #212736;
-  --border-strong: #323B4F;
+  --border-strong: #6B758A;
   --border-stronger: #8892A6;
   --accent: #6BB0FF;
   --accent-tint: #172235;
@@ -199,15 +199,15 @@
   --mrd-tint: #172235;
   --mrd-scrim: #000000A6;
   --mrd-violet: #6BB0FF;
-  --mrd-sky: #6BB0FF;
-  --mrd-unknown: #949EB2;
+  --mrd-sky: #38BDF8;
+  --mrd-unknown: #7F8AA0;
   /* Chart lines per series: p portfolio, b1-b4 main benchmarks, x1-x3 secondary ETFs. */
   --mrd-p: #6BB0FF;
-  --mrd-b1: #94A3B8;
+  --mrd-b1: #A8B5CC;
   --mrd-b2: #34D399;
   --mrd-b3: #C084FC;
   --mrd-b4: #FBBF24;
-  --mrd-x1: #5B9CF2;
+  --mrd-x1: #38BDF8;
   --mrd-x2: #E6E8F0;
   --mrd-x3: #8A97A8;
   --mrd-button: #6BB0FF;

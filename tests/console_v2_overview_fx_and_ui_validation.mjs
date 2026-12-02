@@ -44,7 +44,7 @@ assert.equal(sgd.status, "converted");
 assert.ok(Number(sgd.value) > 1335 && Number(sgd.value) < 1345, `expected ~1340 SGD, got ${sgd.value}`);
 assert.match(formatDisplayMoney(sgd.value, "SGD", "en"), /^S\$1,340/);
 
-// Fail closed when live FX map is empty or invalid.
+// Fail closed when live FX map is empty, zero, negative, or non-numeric.
 assert.deepEqual(
   convertOverviewAmount("1000.00", "USD", "1000.00", "HKD", {}),
   { value: null, currency: "HKD", status: "unavailable" },
@@ -53,6 +53,24 @@ assert.deepEqual(
   convertOverviewAmount("1000.00", "HKD", null, "USD", {}),
   { value: null, currency: "USD", status: "unavailable" },
 );
+for (const badRate of ["0", "-0.128", "abc", "NaN", "Infinity"]) {
+  assert.deepEqual(
+    convertOverviewAmount("1000.00", "USD", "1000.00", "HKD", { HKD: badRate }),
+    { value: null, currency: "HKD", status: "unavailable" },
+    `target rate ${badRate} must fail closed`,
+  );
+  assert.deepEqual(
+    convertOverviewAmount("1000.00", "HKD", null, "USD", { HKD: badRate }),
+    { value: null, currency: "USD", status: "unavailable" },
+    `source rate ${badRate} must fail closed`,
+  );
+}
+// Cross-currency conversion (foreign book -> USD -> foreign display currency).
+const hkdToSgd = convertOverviewAmount("7800.00", "HKD", null, "SGD", rates);
+assert.equal(hkdToSgd.status, "converted");
+assert.ok(Number(hkdToSgd.value) > 1335 && Number(hkdToSgd.value) < 1345, `expected ~1340 SGD from 7800 HKD, got ${hkdToSgd.value}`);
+const usdtToUsd = convertOverviewAmount("500.00", "USDT", null, "USD", rates);
+assert.deepEqual(usdtToUsd, { value: "500.00", currency: "USD", status: "converted" });
 assert.equal(formatDisplayMoney(null, "USD", "en"), null);
 assert.equal(formatDisplaySignedMoney("1250", "USD", "en"), "+$1,250");
 assert.equal(formatDisplaySignedMoney("-420", "HKD", "zh"), "−HK$420");
@@ -170,25 +188,25 @@ for (const language of ["zh", "en"]) {
   assert.ok(html.includes(t("overview.returns.annualized")), `${language}: annualized return KPI`);
   assert.ok(html.includes("SPY·QQQ·DIA·IWM"), `${language}: 4-benchmark link`);
 
-  // InfoTip follows Modern Web Guidance: popover="hint", interestfor, popoverTargetAction="show", role="tooltip".
+  // InfoTip follows Modern Web Guidance: popover="hint", interestfor, popoverTargetAction="toggle", aria-controls, role="tooltip".
   assert.ok(html.includes('popover="hint"'), `${language}: InfoTip uses popover=hint`);
   assert.ok(html.includes("interestfor="), `${language}: InfoTip uses interestfor`);
-  assert.match(html, /popovertargetaction="show"/i, `${language}: InfoTip click action=show`);
+  assert.match(html, /popovertargetaction="toggle"/i, `${language}: InfoTip click action=toggle`);
+  assert.ok(html.includes("aria-controls="), `${language}: InfoTip exposes aria-controls`);
   assert.ok(html.includes('role="tooltip"'), `${language}: InfoTip role=tooltip`);
 
-  // Native <dialog closedby="any"> mounted for AccountDetailDrawer.
+  // Native <dialog closedby="closerequest"> mounted for AccountDetailDrawer.
   assert.ok(html.includes('<dialog class="mrd-drawer"'), `${language}: native dialog drawer`);
-  assert.ok(html.includes('closedby="any"'), `${language}: closedby=any`);
+  assert.ok(html.includes('closedby="closerequest"'), `${language}: closedby=closerequest`);
 
-  // 3-tier risk levels localized with zero untranslated English leaks in zh-CN and zero Chinese in en.
+  // 3-tier risk levels localized with zero untranslated English leaks in zh-CN and zero Chinese in en (including attributes).
   assert.ok(html.includes(t("overview.tier.conservative.name")));
   assert.ok(html.includes(t("overview.tier.moderate.name")));
   assert.ok(html.includes(t("overview.tier.aggressive.name")));
   if (language === "zh") {
     assert.doesNotMatch(html, /DD_budget|Sticky NO-NEW-RISK|V2-S0 Baseline|Full Calibration/, "no untranslated English risk params in zh-CN");
   } else {
-    const plain = html.replace(/<[^>]*>/g, " ");
-    assert.doesNotMatch(plain, /[\u4e00-\u9fff]/, "no Chinese characters in English overview");
+    assert.doesNotMatch(html, /[\u4e00-\u9fff]/, "no Chinese characters anywhere in English overview HTML or attributes");
   }
 }
 
@@ -203,8 +221,21 @@ const drawerHtml = render(h(AccountDetailDrawer, {
   onClose() {},
 }));
 assert.ok(drawerHtml.includes(rowWithSpark.platform_label));
-assert.ok(drawerHtml.includes('closedby="any"'));
+assert.ok(drawerHtml.includes('closedby="closerequest"'));
 assert.ok(drawerHtml.includes("#/desk/accounts?tab=credentials"));
+
+// Drawer never mislabels native currency as converted when FX is unavailable, nor masks unknown values.
+const drawerNoFxHtml = render(h(AccountDetailDrawer, {
+  row: rowWithSpark,
+  displayCurrency: "HKD",
+  usdRates: {},
+  hideAmounts: true,
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  onClose() {},
+}));
+assert.ok(drawerNoFxHtml.includes('<strong class="mrd-drawer-nav">—</strong>'), "FX-unavailable drawer NAV renders em-dash instead of masking or mislabeling");
+assert.ok(drawerNoFxHtml.includes(deskTranslate("en", "overview.currency.unavailable", { currency: "HKD" })));
 
 // Source checks for Safari fallbacks mandated by Modern Web Guidance & lazy route error boundary.
 const infoTipSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/components/InfoTip.tsx", import.meta.url), "utf8");

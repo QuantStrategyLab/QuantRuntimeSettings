@@ -13,8 +13,8 @@ const LIMITS = {
   chunkJs: 60 * KB, // each lazy page chunk, gzipped
   // §7 set 20 KB for the five-page desk. Phase 8 (alerts, logs) moved it to 22 KB, and the
   // unified V2 Overview (Hero return strip, risk tiers, InfoTip, native slide-over drawer)
-  // adds ~0.7 KB gzipped while legacy CSS remains alongside it, so the ceiling moves to 24 KB.
-  css: 24 * KB, // total CSS, gzipped
+  // adds ~0.6 KB gzipped while legacy CSS remains alongside it, so the ceiling moves to 23 KB.
+  css: 23 * KB, // total CSS, gzipped
   images: 20 * KB, // all icons/images combined, raw
 };
 

@@ -1,7 +1,8 @@
 /**
  * Native modal slide-over detail sheet for an account card, following Modern Web Guidance:
- * - Uses `<dialog closedby="any" aria-labelledby=...>` opened via `showModal()`.
- * - Includes the mandatory Safari fallback when `closedBy` is not supported on HTMLDialogElement.
+ * - Uses `<dialog closedby="closerequest" aria-labelledby=...>` opened via `showModal()`.
+ * - Dismisses on Escape natively and on explicit backdrop clicks outside the sheet bounds
+ *   (consistent across Chromium, Firefox, and Safari without closing on clicks inside the sheet).
  * - Always renders a visible Close button and syncs React state on native `close` events.
  */
 import { useEffect, useId, useRef } from "react";
@@ -52,39 +53,38 @@ export function AccountDetailDrawer({
     const handleClose = () => onClose();
     dialog.addEventListener("close", handleClose);
 
-    // Mandatory fallback for browsers without native `<dialog closedby="any">` support (e.g. Safari).
-    let handleBackdropClick: ((event: MouseEvent) => void) | null = null;
-    if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
-      handleBackdropClick = (event: MouseEvent) => {
-        if (event.target !== dialog) return;
-        const rect = dialog.getBoundingClientRect();
-        const inside = rect.top <= event.clientY && event.clientY <= rect.top + rect.height
-          && rect.left <= event.clientX && event.clientX <= rect.left + rect.width;
-        if (!inside) dialog.close();
-      };
-      dialog.addEventListener("click", handleBackdropClick);
-    }
+    // Explicit backdrop dismissal across all browsers (including Safari without `closedBy` support):
+    // closes only when the click lands on the dialog backdrop outside the sheet box.
+    const handleBackdropClick = (event: MouseEvent) => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const inside = rect.top <= event.clientY && event.clientY <= rect.top + rect.height
+        && rect.left <= event.clientX && event.clientX <= rect.left + rect.width;
+      if (!inside) dialog.close();
+    };
+    dialog.addEventListener("click", handleBackdropClick);
 
     return () => {
       dialog.removeEventListener("close", handleClose);
-      if (handleBackdropClick) dialog.removeEventListener("click", handleBackdropClick);
+      dialog.removeEventListener("click", handleBackdropClick);
     };
   }, [onClose]);
 
-  const dialogAttrs = { closedby: "any" } as Record<string, string>;
+  const dialogAttrs = { closedby: "closerequest" } as Record<string, string>;
   const navKnown = row && row.nav.status !== "unknown" ? row.nav : null;
   const converted = navKnown
     ? convertOverviewAmount(navKnown.amount, navKnown.currency, navKnown.usd, displayCurrency, usdRates)
     : null;
-  const displayNav = hideAmounts
-    ? "••••••"
-    : converted?.value
-      ? formatDisplayMoney(converted.value, displayCurrency, language)
-      : navKnown
-        ? `${navKnown.currency} ${navKnown.amount}`
-        : "—";
-  const nativeNav = !hideAmounts && navKnown && navKnown.currency !== displayCurrency
-    ? `${navKnown.currency} ${navKnown.amount}`
+  const convertedAvailable = converted !== null && converted.value !== null;
+  const fxUnavailable = navKnown !== null && converted?.status === "unavailable";
+  // Privacy mode masks only known converted figures; unknown or FX-unavailable figures stay explicit.
+  const displayNav = !convertedAvailable
+    ? "—"
+    : hideAmounts
+      ? "••••••"
+      : formatDisplayMoney(converted.value, displayCurrency, language);
+  const nativeNav = navKnown && (navKnown.currency !== displayCurrency || fxUnavailable)
+    ? (hideAmounts ? "••••••" : `${navKnown.currency} ${navKnown.amount}`)
     : null;
   const dayPct = row?.day_change ? formatSignedPercent(row.day_change.ratio) : null;
   const ddPct = row ? formatSignedPercent(row.drawdown.ratio) : null;
@@ -109,6 +109,7 @@ export function AccountDetailDrawer({
           <div className="mrd-drawer-summary">
             <span className="mrd-label">{t("overview.drawer.nav", { currency: displayCurrency })}</span>
             <strong className="mrd-drawer-nav">{displayNav ?? "—"}</strong>
+            {fxUnavailable ? <span className="mrd-drawer-stale" role="status">{t("overview.currency.unavailable", { currency: displayCurrency })}</span> : null}
             {nativeNav ? <span className="mrd-drawer-native">{t("overview.drawer.native", { amount: nativeNav })}</span> : null}
             {navAge ? <span className="mrd-drawer-stale">{t("overview.book.nav_stale", { age: navAge })}</span> : null}
           </div>
@@ -120,7 +121,7 @@ export function AccountDetailDrawer({
             </div>
             <div>
               <dt>{t("overview.drawer.day_change")}</dt>
-              <dd>{hideAmounts ? "•••" : (dayPct ?? "—")}</dd>
+              <dd>{dayPct === null ? "—" : hideAmounts ? "•••" : dayPct}</dd>
             </div>
             <div>
               <dt>{t("overview.risk.drawdown")}</dt>

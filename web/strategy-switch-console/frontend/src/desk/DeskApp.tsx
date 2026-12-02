@@ -25,21 +25,26 @@ const AccountsPage = lazy(() => import("./pages/AccountsPage").then(m => ({ defa
 const StrategiesPage = lazy(() => import("./pages/StrategiesPage").then(m => ({ default: m.StrategiesPage })));
 
 class DeskRouteBoundary extends Component<
-  { routeKey: string; t: DeskTranslate; children: ReactNode },
-  { failed: boolean }
+  { t: DeskTranslate; children: ReactNode },
+  { failed: boolean; retries: number }
 > {
-  state = { failed: false };
-  static getDerivedStateFromError(): { failed: boolean } {
+  state = { failed: false, retries: 0 };
+  static getDerivedStateFromError(): Partial<{ failed: boolean }> {
     return { failed: true };
   }
-  componentDidUpdate(prev: { routeKey: string }): void {
-    if (prev.routeKey !== this.props.routeKey && this.state.failed) {
-      this.setState({ failed: false });
-    }
+  componentDidCatch(error: Error): void {
+    console.error("[DeskRouteBoundary]", error?.message ?? "route_render_failed");
   }
+  private handleRetry = (): void => {
+    if (this.state.retries > 0) {
+      window.location.reload();
+      return;
+    }
+    this.setState(prev => ({ failed: false, retries: prev.retries + 1 }));
+  };
   render(): ReactNode {
     if (this.state.failed) {
-      return <RecoverableErrorState t={this.props.t} onRetry={() => window.location.reload()} />;
+      return <RecoverableErrorState t={this.props.t} onRetry={this.handleRetry} />;
     }
     return this.props.children;
   }
@@ -242,7 +247,7 @@ export default function DeskApp() {
       onLanguage={setLanguage}
       onTheme={toggleTheme}
     >
-      <DeskRouteBoundary routeKey={page} t={t}>
+      <DeskRouteBoundary key={page} t={t}>
         <Suspense fallback={<section className="mrd-card mrd-access" aria-busy="true"><p>{t("states.loading")}</p></section>}>
           {content}
         </Suspense>

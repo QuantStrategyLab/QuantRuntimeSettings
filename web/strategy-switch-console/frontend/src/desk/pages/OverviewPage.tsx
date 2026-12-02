@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { Language } from "../../lib/prefs";
-import { loadOverviewUsdRates } from "../../overviewUsd.ts";
 import type { DeskApi, DeskResult } from "../api/endpoints.ts";
 import type { N1BookRow, N1Overview, N1Read, N1Ribbon } from "../contract/n1";
 import { coverageText, n1ReasonKey, readValue } from "../api/n1.ts";
@@ -47,9 +46,12 @@ function inferObservedTier(limitRatio: string | null | undefined): RiskTierId | 
   const num = toNumber(limitRatio);
   if (num === null) return null;
   const abs = Math.abs(num);
-  if (abs <= 0.2) return "conservative";
-  if (abs >= 0.4) return "aggressive";
-  return "moderate";
+  // Only mark an observed tier when the live drawdown limit matches a standard tier (15%/30%/50%)
+  // within 0.5pp, so custom limits (e.g. 20% or 35%) never contradict the fixed reference cards.
+  if (Math.abs(abs - 0.15) < 0.005) return "conservative";
+  if (Math.abs(abs - 0.30) < 0.005) return "moderate";
+  if (Math.abs(abs - 0.50) < 0.005) return "aggressive";
+  return null;
 }
 
 function signOfPercent(text: string | null): "up" | "down" | "flat" | "unknown" {
@@ -59,10 +61,11 @@ function signOfPercent(text: string | null): "up" | "down" | "flat" | "unknown" 
   return "flat";
 }
 
-/** The nav figure: integral part grouped, decimals in a smaller run. */
+/** The nav figure: integral part grouped, decimals in a smaller run.
+    Privacy mode masks only known values; unknown/unavailable reads stay explicit. */
 function NavFigure({ text, masked }: { text: string | null; masked: boolean }) {
-  if (masked) return <span className="mrd-ov-nav">••••••</span>;
   if (text === null) return <span className="mrd-ov-nav mrd-ov-unknown">{UNKNOWN}</span>;
+  if (masked) return <span className="mrd-ov-nav">••••••</span>;
   const suffixIndex = text.endsWith(" USDT") ? text.length - 5 : text.length;
   const numericPart = text.slice(0, suffixIndex);
   const suffix = text.slice(suffixIndex);
@@ -121,13 +124,17 @@ function BookCard({
   const converted = navKnown
     ? convertOverviewAmount(navKnown.amount, navKnown.currency, navKnown.usd, displayCurrency, usdRates)
     : null;
-  const nav = hideAmounts
-    ? "••••••"
-    : converted?.value
-      ? formatDisplayMoney(converted.value, displayCurrency, language, 0)
-      : navKnown
-        ? `${navKnown.currency} ${navKnown.amount}`
-        : null;
+  const convertedAvailable = converted !== null && converted.value !== null;
+  const cardFxUnavailable = navKnown !== null && converted?.status === "unavailable";
+  // Mask only known converted values; unknown or FX-unavailable figures stay explicit.
+  const nav = !convertedAvailable
+    ? null
+    : hideAmounts
+      ? "••••••"
+      : formatDisplayMoney(converted.value, displayCurrency, language, 0);
+  const nativeFallback = cardFxUnavailable && navKnown
+    ? t("overview.drawer.native", { amount: hideAmounts ? "••••••" : `${navKnown.currency} ${navKnown.amount}` })
+    : null;
   // A stale NAV keeps its qualification and age; it is never shown as a current figure.
   const navStale = row.nav.status === "stale"
     ? t("overview.book.nav_stale", { age: formatAge(row.nav.age_seconds, language) ?? "\u2014" }) : null;
@@ -173,7 +180,7 @@ function BookCard({
         <button
           type="button"
           className="mrd-ov-detail-btn"
-          aria-label={`${row.platform_label} ${t("overview.book.open_detail")}`}
+          aria-label={`${row.platform_label} ${row.account_ref} ${t("overview.book.open_detail")}`}
           onClick={event => {
             event.stopPropagation();
             onOpenDetail(row);
@@ -184,11 +191,12 @@ function BookCard({
       </header>
       <div className="mrd-ov-book-figures">
         <span className="mrd-ov-book-nav" data-read={row.nav.status}>{nav ?? UNKNOWN}</span>
-        <span className="mrd-ov-book-day" data-sign={hideAmounts ? "flat" : signOfPercent(day)}>
-          {hideAmounts ? "•••" : (day ?? UNKNOWN)}
+        <span className="mrd-ov-book-day" data-sign={day === null ? "unknown" : hideAmounts ? "flat" : signOfPercent(day)}>
+          {day === null ? UNKNOWN : hideAmounts ? "•••" : day}
         </span>
       </div>
-      {navStale && nav ? <p className="mrd-ov-book-meta" data-read="stale" role="status">{navStale}</p> : null}
+      {nativeFallback ? <p className="mrd-ov-book-meta" role="status">{nativeFallback}</p> : null}
+      {navStale && navKnown ? <p className="mrd-ov-book-meta" data-read="stale" role="status">{navStale}</p> : null}
       {paths.length > 0 ? (
         <svg className="mrd-ov-spark" viewBox="0 0 120 32" preserveAspectRatio="none" role="img"
           aria-label={t("overview.book.spark", { target: row.target_id })}>
@@ -230,12 +238,14 @@ export function OverviewPage({ api, t, language, sharedRibbon }: {
   }, [api, sharedRibbon]);
 
   useEffect(() => {
+    if (!api.overviewFx) return;
     let alive = true;
-    loadOverviewUsdRates().then(rates => {
-      if (alive) setUsdRates(rates);
-    });
+    api.overviewFx().then(
+      rates => { if (alive) setUsdRates(rates); },
+      () => { if (alive) setUsdRates(Object.freeze({})); },
+    );
     return () => { alive = false; };
-  }, []);
+  }, [api]);
 
   const ribbon = sharedRibbon ?? localRibbon;
 
@@ -257,8 +267,8 @@ export function OverviewPage({ api, t, language, sharedRibbon }: {
   );
 }
 
-/** Ready-state overview: a pure function of the N1 payload (and the ribbon read), so the
-    unknown/partial rendering rules are testable against the golden payloads. */
+/** Ready-state overview driven by the N1 payload, ribbon read, and injected FX map,
+    with local view-only UI controls (currency, privacy mask, scope, drawer, risk preview). */
 export function OverviewView({ data, source, ribbon, t, language, narrow, usdRates = {} }: {
   data: N1Overview;
   source: DeskResult<N1Overview>["source"];
@@ -270,8 +280,8 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
 }) {
   const [displayCurrency, setDisplayCurrency] = useState<DisplayCurrency>("USD");
   const [hideAmounts, setHideAmounts] = useState(false);
-  const [scope, setScope] = useState<string>("all");
-  const [drawerRow, setDrawerRow] = useState<N1BookRow | null>(null);
+  const [scopeTargetId, setScopeTargetId] = useState<string | null>(null);
+  const [drawerTargetId, setDrawerTargetId] = useState<string | null>(null);
   const observedTier = inferObservedTier(data.totals.drawdown?.limit_ratio);
   const [previewTier, setPreviewTier] = useState<RiskTierId | null>(null);
 
@@ -284,7 +294,8 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
   const counts = headlineCounts(book);
   const curve = equity ? curveGeometry(equity, 720, 200) : null;
 
-  const selectedBook = scope === "all" ? null : (book.find(item => item.target_id === scope) ?? null);
+  const selectedBook = scopeTargetId === null ? null : (book.find(item => item.target_id === scopeTargetId) ?? null);
+  const drawerRow = drawerTargetId === null ? null : (book.find(item => item.target_id === drawerTargetId) ?? null);
   const returns = selectedBook ? bookReturnSummary(selectedBook) : portfolioReturnSummary(data);
 
   // Convert active NAV (combined portfolio or single selected account) into the chosen currency.
@@ -409,7 +420,7 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
               type="button"
               className="mrd-ov-scope-pill"
               aria-pressed={selectedBook === null}
-              onClick={() => setScope("all")}
+              onClick={() => setScopeTargetId(null)}
             >
               {t("overview.scope.all")}
             </button>
@@ -419,7 +430,7 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
                 type="button"
                 className="mrd-ov-scope-pill"
                 aria-pressed={selectedBook?.target_id === row.target_id}
-                onClick={() => setScope(row.target_id)}
+                onClick={() => setScopeTargetId(row.target_id)}
               >
                 {row.platform_label} · {row.account_ref}
               </button>
@@ -439,11 +450,11 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
               <NavFigure text={heroNavText} masked={hideAmounts} />
               <span className="mrd-ov-range">{selectedBook ? "30D" : (equity?.range ?? t("read.unknown_mark"))}</span>
             </div>
-            <p className="mrd-ov-day" data-sign={hideAmounts ? "flat" : signOfPercent(dayRatio)}>
-              {hideAmounts
-                ? "•••"
-                : dayRatio === null || dayAmount === null
-                  ? t("overview.day.unknown")
+            <p className="mrd-ov-day" data-sign={dayRatio === null || dayAmount === null ? "unknown" : hideAmounts ? "flat" : signOfPercent(dayRatio)}>
+              {dayRatio === null || dayAmount === null
+                ? t("overview.day.unknown")
+                : hideAmounts
+                  ? "•••"
                   : t("overview.day_change", { ratio: dayRatio, amount: dayAmount })}
             </p>
             {fxMissing ? (
@@ -467,8 +478,8 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
               {returnItems.map(item => (
                 <div key={item.id} className="mrd-ov-return-cell">
                   <span className="mrd-ov-return-label">{item.label}</span>
-                  <strong className="mrd-ov-return-val" data-sign={hideAmounts ? "flat" : signOfPercent(item.value)}>
-                    {hideAmounts ? "•••" : (item.value ?? UNKNOWN)}
+                  <strong className="mrd-ov-return-val" data-sign={item.value === null ? "unknown" : hideAmounts ? "flat" : signOfPercent(item.value)}>
+                    {item.value === null ? UNKNOWN : hideAmounts ? "•••" : item.value}
                   </strong>
                 </div>
               ))}
@@ -541,7 +552,7 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
                 })}
               </p>
             ) : selectedBook ? (
-              <button type="button" className="mrd-ov-detail-btn" onClick={() => setDrawerRow(selectedBook)}>
+              <button type="button" className="mrd-ov-detail-btn" onClick={() => setDrawerTargetId(selectedBook.target_id)}>
                 {t("overview.book.open_detail")}
               </button>
             ) : <span />}
@@ -593,7 +604,7 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
                 selected={selectedBook?.target_id === row.target_id}
                 t={t}
                 language={language}
-                onOpenDetail={setDrawerRow}
+                onOpenDetail={item => setDrawerTargetId(item.target_id)}
               />
             ))}
           </div>
@@ -740,7 +751,7 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
         hideAmounts={hideAmounts}
         t={t}
         language={language}
-        onClose={() => setDrawerRow(null)}
+        onClose={() => setDrawerTargetId(null)}
       />
     </section>
   );
