@@ -157,6 +157,48 @@ try {
     fullOAuthEnv,
   );
   assert.equal(badUserRes.status, 502);
+
+  // 7. Happy-path /callback sets signed session cookie and redirects to "/".
+  let okStep = 0;
+  globalThis.fetch = async () => {
+    okStep += 1;
+    if (okStep === 1) {
+      return new Response(JSON.stringify({ access_token: "synthetic-token" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (okStep === 2) {
+      return new Response(JSON.stringify({ login: "synthetic-user" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(JSON.stringify([{ login: "example-org" }]), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const okCallback = await finishLogin(
+    new Request("https://console.example.test/callback?code=synthetic-code&state=synthetic-state", {
+      headers: { Cookie: "qsl_switch_oauth_state=synthetic-state" },
+    }),
+    { ...fullOAuthEnv, ALLOWED_GITHUB_LOGINS: "synthetic-user" },
+  );
+  assert.equal(okCallback.status, 302);
+  assert.equal(okCallback.headers.get("Location"), "/");
+  assert.match(okCallback.headers.get("Set-Cookie") || "", /qsl_switch_session=/);
+
+  // 8. Non-JSON org response fails closed (denies org-only principal instead of throwing 500).
+  let orgStep = 0;
+  globalThis.fetch = async () => {
+    orgStep += 1;
+    if (orgStep === 1) {
+      return new Response(JSON.stringify({ access_token: "synthetic-token" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (orgStep === 2) {
+      return new Response(JSON.stringify({ login: "org-only-user" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("<html>Bad Proxy</html>", { status: 200, headers: { "Content-Type": "text/html" } });
+  };
+  const badOrgCallback = await finishLogin(
+    new Request("https://console.example.test/callback?code=synthetic-code&state=synthetic-state", {
+      headers: { Cookie: "qsl_switch_oauth_state=synthetic-state" },
+    }),
+    { ...fullOAuthEnv, ALLOWED_GITHUB_ORGS: "example-org" },
+  );
+  assert.equal(badOrgCallback.status, 403);
 } finally {
   globalThis.fetch = originalFetch;
 }

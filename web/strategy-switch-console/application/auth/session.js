@@ -18,13 +18,12 @@ export async function makeSession(login, orgs, env) {
   return `${payload}.${signature}`;
 }
 
-function timingSafeEqualStrings(a, b) {
-  const left = String(a || "");
-  const right = String(b || "");
-  const maxLen = Math.max(left.length, right.length);
+function timingSafeEqualStrings(candidate, expected) {
+  const right = String(expected || "");
+  const left = String(candidate || "");
   let diff = left.length ^ right.length;
-  for (let i = 0; i < maxLen; i += 1) {
-    diff |= (left.charCodeAt(i) || 0) ^ (right.charCodeAt(i) || 0);
+  for (let i = 0; i < right.length; i += 1) {
+    diff |= (left.charCodeAt(i) || 0) ^ right.charCodeAt(i);
   }
   return diff === 0;
 }
