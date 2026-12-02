@@ -78,6 +78,7 @@ The current package retains configuration and compatibility ownership. Broker cr
 | [BREADTH pre-registration (Phase 11)](quant/breadth-preregistration.md) | Research-only Phase 11 cross-asset evaluation bars (`< 0.50` tail correlation, PIT `O1`–`O9`, `OI-COST-*`, `DSR`/`PBO`, `no_admission=True`). |
 | [BREADTH screening results (Phase 11)](quant/breadth-screening-results.md) | Empirical `1,773`-session (`2019-11-07`–`2026-11-27`) `< 0.50` lower-tail correlation & `DSR` screening across 16 cross-asset/sector sleeves (`live=OFF`). |
 | [V2 regime & compounding results](quant/v2-regime-compounding-results.md) | Audited zero-`3x` `V2` `t+1` execution, `10y` unadjusted whole-share DCA (`0%`/`30%` WHT), `20y` zero-proxy real-ETF / `27y` synthetic stress, and joint-underlying multi-block bootstrap (`live=OFF`). |
-| [Experiment ledger](quant/experiment-ledger.md) | Append-only `K_trials` registry (`L-001`–`L-059`, `K_trials >= 133`). |
+| [Experiment ledger](quant/experiment-ledger.md) | Append-only `K_trials` registry (`L-001`–`L-062` and `R1-H3`, `K_trials = 148`). |
+| [R1 research pre-registration](quant/r1-research-preregistration.md) ([中文冻结原文](quant/r1-research-preregistration.zh-CN.md)) | Frozen `R1` batch (`H1`–`H4`, Amendment 1 with `H2c`/`H4c`), variants, gates and execution order (`live=OFF`, `no_admission=True`). |
 
 The existing complete documents retain their interfaces and risk controls. Index links and English summaries do not authorize deployment or change data/provider rights. See [LICENSE](../LICENSE).
