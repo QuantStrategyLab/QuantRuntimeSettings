@@ -116,6 +116,17 @@ assert.match(loc, /^https:\/\/github\.com\/login\/oauth\/authorize\?/);
 assert.match(loc, /client_id=synthetic-client-id/);
 assert.match(okLogin.headers.get("Set-Cookie") || "", /qsl_switch_oauth_state=/);
 
+// 5c. Missing or mismatched OAuth state cookie fails closed with 400 (CSRF guard).
+const noStateRes = await finishLogin(new Request("https://console.example.test/callback?code=synthetic-code&state=expected"), fullOAuthEnv);
+assert.equal(noStateRes.status, 400);
+const wrongStateRes = await finishLogin(
+  new Request("https://console.example.test/callback?code=synthetic-code&state=expected", {
+    headers: { Cookie: "qsl_switch_oauth_state=different" },
+  }),
+  fullOAuthEnv,
+);
+assert.equal(wrongStateRes.status, 400);
+
 // 6. Non-JSON GitHub upstream responses during /callback fail closed with 502 instead of throwing.
 const originalFetch = globalThis.fetch;
 try {

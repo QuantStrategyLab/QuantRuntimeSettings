@@ -19,7 +19,10 @@ export async function fetchGithubOrgLogins(token, timeoutMs = GITHUB_API_TIMEOUT
       headers: githubHeaders(token),
     }, timeoutMs);
     if (!response.ok) return orgs;
-    const payload = await response.json().catch(() => null);
+    const payload = await response.json().catch(() => {
+      console.warn("github_orgs_invalid_json", { page });
+      return null;
+    });
     if (!Array.isArray(payload) || !payload.length) break;
     for (const org of payload) {
       const login = cleanGithubOrg(org?.login || "", "github org");

@@ -116,7 +116,7 @@ export async function finishLogin(request, env) {
   const user = await userResponse.json().catch(() => null);
   const login = user && typeof user === "object" ? String(user.login || "").toLowerCase() : "";
   if (!userResponse.ok || !login) {
-    return html(renderMessage("登录失败", "无法读取 GitHub 用户。"), 502, clearOAuthCookie());
+    return html(renderMessage("登录失败 / Sign-in failed", "无法读取 GitHub 用户。Unable to load GitHub user profile."), 502, clearOAuthCookie());
   }
 
   const authConfig = await loadAuthConfig(env);
