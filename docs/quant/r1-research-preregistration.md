@@ -1,68 +1,68 @@
-# R1 研究批次预注册（V2 之外的改进候选）
+# R1 research batch pre-registration (improvement candidates outside V2)
 
-> 本文件是 `QuantInternalOps` 冻结预注册的公开副本（`2026-12-02`，含 Amendment 1）；内部仓链接已改为纯文本引用，正文未改。
+> English canonical copy of the frozen `QuantInternalOps` pre-registration (`2026-12-02`, including Amendment 1). Internal-repository links are plain-text references and the substance is unchanged. The Chinese source is kept as [r1-research-preregistration.zh-CN.md](r1-research-preregistration.zh-CN.md).
 
-- **状态**：**已冻结**（Owner 2026-12-02 确认）；之后本文件只追加结果链接，不改假设、变体与门槛。
-- **定位**：独立研究批次，**不改 V2**。V2 照原计划在 `V2-S0` 冻结并进入 `PAPER` / `PILOT_LIVE`。R1 的结论只能去两个地方：桶 D 候选（随后 12 个月前瞻观察 + Owner 签批），或年度架构复核时的 V3 提案。历史回测不自动晋级（`quant-master-blueprint.zh-CN.md` 第五章第 3 条）。
-- **计数**：每个变体各计 1 次 `K_trials`（当前 `>= 135`，以 `experiment-ledger.md` 为准），结果记 `R1-*` 行。不允许看完结果再加变体；无效运行（程序缺陷）照实记录原因后重跑。
+- **Status:** **frozen** (Owner confirmed `2026-12-02`). Afterwards this file only gains result links; hypotheses, variants and gates do not change.
+- **Scope:** an independent research batch that **does not change V2**. V2 freezes at `V2-S0` and proceeds to `PAPER` / `PILOT_LIVE` as planned. R1 conclusions go to two places only: a bucket-D candidate (followed by a `12`-month forward observation and Owner sign-off), or a V3 proposal at the annual architecture review. Historical backtests do not promote a variant automatically (`quant-master-blueprint.zh-CN.md` chapter 5, item 3).
+- **Counting:** each variant counts once in `K_trials` (currently `>= 135`, per `experiment-ledger.md`), with results recorded as `R1-*` rows. No variants may be added after seeing results; an invalid run (program defect) is recorded with its reason and rerun.
 
-## 1. 数据与执行口径（所有假设共用）
+## 1. Data and execution conventions (shared by every hypothesis)
 
-1. **样本切分**：设计期 `1999-01-01 – 2014-12-31`；样本外 `2015-01-01 – 2026-11-27`，**只跑一次**，跑完不再修改任何变体。设计期结果只用于确认程序正确，不用于挑选变体。
-2. **无未来函数**：信号只用 `t` 日收盘及以前的数据；`t+1` 开盘成交；月度调仓日取每月最后一个 `XNYS` 交易日的收盘信号。复权价只用于收益计算，信号阈值不得使用之后才公布的分红或拆股信息。所有窗口统计使用滚动窗口，禁止全样本标准化。
-3. **幸存者与代理**：ETF 上市前用指数或同类 ETF 代理（与 `L-059` 面板同口径），逐只记录替换日期；每个结果同时报告“只用真实 ETF 的区间”。
-4. **成本与约束**：单边 `15 bps`；整股；不加融资，最大名义暴露 `1.0`（杠杆 ETF 按其本身份额计，不另加杠杆）。
-5. **税**：报告税前，以及 `NONE`、`CN` 两种公开预设的税后（`v2-risk-tier-design.md` 第 5 节）。
-6. **基准**：每个变体都和**同风险预算的被动组合**（`QQQ + SHY`，按同一方法标定到同一档预算）以及 V2 平衡档对比。
+1. **Sample split:** design period `1999-01-01`–`2014-12-31`; out-of-sample `2015-01-01`–`2026-11-27`, run **once** and not revisited. Design results only confirm that the implementation is correct; they are not used to choose variants.
+2. **No look-ahead:** signals use data up to and including the close of day `t`; trades execute at the `t+1` open; the monthly rebalance date is the close of the last `XNYS` session of each month. Adjusted prices are used only for return accounting; signal thresholds must not use dividends or splits published later. Every window statistic uses a rolling window; full-sample standardisation is forbidden.
+3. **Survivorship and proxies:** before an ETF's inception, use an index or a same-class ETF proxy (the `L-059` panel convention) and record the replacement date for each symbol; every result is reported with a real-ETF-only window as well.
+4. **Costs and constraints:** `15 bps` one-way; whole shares; no financing; maximum notional exposure `1.0` (a leveraged ETF counts at its own share exposure, with no additional leverage).
+5. **Taxes:** report pre-tax and the after-tax results under the public `NONE` and `CN` presets (`v2-risk-tier-design.md` section 5).
+6. **Benchmark:** every variant is compared with a **passive portfolio at the same risk budget** (`QQQ + SHY`, calibrated by the same method to the same budget) and with V2 balanced.
 
-## 2. 假设与变体（共 4 个假设，最多 13 个变体）
+## 2. Hypotheses and variants (4 hypotheses, at most 13 variants)
 
-**H1 桶 A 内部按波动率调整权重**（Moreira & Muir 2017 波动率管理；风险平价）
-- H1a：保持 V2 信号与桶 A 成分不变，`QLD / QQQ / GLD / 双动量` 四槽按 `63` 日实现波动率反比加权（月度）。
-- H1b：组合层波动率目标，年化目标 = 桶 A 在设计期的实现波动率（一次性算出后冻结），按 `21` 日实现波动率缩放 `λ`，上限 `1.0`。
-- H1c：H1b 但用 `63` 日窗口。
+**H1 volatility-scaled weights inside bucket A** (Moreira & Muir 2017 volatility management; risk parity)
+- H1a: keep the V2 signal and bucket-A components unchanged; weight the four sleeves `QLD / QQQ / GLD / dual momentum` inversely to their `63`-day realised volatility (monthly).
+- H1b: portfolio-level volatility target. The annualised target is bucket A's realised volatility over the design period (computed once and frozen); scale `λ` by `21`-day realised volatility, capped at `1.0`.
+- H1c: H1b with a `63`-day window.
 
-**H2 牛市杠杆叠加（TQQQ）**——风险最高，门槛加严（见第 3 节）
-- H2a：当 `SPY > SMA200` 且 `QQQ` `21` 日实现波动率低于其设计期中位数时，把桶 A 的 `QLD` 槽换成**同等风险预算**的 `TQQQ`（即 TQQQ 名义 = QLD 名义 × 2/3）；任一条件不满足，回到 QLD。
-- H2b：同 H2a，但条件还要求 `QQQ > SMA200`，并且叠加上限为组合的 `10%`。
+**H2 bull-market leverage overlay (TQQQ)** — the highest risk; stricter gates (section 3)
+- H2a: when `SPY > SMA200` and `QQQ` `21`-day realised volatility is below its design-period median, replace the bucket-A `QLD` sleeve with **the same risk budget** in `TQQQ` (TQQQ notional = QLD notional × 2/3); if either condition fails, return to `QLD`.
+- H2b: same as H2a, but the condition also requires `QQQ > SMA200`, and the overlay is capped at `10%` of the portfolio.
 
-**H3 双动量稳健性（检验现有规则是否过拟合，不改规则）**
-- H3a：回看期扰动：`{3,6,12}`、`{1,3,6}`、`{6,12}` 三组替换 `{1,3,6,12}`。
-- H3b：池子扰动：逐一剔除 5 只中的 1 只（5 种），以及加入 `EFA`、`TLT` 各一次（2 种）。
-- H3c：选前 `1` 名、前 `3` 名替换前 `2` 名。
-- H3 只算 1 个假设、按其中最差和中位结果判断；它的作用是给 `Regime_SPYSMA200_Mod135` 做 PBO（CSCV）与参数稳定性体检，**不产生新候选**。
+**H3 dual-momentum robustness (a health check, not a rule change)**
+- H3a: lookback perturbations: `{3,6,12}`, `{1,3,6}`, `{6,12}` replacing `{1,3,6,12}`.
+- H3b: pool perturbations: drop one of the five assets at a time (5 cases), and add `EFA` or `TLT` once each (2 cases).
+- H3c: select the top `1` or top `3` instead of the top `2`.
+- H3 counts as one hypothesis and is judged by its worst and median results; its purpose is a PBO (CSCV) and parameter-stability check on `Regime_SPYSMA200_Mod135`. It **produces no new candidate**.
 
-**H4 多资产时序趋势模块**（Moskowitz-Ooi-Pedersen 2012；Hurst-Ooi-Pedersen 百年趋势）——桶 D“管理期货类”候选
-- 资产池固定为流动性好的 ETF：`SPY, EFA, EEM, IEF, TLT, GLD, DBC, VNQ`（上市前用指数代理）。
-- H4a：每只资产 `12` 个月时序动量为正则持有、否则持有 `SHY`，等风险权重（`63` 日波动率反比），月度调仓。
-- H4b：同 H4a，信号取 `1/3/6/12` 月平均。
-- H4 单独评估，同时报告“作为桶 D 以 `5% / 10% / 20%` 加入 V2 平衡档后”的组合指标（只报告，不选比例）。
+**H4 multi-asset time-series trend module** (Moskowitz-Ooi-Pedersen 2012; Hurst-Ooi-Pedersen century of trend) — a bucket-D "managed futures" candidate
+- Fixed liquid-ETF universe: `SPY, EFA, EEM, IEF, TLT, GLD, DBC, VNQ` (index proxies before inception).
+- H4a: each asset is held when its `12`-month time-series momentum is positive and `SHY` otherwise; equal-risk weights (inverse `63`-day volatility); monthly rebalance.
+- H4b: same as H4a, with the signal averaged over `1/3/6/12` months.
+- H4 is evaluated on its own and also reported as a bucket-D overlay at `5% / 10% / 20%` on V2 balanced (report only; no ratio is chosen).
 
-## 3. 通过门槛（全部同时满足才算“候选”）
+## 3. Gates (all must hold for a "candidate")
 
-1. **样本外**：样本外区间的回撤幅度 `|MaxDD|` 不超过对应风险档的 `DD_budget`；`252d` 自助法 `P80` 回撤不超过预算。
-2. **超额**：税后（`CN` 预设）年化收益相对**同风险被动组合**为正，且 block bootstrap `90%` 置信区间下界 `> 0`。
-3. **多重检验**：通缩夏普比率（DSR，按当时 `K_trials` 计）`> 0.95`；对每个假设内全部变体做 CSCV，回测过拟合概率 `PBO < 0.2`。
-4. **稳健性**：在相邻参数（H1 窗口 ±1 档、H2 波动率阈值取设计期第 40 / 60 分位）下，门槛 1–2 仍成立。
-5. **H2 额外门槛**：`2000–2002`、`2008`、`2020-02 – 2020-03`、`2022` 四段压力期内，相对 V2 平衡档的额外回撤不超过 `5` 个百分点；任一段 TQQQ 槽亏损超过组合 NAV 的 `8%` 即判不通过。
+1. **Out-of-sample:** the OOS `|MaxDD|` does not exceed the matching risk tier's `DD_budget`, and the `252d` bootstrap `P80` drawdown does not exceed the budget.
+2. **Excess:** the after-tax (`CN` preset) annualised return versus the **same-risk passive portfolio** is positive, and the `90%` block-bootstrap confidence lower bound is `> 0`.
+3. **Multiple testing:** the deflated Sharpe ratio (DSR, using the then-current `K_trials`) is `> 0.95`; CSCV over all variants inside each hypothesis gives a probability of backtest overfitting `PBO < 0.2`.
+4. **Robustness:** gates 1–2 still hold under adjacent parameters (H1 window ±1 step; H2 volatility threshold at the design-period 40th / 60th percentile).
+5. **Extra H2 gate:** in the `2000–2002`, `2008`, `2020-02`–`2020-03` and `2022` stress windows, the extra drawdown versus V2 balanced does not exceed `5` percentage points; if the TQQQ sleeve loses more than `8%` of portfolio NAV in any window, the variant fails.
 
-不通过的变体照实记账，不调参重跑。
+A failing variant is recorded as it is; no re-tuning and no rerun.
 
-## 4. 产出
+## 4. Outputs
 
-- `QuantRuntimeSettings/docs/quant/experiment-ledger.md`：每个变体一行 `R1-H*`（数据 digest、窗口、参数、设计期与样本外指标、税前/税后、DSR、PBO、是否通过），`K_trials` 逐个累加。
-- 一页结论：哪些变体成为“候选”（及其去向：桶 D 前瞻观察 / V3 提案），哪些不通过。
-- 不改 `v2_policy_v1.json`，不改 V2 信号代码。
+- `QuantRuntimeSettings/docs/quant/experiment-ledger.md`: one `R1-H*` row per variant (data digest, windows, parameters, design and out-of-sample metrics, pre-tax and after-tax, DSR, PBO, pass/fail), with `K_trials` increased for each.
+- A one-page conclusion: which variants become candidates (and where they go: bucket-D forward observation / V3 proposal) and which fail.
+- No change to `v2_policy_v1.json` and no change to the V2 signal code.
 
-## 5. 执行顺序
+## 5. Execution order
 
-`L-062` 完成之后在 MacBook 上执行（受保护数据集在本机）；Tiingo 免费 key 运行时读入，不落盘。先跑 H3（对现有规则的体检），再跑 H1、H4、H2。每个假设跑完先给 Owner 看结果，再跑下一个。
+Run on the MacBook after `L-062` completes (the protected dataset is local); the Tiingo free key is read at runtime and never written to disk. Run H3 first (the health check on the existing rule), then H1, H4 and H2. After each hypothesis, show the results to the Owner before starting the next one.
 
-## 修订 1（2026-12-02，Owner 授权；在 H1、H2、H4 开跑之前登记）
+## Amendment 1 (`2026-12-02`, Owner-authorised; registered before H1, H2 and H4 started)
 
-背景：H3 已跑完（`R1-H3`，`K_trials` 136 → 148）。以下两个变体在对应假设**开跑之前**加入，不依据任何已看到的 H2/H4 结果；各计 1 次 `K_trials`。原有变体、样本切分与第 3 节全部门槛不变。
+Background: H3 is complete (`R1-H3`, `K_trials` 136 → 148). The two variants below are added **before** the corresponding hypothesis starts and do not depend on any H2/H4 result seen so far; each counts once in `K_trials`. The existing variants, sample split and all section-3 gates are unchanged.
 
-- **H2c（放宽的 TQQQ 叠加）**：去掉 H2a 中“`QQQ` `21` 日实现波动率低于设计期中位数”这一条件；当 `SPY > SMA200` 且 `QQQ > SMA200` 时，把桶 A 的 `QLD` 槽换成同等风险预算的 `TQQQ`（`TQQQ` 名义 = `QLD` 名义 × 2/3），叠加上限为组合的 `10%`；任一条件不满足回到 `QLD`。第 3 节第 5 条压力期门槛**不放宽**（额外回撤 `<= 5` 个百分点；任一压力段 `TQQQ` 槽亏损 `> 8%` NAV 即不通过）。
-- **H4c（加入日本、韩国、印度）**：规则同 H4a（`12` 个月时序动量为正则持有、否则 `SHY`，`63` 日波动率反比等风险权重，月度调仓），资产池在 H4 的 8 类基础上加入 `EWJ`、`EWY`、`INDA`（共 11 类）。上市前用对应 MSCI 国家指数（美元计）代理，逐只记录替换日期；`INDA` 于 2012-02 上市，此前全部为代理，必须单独报告“只用真实 ETF 的区间”。同样报告作为桶 D 以 `5% / 10% / 20%` 加入 V2 平衡档后的组合指标（只报告，不选比例）。
+- **H2c (relaxed TQQQ overlay):** drop the "`QQQ` `21`-day realised volatility below its design-period median" condition from H2a. When `SPY > SMA200` and `QQQ > SMA200`, replace the bucket-A `QLD` sleeve with the same risk budget in `TQQQ` (TQQQ notional = QLD notional × 2/3), with the overlay capped at `10%` of the portfolio; if either condition fails, return to `QLD`. The section-3 item-5 stress gates are **not** relaxed (extra drawdown `<= 5` percentage points; a TQQQ sleeve loss above `8%` of NAV in any stress window fails the variant).
+- **H4c (add Japan, Korea, India):** same rule as H4a (`12`-month time-series momentum, otherwise `SHY`, inverse `63`-day volatility equal-risk weights, monthly rebalance), with the H4 eight-asset universe extended by `EWJ`, `EWY` and `INDA` (11 assets). Before inception, use the corresponding MSCI country index (USD) as the proxy and record each replacement date; `INDA` listed in `2012-02`, so all earlier coverage is proxy and the real-ETF-only window must be reported separately. Also report the bucket-D `5% / 10% / 20%` overlay on V2 balanced (report only; no ratio is chosen).
 
-变体上限由 13 个调整为 15 个。
+The variant cap moves from 13 to 15.
