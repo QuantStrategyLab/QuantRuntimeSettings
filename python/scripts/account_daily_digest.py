@@ -289,13 +289,17 @@ def _binding_reason(binding, rows, account_fact):
     return candidates[-1][1] if candidates else ''
 
 
-def _binding_positive_count(account_fact, keys, name):
+def _binding_positive_counts(account_fact, keys, name):
     counts = account_fact.get('binding_counts') if isinstance(account_fact, Mapping) else None
     if not isinstance(counts, Mapping):
-        return None
-    values = [entry.get(name) for key, entry in counts.items()
-              if key in keys and isinstance(entry, Mapping)
-              and type(entry.get(name)) is int and entry[name] > 0]
+        return []
+    return [entry.get(name) for key, entry in counts.items()
+            if key in keys and isinstance(entry, Mapping)
+            and type(entry.get(name)) is int and entry[name] > 0]
+
+
+def _binding_positive_count(account_fact, keys, name):
+    values = _binding_positive_counts(account_fact, keys, name)
     return max(values) if values else None
 
 
@@ -511,7 +515,10 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             # reliable. An unknown or mixed window keeps it unknown even though
             # the binding's activity stays visible.
             if (not field_is_unknown and count is None and any(activity.values()) and name == 'fill'
-                    and not legacy_fill_window_unreliable and account_fact.get('additional_fills') is not True):
+                    and not legacy_fill_window_unreliable and account_fact.get('additional_fills') is not True
+                    # Counts from several bindings may overlap or be disjoint;
+                    # only a single contributing binding gives a usable total.
+                    and len(_binding_positive_counts(account_fact, binding_keys, name)) == 1):
                 count = preserved
             counts[name] = count
             observed = len(records)

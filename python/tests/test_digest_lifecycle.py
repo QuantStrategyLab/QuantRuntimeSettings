@@ -449,6 +449,18 @@ class LifecycleRenderingTests(unittest.TestCase):
         block = self.block(text, "Schwab")
         self.assertNotIn("成交回报 1笔", block)
 
+    def test_multi_binding_recovered_fill_counts_stay_unknown(self):
+        first = binding(lifecycle="dormant", target_id="dormant-a", candidate_slot="slot-a")
+        second = binding(lifecycle="disabled", target_id="dormant-b", candidate_slot="slot-b")
+        text, _, _ = self.render_pipeline(
+            [first, second],
+            [[row_for(first, actually_ran=False, fill_count=1)],
+             [row_for(second, actually_ran=False, fill_count=2)]],
+        )
+        block = self.block(text, "Schwab")
+        self.assertNotIn("成交回报 2笔", block)
+        self.assertNotIn("成交回报 1笔", block)
+
     def test_binding_without_lifecycle_keeps_head_stale_presentation(self):
         active = EXPECTED[0]
         text, _, outcomes = self.render_pipeline(
