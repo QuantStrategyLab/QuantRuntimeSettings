@@ -92,6 +92,17 @@ export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock,
   const next = nextRun ? nextRunView(nextRun, nowIso, t, language) : null;
   const time = formatUtcHm(nowIso) ?? "--:--";
   const day = formatUtcDayLabel(nowIso, language);
+  const langThemeTools = (
+    <>
+      <span className="mrd-seg" role="group" aria-label={t("lang.label")}>
+        <button type="button" lang="zh-CN" aria-pressed={language === "zh"} onClick={() => onLanguage("zh")}>中</button>
+        <button type="button" lang="en" aria-pressed={language === "en"} onClick={() => onLanguage("en")}>EN</button>
+      </span>
+      <button type="button" className="mrd-chip mrd-icon-button" onClick={onTheme} aria-label={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")} title={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")}>
+        <Icon name={theme === "dark" ? "moon" : "sun"} />
+      </button>
+    </>
+  );
   return (
     <header className="mrd-top">
       <div className="mrd-crumb">
@@ -101,47 +112,48 @@ export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock,
       </div>
       <div className="mrd-tools">
         {lock ? (
-          <span className="mrd-chip" style={P.lockChip} role="status" data-locked={lock.chip}>{t(lock.chip)}</span>
+          <div className="mrd-tools-primary">
+            <span className="mrd-chip" style={P.lockChip} role="status" data-locked={lock.chip}>{t(lock.chip)}</span>
+            {langThemeTools}
+          </div>
         ) : (
           <>
-            {mock ? (
-              <span className="mrd-chip mrd-chip-mock" title={t(mockPartial ? "mock.title_partial" : "mock.title")}>
-                {mock !== "ok" ? t("mock.scenario", { scenario: mock })
-                  : t(mockPartial ? "mock.badge_partial" : "mock.badge")}
+            <div className="mrd-tools-primary">
+              <a className="mrd-chip" href="/?page=decisions">{t("nav.governance")}</a>
+              {onSignOut ? (
+                <button type="button" className="mrd-chip" onClick={onSignOut} title={t("access.signout")}>
+                  {userLogin ? `${userLogin} · ${t("access.signout")}` : t("access.signout")}
+                </button>
+              ) : null}
+              {langThemeTools}
+            </div>
+            <div className="mrd-tools-meta">
+              {mock ? (
+                <span className="mrd-chip mrd-chip-mock" title={t(mockPartial ? "mock.title_partial" : "mock.title")}>
+                  {mock !== "ok" ? t("mock.scenario", { scenario: mock })
+                    : t(mockPartial ? "mock.badge_partial" : "mock.badge")}
+                </span>
+              ) : null}
+              {freshness ? <FreshnessChip state={freshness} t={t} language={language} /> : null}
+              {modeUnknown ? (
+                <span className="mrd-chip" data-tone="unknown" data-mode="unknown" title={t("mode.unknown_title")}>
+                  {t("mode.unknown_chip")}
+                </span>
+              ) : null}
+              {next ? (
+                <span className="mrd-chip" data-tone={next.tone} data-next-run={next.state} title={t("next_run.title")}>{next.text}</span>
+              ) : null}
+              <span className="mrd-chip" data-tone={chip.tone} role="status">
+                <i aria-hidden="true" />
+                {t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" })}
               </span>
-            ) : null}
-            {freshness ? <FreshnessChip state={freshness} t={t} language={language} /> : null}
-            {modeUnknown ? (
-              <span className="mrd-chip" data-tone="unknown" data-mode="unknown" title={t("mode.unknown_title")}>
-                {t("mode.unknown_chip")}
+              <span className="mrd-chip mrd-clock">
+                {day ? <span className="mrd-clock-day">{day} · </span> : null}
+                {serverClock ? t("clock.utc", { time }) : t("clock.local", { time })}
               </span>
-            ) : null}
-            {next ? (
-              <span className="mrd-chip" data-tone={next.tone} data-next-run={next.state} title={t("next_run.title")}>{next.text}</span>
-            ) : null}
-            <span className="mrd-chip" data-tone={chip.tone} role="status">
-              <i aria-hidden="true" />
-              {t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" })}
-            </span>
-            <span className="mrd-chip mrd-clock">
-              {day ? <span className="mrd-clock-day">{day} · </span> : null}
-              {serverClock ? t("clock.utc", { time }) : t("clock.local", { time })}
-            </span>
-            <a className="mrd-chip" href="/?page=decisions">{t("nav.governance")}</a>
-            {onSignOut ? (
-              <button type="button" className="mrd-chip" onClick={onSignOut} title={t("access.signout")}>
-                {userLogin ? `${userLogin} · ${t("access.signout")}` : t("access.signout")}
-              </button>
-            ) : null}
+            </div>
           </>
         )}
-        <span className="mrd-seg" role="group" aria-label={t("lang.label")}>
-          <button type="button" lang="zh-CN" aria-pressed={language === "zh"} onClick={() => onLanguage("zh")}>中</button>
-          <button type="button" lang="en" aria-pressed={language === "en"} onClick={() => onLanguage("en")}>EN</button>
-        </span>
-        <button type="button" className="mrd-chip mrd-icon-button" onClick={onTheme} aria-label={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")} title={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")}>
-          <Icon name={theme === "dark" ? "moon" : "sun"} />
-        </button>
       </div>
     </header>
   );

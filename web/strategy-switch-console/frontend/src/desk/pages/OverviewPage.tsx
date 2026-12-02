@@ -83,6 +83,18 @@ function unknownText(read: N1Read<unknown>, t: DeskTranslate): string {
   return read.status === "unknown" ? `${t("read.unknown_mark")} · ${t(n1ReasonKey(read.reason))}` : "";
 }
 
+export function brokerBadge(platform: string | null | undefined): { code: string; tone: string } {
+  const trimmed = String(platform ?? "").trim();
+  const p = trimmed.toLowerCase();
+  if (p.includes("schwab")) return { code: "SC", tone: "schwab" };
+  if (p.includes("ibkr") || p.includes("interactive brokers")) return { code: "IB", tone: "ibkr" };
+  if (p.includes("firstrade")) return { code: "FT", tone: "firstrade" };
+  if (p.includes("longbridge")) return { code: "LB", tone: "longbridge" };
+  if (p.includes("binance")) return { code: "BN", tone: "binance" };
+  const chars = Array.from(trimmed).slice(0, 2).join("").toUpperCase();
+  return { code: chars || "AC", tone: "other" };
+}
+
 function BookCard({
   row,
   displayCurrency,
@@ -146,6 +158,7 @@ function BookCard({
     if (runRead.status === "stale") run = `${t("read.stale", { age: formatAge(runRead.age_seconds, language) ?? "\u2014" })} · ${run}`;
   }
 
+  const badge = brokerBadge(row.platform_label);
   return (
     <article
       className="mrd-ov-book"
@@ -155,8 +168,11 @@ function BookCard({
     >
       <header>
         <div className="mrd-ov-book-id">
-          <span className="mrd-ov-platform">{row.platform_label}</span>
-          <span className="mrd-ov-account">{row.account_ref}</span>
+          <span className="mrd-ov-monogram" data-broker={badge.tone} aria-hidden="true">{badge.code}</span>
+          <div className="mrd-ov-book-title">
+            <span className="mrd-ov-platform">{row.platform_label}</span>
+            <span className="mrd-ov-account">{row.account_ref}</span>
+          </div>
         </div>
         <button
           type="button"
