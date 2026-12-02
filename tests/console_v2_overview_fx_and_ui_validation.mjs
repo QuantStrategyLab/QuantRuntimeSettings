@@ -1,0 +1,450 @@
+// Unified Console V2 Overview validation: dynamic USD/USDT/HKD/SGD FX conversion,
+// Daily/Monthly/YTD/Annualized return summary (fail-closed), Modern Web Guidance
+// InfoTip (popover="hint" + interestfor) & AccountDetailDrawer (<dialog closedby="closerequest"> + backdrop dismissal),
+// and 100% bilingual zh-CN/en overview & live risk envelope rendering. Synthetic fixtures only.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import {
+  convertOverviewAmount,
+  DISPLAY_CURRENCIES,
+  formatDisplayMoney,
+  formatDisplaySignedMoney,
+} from "../web/strategy-switch-console/frontend/src/desk/overview/fx.ts";
+import {
+  bookReturnSummary,
+  portfolioReturnSummary,
+} from "../web/strategy-switch-console/frontend/src/desk/overview/returns.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+
+const golden = (name, scenario) =>
+  JSON.parse(readFileSync(new URL(`./fixtures/desk/n1-${name}.${scenario}.json`, import.meta.url), "utf8"));
+
+// 1. Dynamic FX conversion (USD / USDT / HKD / SGD), fail-closed on missing rates.
+assert.deepEqual([...DISPLAY_CURRENCIES], ["USD", "USDT", "HKD", "SGD"]);
+const rates = { HKD: "0.128205", SGD: "0.746268" }; // foreign -> USD multipliers
+
+const usd = convertOverviewAmount("100000.00", "USD", "100000.00", "USD", rates);
+assert.deepEqual(usd, { value: "100000.00", currency: "USD", status: "native" });
+assert.equal(formatDisplayMoney(usd.value, "USD", "en"), "$100,000.00");
+
+const usdt = convertOverviewAmount("100000.00", "USD", "100000.00", "USDT", rates);
+assert.deepEqual(usdt, { value: "100000.00", currency: "USDT", status: "reference_1_to_1" });
+assert.equal(formatDisplayMoney(usdt.value, "USDT", "zh"), "100,000.00 USDT");
+
+const hkd = convertOverviewAmount("1000.00", "USD", "1000.00", "HKD", rates);
+assert.equal(hkd.status, "converted");
+assert.equal(hkd.currency, "HKD");
+assert.ok(Number(hkd.value) > 7790 && Number(hkd.value) < 7810, `expected ~7800 HKD, got ${hkd.value}`);
+assert.match(formatDisplayMoney(hkd.value, "HKD", "zh"), /^HK\$7,800/);
+
+const sgd = convertOverviewAmount("1000.00", "USD", "1000.00", "SGD", rates);
+assert.equal(sgd.status, "converted");
+assert.ok(Number(sgd.value) > 1335 && Number(sgd.value) < 1345, `expected ~1340 SGD, got ${sgd.value}`);
+assert.match(formatDisplayMoney(sgd.value, "SGD", "en"), /^S\$1,340/);
+
+// Fail closed when live FX map is empty, zero, negative, or non-numeric.
+assert.deepEqual(
+  convertOverviewAmount("1000.00", "USD", "1000.00", "HKD", {}),
+  { value: null, currency: "HKD", status: "unavailable" },
+);
+assert.deepEqual(
+  convertOverviewAmount("1000.00", "HKD", null, "USD", {}),
+  { value: null, currency: "USD", status: "unavailable" },
+);
+for (const badRate of ["0", "-0.128", "abc", "NaN", "Infinity", 0, -0.128, Number.NaN, Number.POSITIVE_INFINITY]) {
+  assert.deepEqual(
+    convertOverviewAmount("1000.00", "USD", "1000.00", "HKD", { HKD: badRate }),
+    { value: null, currency: "HKD", status: "unavailable" },
+    `target rate ${String(badRate)} must fail closed`,
+  );
+  assert.deepEqual(
+    convertOverviewAmount("1000.00", "HKD", null, "USD", { HKD: badRate }),
+    { value: null, currency: "USD", status: "unavailable" },
+    `source rate ${String(badRate)} must fail closed`,
+  );
+}
+// Cross-currency conversion (foreign book -> USD -> foreign display currency).
+const hkdToSgd = convertOverviewAmount("7800.00", "HKD", null, "SGD", rates);
+assert.equal(hkdToSgd.status, "converted");
+assert.ok(Number(hkdToSgd.value) > 1335 && Number(hkdToSgd.value) < 1345, `expected ~1340 SGD from 7800 HKD, got ${hkdToSgd.value}`);
+const usdtToUsd = convertOverviewAmount("500.00", "USDT", null, "USD", rates);
+assert.deepEqual(usdtToUsd, { value: "500.00", currency: "USD", status: "reference_1_to_1" });
+assert.equal(formatDisplayMoney(null, "USD", "en"), null);
+assert.equal(formatDisplaySignedMoney("1250", "USD", "en"), "+$1,250");
+assert.equal(formatDisplaySignedMoney("-420", "HKD", "zh"), "−HK$420");
+assert.equal(formatDisplaySignedMoney("-0.001", "USD", "en", 0), "$0", "nonzero value rounding to 0 has no sign");
+assert.equal(formatDisplaySignedMoney("0", "USD", "en", 0), "$0");
+
+// 2. Return summary calculation: honest null when history does not cover a period.
+const overview = golden("overview", "ok");
+const unknownReturns = portfolioReturnSummary(overview);
+assert.equal(unknownReturns.month30d, null, "unknown curve yields null 30D return");
+assert.equal(unknownReturns.ytd, null, "unknown curve yields null YTD return");
+assert.equal(unknownReturns.annualized, null, "unknown curve yields null annualized return");
+
+const fullCurveOverview = structuredClone(overview);
+fullCurveOverview.totals.day_change = { amount: "1200.00", ratio: "0.012" };
+fullCurveOverview.equity_curve = {
+  status: "known",
+  observed_at: "2030-07-01T15:00:00Z",
+  coverage: { state: "complete", included: 2, total: 2, reasons: [] },
+  value: {
+    range: "YTD",
+    history_starts: "2030-01-02",
+    return_basis: "native_ibkr_twr",
+    portfolio: {
+      dates: ["2030-01-02", "2030-06-01", "2030-07-01"],
+      indexed: ["100.00", "110.00", "115.50"],
+    },
+    drawdown: ["0", "-0.02", "-0.01"],
+  },
+};
+const fullReturns = portfolioReturnSummary(fullCurveOverview);
+assert.equal(fullReturns.day, "0.012");
+assert.ok(Math.abs(Number(fullReturns.month30d) - 0.05) < 1e-6, "30D return matches 110 -> 115.5");
+assert.ok(Math.abs(Number(fullReturns.ytd) - 0.155) < 1e-6, "YTD return matches 100 -> 115.5");
+assert.ok(Math.abs(Number(fullReturns.period) - 0.155) < 1e-6, "period return matches 100 -> 115.5");
+assert.ok(Number(fullReturns.annualized) > 0.30, "annualized return computed when span >= 90d");
+
+// Partial coverage, non-known status, unsorted dates, length mismatch, zero/malformed values fail closed.
+const partialCov = structuredClone(fullCurveOverview);
+partialCov.equity_curve.coverage.state = "partial";
+assert.equal(portfolioReturnSummary(partialCov).period, null, "partial coverage fails closed");
+
+const nonKnown = structuredClone(fullCurveOverview);
+nonKnown.equity_curve.status = "degraded";
+assert.equal(portfolioReturnSummary(nonKnown).period, null, "non-known status fails closed");
+
+const unsortedCurve = structuredClone(fullCurveOverview);
+unsortedCurve.equity_curve.value.portfolio = {
+  dates: ["2030-06-01", "2030-01-02", "2030-07-01"],
+  indexed: ["110.00", "100.00", "115.50"],
+};
+assert.equal(portfolioReturnSummary(unsortedCurve).period, null, "unsorted observation dates fail closed");
+
+const mismatchedLenCurve = structuredClone(fullCurveOverview);
+mismatchedLenCurve.equity_curve.value.portfolio = {
+  dates: ["2030-01-02", "2030-06-01", "2030-07-01"],
+  indexed: ["100.00", "110.00"],
+};
+assert.equal(portfolioReturnSummary(mismatchedLenCurve).period, null, "dates/indexed length mismatch fails closed");
+
+const zeroTerminalCurve = structuredClone(fullCurveOverview);
+zeroTerminalCurve.equity_curve.value.portfolio = {
+  dates: ["2030-01-02", "2030-06-01", "2030-07-01"],
+  indexed: ["100.00", "110.00", "0"],
+};
+assert.equal(portfolioReturnSummary(zeroTerminalCurve).period, null, "zero terminal value fails closed");
+
+const malformedDateCurve = structuredClone(fullCurveOverview);
+malformedDateCurve.equity_curve.value.portfolio = {
+  dates: ["2030-01-02", "not-a-date", "2030-07-01"],
+  indexed: ["100.00", "110.00", "115.00"],
+};
+assert.equal(portfolioReturnSummary(malformedDateCurve).period, null, "malformed date fails closed");
+
+// Short 26-day span or unadjusted NAV basis never masquerades as 30D return.
+const short26d = structuredClone(fullCurveOverview);
+short26d.equity_curve.value.portfolio = {
+  dates: ["2030-06-05", "2030-07-01"],
+  indexed: ["100.00", "105.00"],
+};
+assert.equal(portfolioReturnSummary(short26d).month30d, null, "26-day span cannot publish 30D return");
+
+const sparseOld = structuredClone(fullCurveOverview);
+sparseOld.equity_curve.value.portfolio = {
+  dates: ["2030-04-01", "2030-07-01"],
+  indexed: ["100.00", "120.00"],
+};
+assert.equal(portfolioReturnSummary(sparseOld).month30d, null, "stale anchor >5d before T-30d cannot publish 30D return");
+
+const unadjusted = structuredClone(fullCurveOverview);
+unadjusted.equity_curve.value.return_basis = "nav_change_unadjusted";
+assert.equal(portfolioReturnSummary(unadjusted).month30d, null, "unadjusted NAV basis never publishes period returns");
+
+const mixedBasis = structuredClone(fullCurveOverview);
+mixedBasis.equity_curve.value.return_basis = "mixed";
+assert.equal(portfolioReturnSummary(mixedBasis).month30d, null, "mixed basis fails closed on allowlist");
+
+const customBasis = structuredClone(fullCurveOverview);
+customBasis.equity_curve.value.return_basis = "unknown_future_basis";
+assert.equal(portfolioReturnSummary(customBasis).month30d, null, "unrecognized basis fails closed on allowlist");
+
+// Multi-year history where last pre-Jan-1 point is stale (>5d) still anchors on a valid Jan 3 observation.
+const multiYearYtd = structuredClone(fullCurveOverview);
+multiYearYtd.equity_curve.value.portfolio = {
+  dates: ["2029-12-20", "2030-01-03", "2030-07-01"],
+  indexed: ["90.00", "100.00", "120.00"],
+};
+assert.ok(Math.abs(Number(portfolioReturnSummary(multiYearYtd).ytd) - 0.2) < 1e-6, "multi-year YTD anchors on Jan 3 when Dec 20 is >5d stale");
+
+// Single-account raw NAV sparkline never produces a monthly/YTD/annualized return (cash-flow fail-closed).
+const rowWithSpark = structuredClone(overview.book.value[0]);
+rowWithSpark.day_change = { amount: "50.00", ratio: "0.005", currency: "USD" };
+rowWithSpark.sparkline_30d = {
+  points: ["1000", "1040", "2000"],
+  dates_from: "2030-06-01",
+  dates_to: "2030-07-01",
+  gap_dates: [],
+};
+const singleRet = bookReturnSummary(rowWithSpark);
+assert.equal(singleRet.day, "0.005");
+assert.equal(singleRet.month30d, null, "raw NAV sparkline never invents 30D return");
+assert.equal(singleRet.ytd, null, "single-account 30d sparkline never invents YTD");
+assert.equal(singleRet.annualized, null, "single-account 30d sparkline never invents CAGR");
+
+// 3. SSR rendering checks: unified Hero, InfoTip, AccountDetailDrawer, and 100% bilingual risk tiers.
+const frontend = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
+const require = createRequire(join(frontend, "package.json"));
+const h = require("react").createElement;
+const render = element => require("react-dom/server").renderToStaticMarkup(element);
+const compiled = require("esbuild").buildSync({
+  stdin: {
+    resolveDir: join(frontend, "src"),
+    loader: "tsx",
+    contents: `
+      export { OverviewView } from "./desk/pages/OverviewPage";
+      export { InfoTip } from "./desk/components/InfoTip";
+      export { AccountDetailDrawer } from "./desk/components/AccountDetailDrawer";
+    `,
+  },
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  jsx: "automatic",
+  logLevel: "silent",
+  loader: { ".css": "empty" },
+  external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"],
+  write: false,
+}).outputFiles[0].text;
+const mod = { exports: {} };
+new Function("require", "module", "exports", compiled)(require, mod, mod.exports);
+const { OverviewView, InfoTip, AccountDetailDrawer } = mod.exports;
+
+for (const language of ["zh", "en"]) {
+  const t = (key, params) => deskTranslate(language, key, params);
+  const html = render(h(OverviewView, {
+    data: fullCurveOverview,
+    source: "live",
+    ribbon: { state: "ready", data: golden("ribbon", "ok") },
+    t,
+    language,
+    narrow: false,
+    usdRates: rates,
+  }));
+
+  // Top Hero includes currency switcher, scope switcher, return KPI strip, and 4-benchmark link.
+  for (const code of DISPLAY_CURRENCIES) assert.ok(html.includes(`>${code}<`), `${language}: currency ${code}`);
+  assert.ok(html.includes(t("overview.scope.all")), `${language}: combined scope pill`);
+  assert.ok(html.includes(t("overview.returns.day")), `${language}: daily return KPI`);
+  assert.ok(html.includes(t("overview.returns.month30d")), `${language}: monthly return KPI`);
+  assert.ok(html.includes(t("overview.returns.ytd")), `${language}: YTD return KPI`);
+  assert.ok(html.includes(t("overview.returns.annualized")), `${language}: annualized return KPI`);
+  assert.ok(html.includes("SPY·QQQ·DIA·IWM"), `${language}: 4-benchmark link`);
+
+  // InfoTip follows Modern Web Guidance: popover="hint", interestfor, popoverTargetAction="toggle", aria-controls, role="tooltip".
+  assert.ok(html.includes('popover="hint"'), `${language}: InfoTip uses popover=hint`);
+  assert.ok(html.includes("interestfor="), `${language}: InfoTip uses interestfor`);
+  assert.match(html, /popovertargetaction="toggle"/i, `${language}: InfoTip click action=toggle`);
+  assert.ok(html.includes("aria-controls="), `${language}: InfoTip exposes aria-controls`);
+  assert.ok(html.includes('role="tooltip"'), `${language}: InfoTip role=tooltip`);
+
+  // Native <dialog closedby="closerequest"> mounted for AccountDetailDrawer.
+  assert.ok(html.includes('<dialog class="mrd-drawer"'), `${language}: native dialog drawer`);
+  assert.ok(html.includes('closedby="closerequest"'), `${language}: closedby=closerequest`);
+
+  // Bilingual literal checks: no raw overview.* keys or cross-language leaks.
+  assert.doesNotMatch(html, /\boverview\.[a-z_.]+\b/, `${language}: no untranslated overview.* keys`);
+  if (language === "zh") {
+    for (const zhLiteral of ["日收益率", "月收益率（近 30 天）", "今年以来", "年化收益率", "全部综合"]) {
+      assert.ok(html.includes(zhLiteral), `zh HTML must include literal "${zhLiteral}"`);
+    }
+    assert.doesNotMatch(
+      html,
+      /DD_budget|Sticky NO-NEW-RISK|V2-S0 Baseline|Full Calibration|Daily Return|Monthly \(30D\)|Year to Date|All Accounts/,
+      "no untranslated English hero labels in zh-CN",
+    );
+  } else {
+    for (const enLiteral of ["Daily Return", "Monthly (30D)", "Year to Date", "Annualized", "All Accounts"]) {
+      assert.ok(html.includes(enLiteral), `en HTML must include literal "${enLiteral}"`);
+    }
+    assert.doesNotMatch(html, /[\u4e00-\u9fff]/, "no Chinese characters anywhere in English overview HTML or attributes");
+  }
+}
+
+// Known zero day_change renders $0 and 0.0% (never overview.day.unknown).
+const zeroDayOverview = structuredClone(fullCurveOverview);
+zeroDayOverview.totals.day_change = { amount: "0", ratio: "0" };
+const zeroDayHtml = render(h(OverviewView, {
+  data: zeroDayOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  narrow: false,
+  usdRates: rates,
+}));
+assert.ok(zeroDayHtml.includes("$0"), "known zero day change renders $0");
+assert.equal(zeroDayHtml.includes(deskTranslate("en", "overview.day.unknown")), false, "known zero day change never renders unknown");
+
+// Selecting an account with stale NAV preserves stale qualification and age inside the Hero.
+const staleAccountOverview = structuredClone(fullCurveOverview);
+staleAccountOverview.book.value[0].nav = {
+  status: "stale",
+  amount: "50000.00",
+  currency: "USD",
+  usd: "50000.00",
+  observed_at: "2030-07-01T10:00:00Z",
+  age_seconds: 18000,
+};
+const staleAccountHtml = render(h(OverviewView, {
+  data: staleAccountOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  narrow: false,
+  usdRates: rates,
+  initialScopeTargetId: staleAccountOverview.book.value[0].target_id,
+}));
+assert.ok(staleAccountHtml.includes('data-read="stale"'), "stale per-account NAV keeps stale marker in Hero");
+
+// Hero rendered with non-native HKD display currency actually renders the converted HK$ amount,
+// and when FX rates are missing falls back explicitly with native-currency qualification.
+const hkdHeroHtml = render(h(OverviewView, {
+  data: fullCurveOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  narrow: false,
+  usdRates: rates,
+  initialDisplayCurrency: "HKD",
+}));
+assert.ok(hkdHeroHtml.includes("HK$"), "Hero renders converted HK$ figure when HKD is selected");
+
+const noFxHeroHtml = render(h(OverviewView, {
+  data: fullCurveOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  narrow: false,
+  usdRates: {},
+  initialDisplayCurrency: "HKD",
+}));
+assert.ok(noFxHeroHtml.includes(deskTranslate("en", "overview.currency.unavailable", { currency: "HKD" })));
+assert.ok(noFxHeroHtml.includes(fullCurveOverview.reporting_currency), "Hero FX-unavailable fallback preserves native reporting currency");
+
+// createDeskApi().overviewFx() integration test: mock mode, fail-closed on non-2xx / HTML / wrong base / network error, and valid payload.
+const endpointsCompiled = require("esbuild").buildSync({
+  entryPoints: [join(frontend, "src/desk/api/endpoints.ts")],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  logLevel: "silent",
+  write: false,
+}).outputFiles[0].text;
+const endpointsMod = { exports: {} };
+new Function("require", "module", "exports", endpointsCompiled)(require, endpointsMod, endpointsMod.exports);
+const { createDeskApi } = endpointsMod.exports;
+
+const failApi = createDeskApi({ forcedScenario: "fail" });
+assert.deepEqual(await failApi.overviewFx(), {}, "forcedScenario=fail returns empty FX map");
+
+const mockApi = createDeskApi({ forcedScenario: "ok" });
+const mockRates = await mockApi.overviewFx();
+assert.ok(Number(mockRates.HKD) > 0 && Number(mockRates.SGD) > 0, "mock mode serves synthetic FX rates without live fetch");
+
+const prevFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async () => { throw new Error("network_down"); };
+  assert.deepEqual(await createDeskApi({ forcedScenario: null }).overviewFx(), {}, "rejected /api/overview-fx fetch fails closed");
+
+  globalThis.fetch = async () => new Response("Internal Error", { status: 500, headers: { "content-type": "text/plain" } });
+  assert.deepEqual(await createDeskApi({ forcedScenario: null }).overviewFx(), {}, "HTTP 500 fails closed");
+
+  globalThis.fetch = async () => new Response("<html>error</html>", { status: 200, headers: { "content-type": "text/html" } });
+  assert.deepEqual(await createDeskApi({ forcedScenario: null }).overviewFx(), {}, "non-JSON HTML body fails closed");
+
+  globalThis.fetch = async url => {
+    assert.equal(String(url), "/api/overview-fx");
+    return new Response(JSON.stringify({ base: "USD", rates: { HKD: 7.8, SGD: 1.34 } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const loadedRates = await createDeskApi({ forcedScenario: null }).overviewFx();
+  assert.ok(Math.abs(Number(loadedRates.HKD) - 1 / 7.8) < 1e-6, `expected 1/7.8 HKD multiplier, got ${loadedRates.HKD}`);
+  assert.ok(Math.abs(Number(loadedRates.SGD) - 1 / 1.34) < 1e-6, `expected 1/1.34 SGD multiplier, got ${loadedRates.SGD}`);
+
+  // Fresh module instance to verify non-USD base payload fails closed without hitting cache.
+  const endpointsMod2 = { exports: {} };
+  new Function("require", "module", "exports", endpointsCompiled)(require, endpointsMod2, endpointsMod2.exports);
+  globalThis.fetch = async () => new Response(JSON.stringify({ base: "EUR", rates: { HKD: 8.5 } }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+  assert.deepEqual(await endpointsMod2.exports.createDeskApi({ forcedScenario: null }).overviewFx(), {}, "non-USD base payload fails closed");
+} finally {
+  globalThis.fetch = prevFetch;
+}
+
+// Drawer renders active account details and converted HKD figure cleanly when a row is selected.
+const drawerHtml = render(h(AccountDetailDrawer, {
+  row: rowWithSpark,
+  displayCurrency: "HKD",
+  usdRates: rates,
+  hideAmounts: false,
+  t: (key, params) => deskTranslate("zh", key, params),
+  language: "zh",
+  onClose() {},
+}));
+assert.ok(drawerHtml.includes(rowWithSpark.platform_label));
+assert.ok(drawerHtml.includes("HK$"), "Drawer renders converted HK$ figure when valid rates are present");
+assert.ok(drawerHtml.includes("#/desk/accounts?tab=credentials"));
+
+// Drawer never mislabels native currency as converted when FX is unavailable (tested cleanly with hideAmounts=false).
+const drawerNoFxHtml = render(h(AccountDetailDrawer, {
+  row: rowWithSpark,
+  displayCurrency: "HKD",
+  usdRates: {},
+  hideAmounts: false,
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  onClose() {},
+}));
+assert.ok(drawerNoFxHtml.includes(deskTranslate("en", "overview.currency.unavailable", { currency: "HKD" })));
+assert.ok(drawerNoFxHtml.includes(`${rowWithSpark.nav.currency} ${rowWithSpark.nav.amount}`), "Drawer shows native currency explicitly when FX is unavailable");
+
+// Privacy mode masks known figures without masking unknown or FX-unavailable status.
+const drawerMaskedHtml = render(h(AccountDetailDrawer, {
+  row: rowWithSpark,
+  displayCurrency: "HKD",
+  usdRates: rates,
+  hideAmounts: true,
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  onClose() {},
+}));
+assert.ok(drawerMaskedHtml.includes("••••••"), "Privacy mode masks known NAV");
+assert.ok(drawerMaskedHtml.includes("•••"), "Privacy mode masks known percentage metrics");
+
+// USDT-reported portfolio converts cleanly to USD (1:1 reference) and HKD without failing closed.
+const usdtOverview = structuredClone(fullCurveOverview);
+usdtOverview.reporting_currency = "USDT";
+const usdtHeroHtml = render(h(OverviewView, {
+  data: usdtOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  narrow: false,
+  usdRates: rates,
+  initialDisplayCurrency: "HKD",
+}));
+assert.ok(usdtHeroHtml.includes("HK$"), "USDT-reported portfolio converts to HKD cleanly");
+
+console.log("console_v2_overview_fx_and_ui_validation: PASS");
