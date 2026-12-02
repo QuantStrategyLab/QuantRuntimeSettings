@@ -90,7 +90,7 @@ export default function DeskApp() {
   useEffect(() => {
     const onSessionInvalid = () => {
       setSession({ state: "failed", failure: "unauthorized" });
-      setRibbon({ state: "loading" });
+      setRibbon({ state: "failed" });
     };
     window.addEventListener("qsl-private-session-invalid", onSessionInvalid);
     return () => window.removeEventListener("qsl-private-session-invalid", onSessionInvalid);
