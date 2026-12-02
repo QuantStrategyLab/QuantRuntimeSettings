@@ -839,6 +839,9 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             summary_counts['traded'] += 1
         elif terminal or pending:
             summary_counts['pending'] += 1
+        elif unknown_activity:
+            # Same order as the account state: activity of unknown size needs a look.
+            summary_counts['unconfirmed'] += 1
         elif account_idle:
             summary_counts['quiet'] += 1
         elif all(outcome in {'scheduled_idle', 'market_closed'} for _, outcome in state_pairs) and clean_execution and not receipt_candidates:

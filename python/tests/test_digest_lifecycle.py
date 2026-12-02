@@ -461,6 +461,20 @@ class LifecycleRenderingTests(unittest.TestCase):
         self.assertNotIn("成交回报 2笔", block)
         self.assertNotIn("成交回报 1笔", block)
 
+    def test_unknown_activity_is_not_standing_by_in_the_summary(self):
+        dormant = binding(lifecycle="dormant", target_id="dormant-target",
+                          candidate_slot="dormant-slot")
+        other = binding(opaque_account_uid="other-account", target_id="other-target",
+                        candidate_slot="other-slot")
+        text, _, _ = self.render_pipeline(
+            [dormant, other],
+            [[row_for(dormant, actually_ran=False, scheduled_idle=True, fill_count=None)], []],
+        )
+        self.assertIn("有活动，数量未知", self.block(text, "Schwab"))
+        summary = next(line for line in text.splitlines() if line.startswith("📋"))
+        self.assertNotIn("待机", summary)
+        self.assertIn("2 待核实", summary)
+
     def test_binding_without_lifecycle_keeps_head_stale_presentation(self):
         active = EXPECTED[0]
         text, _, outcomes = self.render_pipeline(
