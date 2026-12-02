@@ -171,6 +171,7 @@ export default function DeskApp() {
   const nowIso = serverNowIso(serverClock ? offsetMs : null, clientNow);
 
   const retry = () => setSessionEpoch(value => value + 1);
+  // Clears local session state and calls /api/logout to expire the server session cookie.
   const signOut = useCallback(async () => {
     invalidatePrivateSession();
     try {

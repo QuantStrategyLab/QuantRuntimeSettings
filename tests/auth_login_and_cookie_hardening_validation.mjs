@@ -178,7 +178,11 @@ try {
   );
   assert.equal(okCallback.status, 302);
   assert.equal(okCallback.headers.get("Location"), "/");
-  assert.match(okCallback.headers.get("Set-Cookie") || "", /qsl_switch_session=/);
+  const sessionCookie = okCallback.headers.get("Set-Cookie") || "";
+  assert.match(sessionCookie, /qsl_switch_session=/);
+  assert.match(sessionCookie, /HttpOnly/i);
+  assert.match(sessionCookie, /Secure/i);
+  assert.match(sessionCookie, /SameSite=Lax/i);
 
   // 8. Non-JSON org response fails closed (denies org-only principal instead of throwing 500).
   let orgStep = 0;
