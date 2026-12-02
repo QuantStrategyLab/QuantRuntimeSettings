@@ -240,10 +240,18 @@ const lockedShell = renderToStaticMarkup(React.createElement(component.exports.D
   theme: "light", gateway: { kind: "loading" }, alertCount: null, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
   mock: null, lock: { crumb: "access.title", chip: "access.chip.login" }, userLogin: "synthetic-operator", onSignOut() {}, onNavigate() {}, onLanguage() {}, onTheme() {},
 }, React.createElement("div", null, "body")));
+assert.ok(lockedShell.includes('class="mrd-shell-bar"'), "locked DeskShell keeps sticky top-nav wrapper");
 assert.ok(lockedShell.includes('class="mrd-tools-primary"'), "locked DeskShell keeps primary controls wrapper");
 assert.ok(!lockedShell.includes('class="mrd-tools-meta"'), "locked DeskShell omits runtime meta strip");
 assert.ok(!lockedShell.includes('href="/?page=decisions"'), "locked DeskShell hides governance link");
 assert.ok(!lockedShell.includes("synthetic-operator"), "locked DeskShell hides user and sign-out");
+
+// 10. Every --mrd-* token referenced by broker monogram badges is defined in both light and dark themes.
+const tokensCss = src("app/tokens.css");
+for (const token of ["--mrd-on-accent", "--mrd-unknown", "--mrd-violet", "--mrd-coral", "--mrd-mint", "--mrd-sky", "--mrd-amber"]) {
+  const defs = tokensCss.match(new RegExp(`${token}\\s*:`, "g")) || [];
+  assert.ok(defs.length >= 2, `${token} must be defined for both light and dark themes in app/tokens.css`);
+}
 console.log("desk gateway rendering validation passed");
 
 }
