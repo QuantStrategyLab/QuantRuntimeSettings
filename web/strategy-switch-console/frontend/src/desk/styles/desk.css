@@ -39,15 +39,14 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
   box-shadow: var(--mrd-shadow), inset 0 1px 0 var(--mrd-highlight);
 }
 
-/* Sticky Top Navigation Header (Image 2 centered layout) */
+/* Sticky Top Navigation Header (Image 2 centered layout). No backdrop-filter on this
+   ancestor so fixed mobile .mrd-dock keeps the viewport as its containing block. */
 .mrd-shell-bar {
   position: sticky;
   top: 0;
   z-index: 20;
   background: var(--mrd-panel);
   border-bottom: 1px solid var(--mrd-line);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
 }
 .mrd-shell-bar-inner {
   max-width: 1180px;
@@ -160,7 +159,7 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
 .mrd-tools { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; width: 100%; }
 .mrd-tools-primary { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
 .mrd-tools-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: flex-end; opacity: 0.78; }
-.mrd-tools-meta .mrd-chip { border: 0; background: transparent; padding: 1px 0; font-size: 11px; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.mrd-tools-meta .mrd-chip:not(.mrd-chip-mock) { border: 0; background: transparent; padding: 1px 0; font-size: 11px; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .mrd-chip {
   display: inline-flex;
   align-items: center;

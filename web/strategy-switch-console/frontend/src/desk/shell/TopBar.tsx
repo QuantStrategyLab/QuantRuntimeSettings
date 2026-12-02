@@ -92,6 +92,17 @@ export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock,
   const next = nextRun ? nextRunView(nextRun, nowIso, t, language) : null;
   const time = formatUtcHm(nowIso) ?? "--:--";
   const day = formatUtcDayLabel(nowIso, language);
+  const langThemeTools = (
+    <>
+      <span className="mrd-seg" role="group" aria-label={t("lang.label")}>
+        <button type="button" lang="zh-CN" aria-pressed={language === "zh"} onClick={() => onLanguage("zh")}>中</button>
+        <button type="button" lang="en" aria-pressed={language === "en"} onClick={() => onLanguage("en")}>EN</button>
+      </span>
+      <button type="button" className="mrd-chip mrd-icon-button" onClick={onTheme} aria-label={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")} title={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")}>
+        <Icon name={theme === "dark" ? "moon" : "sun"} />
+      </button>
+    </>
+  );
   return (
     <header className="mrd-top">
       <div className="mrd-crumb">
@@ -101,7 +112,10 @@ export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock,
       </div>
       <div className="mrd-tools">
         {lock ? (
-          <span className="mrd-chip" style={P.lockChip} role="status" data-locked={lock.chip}>{t(lock.chip)}</span>
+          <div className="mrd-tools-primary">
+            <span className="mrd-chip" style={P.lockChip} role="status" data-locked={lock.chip}>{t(lock.chip)}</span>
+            {langThemeTools}
+          </div>
         ) : (
           <>
             <div className="mrd-tools-primary">
@@ -111,13 +125,7 @@ export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock,
                   {userLogin ? `${userLogin} · ${t("access.signout")}` : t("access.signout")}
                 </button>
               ) : null}
-              <span className="mrd-seg" role="group" aria-label={t("lang.label")}>
-                <button type="button" lang="zh-CN" aria-pressed={language === "zh"} onClick={() => onLanguage("zh")}>中</button>
-                <button type="button" lang="en" aria-pressed={language === "en"} onClick={() => onLanguage("en")}>EN</button>
-              </span>
-              <button type="button" className="mrd-chip mrd-icon-button" onClick={onTheme} aria-label={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")} title={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")}>
-                <Icon name={theme === "dark" ? "moon" : "sun"} />
-              </button>
+              {langThemeTools}
             </div>
             <div className="mrd-tools-meta">
               {mock ? (
@@ -146,17 +154,6 @@ export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock,
             </div>
           </>
         )}
-        {lock ? (
-          <div className="mrd-tools-primary">
-            <span className="mrd-seg" role="group" aria-label={t("lang.label")}>
-              <button type="button" lang="zh-CN" aria-pressed={language === "zh"} onClick={() => onLanguage("zh")}>中</button>
-              <button type="button" lang="en" aria-pressed={language === "en"} onClick={() => onLanguage("en")}>EN</button>
-            </span>
-            <button type="button" className="mrd-chip mrd-icon-button" onClick={onTheme} aria-label={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")} title={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")}>
-              <Icon name={theme === "dark" ? "moon" : "sun"} />
-            </button>
-          </div>
-        ) : null}
       </div>
     </header>
   );
