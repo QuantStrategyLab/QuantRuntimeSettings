@@ -29,6 +29,9 @@ export interface DeskShellProps {
   freshness?: FreshnessChipState | null;
   /** Non-null for 401/403/failed access: the shell shows no runtime data at all. */
   lock?: ShellLock | null;
+  /** Signed-in identity when unlocked; omitted while locked. */
+  userLogin?: string | null;
+  onSignOut?: () => void;
   onNavigate: (page: DeskPage) => void;
   onLanguage: (language: Language) => void;
   onTheme: () => void;

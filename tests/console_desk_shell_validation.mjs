@@ -77,6 +77,24 @@ assert.match(app, /const pageContent = [^]*?: <PageStub/, "stub remains the fall
 assert.match(app, /\(\) => alive && setRibbon\(\{ state: "failed" \}\)/, "failed ribbon refresh drops the stale read");
 assert.doesNotMatch(app, /previous\.state === "ready" \? previous/, "no keep-last-good fallback for the ribbon");
 
+// 4b. Desk locks cleanly on runtime session invalidation and drops the ribbon; api/client.ts dispatches it.
+assert.equal(deskAccess({ state: "failed", failure: "unauthorized" }), "login");
+assert.match(app, /addEventListener\("qsl-private-session-invalid",\s*onSessionInvalid\)/, "DeskApp listens for session invalidation");
+assert.match(app, /setSession\(\{\s*state:\s*"failed",\s*failure:\s*"unauthorized"\s*\}\)/, "session invalidation locks Desk to login");
+assert.match(src("api/client.ts"), /new Event\("qsl-private-session-invalid"\)/, "shared API client dispatches session-invalid event");
+assert.match(src("desk/api/endpoints.ts"), /from "\.\.\/\.\.\/api\/client\.ts"/, "Desk endpoints read through shared API client");
+
+// 4c. Production Desk copy never leaks internal design/PR placeholders.
+for (const [lang, table] of Object.entries(DESK_MESSAGES)) {
+  for (const [key, value] of Object.entries(table)) {
+    assert.doesNotMatch(value, /open question Q\d+|待决问题 Q\d+|decision needed \(Q\d+\)|需要负责人决策（Q\d+）|#1044/, `leaked internal note in ${lang}:${key}`);
+  }
+}
+
+// 4d. Base .mrd-badge stays inline (for Alerts/Logs pills); floating counter is scoped to .mrd-dock-item .mrd-badge.
+assert.match(src("desk/styles/desk.css"), /\.mrd-dock-item\s+\.mrd-badge\s*\{[^}]*position:\s*absolute;/, "floating badge must be scoped to dock item");
+assert.doesNotMatch(src("desk/styles/desk.css"), /(?:^|\n)\.mrd-badge\s*\{[^}]*position:\s*absolute;/, "base .mrd-badge must not be absolute-positioned");
+
 // 5. Copy: zh-CN primary, en complete, same keys and placeholders, nothing empty.
 const zh = DESK_MESSAGES.zh, en = DESK_MESSAGES.en;
 assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort());
@@ -202,6 +220,21 @@ for (const language of ["en", "zh"]) {
   assert.ok(partial.includes(deskTranslate(language, "mock.title_partial")), `${language} explains mixed sources`);
   assert.doesNotMatch(mockChip(language, null, false), /mrd-chip-mock/, `${language} hides the chip when no fixtures are shown`);
 }
+// 9. TopBar renders governance link & sign-out when unlocked, and omits both when locked.
+const unlockedBar = renderToStaticMarkup(React.createElement(component.exports.TopBar, {
+  page: "overview", t: (key, values) => deskTranslate("zh", key, values), language: "zh",
+  theme: "light", gateway: { kind: "loading" }, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
+  mock: null, lock: null, userLogin: "synthetic-operator", onSignOut() {}, onLanguage() {}, onTheme() {},
+}));
+assert.ok(unlockedBar.includes('href="/?page=decisions"'), "unlocked TopBar links to governance");
+assert.ok(unlockedBar.includes("synthetic-operator"), "unlocked TopBar shows signed-in user");
+const lockedBar = renderToStaticMarkup(React.createElement(component.exports.TopBar, {
+  page: "overview", t: (key, values) => deskTranslate("zh", key, values), language: "zh",
+  theme: "light", gateway: { kind: "loading" }, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
+  mock: null, lock: { crumb: "access.title", chip: "access.chip.login" }, userLogin: "synthetic-operator", onSignOut() {}, onLanguage() {}, onTheme() {},
+}));
+assert.ok(!lockedBar.includes('href="/?page=decisions"'), "locked TopBar hides governance link");
+assert.ok(!lockedBar.includes("synthetic-operator"), "locked TopBar hides user and sign-out");
 console.log("desk gateway rendering validation passed");
 
 }

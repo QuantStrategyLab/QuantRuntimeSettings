@@ -1,5 +1,4 @@
 import { SESSION_COOKIE, OAUTH_STATE_COOKIE, GITHUB_LOGIN_REQUEST_TIMEOUT_MS, SESSION_TTL_SECONDS } from "./constants.js";
-import { requireEnv } from "./require_env.js";
 import { randomToken, cookie, clearOAuthCookie, parseCookies, clearCookie } from "./cookies.js";
 import { redirect, html } from "../http_response.js";
 import { renderMessage, escapeHtml } from "../html_message.js";
@@ -8,8 +7,33 @@ import { githubHeaders, fetchGithubOrgLogins } from "./github.js";
 import { loadAuthConfig, isAllowedPrincipal, authorizedOrgLogins } from "./principals.js";
 import { makeSession } from "./session.js";
 
+function hasOAuthSecrets(env) {
+  return Boolean(env?.GITHUB_CLIENT_ID && env?.GITHUB_CLIENT_SECRET && env?.SESSION_SECRET);
+}
+
+function authUnavailableResponse() {
+  return html(
+    renderMessage(
+      "登录暂不可用 / Sign-in unavailable",
+      "控制台 GitHub 登录尚未完成服务端配置，请联系管理员完成 OAuth 密钥设置后重试。GitHub sign-in is not yet configured on this deployment.",
+    ),
+    503,
+    clearOAuthCookie(),
+  );
+}
+
 export async function startLogin(request, env) {
-  requireEnv(env, "GITHUB_CLIENT_ID");
+  if (request.method !== "GET") {
+    return html(
+      renderMessage("请求方式不支持 / Method not allowed", "请通过浏览器直接访问登录入口。Use GET to open the sign-in entry."),
+      405,
+      { Allow: "GET" },
+    );
+  }
+  if (!hasOAuthSecrets(env)) {
+    console.warn("github_oauth_not_configured", { stage: "start_login" });
+    return authUnavailableResponse();
+  }
   const url = new URL(request.url);
   const state = randomToken();
   const authorizeUrl = new URL("https://github.com/login/oauth/authorize");
@@ -23,9 +47,17 @@ export async function startLogin(request, env) {
 }
 
 export async function finishLogin(request, env) {
-  requireEnv(env, "GITHUB_CLIENT_ID");
-  requireEnv(env, "GITHUB_CLIENT_SECRET");
-  requireEnv(env, "SESSION_SECRET");
+  if (request.method !== "GET") {
+    return html(
+      renderMessage("请求方式不支持 / Method not allowed", "请通过浏览器直接访问登录回调入口。Use GET to complete sign-in."),
+      405,
+      { Allow: "GET" },
+    );
+  }
+  if (!hasOAuthSecrets(env)) {
+    console.warn("github_oauth_not_configured", { stage: "finish_login" });
+    return authUnavailableResponse();
+  }
 
   const url = new URL(request.url);
   const code = url.searchParams.get("code") || "";
@@ -50,7 +82,7 @@ export async function finishLogin(request, env) {
   }, GITHUB_LOGIN_REQUEST_TIMEOUT_MS));
   if (tokenStage.timedOut) return loginTimeoutResponse("token_exchange");
   const tokenResponse = tokenStage.value;
-  const tokenPayload = await tokenResponse.json();
+  const tokenPayload = await tokenResponse.json().catch(() => null);
   const tokenPayloadIsObject = tokenPayload !== null && typeof tokenPayload === "object";
   if (!tokenResponse.ok || !tokenPayloadIsObject || !tokenPayload.access_token) {
     const status = Number.isSafeInteger(tokenResponse?.status) ? tokenResponse.status : null;
@@ -81,8 +113,8 @@ export async function finishLogin(request, env) {
   }, GITHUB_LOGIN_REQUEST_TIMEOUT_MS));
   if (userStage.timedOut) return loginTimeoutResponse("user_lookup");
   const userResponse = userStage.value;
-  const user = await userResponse.json();
-  const login = String(user.login || "").toLowerCase();
+  const user = await userResponse.json().catch(() => null);
+  const login = user && typeof user === "object" ? String(user.login || "").toLowerCase() : "";
   if (!userResponse.ok || !login) {
     return html(renderMessage("登录失败", "无法读取 GitHub 用户。"), 502, clearOAuthCookie());
   }

@@ -88,6 +88,15 @@ export default function DeskApp() {
   }, []);
 
   useEffect(() => {
+    const onSessionInvalid = () => {
+      setSession({ state: "failed", failure: "unauthorized" });
+      setRibbon({ state: "loading" });
+    };
+    window.addEventListener("qsl-private-session-invalid", onSessionInvalid);
+    return () => window.removeEventListener("qsl-private-session-invalid", onSessionInvalid);
+  }, []);
+
+  useEffect(() => {
     let alive = true;
     setSession({ state: "loading" });
     api.session().then(
@@ -177,8 +186,12 @@ export default function DeskApp() {
     : ribbon.state === "failed" ? { kind: "failed" }
     : { kind: "read", ...ribbon.result.data.freshness };
 
+  const overviewRibbon = ribbon.state === "ready"
+    ? { state: "ready" as const, data: ribbon.result.data }
+    : ribbon;
+
   const pageContent = page === "performance" ? <PerformancePage api={api} t={t} language={language} />
-    : page === "overview" ? <OverviewPage api={api} t={t} language={language} />
+    : page === "overview" ? <OverviewPage api={api} t={t} language={language} sharedRibbon={overviewRibbon} />
     : page === "accounts" ? <AccountsPage api={api} t={t} language={language} initialTab={params.get("tab") === "credentials" ? "credentials" : "brokers"} />
     : page === "alerts" ? <AlertsPage api={api} t={t} language={language} />
     : page === "logs" ? <LogsPage api={api} t={t} language={language} />
@@ -215,6 +228,8 @@ export default function DeskApp() {
       mockPartial={mockPartial}
       freshness={lock ? null : freshness}
       lock={lock}
+      userLogin={access === "open" && session.state === "ready" ? (session.result.data.login ?? null) : null}
+      onSignOut={access === "open" ? signOut : undefined}
       onNavigate={navigate}
       onLanguage={setLanguage}
       onTheme={toggleTheme}

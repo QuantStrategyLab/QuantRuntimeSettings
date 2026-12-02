@@ -44,6 +44,9 @@ interface TopBarProps {
   modeUnknown?: boolean;
   /** N1 ribbon `next_run`; omitted or null shows no chip. */
   nextRun?: NextRunRead | null;
+  /** Authenticated login shown only when unlocked. */
+  userLogin?: string | null;
+  onSignOut?: () => void;
   onLanguage: (language: Language) => void;
   onTheme: () => void;
 }
@@ -84,7 +87,7 @@ export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate,
   return { text: t("next_run.known", params), tone: "muted", state: "known" };
 }
 
-export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock, mock, mockPartial = false, freshness, lock, modeUnknown = false, nextRun = null, onLanguage, onTheme }: TopBarProps) {
+export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock, mock, mockPartial = false, freshness, lock, modeUnknown = false, nextRun = null, userLogin = null, onSignOut, onLanguage, onTheme }: TopBarProps) {
   const chip = gatewayView(gateway);
   const next = nextRun ? nextRunView(nextRun, nowIso, t, language) : null;
   const time = formatUtcHm(nowIso) ?? "--:--";
@@ -124,6 +127,12 @@ export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock,
               {day ? <span className="mrd-clock-day">{day} · </span> : null}
               {serverClock ? t("clock.utc", { time }) : t("clock.local", { time })}
             </span>
+            <a className="mrd-chip" href="/?page=decisions">{t("nav.governance")}</a>
+            {onSignOut ? (
+              <button type="button" className="mrd-chip" onClick={onSignOut} title={t("access.signout")}>
+                {userLogin ? `${userLogin} · ${t("access.signout")}` : t("access.signout")}
+              </button>
+            ) : null}
           </>
         )}
         <span className="mrd-seg" role="group" aria-label={t("lang.label")}>
