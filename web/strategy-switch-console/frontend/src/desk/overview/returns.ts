@@ -50,25 +50,22 @@ export function portfolioReturnSummary(data: N1Overview): ReturnSummary {
 
   const dates = curve.portfolio.dates;
   const values = curve.portfolio.indexed;
-  const len = Math.min(dates.length, values.length);
-  if (len < 2) {
+  if (!Array.isArray(dates) || !Array.isArray(values) || dates.length !== values.length || dates.length < 2) {
     return { day, month30d: null, ytd: null, annualized: null, period: null };
   }
 
   const points: { date: string; ms: number; val: number }[] = [];
-  for (let i = 0; i < len; i += 1) {
+  for (let i = 0; i < dates.length; i += 1) {
     const ms = parseIsoDay(dates[i]);
     const val = toNumber(values[i]);
-    if (ms !== null && val !== null && val > 0) {
-      // Fail closed on non-monotonic / unsorted observation dates rather than guessing anchors.
-      if (points.length > 0 && ms <= points[points.length - 1].ms) {
-        return { day, month30d: null, ytd: null, annualized: null, period: null };
-      }
-      points.push({ date: dates[i], ms, val });
+    if (ms === null || val === null || val <= 0) {
+      return { day, month30d: null, ytd: null, annualized: null, period: null };
     }
-  }
-  if (points.length < 2) {
-    return { day, month30d: null, ytd: null, annualized: null, period: null };
+    // Fail closed on non-monotonic / unsorted observation dates rather than guessing anchors.
+    if (points.length > 0 && ms <= points[points.length - 1].ms) {
+      return { day, month30d: null, ytd: null, annualized: null, period: null };
+    }
+    points.push({ date: dates[i], ms, val });
   }
 
   const first = points[0];

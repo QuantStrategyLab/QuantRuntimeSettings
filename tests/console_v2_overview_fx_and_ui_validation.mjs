@@ -121,6 +121,28 @@ unsortedCurve.equity_curve.value.portfolio = {
 };
 assert.equal(portfolioReturnSummary(unsortedCurve).period, null, "unsorted observation dates fail closed");
 
+const mismatchedLenCurve = structuredClone(fullCurveOverview);
+mismatchedLenCurve.equity_curve.value.portfolio = {
+  dates: ["2030-01-02", "2030-06-01", "2030-07-01"],
+  indexed: ["100.00", "110.00"],
+};
+assert.equal(portfolioReturnSummary(mismatchedLenCurve).period, null, "dates/indexed length mismatch fails closed");
+
+const zeroTerminalCurve = structuredClone(fullCurveOverview);
+zeroTerminalCurve.equity_curve.value.portfolio = {
+  dates: ["2030-01-02", "2030-06-01", "2030-07-01"],
+  indexed: ["100.00", "110.00", "0"],
+};
+assert.equal(portfolioReturnSummary(zeroTerminalCurve).period, null, "zero terminal value fails closed rather than moving endpoint backward");
+assert.equal(portfolioReturnSummary(zeroTerminalCurve).ytd, null, "zero terminal value fails closed for YTD");
+
+const malformedDateCurve = structuredClone(fullCurveOverview);
+malformedDateCurve.equity_curve.value.portfolio = {
+  dates: ["2030-01-02", "not-a-date", "2030-07-01"],
+  indexed: ["100.00", "110.00", "115.00"],
+};
+assert.equal(portfolioReturnSummary(malformedDateCurve).period, null, "malformed date fails closed");
+
 // Short 26-day span, stale >5d anchor, and non-allowlisted bases fail closed.
 const short26d = structuredClone(fullCurveOverview);
 short26d.equity_curve.value.portfolio = { dates: ["2030-06-05", "2030-07-01"], indexed: ["100.00", "105.00"] };
