@@ -325,7 +325,7 @@ Gates:
 | 3. DSR `> 0.95`; CSCV `PBO < 0.2` | **fail** (DSR `0.9199`; PBO `0.9927`) | same family | same family |
 | 4. Neighbouring parameters | not defined for H4 | — | — |
 
-Bucket-D overlay report (on V2 balanced `λ = 0.65`, monthly rebalance, report-only without selecting a weight):
+Bucket-D overlay report (on V2 balanced `λ = 0.65`, monthly rebalance, report-only without selecting a weight; `H4b` overlay rows were not generated in this batch and remain outstanding — `H4b` already fails gates 2 and 3 standalone):
 
 | Overlay | OOS pre CAGR / MaxDD | OOS `CN` CAGR / MaxDD | Delta vs V2 balanced `CN` |
 | --- | ---: | ---: | --- |
@@ -336,7 +336,7 @@ Bucket-D overlay report (on V2 balanced `λ = 0.65`, monthly rebalance, report-o
 | `H4c 10%` | `+9.55%` / `-16.36%` | `+7.44%` / `-18.67%` | `-0.56 pp` return, `+1.16 pp` MaxDD relief |
 | `H4c 20%` | `+8.88%` / `-15.49%` | `+6.92%` / `-17.65%` | `-1.08 pp` return, `+2.18 pp` MaxDD relief |
 
-Outcome: **all three H4 variants are `NOT_ADOPTED`** and do not enter bucket-D forward observation. Standalone returns lag the risk-matched passive benchmark by `3.33`–`3.72 pp` after CN tax with `DSR = 0.9199` and `PBO = 0.9927`; as a bucket-D overlay they drag V2 balanced CN return by `0.29`–`1.11 pp` for modest drawdown relief. No V2 pool or parameter changes.
+Outcome: **all three H4 variants are `NOT_ADOPTED`** and do not enter bucket-D forward observation. Standalone returns lag the risk-matched passive benchmark by `3.33`–`3.72 pp` after CN tax with `DSR = 0.9199` and `PBO = 0.9927`; for the reported `H4a` and `H4c` bucket-D overlays, they drag V2 balanced CN return by `0.29`–`1.11 pp` for modest drawdown relief (`H4b` overlay rows were not run). No V2 pool or parameter changes.
 
 
 ## 6. What is and is not a trial
@@ -355,7 +355,7 @@ The `UsEquityStrategies` repository carries its own trial records. They are **no
 | `docs/research/tqqq-sma-trial-journal.md` | A twelve-slot `SMA`-window and cost journal for a frozen `TQQQ` `SMA` study; the entrypoint is synthetic-only and no historical attempts are backfilled. |
 | `docs/research/soxl-derisk-only-202610-forward-preregistration.md` | A pre-registered `20`-session forward observation, collection not activated; historical backtests ending `2026-08-25` are marked reference only and contaminated. |
 
-Whether these overlap the `Y2` sample, whether they are independent of `L-001` to `L-062`, `R1-H3` and `R1-H1`, and whether the Kelly `48` belongs in `K_trials` are open questions for the coordinator and, for the denominator, the owner. Until decided, `K_trials = 155` (`23` historical `Y3` seed entries + `18` exploratory registry entries across `L-024`–`L-026` + `28` `PILOT` entries across `L-027`–`L-054` + `16` `BREADTH` screening entries in `L-055` + `12` `BREADTH` allocation/rebalance entries in `L-056` + `18` `V2` DCA/regime evaluations in `L-057` + `12` plateau/bootstrap checks in `L-058` + `6` audited `t+1` clean re-validation strategies in `L-059` + `1` bucket-B selection in `L-060` + `1` `λ` calibration in `L-061` + `1` supplementary `λ` calibration in `L-062` + `12` `R1-H3` robustness variants + `3` `R1-H1` primary volatility variants + `4` deduplicated `R1-H1` gate-4 neighbouring-parameter evaluations) is a running floor and any `DSR` computed from it carries that caveat.
+Whether these overlap the `Y2` sample, whether they are independent of `L-001` to `L-062`, `R1-H3`, `R1-H1` and `R1-H4`, and whether the Kelly `48` belongs in `K_trials` are open questions for the coordinator and, for the denominator, the owner. Until decided, `K_trials = 158` (`23` historical `Y3` seed entries + `18` exploratory registry entries across `L-024`–`L-026` + `28` `PILOT` entries across `L-027`–`L-054` + `16` `BREADTH` screening entries in `L-055` + `12` `BREADTH` allocation/rebalance entries in `L-056` + `18` `V2` DCA/regime evaluations in `L-057` + `12` plateau/bootstrap checks in `L-058` + `6` audited `t+1` clean re-validation strategies in `L-059` + `1` bucket-B selection in `L-060` + `1` `λ` calibration in `L-061` + `1` supplementary `λ` calibration in `L-062` + `12` `R1-H3` robustness variants + `3` `R1-H1` primary volatility variants + `4` deduplicated `R1-H1` gate-4 neighbouring-parameter evaluations + `3` `R1-H4` cross-asset TSMOM variants) is a running floor and any `DSR` computed from it carries that caveat.
 
 ## Sources
 
