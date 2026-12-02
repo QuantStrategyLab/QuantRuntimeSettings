@@ -47,6 +47,16 @@ const expiredReq = new Request("https://console.example.test/api/session", {
 });
 assert.equal(await readSession(expiredReq, authEnv), null);
 
+// Non-integer exp (string or float) must also fail closed under Number.isSafeInteger.
+for (const badExp of ["9999999999", Math.floor(Date.now() / 1000) + 60.5]) {
+  const badExpPayload = base64UrlEncodeJson({ login: "synthetic-user", orgs: ["example-org"], exp: badExp });
+  const badExpSig = await hmac(badExpPayload, secret);
+  const badExpReq = new Request("https://console.example.test/api/session", {
+    headers: { Cookie: `qsl_switch_session=${badExpPayload}.${badExpSig}` },
+  });
+  assert.equal(await readSession(badExpReq, authEnv), null);
+}
+
 const nonJsonPayload = base64UrlEncodeBytes(new TextEncoder().encode("not-valid-json{"));
 const nonJsonSig = await hmac(nonJsonPayload, secret);
 const nonJsonReq = new Request("https://console.example.test/api/session", {
@@ -97,6 +107,14 @@ assert.equal(postLogin.headers.get("Allow"), "GET");
 const postCallback = await finishLogin(new Request("https://console.example.test/callback", { method: "POST" }), fullOAuthEnv);
 assert.equal(postCallback.status, 405);
 assert.equal(postCallback.headers.get("Allow"), "GET");
+
+// 5b. Happy-path GET /login redirects to GitHub authorize and sets OAuth state cookie.
+const okLogin = await startLogin(new Request("https://console.example.test/login"), fullOAuthEnv);
+assert.equal(okLogin.status, 302);
+const loc = okLogin.headers.get("Location") || "";
+assert.match(loc, /^https:\/\/github\.com\/login\/oauth\/authorize\?/);
+assert.match(loc, /client_id=synthetic-client-id/);
+assert.match(okLogin.headers.get("Set-Cookie") || "", /qsl_switch_oauth_state=/);
 
 // 6. Non-JSON GitHub upstream responses during /callback fail closed with 502 instead of throwing.
 const originalFetch = globalThis.fetch;
