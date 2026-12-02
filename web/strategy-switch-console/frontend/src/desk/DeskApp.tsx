@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { invalidatePrivateSession, postJson } from "../api/client";
 import { loadPreferences, resolveTheme, savePreferences, type Language, type ThemePreference } from "../lib/prefs";
@@ -7,20 +7,45 @@ import { MOCK_STORAGE_KEY, resolveMockScenario } from "./api/mock.ts";
 import type { DeskSession } from "./contract/types";
 import type { N1Ribbon } from "./contract/n1";
 import { clockOffsetMs, serverNowIso } from "./format.ts";
-import { deskTranslator, resolveDeskLanguage } from "./i18n/index.ts";
+import { deskTranslator, resolveDeskLanguage, type DeskTranslate } from "./i18n/index.ts";
 import { deskHash, hotkeyPage, parseDeskHash, urlOverrides, type DeskPage } from "./router.ts";
 import { classifySessionFailure, deskAccess, type SessionFailure } from "./shell/access.ts";
 import { AccessCard, DeskShell } from "./shell/DeskShell";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
 import type { FreshnessChipState } from "./components/stateModel.ts";
+import { RecoverableErrorState } from "./components/StateBlocks.tsx";
 import { PageStub } from "./pages/PageStub";
-import { AlertsPage } from "./pages/AlertsPage";
-import { LogsPage } from "./pages/LogsPage";
-import { PerformancePage } from "./pages/PerformancePage";
 import { OverviewPage } from "./pages/OverviewPage";
-import { AccountsPage } from "./pages/AccountsPage";
-import { StrategiesPage } from "./pages/StrategiesPage";
 import "./styles/desk.css";
+
+const AlertsPage = lazy(() => import("./pages/AlertsPage").then(m => ({ default: m.AlertsPage })));
+const LogsPage = lazy(() => import("./pages/LogsPage").then(m => ({ default: m.LogsPage })));
+const PerformancePage = lazy(() => import("./pages/PerformancePage").then(m => ({ default: m.PerformancePage })));
+const AccountsPage = lazy(() => import("./pages/AccountsPage").then(m => ({ default: m.AccountsPage })));
+const StrategiesPage = lazy(() => import("./pages/StrategiesPage").then(m => ({ default: m.StrategiesPage })));
+
+class DeskRouteBoundary extends Component<
+  { t: DeskTranslate; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  componentDidCatch(error: Error): void {
+    console.error("[DeskRouteBoundary]", error?.message ?? "route_render_failed");
+  }
+  private handleRetry = (): void => {
+    // React.lazy caches rejected dynamic import promises, so reload immediately to re-fetch chunks.
+    window.location.reload();
+  };
+  render(): ReactNode {
+    if (this.state.failed) {
+      return <RecoverableErrorState t={this.props.t} onRetry={this.handleRetry} />;
+    }
+    return this.props.children;
+  }
+}
 
 type Loadable<T> = { state: "loading" } | { state: "ready"; result: T } | { state: "failed"; failure?: SessionFailure };
 
@@ -237,7 +262,11 @@ export default function DeskApp() {
       onLanguage={setLanguage}
       onTheme={toggleTheme}
     >
-      {content}
+      <DeskRouteBoundary key={page} t={t}>
+        <Suspense fallback={<section className="mrd-card mrd-access" aria-busy="true"><p>{t("states.loading")}</p></section>}>
+          {content}
+        </Suspense>
+      </DeskRouteBoundary>
     </DeskShell>
   );
 }

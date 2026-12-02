@@ -59,21 +59,23 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
   width: 40px;
   height: 40px;
   margin-bottom: 18px;
-  border-radius: 14px;
-  background: conic-gradient(from 200deg, var(--mrd-violet), var(--mrd-sky), var(--mrd-mint), var(--mrd-amber), var(--mrd-violet));
+  border-radius: 12px;
+  background: var(--mrd-violet);
 }
-.mrd-mark i { width: 16px; height: 16px; border-radius: 50%; background: var(--mrd-bg); }
+.mrd-mark i { width: 16px; height: 16px; border-radius: 4px; background: var(--mrd-on-accent); }
 .mrd-dock-item {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 3px;
   width: 58px;
   padding: 9px 0 7px;
   border-radius: 18px;
   color: var(--mrd-ink-3);
   font-size: 10.5px;
+  text-align: center;
   text-decoration: none;
 }
 .mrd-dock-item:hover { color: var(--mrd-ink); }
@@ -100,17 +102,23 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
   position: absolute;
   top: 4px;
   right: 8px;
-  display: block;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   border: 0;
-  border-radius: 99px;
-  background: var(--mrd-coral);
-  color: var(--mrd-on-accent);
-  font: 600 10px/17px var(--font-sans);
+  border-radius: 999px;
+  background: var(--mrd-badge-red);
+  color: var(--mrd-badge-ink);
+  font: 600 10.5px/1 var(--font-sans);
   font-style: normal;
   text-align: center;
+  box-shadow: 0 0 0 2px var(--mrd-panel);
+}
+.mrd-dock-item .mrd-badge[data-unknown="true"] {
+  background: var(--mrd-unknown);
 }
 
 /* Top bar */
