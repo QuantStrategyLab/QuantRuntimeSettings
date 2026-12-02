@@ -243,7 +243,7 @@ def _reason_text(code, locale):
     # so an account number or producer prose never enters the message body.
     tokens = text.split('+')
     for token in tokens:
-        if not token or not safe_display_text(token):
+        if not token or safe_display_text(token) != token:
             return _INVALID_REASON_TEXT[language]
         if token not in upper_codes and not _REASON_CODE.fullmatch(token):
             return _INVALID_REASON_TEXT[language]

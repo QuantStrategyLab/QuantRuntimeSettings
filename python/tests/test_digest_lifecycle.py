@@ -225,6 +225,14 @@ class LifecycleRenderingTests(unittest.TestCase):
             text = account_daily_digest.render_account_daily(payload, [active], outcomes, facts=facts)
         self.assertNotIn(private_id, text)
         self.assertIn("原因码格式无效", text)
+        fake_catalog = types.SimpleNamespace(
+            REASON_CODES=frozenset(),
+            render_reason=lambda code, _lang: code,
+        )
+        with patch.object(account_daily_digest, "import_module", return_value=fake_catalog):
+            catalog_text = account_daily_digest.render_account_daily(payload, [active], outcomes, facts=facts)
+        self.assertNotIn(private_id, catalog_text)
+        self.assertIn("原因码格式无效", catalog_text)
 
     def test_dormant_activity_uses_execution_time_not_candidate_day(self):
         active = binding()
@@ -405,6 +413,8 @@ class LifecycleRenderingTests(unittest.TestCase):
                 self.assertEqual(outcomes, ["present"])
                 text = account_daily_digest.render_account_daily(payload, [inactive], outcomes, facts=facts)
                 block = self.block(text, "Schwab")
+                self.assertIn("成交回报 未知", block)
+                self.assertNotIn("成交回报 2笔", block)
                 self.assertNotIn("成交回报 1笔", block)
                 self.assertNotIn("成交回报 0笔", block)
                 self.assertNotIn("😴 无交易", block)
