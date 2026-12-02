@@ -121,19 +121,24 @@ function BookCard({ row, t, language }: { row: N1BookRow; t: DeskTranslate; lang
   );
 }
 
-export function OverviewPage({ api, t, language }: { api: DeskApi; t: DeskTranslate; language: Language }) {
+type RibbonState = { state: "loading" } | { state: "failed" } | { state: "ready"; data: N1Ribbon };
+
+export function OverviewPage({ api, t, language, sharedRibbon }: { api: DeskApi; t: DeskTranslate; language: Language; sharedRibbon?: RibbonState }) {
   const overview = useDeskLoad<DeskResult<N1Overview>>(() => api.overview(), [api]);
   const narrow = useNarrow();
-  const [ribbon, setRibbon] = useState<{ state: "loading" } | { state: "failed" } | { state: "ready"; data: N1Ribbon }>({ state: "loading" });
+  const [localRibbon, setLocalRibbon] = useState<RibbonState>({ state: "loading" });
 
   useEffect(() => {
+    if (sharedRibbon) return;
     let alive = true;
     api.ribbon().then(
-      result => alive && setRibbon({ state: "ready", data: result.data }),
-      () => alive && setRibbon({ state: "failed" }),
+      result => alive && setLocalRibbon({ state: "ready", data: result.data }),
+      () => alive && setLocalRibbon({ state: "failed" }),
     );
     return () => { alive = false; };
-  }, [api]);
+  }, [api, sharedRibbon]);
+
+  const ribbon = sharedRibbon ?? localRibbon;
 
   if (overview.load.state === "loading") {
     return <LoadingState t={t} label={t("overview.title")} startedAt={overview.load.startedAt} onRetry={overview.reload} />;

@@ -18,16 +18,32 @@ export async function makeSession(login, orgs, env) {
   return `${payload}.${signature}`;
 }
 
+function timingSafeEqualStrings(candidate, expected) {
+  const right = String(expected || "");
+  const left = String(candidate || "");
+  let diff = left.length ^ right.length;
+  for (let i = 0; i < right.length; i += 1) {
+    diff |= (left.charCodeAt(i) || 0) ^ right.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 export async function readSession(request, env) {
   if (!env.SESSION_SECRET) return null;
   const cookies = parseCookies(request.headers.get("Cookie") || "");
   const token = cookies[SESSION_COOKIE];
   if (!token || !token.includes(".")) return null;
   const [payload, signature] = token.split(".", 2);
+  if (!payload || !signature) return null;
   const expected = await hmac(payload, env.SESSION_SECRET);
-  if (signature !== expected) return null;
-  const session = JSON.parse(base64UrlDecode(payload));
-  if (!session.exp || session.exp < Math.floor(Date.now() / 1000)) return null;
+  if (!timingSafeEqualStrings(signature, expected)) return null;
+  let session;
+  try {
+    session = JSON.parse(base64UrlDecode(payload));
+  } catch {
+    return null;
+  }
+  if (!session || typeof session !== "object" || Array.isArray(session) || !Number.isSafeInteger(session.exp) || session.exp < Math.floor(Date.now() / 1000)) return null;
   const login = String(session.login || "").toLowerCase();
   const orgs = normalizeOrgList(session.orgs || [], "session.orgs");
   const authConfig = await loadAuthConfig(env);
