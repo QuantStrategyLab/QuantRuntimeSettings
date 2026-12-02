@@ -1,6 +1,6 @@
 # Phase 2 YARDSTICK — Experiment Ledger (Q4-3)
 
-**Status date:** 2026-12-02 (`L-060`–`L-062` recorded; `R1-H3` and `R1-H1` recorded; next available ID `L-063`)
+**Status date:** 2026-12-02 (`L-060`–`L-062` recorded; `R1-H3`, `R1-H1`, and `R1-H4` recorded; next available ID `L-063`)
 **Phase:** 2 (`YARDSTICK`, batch `Y3` / `PILOT`) — documents and empirical ledger record only (`live=OFF`, `kelly=OFF`, `stop_loss_return=OFF`).
 **Ledger owner:** `coordinator` (`Q4-3`, apparatus; outcomes reflect pre-registered bars verbatim)
 **Related documents:** [frozen-baselines.md](frozen-baselines.md) | [pilot-preregistration.md](pilot-preregistration.md) | [pilot-results.md](pilot-results.md) | [definitions-contract.md](definitions-contract.md) | [cost-model.md](cost-model.md) | [rebase-register.md](rebase-register.md) | [decisions-rebase.md](decisions-rebase.md) | [sizing-unit.md](sizing-unit.md)
@@ -124,6 +124,9 @@ Slots planned for `PILOT` in [pilot-preregistration.md](pilot-preregistration.md
 | `R1-H1a-126d` | H1a gate-4 neighbouring parameter set: `126`-day inverse-vol sleeves (distinct parameter evaluation per §1 & §6) | `2026-12-02` (`r1-research-preregistration.md` §3.4 H1) | `R1-DATA-20261202`; OOS `2015-01-01`–`2026-11-27` | Gate 4 neighbouring-parameter check (`live=OFF`, `paper=OFF`, `no_admission=True`) | `NOT_ADOPTED` (gate 4 pass; H1 family rejected on gate 3 PBO; see §5.5) | `1` | `153` |
 | `R1-H1bc-42d` | H1b/H1c shared gate-4 neighbouring parameter set: `42`-day portfolio vol target (deduplicated once across H1b & H1c per §1 & §6) | `2026-12-02` (`r1-research-preregistration.md` §3.4 H1) | `R1-DATA-20261202`; OOS `2015-01-01`–`2026-11-27` | Gate 4 neighbouring-parameter check (`live=OFF`, `paper=OFF`, `no_admission=True`) | `NOT_ADOPTED` (gate 4 pass; H1 family rejected on gate 3 PBO; see §5.5) | `1` | `154` |
 | `R1-H1c-126d` | H1c gate-4 neighbouring parameter set: `126`-day portfolio vol target (distinct parameter evaluation per §1 & §6) | `2026-12-02` (`r1-research-preregistration.md` §3.4 H1) | `R1-DATA-20261202`; OOS `2015-01-01`–`2026-11-27` | Gate 4 neighbouring-parameter check (`live=OFF`, `paper=OFF`, `no_admission=True`) | `NOT_ADOPTED` (gate 4 pass; H1 family rejected on gate 3 PBO; see §5.5) | `1` | `155` |
+| `R1-H4a` | H4a: 12-month time-series momentum (TSMOM) across 8 cross-asset ETFs, monthly, long/SHY | `2026-12-02` (`r1-research-preregistration.md` §2 H4) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Gates §3.1–§3.3 (`live=OFF`, `paper=OFF`, `no_admission=True`; no gate 4 for H4) | `NOT_ADOPTED` (fails gate 2 CN excess `-3.61 pp`, gate 3 DSR `0.9199` / PBO `0.9927`; see §5.6) | `1` | `156` |
+| `R1-H4b` | H4b: equal-weight average 1/3/6/12-month TSMOM across the 8-asset pool | `2026-12-02` (`r1-research-preregistration.md` §2 H4) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2007-01-03`–`2026-11-27` | Gates §3.1–§3.3 (`live=OFF`, `paper=OFF`, `no_admission=True`; no gate 4 for H4) | `NOT_ADOPTED` (fails gate 2 CN excess `-3.72 pp`, gate 3 DSR `0.9199` / PBO `0.9927`; see §5.6) | `1` | `157` |
+| `R1-H4c` | H4c: 12-month TSMOM across 11 assets (adding `EWJ`/`EWY`/`INDA`; accepted pre-inception proxy downgrade `EWY<-EFA`, `INDA<-EEM` before `2012-02-06`) | `2026-12-02` (`r1-research-preregistration.md` §2 H4 + Amendment 1 proxy note) | `R1-DATA-20261202`; design `2000-04-03`–`2014-12-31`, OOS `2015-01-01`–`2026-11-27`, real-only `2012-02-06`–`2026-11-27` | Gates §3.1–§3.3 (`live=OFF`, `paper=OFF`, `no_admission=True`; no gate 4 for H4) | `NOT_ADOPTED` (fails gate 2 CN excess `-3.33 pp`, gate 3 DSR `0.9199` / PBO `0.9927`; see §5.6) | `1` | `158` |
 
 ### 5.1 `L-061` full `λ` curve and tier selection
 
@@ -297,6 +300,43 @@ Gates:
 Global DSR is recorded as `UNCOMPUTABLE`: the gate is defined against the then-current `K_trials` (`155` after H1, including the `4` distinct deduplicated gate-4 neighbouring-parameter evaluations `R1-H1a-42d`, `R1-H1a-126d`, `R1-H1bc-42d`, `R1-H1c-126d`), but the ledger has no per-trial Sharpe for all historical trials, so the family figure cannot be presented as the global DSR. The family DSR (`0.993446`) and family PBO (`0.256566`) are shown separately and are not a substitute; updating `K_trials` from `151` to `155` does not change the H1 gate verdict (`NOT_ADOPTED`).
 
 Outcome: **no H1 variant becomes a candidate**. H1a passes gates 1, 2 and 4 with the lowest OOS drawdown (`-17.00%`) and CN `+9.78%`, and is recorded as **V3 discussion material** for the annual architecture review; it does not enter bucket-D forward observation and does not change V2. H1b/H1c are not advanced; their design-period drawdowns (`-38.13%`/`-38.09%`) show the volatility target did not soften the 2000–02 stress. No V2 pool or parameter changes.
+
+
+### 5.6 `R1-H4` cross-asset time-series momentum (TSMOM) and bucket-D overlay STOP outcome
+
+`R1-H4` tests three pre-registered cross-asset TSMOM variants on `R1-DATA-20261202` (sanitized result reference `R1-H4-RESULT-FINAL`; exact dataset/manifest/result SHA-256 digests stay in protected provenance storage outside Git): `H4a` (12m TSMOM, 8 assets), `H4b` (equal-weight 1/3/6/12m TSMOM, 8 assets), and `H4c` (12m TSMOM, 11 assets adding `EWJ`/`EWY`/`INDA`). Execution uses month-end close signals, `t+1` open, `15 bps` one-way, whole shares, no leverage, and the public `NONE`/`CN` tax presets. The risk-matched comparator is passive `QQQ + SHY` at `λ = 0.35`, and V2 balanced is `λ = 0.65`.
+
+Proxy limitation accepted for `H4c`: because the protected research panel has no MSCI single-country index series, pre-inception `EWY` uses `EFA` and pre-inception `INDA` uses `EEM` total return (recorded per date in the protected manifest). Real-only `H4c` starts `2012-02-06` (`INDA` launch), so the entire `2015-01-01`–`2026-11-27` OOS window uses 100% real ETFs; the coordinator accepts this pre-2012 proxy downgrade and records all three rows as `NOT_ADOPTED` (`K_trials` `155` → `158`).
+
+| Variant | Design pre CAGR / MaxDD | OOS pre CAGR / MaxDD | OOS `NONE` CAGR / MaxDD | OOS `CN` CAGR / MaxDD | Real-only pre CAGR / MaxDD | 252d P80 (worst block) | CN excess vs benchmark (90% CI) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `H4a 12m TSMOM (8 assets)` | `+4.72%` / `-8.93%` | `+3.24%` / `-12.23%` | `+2.43%` / `-12.21%` | `+2.43%` / `-12.16%` | `+4.66%` / `-12.19%` | `15.24%` | `-3.61 pp` (`-6.21`, `-0.96`) |
+| `H4b 1/3/6/12m avg (8 assets)` | `+4.51%` / `-8.87%` | `+3.16%` / `-8.71%` | `+2.35%` / `-10.20%` | `+2.38%` / `-9.58%` | `+4.35%` / `-8.66%` | `13.01%` | `-3.72 pp` (`-6.44`, `-1.07`) |
+| `H4c 12m TSMOM (11 assets)` | `+4.05%` / `-10.41%` | `+3.57%` / `-11.50%` | `+2.75%` / `-11.66%` | `+2.68%` / `-11.52%` | `+3.36%` / `-11.50%` (from `2012-02-06`) | `15.41%` | `-3.33 pp` (`-6.00`, `-0.80`) |
+| `QQQ + SHY λ=0.35` | — | `+7.33%` / `-16.19%` | `+6.63%` / `-16.72%` | `+5.79%` / `-17.32%` | — | — | — |
+| `V2 balanced λ=0.65` | — | `+10.22%` / `-17.36%` | `+9.54%` / `-17.83%` | `+8.00%` / `-19.83%` | — | — | — |
+
+Gates:
+
+| Gate | H4a | H4b | H4c |
+| --- | --- | --- | --- |
+| 1. OOS `abs(MaxDD) <= 30%` and `252d` P80 `<= 30%` | pass (`12.23%`, `15.24%`) | pass (`8.71%`, `13.01%`) | pass (`11.50%`, `15.41%`) |
+| 2. CN excess `> 0` with `90%` CI lower `> 0` | **fail** (`-3.61 pp`, upper `-0.96`) | **fail** (`-3.72 pp`, upper `-1.07`) | **fail** (`-3.33 pp`, upper `-0.80`) |
+| 3. DSR `> 0.95`; CSCV `PBO < 0.2` | **fail** (DSR `0.9199`; PBO `0.9927`) | same family | same family |
+| 4. Neighbouring parameters | not defined for H4 | — | — |
+
+Bucket-D overlay report (on V2 balanced `λ = 0.65`, monthly rebalance, report-only without selecting a weight):
+
+| Overlay | OOS pre CAGR / MaxDD | OOS `CN` CAGR / MaxDD | Delta vs V2 balanced `CN` |
+| --- | ---: | ---: | --- |
+| `H4a 5%` | `+9.85%` / `-16.87%` | `+7.71%` / `-19.28%` | `-0.29 pp` return, `+0.55 pp` MaxDD relief |
+| `H4a 10%` | `+9.50%` / `-16.42%` | `+7.42%` / `-18.76%` | `-0.58 pp` return, `+1.07 pp` MaxDD relief |
+| `H4a 20%` | `+8.83%` / `-15.54%` | `+6.89%` / `-17.70%` | `-1.11 pp` return, `+2.13 pp` MaxDD relief |
+| `H4c 5%` | `+9.87%` / `-16.86%` | `+7.71%` / `-19.22%` | `-0.29 pp` return, `+0.61 pp` MaxDD relief |
+| `H4c 10%` | `+9.55%` / `-16.36%` | `+7.44%` / `-18.67%` | `-0.56 pp` return, `+1.16 pp` MaxDD relief |
+| `H4c 20%` | `+8.88%` / `-15.49%` | `+6.92%` / `-17.65%` | `-1.08 pp` return, `+2.18 pp` MaxDD relief |
+
+Outcome: **all three H4 variants are `NOT_ADOPTED`** and do not enter bucket-D forward observation. Standalone returns lag the risk-matched passive benchmark by `3.33`–`3.72 pp` after CN tax with `DSR = 0.9199` and `PBO = 0.9927`; as a bucket-D overlay they drag V2 balanced CN return by `0.29`–`1.11 pp` for modest drawdown relief. No V2 pool or parameter changes.
 
 
 ## 6. What is and is not a trial
