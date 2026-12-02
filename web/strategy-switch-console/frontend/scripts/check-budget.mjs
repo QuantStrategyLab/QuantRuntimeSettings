@@ -11,9 +11,10 @@ const KB = 1024;
 const LIMITS = {
   entryJs: 150 * KB, // first-screen JS, gzipped
   chunkJs: 60 * KB, // each lazy page chunk, gzipped
-  // §7 set 20 KB for the five-page desk. Phase 8 (alerts, logs) adds two real pages whose
-  // styles cost ~0.9 KB gzipped, so the ceiling moves to 22 KB instead of leaving ~0 slack.
-  css: 22 * KB, // total CSS, gzipped
+  // §7 set 20 KB for the five-page desk. Phase 8 (alerts, logs) moved it to 22 KB, and the
+  // unified V2 Overview (Hero return strip, risk tiers, InfoTip, native slide-over drawer)
+  // adds ~0.7 KB gzipped while legacy CSS remains alongside it, so the ceiling moves to 24 KB.
+  css: 24 * KB, // total CSS, gzipped
   images: 20 * KB, // all icons/images combined, raw
 };
 

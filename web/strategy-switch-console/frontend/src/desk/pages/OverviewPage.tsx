@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import type { Language } from "../../lib/prefs";
+import { loadOverviewUsdRates } from "../../overviewUsd.ts";
 import type { DeskApi, DeskResult } from "../api/endpoints.ts";
 import type { N1BookRow, N1Overview, N1Read, N1Ribbon } from "../contract/n1";
 import { coverageText, n1ReasonKey, readValue } from "../api/n1.ts";
 import { formatAge } from "../format.ts";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
+import { AccountDetailDrawer } from "../components/AccountDetailDrawer.tsx";
+import { InfoTip } from "../components/InfoTip.tsx";
 import { NeedsYouCard } from "../components/NeedsYouCard.tsx";
 import { EmptyState, FreshnessChip, LoadingState, RecoverableErrorState, StalePartialBanner } from "../components/StateBlocks.tsx";
 import { useDeskLoad } from "../components/useDeskLoad.ts";
@@ -12,23 +15,63 @@ import { useNarrow } from "../components/useNarrow.ts";
 import { P } from "../components/deskStyles.ts";
 import { tapeStateKey } from "../logs/model.ts";
 import {
-  curveGeometry, formatMoney, formatMultiple, formatSignedMoney, formatSignedPercent, headlineCounts, meter, sparkPaths,
+  convertOverviewAmount,
+  DISPLAY_CURRENCIES,
+  formatDisplayMoney,
+  formatDisplaySignedMoney,
+  type DisplayCurrency,
+} from "../overview/fx.ts";
+import {
+  curveGeometry,
+  formatMultiple,
+  formatSignedPercent,
+  headlineCounts,
+  meter,
+  sparkPaths,
+  toNumber,
 } from "../overview/model.ts";
 import type { Tone } from "../overview/model.ts";
+import { bookReturnSummary, portfolioReturnSummary } from "../overview/returns.ts";
 
 const UNKNOWN = "—";
 const METER_CELLS = 10;
 
+type RiskTierId = "conservative" | "moderate" | "aggressive";
+const RISK_TIERS: readonly { id: RiskTierId; bars: number; tone: "ok" | "accent" | "warn" }[] = [
+  { id: "conservative", bars: 1, tone: "ok" },
+  { id: "moderate", bars: 2, tone: "accent" },
+  { id: "aggressive", bars: 3, tone: "warn" },
+];
+
+function inferDefaultTier(limitRatio: string | null | undefined): RiskTierId {
+  const num = toNumber(limitRatio);
+  if (num === null) return "moderate";
+  const abs = Math.abs(num);
+  if (abs <= 0.2) return "conservative";
+  if (abs >= 0.4) return "aggressive";
+  return "moderate";
+}
+
+function signOfPercent(text: string | null): "up" | "down" | "flat" | "unknown" {
+  if (text === null) return "unknown";
+  if (text.startsWith("+")) return "up";
+  if (text.startsWith("\u2212")) return "down";
+  return "flat";
+}
+
 /** The nav figure: integral part grouped, decimals in a smaller run. */
-function NavFigure({ amount, currency, language }: { amount: string | null; currency: string; language: Language }) {
-  const text = formatMoney(amount, currency, language);
+function NavFigure({ text, masked }: { text: string | null; masked: boolean }) {
+  if (masked) return <span className="mrd-ov-nav">••••••</span>;
   if (text === null) return <span className="mrd-ov-nav mrd-ov-unknown">{UNKNOWN}</span>;
-  const split = text.lastIndexOf(".");
+  const suffixIndex = text.endsWith(" USDT") ? text.length - 5 : text.length;
+  const numericPart = text.slice(0, suffixIndex);
+  const suffix = text.slice(suffixIndex);
+  const split = numericPart.lastIndexOf(".");
   if (split < 0) return <span className="mrd-ov-nav">{text}</span>;
   return (
     <span className="mrd-ov-nav">
-      {text.slice(0, split)}
-      <span className="mrd-ov-nav-frac">{text.slice(split)}</span>
+      {numericPart.slice(0, split)}
+      <span className="mrd-ov-nav-frac">{numericPart.slice(split)}{suffix}</span>
     </span>
   );
 }
@@ -55,10 +98,36 @@ function unknownText(read: N1Read<unknown>, t: DeskTranslate): string {
   return read.status === "unknown" ? `${t("read.unknown_mark")} · ${t(n1ReasonKey(read.reason))}` : "";
 }
 
-function BookCard({ row, t, language }: { row: N1BookRow; t: DeskTranslate; language: Language }) {
-  const nav = row.nav.status === "unknown"
-    ? null
-    : formatMoney(row.nav.usd ?? row.nav.amount, row.nav.usd ? "USD" : row.nav.currency, language);
+function BookCard({
+  row,
+  displayCurrency,
+  usdRates,
+  hideAmounts,
+  selected,
+  t,
+  language,
+  onOpenDetail,
+}: {
+  row: N1BookRow;
+  displayCurrency: DisplayCurrency;
+  usdRates: Readonly<Record<string, string>>;
+  hideAmounts: boolean;
+  selected: boolean;
+  t: DeskTranslate;
+  language: Language;
+  onOpenDetail: (row: N1BookRow) => void;
+}) {
+  const navKnown = row.nav.status === "unknown" ? null : row.nav;
+  const converted = navKnown
+    ? convertOverviewAmount(navKnown.amount, navKnown.currency, navKnown.usd, displayCurrency, usdRates)
+    : null;
+  const nav = hideAmounts
+    ? "••••••"
+    : converted?.value
+      ? formatDisplayMoney(converted.value, displayCurrency, language, 0)
+      : navKnown
+        ? `${navKnown.currency} ${navKnown.amount}`
+        : null;
   // A stale NAV keeps its qualification and age; it is never shown as a current figure.
   const navStale = row.nav.status === "stale"
     ? t("overview.book.nav_stale", { age: formatAge(row.nav.age_seconds, language) ?? "\u2014" }) : null;
@@ -69,7 +138,6 @@ function BookCard({ row, t, language }: { row: N1BookRow; t: DeskTranslate; lang
   const paths = sparkPaths(
     row.sparkline_30d.points, row.sparkline_30d.gap_dates, row.sparkline_30d.dates_from, row.sparkline_30d.dates_to, 120, 32,
   );
-  const strategy = row.strategy.status === "known" ? row.strategy.value.label : null;
   // Only a fully read record may say "no run"; an unknown read names its reason. A partial
   // read (incomplete stored record) says it is a verified subset; a stale read shows its age.
   const runRead = row.last_run;
@@ -90,17 +158,34 @@ function BookCard({ row, t, language }: { row: N1BookRow; t: DeskTranslate; lang
   }
 
   return (
-    <article className="mrd-ov-book" data-config={row.config.state} data-drawdown={row.drawdown.state}>
+    <article
+      className="mrd-ov-book"
+      data-config={row.config.state}
+      data-drawdown={row.drawdown.state}
+      data-selected={selected ? "true" : "false"}
+      onClick={() => onOpenDetail(row)}
+    >
       <header>
-        <span className="mrd-ov-platform">{row.platform_label}</span>
-        <span className="mrd-ov-account">{row.account_ref}</span>
+        <div className="mrd-ov-book-id">
+          <span className="mrd-ov-platform">{row.platform_label}</span>
+          <span className="mrd-ov-account">{row.account_ref}</span>
+        </div>
+        <button
+          type="button"
+          className="mrd-ov-detail-btn"
+          aria-label={`${row.platform_label} ${t("overview.book.open_detail")}`}
+          onClick={event => {
+            event.stopPropagation();
+            onOpenDetail(row);
+          }}
+        >
+          {t("overview.book.open_detail")}
+        </button>
       </header>
-      <h3 className="mrd-ov-strategy">{strategy ?? t("read.unknown")}</h3>
-      <p className="mrd-ov-target">{row.target_id}</p>
       <div className="mrd-ov-book-figures">
         <span className="mrd-ov-book-nav" data-read={row.nav.status}>{nav ?? UNKNOWN}</span>
-        <span className="mrd-ov-book-day" data-sign={day === null ? "unknown" : day.startsWith("+") ? "up" : day.startsWith("\u2212") ? "down" : "flat"}>
-          {day ?? UNKNOWN}
+        <span className="mrd-ov-book-day" data-sign={hideAmounts ? "flat" : signOfPercent(day)}>
+          {hideAmounts ? "•••" : (day ?? UNKNOWN)}
         </span>
       </div>
       {navStale && nav ? <p className="mrd-ov-book-meta" data-read="stale" role="status">{navStale}</p> : null}
@@ -121,38 +206,74 @@ function BookCard({ row, t, language }: { row: N1BookRow; t: DeskTranslate; lang
   );
 }
 
-export function OverviewPage({ api, t, language }: { api: DeskApi; t: DeskTranslate; language: Language }) {
+type RibbonState = { state: "loading" } | { state: "failed" } | { state: "ready"; data: N1Ribbon };
+
+export function OverviewPage({ api, t, language, sharedRibbon }: {
+  api: DeskApi;
+  t: DeskTranslate;
+  language: Language;
+  sharedRibbon?: RibbonState;
+}) {
   const overview = useDeskLoad<DeskResult<N1Overview>>(() => api.overview(), [api]);
   const narrow = useNarrow();
-  const [ribbon, setRibbon] = useState<{ state: "loading" } | { state: "failed" } | { state: "ready"; data: N1Ribbon }>({ state: "loading" });
+  const [localRibbon, setLocalRibbon] = useState<RibbonState>({ state: "loading" });
+  const [usdRates, setUsdRates] = useState<Readonly<Record<string, string>>>(() => Object.freeze({}));
+
+  useEffect(() => {
+    if (sharedRibbon) return;
+    let alive = true;
+    api.ribbon().then(
+      result => alive && setLocalRibbon({ state: "ready", data: result.data }),
+      () => alive && setLocalRibbon({ state: "failed" }),
+    );
+    return () => { alive = false; };
+  }, [api, sharedRibbon]);
 
   useEffect(() => {
     let alive = true;
-    api.ribbon().then(
-      result => alive && setRibbon({ state: "ready", data: result.data }),
-      () => alive && setRibbon({ state: "failed" }),
-    );
+    loadOverviewUsdRates().then(rates => {
+      if (alive) setUsdRates(rates);
+    });
     return () => { alive = false; };
-  }, [api]);
+  }, []);
+
+  const ribbon = sharedRibbon ?? localRibbon;
 
   if (overview.load.state === "loading") {
     return <LoadingState t={t} label={t("overview.title")} startedAt={overview.load.startedAt} onRetry={overview.reload} />;
   }
   if (overview.load.state === "failed") return <RecoverableErrorState t={t} onRetry={overview.reload} />;
 
-  return <OverviewView data={overview.load.result.data} source={overview.load.result.source} ribbon={ribbon} t={t} language={language} narrow={narrow} />;
+  return (
+    <OverviewView
+      data={overview.load.result.data}
+      source={overview.load.result.source}
+      ribbon={ribbon}
+      t={t}
+      language={language}
+      narrow={narrow}
+      usdRates={usdRates}
+    />
+  );
 }
 
 /** Ready-state overview: a pure function of the N1 payload (and the ribbon read), so the
     unknown/partial rendering rules are testable against the golden payloads. */
-export function OverviewView({ data, source, ribbon, t, language, narrow }: {
+export function OverviewView({ data, source, ribbon, t, language, narrow, usdRates = {} }: {
   data: N1Overview;
   source: DeskResult<N1Overview>["source"];
-  ribbon: { state: "loading" } | { state: "failed" } | { state: "ready"; data: N1Ribbon };
+  ribbon: RibbonState;
   t: DeskTranslate;
   language: Language;
   narrow: boolean;
+  usdRates?: Readonly<Record<string, string>>;
 }) {
+  const [displayCurrency, setDisplayCurrency] = useState<DisplayCurrency>("USD");
+  const [hideAmounts, setHideAmounts] = useState(false);
+  const [scope, setScope] = useState<string>("all");
+  const [drawerRow, setDrawerRow] = useState<N1BookRow | null>(null);
+  const [selectedTier, setSelectedTier] = useState<RiskTierId>(() => inferDefaultTier(data.totals.drawdown?.limit_ratio));
+
   const stale = data.freshness.data_status !== "ready";
   const totals = data.totals;
   // Every list below is an N1 read: unknown is never an empty list, partial is never complete.
@@ -160,9 +281,51 @@ export function OverviewView({ data, source, ribbon, t, language, narrow }: {
   const needs = readValue(data.needs_you) ?? [];
   const equity = readValue(data.equity_curve);
   const counts = headlineCounts(book);
-  const curve = equity ? curveGeometry(equity, 720, 220) : null;
-  const dayRatio = totals.day_change ? formatSignedPercent(totals.day_change.ratio) : null;
-  const dayAmount = totals.day_change ? formatSignedMoney(totals.day_change.amount, data.reporting_currency, language) : null;
+  const curve = equity ? curveGeometry(equity, 720, 200) : null;
+
+  const selectedBook = scope === "all" ? null : (book.find(item => item.target_id === scope) ?? null);
+  const returns = selectedBook ? bookReturnSummary(selectedBook) : portfolioReturnSummary(data);
+
+  // Convert active NAV (combined portfolio or single selected account) into the chosen currency.
+  const heroConverted = selectedBook
+    ? (selectedBook.nav.status === "unknown"
+        ? { value: null, currency: displayCurrency, status: "unavailable" as const }
+        : convertOverviewAmount(selectedBook.nav.amount, selectedBook.nav.currency, selectedBook.nav.usd, displayCurrency, usdRates))
+    : convertOverviewAmount(totals.nav, data.reporting_currency, data.reporting_currency === "USD" ? totals.nav : null, displayCurrency, usdRates);
+
+  const heroNavText = heroConverted.value !== null
+    ? formatDisplayMoney(heroConverted.value, displayCurrency, language, 2)
+    : null;
+  const fxMissing = heroConverted.status === "unavailable"
+    && (selectedBook ? selectedBook.nav.status !== "unknown" : totals.nav !== null);
+
+  const activeDayChange = selectedBook ? selectedBook.day_change : totals.day_change;
+  const dayRatio = activeDayChange ? formatSignedPercent(activeDayChange.ratio) : null;
+  const dayAmountConverted = activeDayChange && activeDayChange.amount !== null
+    ? convertOverviewAmount(
+        activeDayChange.amount,
+        selectedBook ? (selectedBook.nav.status !== "unknown" ? selectedBook.nav.currency : data.reporting_currency) : data.reporting_currency,
+        !selectedBook && data.reporting_currency === "USD" ? activeDayChange.amount : null,
+        displayCurrency,
+        usdRates,
+      )
+    : null;
+  const dayAmount = dayAmountConverted?.value
+    ? formatDisplaySignedMoney(dayAmountConverted.value, displayCurrency, language, 0)
+    : null;
+
+  const selectedBookPaths = selectedBook
+    ? sparkPaths(
+        selectedBook.sparkline_30d.points,
+        selectedBook.sparkline_30d.gap_dates,
+        selectedBook.sparkline_30d.dates_from,
+        selectedBook.sparkline_30d.dates_to,
+        720,
+        190,
+        8,
+      )
+    : [];
+
   const drawdown = formatSignedPercent(totals.drawdown?.ratio ?? null);
   const drawdownLimit = formatSignedPercent(totals.drawdown?.limit_ratio ?? null, 0);
   const drawdownCells = meter(totals.drawdown?.ratio ?? null, totals.drawdown?.limit_ratio ?? null, METER_CELLS);
@@ -191,35 +354,199 @@ export function OverviewView({ data, source, ribbon, t, language, narrow }: {
         ? t("overview.headline.partial", { running: counts.running, steady: counts.steady, unknown: counts.configUnknown })
         : t("overview.headline", { running: counts.running, steady: counts.steady, drifting: counts.drifting });
 
+  const returnItems: readonly { id: string; label: string; value: string | null }[] = [
+    { id: "day", label: t("overview.returns.day"), value: formatSignedPercent(returns.day) },
+    { id: "month30d", label: t("overview.returns.month30d"), value: formatSignedPercent(returns.month30d) },
+    { id: "ytd", label: t("overview.returns.ytd"), value: formatSignedPercent(returns.ytd) },
+    { id: "annualized", label: t("overview.returns.annualized"), value: formatSignedPercent(returns.annualized) },
+  ];
+
   return (
     <section className="mrd-ov-page" aria-labelledby="mrd-page-title" data-page="overview">
-      <div className="mrd-card mrd-ov-hero">
-        <div className="mrd-ov-hero-main">
-          <span className="mrd-label">{t("overview.eyebrow")}</span>
-          <h1 id="mrd-page-title" className="mrd-serif mrd-ov-headline">{headline}</h1>
-          <span className="mrd-label mrd-ov-nav-label">
-            {t("overview.nav.label", { accounts: totals.coverage.included, total: coverageTotal })}
-          </span>
-          <div className="mrd-ov-navrow">
-            <NavFigure amount={totals.nav} currency={data.reporting_currency} language={language} />
-            <span className="mrd-ov-range">{equity?.range ?? t("read.unknown_mark")}</span>
+      {/* Unified Hero: Total Assets + 日/月/年收益率 + Interactive Combined/Per-Account Curve right at the top */}
+      <div className="mrd-card mrd-ov-hero-unified">
+        <div className="mrd-ov-hero-top">
+          <div className="mrd-ov-hero-title">
+            <span className="mrd-label">{t("overview.eyebrow")}</span>
+            <h1 id="mrd-page-title" className="mrd-serif mrd-ov-headline">{headline}</h1>
           </div>
-          <p className="mrd-ov-day" data-sign={dayRatio === null ? "unknown" : dayRatio.startsWith("+") ? "up" : dayRatio.startsWith("\u2212") ? "down" : "flat"}>
-            {dayRatio === null || dayAmount === null
-              ? t("overview.day.unknown")
-              : t("overview.day_change", { ratio: dayRatio, amount: dayAmount })}
-          </p>
-          {totals.status !== "complete" ? (
-            <p className="mrd-ov-coverage" role="status">
-              {t("states.partial_detail", { included: totals.coverage.included, total: coverageTotal })}
-            </p>
-          ) : null}
+          <div className="mrd-ov-hero-controls">
+            <div className="mrd-ov-currency-group">
+              <span className="mrd-seg" role="group" aria-label={t("overview.currency.label")}>
+                {DISPLAY_CURRENCIES.map(code => (
+                  <button
+                    key={code}
+                    type="button"
+                    aria-pressed={displayCurrency === code}
+                    onClick={() => setDisplayCurrency(code)}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </span>
+              <InfoTip label={t("overview.currency.fx_tip_label")} text={t("overview.currency.fx_tip")} />
+            </div>
+            <button
+              type="button"
+              className="mrd-chip mrd-ov-privacy-btn"
+              aria-pressed={hideAmounts}
+              onClick={() => setHideAmounts(prev => !prev)}
+            >
+              {hideAmounts ? t("overview.privacy.show") : t("overview.privacy.hide")}
+            </button>
+            <FreshnessChip state={{ kind: "read", data_status: data.freshness.data_status, age_seconds: data.freshness.age_seconds }} t={t} language={language} />
+          </div>
         </div>
-        <aside className="mrd-ov-hero-side">
-          <FreshnessChip state={{ kind: "read", data_status: data.freshness.data_status, age_seconds: data.freshness.age_seconds }} t={t} language={language} />
-          {data.snapshot_at ? <span className="mrd-ov-snapshot">{`${data.snapshot_at.slice(11, 16)} UTC`}</span> : null}
-          <span className="mrd-ov-snapshot">{t("overview.account_ref_note")}</span>
-        </aside>
+
+        {/* Scope switcher: combined portfolio by default, optional per-account drilldown */}
+        {book.length > 0 ? (
+          <div className="mrd-ov-scope-bar" role="group" aria-label={t("overview.scope.label")}>
+            <button
+              type="button"
+              className="mrd-ov-scope-pill"
+              aria-pressed={selectedBook === null}
+              onClick={() => setScope("all")}
+            >
+              {t("overview.scope.all")}
+            </button>
+            {book.map(row => (
+              <button
+                key={row.target_id}
+                type="button"
+                className="mrd-ov-scope-pill"
+                aria-pressed={selectedBook?.target_id === row.target_id}
+                onClick={() => setScope(row.target_id)}
+              >
+                {row.platform_label} · {row.account_ref}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {/* Main Asset Figure + 日 / 月 / 今年 / 年化 Return Strip */}
+        <div className="mrd-ov-hero-metrics">
+          <div className="mrd-ov-hero-navcol">
+            <span className="mrd-label mrd-ov-nav-label">
+              {selectedBook
+                ? `${selectedBook.platform_label} · ${selectedBook.account_ref}`
+                : t("overview.nav.label", { accounts: totals.coverage.included, total: coverageTotal })}
+            </span>
+            <div className="mrd-ov-navrow">
+              <NavFigure text={heroNavText} masked={hideAmounts} />
+              <span className="mrd-ov-range">{selectedBook ? "30D" : (equity?.range ?? t("read.unknown_mark"))}</span>
+            </div>
+            <p className="mrd-ov-day" data-sign={hideAmounts ? "flat" : signOfPercent(dayRatio)}>
+              {hideAmounts
+                ? "•••"
+                : dayRatio === null || dayAmount === null
+                  ? t("overview.day.unknown")
+                  : t("overview.day_change", { ratio: dayRatio, amount: dayAmount })}
+            </p>
+            {fxMissing ? (
+              <p className="mrd-ov-coverage" role="status">
+                {t("overview.currency.unavailable", { currency: displayCurrency })}
+              </p>
+            ) : null}
+            {!selectedBook && totals.status !== "complete" ? (
+              <p className="mrd-ov-coverage" role="status">
+                {t("states.partial_detail", { included: totals.coverage.included, total: coverageTotal })}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="mrd-ov-returns-wrap">
+            <div className="mrd-ov-returns-head">
+              <span className="mrd-label">{t("overview.returns.tip_label")}</span>
+              <InfoTip label={t("overview.returns.tip_label")} text={t("overview.returns.tip")} />
+            </div>
+            <div className="mrd-ov-returns-grid">
+              {returnItems.map(item => (
+                <div key={item.id} className="mrd-ov-return-cell">
+                  <span className="mrd-ov-return-label">{item.label}</span>
+                  <strong className="mrd-ov-return-val" data-sign={hideAmounts ? "flat" : signOfPercent(item.value)}>
+                    {hideAmounts ? "•••" : (item.value ?? UNKNOWN)}
+                  </strong>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Integrated Curve directly inside the top Hero */}
+        <div className="mrd-ov-hero-chart">
+          <div className="mrd-ov-curve-head">
+            <span className="mrd-label">
+              {selectedBook
+                ? t("overview.curve.account_title", { account: `${selectedBook.platform_label} · ${selectedBook.account_ref}` })
+                : t("overview.curve.title", { range: equity?.range ?? t("read.unknown_mark") })}
+            </span>
+            <div className="mrd-ov-curve-right">
+              <span className="mrd-ov-legend">
+                <span className="mrd-ov-key" data-key="portfolio">{t("overview.curve.portfolio")}</span>
+                {!selectedBook ? <span className="mrd-ov-key" data-key="none">{t("overview.curve.no_benchmark")}</span> : null}
+              </span>
+              <a className="mrd-ov-bench-link" href="#/desk/performance">
+                {t("overview.curve.compare_benchmarks")}
+              </a>
+            </div>
+          </div>
+
+          {selectedBook ? (
+            selectedBookPaths.length > 0 ? (
+              <svg
+                className="mrd-ov-curve"
+                viewBox="0 0 720 190"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label={t("overview.book.spark", { target: selectedBook.target_id })}
+              >
+                {selectedBookPaths.map((path, index) => (
+                  <path key={index} className="mrd-ov-curve-line" d={path} />
+                ))}
+              </svg>
+            ) : (
+              <p className="mrd-ov-note">{t("overview.curve.account_empty")}</p>
+            )
+          ) : data.equity_curve.status === "unknown" ? (
+            <p className="mrd-ov-note" role="status" data-read="unknown">
+              {t("overview.curve.unknown", { reason: t(n1ReasonKey(data.equity_curve.reason)) })}
+            </p>
+          ) : curve === null ? (
+            <p className="mrd-ov-note">{t("overview.curve.empty")}</p>
+          ) : (
+            <svg
+              className="mrd-ov-curve"
+              viewBox="0 0 720 200"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label={t("overview.curve.aria", { start: equity?.history_starts ?? UNKNOWN, low: curve.min.toFixed(1), high: curve.max.toFixed(1) })}
+            >
+              {curve.drawdownPath ? <path className="mrd-ov-curve-dd" d={curve.drawdownPath} /> : null}
+              <path className="mrd-ov-curve-area" d={curve.areaPath ?? ""} />
+              {curve.benchmarkPath ? <path className="mrd-ov-curve-bench" d={curve.benchmarkPath} /> : null}
+              <path className="mrd-ov-curve-line" d={curve.portfolioPath} />
+            </svg>
+          )}
+
+          <div className="mrd-ov-hero-foot">
+            {!selectedBook && equity ? (
+              <p className="mrd-ov-note">
+                {t("overview.curve.basis", {
+                  start: equity.history_starts ?? UNKNOWN,
+                  basis: t(`overview.basis.${equity.return_basis}` as DeskKey),
+                })}
+              </p>
+            ) : selectedBook ? (
+              <button type="button" className="mrd-ov-detail-btn" onClick={() => setDrawerRow(selectedBook)}>
+                {t("overview.book.open_detail")}
+              </button>
+            ) : <span />}
+            <span className="mrd-ov-snapshot">
+              {data.snapshot_at ? `${data.snapshot_at.slice(11, 16)} UTC · ` : ""}
+              {t("overview.account_ref_note")}
+            </span>
+          </div>
+        </div>
       </div>
 
       {stale ? <StalePartialBanner t={t} language={language} ageSeconds={data.freshness.age_seconds} /> : null}
@@ -242,7 +569,81 @@ export function OverviewView({ data, source, ribbon, t, language, narrow }: {
         </>
       )}
 
+      {/* Clean Account Cards: click any card for the native slide-over detail sheet */}
+      <section className="mrd-ov-books" aria-labelledby="mrd-ov-books-title">
+        <div className="mrd-ov-section-head">
+          <h2 id="mrd-ov-books-title" className="mrd-label">{t("overview.book.title")}</h2>
+          <InfoTip label={t("overview.book.tip_label")} text={t("overview.book.tip")} />
+        </div>
+        {data.book.status === "unknown" ? (
+          <p className="mrd-ov-note" role="status" data-read="unknown">{t("overview.book.unknown", { reason: t(n1ReasonKey(data.book.reason)) })}</p>
+        ) : book.length === 0 ? <p className="mrd-ov-note">{t("overview.book.empty")}</p> : (
+          <div className="mrd-ov-book-grid">
+            {book.map(row => (
+              <BookCard
+                key={row.target_id}
+                row={row}
+                displayCurrency={displayCurrency}
+                usdRates={usdRates}
+                hideAmounts={hideAmounts}
+                selected={selectedBook?.target_id === row.target_id}
+                t={t}
+                language={language}
+                onOpenDetail={setDrawerRow}
+              />
+            ))}
+          </div>
+        )}
+        {data.book.status === "partial" ? <p className="mrd-ov-note" role="status">{t("n1.partial", { coverage: coverageText(data.book.coverage) })}</p> : null}
+      </section>
+
+      {/* Set-and-forget Risk Level selector + Live Risk Envelope */}
       <div className="mrd-card mrd-ov-risk">
+        <div className="mrd-ov-section-head">
+          <span className="mrd-label">{t("overview.tier.title")}</span>
+          <InfoTip label={t("overview.tier.tip_label")} text={t("overview.tier.tip")} />
+        </div>
+        <div className="mrd-ov-tier-grid" role="group" aria-label={t("overview.tier.title")}>
+          {RISK_TIERS.map(tier => {
+            const active = selectedTier === tier.id;
+            return (
+              <div
+                key={tier.id}
+                className="mrd-ov-tier"
+                data-active={active ? "true" : "false"}
+                data-tier-tone={tier.tone}
+              >
+                <button
+                  type="button"
+                  className="mrd-ov-tier-btn"
+                  aria-pressed={active}
+                  onClick={() => setSelectedTier(tier.id)}
+                >
+                  <span className="mrd-ov-tier-head">
+                    <strong className="mrd-ov-tier-name">{t(`overview.tier.${tier.id}.name` as DeskKey)}</strong>
+                    {active ? <span className="mrd-ov-tier-pill">{t("overview.tier.active")}</span> : null}
+                  </span>
+                  <span className="mrd-ov-tier-limit">
+                    <span className="mrd-ov-tier-limit-lbl">{t("overview.tier.limit_label")}</span>
+                    <strong className="mrd-ov-tier-limit-val">{t(`overview.tier.${tier.id}.limit` as DeskKey)}</strong>
+                  </span>
+                  <span className="mrd-ov-tier-bars" aria-hidden="true">
+                    {[1, 2, 3].map(step => (
+                      <span key={step} className="mrd-ov-tier-bar" data-on={step <= tier.bars ? "1" : "0"} />
+                    ))}
+                  </span>
+                  <span className="mrd-ov-tier-summary">{t(`overview.tier.${tier.id}.summary` as DeskKey)}</span>
+                </button>
+                <details className="mrd-ov-tier-details">
+                  <summary>{t("overview.tier.details")}</summary>
+                  <p>{t(`overview.tier.${tier.id}.params` as DeskKey)}</p>
+                </details>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mrd-ov-risk-divider" />
         <span className="mrd-label">{t("overview.risk.title")}</span>
         <div className="mrd-ov-risk-row">
           <div className="mrd-ov-risk-item">
@@ -280,47 +681,6 @@ export function OverviewView({ data, source, ribbon, t, language, narrow }: {
           ) : null}
         </div>
       </div>
-
-      <div className="mrd-card mrd-ov-curve-card">
-        <div className="mrd-ov-curve-head">
-          <span className="mrd-label">{t("overview.curve.title", { range: equity?.range ?? t("read.unknown_mark") })}</span>
-          <span className="mrd-ov-legend">
-            <span className="mrd-ov-key" data-key="portfolio">{t("overview.curve.portfolio")}</span>
-            <span className="mrd-ov-key" data-key="none">{t("overview.curve.no_benchmark")}</span>
-          </span>
-        </div>
-        {data.equity_curve.status === "unknown" ? (
-          <p className="mrd-ov-note" role="status" data-read="unknown">{t("overview.curve.unknown", { reason: t(n1ReasonKey(data.equity_curve.reason)) })}</p>
-        ) : curve === null ? <p className="mrd-ov-note">{t("overview.curve.empty")}</p> : (
-          <svg className="mrd-ov-curve" viewBox="0 0 720 220" preserveAspectRatio="none" role="img"
-            aria-label={t("overview.curve.aria", { start: equity?.history_starts ?? UNKNOWN, low: curve.min.toFixed(1), high: curve.max.toFixed(1) })}>
-            {curve.drawdownPath ? <path className="mrd-ov-curve-dd" d={curve.drawdownPath} /> : null}
-            <path className="mrd-ov-curve-area" d={curve.areaPath ?? ""} />
-            {curve.benchmarkPath ? <path className="mrd-ov-curve-bench" d={curve.benchmarkPath} /> : null}
-            <path className="mrd-ov-curve-line" d={curve.portfolioPath} />
-          </svg>
-        )}
-        {equity ? (
-          <p className="mrd-ov-note">
-            {t("overview.curve.basis", {
-              start: equity.history_starts ?? UNKNOWN,
-              basis: t(`overview.basis.${equity.return_basis}` as DeskKey),
-            })}
-          </p>
-        ) : null}
-      </div>
-
-      <section className="mrd-ov-books" aria-labelledby="mrd-ov-books-title">
-        <h2 id="mrd-ov-books-title" className="mrd-label">{t("overview.book.title")}</h2>
-        {data.book.status === "unknown" ? (
-          <p className="mrd-ov-note" role="status" data-read="unknown">{t("overview.book.unknown", { reason: t(n1ReasonKey(data.book.reason)) })}</p>
-        ) : book.length === 0 ? <p className="mrd-ov-note">{t("overview.book.empty")}</p> : (
-          <div className="mrd-ov-book-grid">
-            {book.map(row => <BookCard key={row.target_id} row={row} t={t} language={language} />)}
-          </div>
-        )}
-        {data.book.status === "partial" ? <p className="mrd-ov-note" role="status">{t("n1.partial", { coverage: coverageText(data.book.coverage) })}</p> : null}
-      </section>
 
       <div className="mrd-card mrd-ov-side">
         <div className="mrd-ov-runs">
@@ -364,6 +724,16 @@ export function OverviewView({ data, source, ribbon, t, language, narrow }: {
       </div>
 
       {source === "mock" ? <p style={narrow ? P.muted : P.mono}>{t("mock.title")}</p> : null}
+
+      <AccountDetailDrawer
+        row={drawerRow}
+        displayCurrency={displayCurrency}
+        usdRates={usdRates}
+        hideAmounts={hideAmounts}
+        t={t}
+        language={language}
+        onClose={() => setDrawerRow(null)}
+      />
     </section>
   );
 }

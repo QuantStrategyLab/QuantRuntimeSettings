@@ -1,83 +1,85 @@
 /* Canonical design tokens for the console (single source of truth).
    Literal colours live only in the light and dark blocks of this file.
-   Adding a token needs a light value, a dark value and a row in the design doc.
-   Legacy names at the bottom are aliases that resolve to the canonical tokens;
-   new code uses canonical names. No visual change versus the previous app.css. */
+   Unified with quantstrategylab.github.io and QuantAdvisorResearch. */
 
 :root {
-  /* Colour, light. */
-  --surface-0: #F7F8FA;
+  /* Colour, light: crisp alabaster canvas, pure white elevated cards, cobalt primary. */
+  --surface-0: #F4F5F8;
   --surface-1: #FFFFFF;
-  --surface-2: #F0F2F5;
-  --surface-hover: #E8EBF0;
-  --text-primary: #18181B;
-  --text-secondary: #525763;
-  --text-muted: #646B78;
-  --border: #DFE2E8;
-  --border-strong: #858B98;
-  --border-stronger: #525763;
-  --accent: #5B4FD6;
-  --accent-tint: #EEEBFC;
+  --surface-2: #F0F2F6;
+  --surface-hover: #E8ECF2;
+  --text-primary: #111318;
+  --text-secondary: #4A5262;
+  --text-muted: #5F687A;
+  --border: #E4E7EE;
+  --border-strong: #CDD2DD;
+  --border-stronger: #555E6F;
+  --accent: #0058CC;
+  --accent-tint: #EDF4FF;
   --on-accent: #FFFFFF;
-  --success: #19624D;
-  --success-tint: #EAF6EF;
-  --warning: #805000;
-  --warning-tint: #FFF4DD;
-  --danger: #A72E42;
-  --danger-tint: #FCECEF;
-  --info: #136C9F;
-  --info-tint: #EAF4FC;
-  --focus-ring: #5B4FD6;
-  --chart-1: #5B4FD6;
-  --chart-2: #136C9F;
-  --chart-grid: #DFE2E8;
+  --success: #0C6E46;
+  --success-tint: #E9F7F0;
+  --warning: #8F5100;
+  --warning-tint: #FEF5E6;
+  --danger: #B02238;
+  --danger-tint: #FDECEF;
+  --info: #0058CC;
+  --info-tint: #EDF4FF;
+  --focus-ring: #0058CC;
+  --chart-1: #0058CC;
+  --chart-2: #0C6E46;
+  --chart-grid: #E4E7EE;
 
   /* Component and chrome colours with no canonical equivalent yet. */
   --chrome: #FFFFFF;
-  --button-primary-bg: #18181B;
+  --button-primary-bg: #0058CC;
   --button-primary-fg: #FFFFFF;
-  --button-primary-hover: #303034;
-  --button-primary-pressed: #0F1012;
-  --overlay-scrim: #00000066;
+  --button-primary-hover: #0047A8;
+  --button-primary-pressed: #003A8C;
+  --overlay-scrim: #0A0C116B;
   --on-warn: #FFFFFF;
-  --chart-benchmark: #646B78;
-  --shadow: 0 12px 32px #18181B1A;
+  --chart-benchmark: #5F687A;
+  --shadow: 0 10px 28px -14px #11131817;
 
-  /* Meridian desk (src/desk), light: warm porcelain with pastel glows. Text pairs meet 4.5:1 on --mrd-panel. */
-  --mrd-bg: #F3EEE6;
-  --mrd-ink: #1B1A24;
-  --mrd-ink-2: #5D5B6E;
-  --mrd-ink-3: #6C6A7E;
-  --mrd-panel: #FFFFFFAD;
-  --mrd-panel-2: #FFFFFFE6;
-  --mrd-line: #281E4617;
-  --mrd-highlight: #FFFFFFE6;
-  --mrd-mint: #0B7D57;
-  --mrd-amber: #A35C00;
-  --mrd-coral: #C0334C;
-  --mrd-violet: #5646D4;
-  --mrd-sky: #16699F;
-  --mrd-unknown: #6C6A80;
-  /* Chart lines per series: p portfolio, b1-b4 main benchmarks, x1-x3 SOXX URTH EEM. */
-  --mrd-p: #6250D6;
-  --mrd-b1: #1A8CA8;
-  --mrd-b2: #D04F86;
-  --mrd-b3: #B8860B;
-  --mrd-b4: #2F7D00;
+  /* Unified modern quantitative finance desk tokens, light. All text pairs meet 4.5:1 on --mrd-panel. */
+  --mrd-bg: #F4F5F8;
+  --mrd-ink: #111318;
+  --mrd-ink-2: #4A5262;
+  --mrd-ink-3: #5F687A;
+  --mrd-panel: #FFFFFF;
+  --mrd-panel-2: #F0F2F6;
+  --mrd-line: #E4E7EE;
+  --mrd-highlight: #FFFFFF;
+  --mrd-mint: #0C6E46;
+  --mrd-amber: #8F5100;
+  --mrd-coral: #B02238;
+  --mrd-badge-red: #EF3B36;
+  --mrd-badge-ink: #FFFFFF;
+  --mrd-tint: #EDF4FF;
+  --mrd-scrim: #0A0C116B;
+  --mrd-violet: #0058CC;
+  --mrd-sky: #0058CC;
+  --mrd-unknown: #5F687A;
+  /* Chart lines per series: p portfolio, b1-b4 main benchmarks (SPY QQQ IWM DIA), x1-x3 SOXX URTH EEM. */
+  --mrd-p: #0058CC;
+  --mrd-b1: #5F687A;
+  --mrd-b2: #0C6E46;
+  --mrd-b3: #9333EA;
+  --mrd-b4: #B86B06;
   --mrd-x1: #2563C9;
-  --mrd-x2: #33303F;
+  --mrd-x2: #333A48;
   --mrd-x3: #6F7C8C;
-  --mrd-button: #1B1A24;
+  --mrd-button: #0058CC;
   --mrd-button-ink: #FFFFFF;
   --mrd-on-accent: #FFFFFF;
-  --mrd-shadow: 0 18px 40px -22px #3C286459;
-  --mrd-aurora: radial-gradient(900px 600px at 5% -10%, #A08CFF59, #A08CFF00 60%), radial-gradient(800px 600px at 100% 0%, #78D2C859, #78D2C800 60%), radial-gradient(700px 500px at 70% 110%, #FFBE8266, #FFBE8200 60%);
+  --mrd-shadow: 0 10px 28px -14px #11131817;
+  --mrd-aurora: linear-gradient(180deg, #F4F5F8, #F4F5F8);
 
   /* Type, space, shape: theme independent. */
-  --font-sans: "Geist", "Inter", "Noto Sans SC", system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-mono: "Geist Mono", "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
-  --mrd-font-serif: "Instrument Serif", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", Georgia, serif;
-  --mrd-radius: 22px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Inter", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --mrd-font-serif: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+  --mrd-radius: 20px;
   --text-xs: 12px;
   --text-sm: 13px;
   --text-base: 14px;
@@ -92,14 +94,14 @@
   --space-6: 24px;
   --space-8: 32px;
   --pad-card: 1rem 1.25rem;
-  --radius: 8px;
-  --radius-card: 12px;
-  --hairline: 0.5px;
+  --radius: 10px;
+  --radius-card: 16px;
+  --hairline: 1px;
   --control-h: 36px;
   --bottom-tabs-height: 64px;
   color-scheme: light;
 
-  /* Legacy aliases (to be removed as pages migrate). */
+  /* Legacy aliases (kept until legacy modules retire). */
   --background-canvas: var(--surface-0);
   --background-chrome: var(--chrome);
   --surface-default: var(--surface-1);
@@ -144,71 +146,75 @@
 }
 
 :root[data-theme="dark"] {
-  /* Colour, dark. Same names as the light block. */
-  --surface-0: #0F1012;
-  --surface-1: #17181C;
-  --surface-2: #1D1F24;
-  --surface-hover: #23262C;
-  --text-primary: #F4F4F5;
-  --text-secondary: #B4B6BF;
-  --text-muted: #8D919E;
-  --border: #303238;
-  --border-strong: #717684;
-  --border-stronger: #B4B6BF;
-  --accent: #B7ADFF;
-  --accent-tint: #29243B;
-  --on-accent: #17181C;
-  --success: #8DCFB6;
-  --success-tint: #182C25;
-  --warning: #F3C677;
-  --warning-tint: #302718;
-  --danger: #F1A5AD;
-  --danger-tint: #321F23;
-  --info: #89C9EF;
-  --info-tint: #192B38;
-  --focus-ring: #B7ADFF;
-  --chart-1: #B7ADFF;
-  --chart-2: #89C9EF;
-  --chart-grid: #303238;
+  /* Colour, dark: midnight charcoal canvas, layered graphite cards, luminous cobalt accent. */
+  --surface-0: #0A0C11;
+  --surface-1: #121620;
+  --surface-2: #191F2C;
+  --surface-hover: #222938;
+  --text-primary: #F3F5F9;
+  --text-secondary: #A6B0C2;
+  --text-muted: #8892A6;
+  --border: #212736;
+  --border-strong: #323B4F;
+  --border-stronger: #8892A6;
+  --accent: #6BB0FF;
+  --accent-tint: #172235;
+  --on-accent: #0A0C11;
+  --success: #34D399;
+  --success-tint: #112B22;
+  --warning: #FBBF24;
+  --warning-tint: #2B2110;
+  --danger: #FB7185;
+  --danger-tint: #2F141C;
+  --info: #6BB0FF;
+  --info-tint: #172235;
+  --focus-ring: #6BB0FF;
+  --chart-1: #6BB0FF;
+  --chart-2: #34D399;
+  --chart-grid: #212736;
 
-  --chrome: #0F1012;
-  --button-primary-bg: #F4F4F5;
-  --button-primary-fg: #17181C;
-  --button-primary-hover: #FFFFFF;
-  --button-primary-pressed: #DEDEE4;
-  --overlay-scrim: #00000099;
-  --on-warn: #17181C;
-  --chart-benchmark: #9AA0AE;
-  --shadow: 0 12px 32px #00000066;
+  --chrome: #121620;
+  --button-primary-bg: #6BB0FF;
+  --button-primary-fg: #0A0C11;
+  --button-primary-hover: #8CC3FF;
+  --button-primary-pressed: #4D9BFF;
+  --overlay-scrim: #000000A6;
+  --on-warn: #0A0C11;
+  --chart-benchmark: #94A3B8;
+  --shadow: 0 12px 30px -16px #00000099;
 
-  --mrd-bg: #0A0C13;
-  --mrd-ink: #ECEAF4;
-  --mrd-ink-2: #A5A3B8;
-  --mrd-ink-3: #8F8DA6;
-  --mrd-panel: #FFFFFF0D;
-  --mrd-panel-2: #FFFFFF16;
-  --mrd-line: #FFFFFF17;
-  --mrd-highlight: #FFFFFF24;
-  --mrd-mint: #62E3B4;
-  --mrd-amber: #FFB85A;
-  --mrd-coral: #FF7B8A;
-  --mrd-violet: #A99CFF;
-  --mrd-sky: #6CC7FF;
-  --mrd-unknown: #9D9BB4;
-  /* Chart lines per series: p portfolio, b1-b4 main benchmarks, x1-x3 SOXX URTH EEM. */
-  --mrd-p: #9085E9;
-  --mrd-b1: #22A3B3;
-  --mrd-b2: #D55181;
-  --mrd-b3: #C98500;
-  --mrd-b4: #008300;
+  --mrd-bg: #0A0C11;
+  --mrd-ink: #F3F5F9;
+  --mrd-ink-2: #A6B0C2;
+  --mrd-ink-3: #8892A6;
+  --mrd-panel: #121620;
+  --mrd-panel-2: #191F2C;
+  --mrd-line: #212736;
+  --mrd-highlight: #FFFFFF0A;
+  --mrd-mint: #34D399;
+  --mrd-amber: #FBBF24;
+  --mrd-coral: #FB7185;
+  --mrd-badge-red: #F04438;
+  --mrd-badge-ink: #FFFFFF;
+  --mrd-tint: #172235;
+  --mrd-scrim: #000000A6;
+  --mrd-violet: #6BB0FF;
+  --mrd-sky: #6BB0FF;
+  --mrd-unknown: #949EB2;
+  /* Chart lines per series: p portfolio, b1-b4 main benchmarks (SPY QQQ IWM DIA), x1-x3 SOXX URTH EEM. */
+  --mrd-p: #6BB0FF;
+  --mrd-b1: #94A3B8;
+  --mrd-b2: #34D399;
+  --mrd-b3: #C084FC;
+  --mrd-b4: #FBBF24;
   --mrd-x1: #5B9CF2;
-  --mrd-x2: #E6E3F2;
+  --mrd-x2: #E6E8F0;
   --mrd-x3: #8A97A8;
-  --mrd-button: #ECEAF4;
-  --mrd-button-ink: #14131C;
-  --mrd-on-accent: #0A0C13;
-  --mrd-shadow: 0 20px 50px -20px #000000B3;
-  --mrd-aurora: radial-gradient(900px 600px at 8% -10%, #5F56E657, #5F56E600 60%), radial-gradient(800px 600px at 100% 0%, #14969638, #14969600 60%), radial-gradient(700px 500px at 70% 110%, #FFAA5024, #FFAA5000 60%);
+  --mrd-button: #6BB0FF;
+  --mrd-button-ink: #0A0C11;
+  --mrd-on-accent: #0A0C11;
+  --mrd-shadow: 0 12px 30px -16px #00000099;
+  --mrd-aurora: linear-gradient(180deg, #0A0C11, #0A0C11);
 
   color-scheme: dark;
 }

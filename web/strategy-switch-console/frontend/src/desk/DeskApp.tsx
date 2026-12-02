@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invalidatePrivateSession, postJson } from "../api/client";
 import { loadPreferences, resolveTheme, savePreferences, type Language, type ThemePreference } from "../lib/prefs";
@@ -14,13 +14,14 @@ import { AccessCard, DeskShell } from "./shell/DeskShell";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
 import type { FreshnessChipState } from "./components/stateModel.ts";
 import { PageStub } from "./pages/PageStub";
-import { AlertsPage } from "./pages/AlertsPage";
-import { LogsPage } from "./pages/LogsPage";
-import { PerformancePage } from "./pages/PerformancePage";
 import { OverviewPage } from "./pages/OverviewPage";
-import { AccountsPage } from "./pages/AccountsPage";
-import { StrategiesPage } from "./pages/StrategiesPage";
 import "./styles/desk.css";
+
+const AlertsPage = lazy(() => import("./pages/AlertsPage").then(m => ({ default: m.AlertsPage })));
+const LogsPage = lazy(() => import("./pages/LogsPage").then(m => ({ default: m.LogsPage })));
+const PerformancePage = lazy(() => import("./pages/PerformancePage").then(m => ({ default: m.PerformancePage })));
+const AccountsPage = lazy(() => import("./pages/AccountsPage").then(m => ({ default: m.AccountsPage })));
+const StrategiesPage = lazy(() => import("./pages/StrategiesPage").then(m => ({ default: m.StrategiesPage })));
 
 type Loadable<T> = { state: "loading" } | { state: "ready"; result: T } | { state: "failed"; failure?: SessionFailure };
 
@@ -219,7 +220,9 @@ export default function DeskApp() {
       onLanguage={setLanguage}
       onTheme={toggleTheme}
     >
-      {content}
+      <Suspense fallback={<section className="mrd-card mrd-access" aria-busy="true"><p>{t("states.loading")}</p></section>}>
+        {content}
+      </Suspense>
     </DeskShell>
   );
 }
