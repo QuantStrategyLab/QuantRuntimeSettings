@@ -36,7 +36,14 @@ function ratioFromIndexed(startVal: number, endVal: number): string | null {
  */
 export function portfolioReturnSummary(data: N1Overview): ReturnSummary {
   const day = data.totals.day_change?.ratio ?? null;
-  const curve = data.equity_curve.status === "unknown" ? null : data.equity_curve.value;
+  // Require an explicitly known, complete-coverage equity curve on a qualified TWR basis.
+  if (
+    data.equity_curve.status !== "known"
+    || data.equity_curve.coverage.state !== "complete"
+  ) {
+    return { day, month30d: null, ytd: null, annualized: null, period: null };
+  }
+  const curve = data.equity_curve.value;
   if (!curve || !QUALIFIED_RETURN_BASES.has(curve.return_basis)) {
     return { day, month30d: null, ytd: null, annualized: null, period: null };
   }
@@ -53,6 +60,10 @@ export function portfolioReturnSummary(data: N1Overview): ReturnSummary {
     const ms = parseIsoDay(dates[i]);
     const val = toNumber(values[i]);
     if (ms !== null && val !== null && val > 0) {
+      // Fail closed on non-monotonic / unsorted observation dates rather than guessing anchors.
+      if (points.length > 0 && ms <= points[points.length - 1].ms) {
+        return { day, month30d: null, ytd: null, annualized: null, period: null };
+      }
       points.push({ date: dates[i], ms, val });
     }
   }

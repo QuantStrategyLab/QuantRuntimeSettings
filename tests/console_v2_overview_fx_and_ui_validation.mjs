@@ -102,7 +102,24 @@ const fullReturns = portfolioReturnSummary(fullCurveOverview);
 assert.equal(fullReturns.day, "0.012");
 assert.ok(Math.abs(Number(fullReturns.month30d) - 0.05) < 1e-6, "30D return matches 110 -> 115.5");
 assert.ok(Math.abs(Number(fullReturns.ytd) - 0.155) < 1e-6, "YTD return matches 100 -> 115.5");
+assert.ok(Math.abs(Number(fullReturns.period) - 0.155) < 1e-6, "period return matches first -> last");
 assert.ok(Number(fullReturns.annualized) > 0.30, "annualized return computed when span >= 90d");
+
+// Stale/partial curve or unsorted dates fail closed.
+const staleCurve = structuredClone(fullCurveOverview);
+staleCurve.equity_curve.status = "stale";
+assert.equal(portfolioReturnSummary(staleCurve).month30d, null, "stale curve fails closed");
+
+const partialCurve = structuredClone(fullCurveOverview);
+partialCurve.equity_curve.coverage = { state: "partial", included: 1, total: 2, reasons: [] };
+assert.equal(portfolioReturnSummary(partialCurve).ytd, null, "partial coverage curve fails closed");
+
+const unsortedCurve = structuredClone(fullCurveOverview);
+unsortedCurve.equity_curve.value.portfolio = {
+  dates: ["2030-06-01", "2030-01-02", "2030-07-01"],
+  indexed: ["110.00", "100.00", "115.50"],
+};
+assert.equal(portfolioReturnSummary(unsortedCurve).period, null, "unsorted observation dates fail closed");
 
 // Short 26-day span, stale >5d anchor, and non-allowlisted bases fail closed.
 const short26d = structuredClone(fullCurveOverview);
