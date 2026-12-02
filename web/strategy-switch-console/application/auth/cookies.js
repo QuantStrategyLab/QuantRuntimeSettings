@@ -26,10 +26,15 @@ export function base64UrlDecode(value) {
 
 export function parseCookies(header) {
   const result = {};
-  for (const part of header.split(";")) {
+  for (const part of String(header || "").split(";")) {
     const [name, ...rest] = part.trim().split("=");
     if (!name) continue;
-    result[name] = decodeURIComponent(rest.join("="));
+    const rawValue = rest.join("=");
+    try {
+      result[name] = decodeURIComponent(rawValue);
+    } catch {
+      // Skip malformed percent-encoded cookies instead of failing the whole request.
+    }
   }
   return result;
 }

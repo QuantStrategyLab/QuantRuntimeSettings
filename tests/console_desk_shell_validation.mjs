@@ -77,6 +77,27 @@ assert.match(app, /const pageContent = [^]*?: <PageStub/, "stub remains the fall
 assert.match(app, /\(\) => alive && setRibbon\(\{ state: "failed" \}\)/, "failed ribbon refresh drops the stale read");
 assert.doesNotMatch(app, /previous\.state === "ready" \? previous/, "no keep-last-good fallback for the ribbon");
 
+// 4b. Desk locks cleanly on runtime session invalidation and drops the ribbon; api/client.ts dispatches it on window.
+assert.equal(deskAccess({ state: "failed", failure: "unauthorized" }), "login");
+assert.equal(deskAccess({ state: "failed", failure: "forbidden" }), "denied");
+assert.match(app, /window\.addEventListener\("qsl-private-session-invalid",\s*onSessionInvalid\)/, "DeskApp listens on window for session invalidation");
+assert.match(app, /setSession\(\{\s*state:\s*"failed",\s*failure:\s*status === 403 \? "forbidden" : "unauthorized"\s*\}\)/, "session invalidation distinguishes 403 forbidden from 401 unauthorized");
+assert.match(app, /const signOut = useCallback/, "DeskApp defines signOut handler");
+assert.match(src("api/client.ts"), /new CustomEvent\("qsl-private-session-invalid",\s*\{\s*detail:\s*\{\s*status\s*\}\s*\}\)/, "shared API client dispatches status-tagged session-invalid event");
+assert.match(src("desk/api/endpoints.ts"), /from "\.\.\/\.\.\/api\/client\.ts"/, "Desk endpoints read through shared API client");
+assert.ok(Boolean(DESK_MESSAGES.zh["access.signout"]) && Boolean(DESK_MESSAGES.en["access.signout"]), "access.signout copy exists in both locales");
+
+// 4c. Production Desk copy never leaks internal design/PR placeholders.
+for (const [lang, table] of Object.entries(DESK_MESSAGES)) {
+  for (const [key, value] of Object.entries(table)) {
+    assert.doesNotMatch(value, /open question Q\d+|待决问题 Q\d+|decision needed \(Q\d+\)|需要负责人决策（Q\d+）|#1044/, `leaked internal note in ${lang}:${key}`);
+  }
+}
+
+// 4d. Base .mrd-badge stays inline (for Alerts/Logs pills); floating counter is scoped to .mrd-dock-item .mrd-badge.
+assert.match(src("desk/styles/desk.css"), /\.mrd-dock-item\s+\.mrd-badge\s*\{[^}]*position:\s*absolute;/, "floating badge must be scoped to dock item");
+assert.doesNotMatch(src("desk/styles/desk.css"), /(?:^|\n)\.mrd-badge\s*\{[^}]*position:\s*absolute;/, "base .mrd-badge must not be absolute-positioned");
+
 // 5. Copy: zh-CN primary, en complete, same keys and placeholders, nothing empty.
 const zh = DESK_MESSAGES.zh, en = DESK_MESSAGES.en;
 assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort());
@@ -162,7 +183,7 @@ const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const { buildSync } = require("esbuild");
 const compiled = buildSync({
-  stdin: { contents: 'export { TopBar } from "./desk/shell/TopBar";', resolveDir: join(frontend, "src"), loader: "tsx" },
+  stdin: { contents: 'export { TopBar } from "./desk/shell/TopBar"; export { DeskShell } from "./desk/shell/DeskShell";', resolveDir: join(frontend, "src"), loader: "tsx" },
   bundle: true, platform: "node", format: "cjs", jsx: "automatic",
   external: ["react", "react-dom", "react/jsx-runtime"], write: false, logLevel: "silent",
 }).outputFiles[0].text;
@@ -202,6 +223,22 @@ for (const language of ["en", "zh"]) {
   assert.ok(partial.includes(deskTranslate(language, "mock.title_partial")), `${language} explains mixed sources`);
   assert.doesNotMatch(mockChip(language, null, false), /mrd-chip-mock/, `${language} hides the chip when no fixtures are shown`);
 }
+// 9. DeskShell forwards userLogin & onSignOut to TopBar when unlocked, and hides both when locked.
+const unlockedShell = renderToStaticMarkup(React.createElement(component.exports.DeskShell, {
+  page: "overview", t: (key, values) => deskTranslate("zh", key, values), language: "zh",
+  theme: "light", gateway: { kind: "loading" }, alertCount: null, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
+  mock: null, lock: null, userLogin: "synthetic-operator", onSignOut() {}, onNavigate() {}, onLanguage() {}, onTheme() {},
+}, React.createElement("div", null, "body")));
+assert.ok(unlockedShell.includes('href="/?page=decisions"'), "unlocked DeskShell links to governance");
+assert.ok(unlockedShell.includes("synthetic-operator"), "unlocked DeskShell forwards userLogin to TopBar");
+assert.ok(unlockedShell.includes(deskTranslate("zh", "access.signout")), "unlocked DeskShell renders localized sign-out label");
+const lockedShell = renderToStaticMarkup(React.createElement(component.exports.DeskShell, {
+  page: "overview", t: (key, values) => deskTranslate("zh", key, values), language: "zh",
+  theme: "light", gateway: { kind: "loading" }, alertCount: null, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
+  mock: null, lock: { crumb: "access.title", chip: "access.chip.login" }, userLogin: "synthetic-operator", onSignOut() {}, onNavigate() {}, onLanguage() {}, onTheme() {},
+}, React.createElement("div", null, "body")));
+assert.ok(!lockedShell.includes('href="/?page=decisions"'), "locked DeskShell hides governance link");
+assert.ok(!lockedShell.includes("synthetic-operator"), "locked DeskShell hides user and sign-out");
 console.log("desk gateway rendering validation passed");
 
 }
