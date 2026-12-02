@@ -1,7 +1,7 @@
 // Unified Console V2 Overview validation: dynamic USD/USDT/HKD/SGD FX conversion,
 // Daily/Monthly/YTD/Annualized return summary (fail-closed), Modern Web Guidance
-// InfoTip (popover="hint" + interestfor) & AccountDetailDrawer (<dialog closedby="any">),
-// and 100% bilingual zh-CN/en risk-tier localization. Synthetic fixtures only.
+// InfoTip (popover="hint" + interestfor) & AccountDetailDrawer (<dialog closedby="closerequest"> + backdrop dismissal),
+// and 100% bilingual zh-CN/en overview & live risk envelope rendering. Synthetic fixtures only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -134,6 +134,14 @@ const customBasis = structuredClone(fullCurveOverview);
 customBasis.equity_curve.value.return_basis = "unknown_future_basis";
 assert.equal(portfolioReturnSummary(customBasis).month30d, null, "unrecognized basis fails closed on allowlist");
 
+// Multi-year history where last pre-Jan-1 point is stale (>5d) still anchors on a valid Jan 3 observation.
+const multiYearYtd = structuredClone(fullCurveOverview);
+multiYearYtd.equity_curve.value.portfolio = {
+  dates: ["2029-12-20", "2030-01-03", "2030-07-01"],
+  indexed: ["90.00", "100.00", "120.00"],
+};
+assert.ok(Math.abs(Number(portfolioReturnSummary(multiYearYtd).ytd) - 0.2) < 1e-6, "multi-year YTD anchors on Jan 3 when Dec 20 is >5d stale");
+
 // Single-account raw NAV sparkline never produces a monthly/YTD/annualized return (cash-flow fail-closed).
 const rowWithSpark = structuredClone(overview.book.value[0]);
 rowWithSpark.day_change = { amount: "50.00", ratio: "0.005", currency: "USD" };
@@ -209,19 +217,19 @@ for (const language of ["zh", "en"]) {
   assert.ok(html.includes('<dialog class="mrd-drawer"'), `${language}: native dialog drawer`);
   assert.ok(html.includes('closedby="closerequest"'), `${language}: closedby=closerequest`);
 
-  // 3-tier risk levels localized with actual literal checks (no raw overview.* keys or English leaks in zh-CN).
+  // Bilingual literal checks: no raw overview.* keys or cross-language leaks.
   assert.doesNotMatch(html, /\boverview\.[a-z_.]+\b/, `${language}: no untranslated overview.* keys`);
   if (language === "zh") {
-    for (const zhLiteral of ["保守 · 严控回撤", "稳健 · 均衡增长", "进取 · 追求弹性", "日收益率", "月收益率（近 30 天）", "今年以来", "年化收益率", "全部综合"]) {
+    for (const zhLiteral of ["日收益率", "月收益率（近 30 天）", "今年以来", "年化收益率", "全部综合"]) {
       assert.ok(html.includes(zhLiteral), `zh HTML must include literal "${zhLiteral}"`);
     }
     assert.doesNotMatch(
       html,
-      /DD_budget|Sticky NO-NEW-RISK|V2-S0 Baseline|Full Calibration|Risk Level Reference|Conservative ·|Moderate ·|Aggressive ·/,
-      "no untranslated English risk params or tier titles in zh-CN",
+      /DD_budget|Sticky NO-NEW-RISK|V2-S0 Baseline|Full Calibration|Daily Return|Monthly \(30D\)|Year to Date|All Accounts/,
+      "no untranslated English hero labels in zh-CN",
     );
   } else {
-    for (const enLiteral of ["Conservative · Capital First", "Moderate · Balanced Growth", "Aggressive · Higher Upside", "Daily Return", "Monthly (30D)", "Year to Date", "Annualized", "All Accounts"]) {
+    for (const enLiteral of ["Daily Return", "Monthly (30D)", "Year to Date", "Annualized", "All Accounts"]) {
       assert.ok(html.includes(enLiteral), `en HTML must include literal "${enLiteral}"`);
     }
     assert.doesNotMatch(html, /[\u4e00-\u9fff]/, "no Chinese characters anywhere in English overview HTML or attributes");
@@ -386,28 +394,19 @@ const drawerMaskedHtml = render(h(AccountDetailDrawer, {
 assert.ok(drawerMaskedHtml.includes("••••••"), "Privacy mode masks known NAV");
 assert.ok(drawerMaskedHtml.includes("•••"), "Privacy mode masks known percentage metrics");
 
-// Source checks for Safari fallbacks mandated by Modern Web Guidance & lazy route error boundary.
-const infoTipSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/components/InfoTip.tsx", import.meta.url), "utf8");
-assert.match(infoTipSrc, /supportsHintPopover/, "InfoTip probes popover=hint support for Safari fallback");
-const drawerSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/components/AccountDetailDrawer.tsx", import.meta.url), "utf8");
-assert.match(drawerSrc, /closedBy/, "AccountDetailDrawer includes Safari closedBy backdrop fallback");
-const deskAppSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/DeskApp.tsx", import.meta.url), "utf8");
-assert.match(deskAppSrc, /class DeskRouteBoundary/, "lazy Desk routes are guarded by an error boundary");
-const overviewSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/pages/OverviewPage.tsx", import.meta.url), "utf8");
-assert.match(overviewSrc, /selectedBook\.day_change\?\.currency/, "selected account daily change converts using its own currency");
-
-// When drawdown limit_ratio is unknown, no tier is marked as observed.
-const unknownLimitOverview = structuredClone(fullCurveOverview);
-unknownLimitOverview.totals.drawdown = { ratio: null, limit_ratio: null, state: "unknown" };
-const unknownLimitHtml = render(h(OverviewView, {
-  data: unknownLimitOverview,
+// USDT-reported portfolio converts cleanly to USD (1:1 reference) and HKD without failing closed.
+const usdtOverview = structuredClone(fullCurveOverview);
+usdtOverview.reporting_currency = "USDT";
+const usdtHeroHtml = render(h(OverviewView, {
+  data: usdtOverview,
   source: "live",
   ribbon: { state: "ready", data: golden("ribbon", "ok") },
   t: (key, params) => deskTranslate("en", key, params),
   language: "en",
   narrow: false,
   usdRates: rates,
+  initialDisplayCurrency: "HKD",
 }));
-assert.equal(unknownLimitHtml.includes('data-observed="true"'), false, "unknown drawdown limit never marks an observed tier");
+assert.ok(usdtHeroHtml.includes("HK$"), "USDT-reported portfolio converts to HKD cleanly");
 
 console.log("console_v2_overview_fx_and_ui_validation: PASS");

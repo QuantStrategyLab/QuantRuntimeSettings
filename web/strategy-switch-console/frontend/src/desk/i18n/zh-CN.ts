@@ -652,21 +652,7 @@ export const zh = {
   "overview.drawer.open_accounts": "账户与持仓",
   "overview.drawer.open_credentials": "凭证到期维护",
   "overview.drawer.open_strategy": "策略与配置",
-  "overview.tier.title": "风险挡位参考",
-  "overview.tier.tip_label": "风险挡位说明",
-  "overview.tier.tip": "此区域仅只读展示三档回撤预算参数参考与当前已读取的回撤上限，不修改任何实盘配置。",
-  "overview.tier.observed": "已读取上限",
-  "overview.tier.details": "参数明细",
-  "overview.tier.conservative.name": "保守 · 严控回撤",
-  "overview.tier.conservative.summary": "对应 15% 回撤预算参考档，偏重控制净值波动幅度。",
-  "overview.tier.conservative.params": "回撤预算 15% · 风险系数 0.35 · 低回撤保护参考档",
-  "overview.tier.moderate.name": "稳健 · 均衡增长",
-  "overview.tier.moderate.summary": "对应 30% 回撤预算参考档，用于对照中等波动区间的参数配置。",
-  "overview.tier.moderate.params": "回撤预算 30% · 风险系数 0.65 · 双向回撤基线参考档",
-  "overview.tier.aggressive.name": "进取 · 追求弹性",
-  "overview.tier.aggressive.summary": "对应 50% 回撤预算参考档，可承受更宽波动区间。",
-  "overview.tier.aggressive.params": "回撤预算 50% · 风险系数 1.00 · 全量校准参考档",
-  "overview.tier.limit_label": "最大回撤保护线",
+  "overview.tier.tip": "此区域展示从后端读取到的真实回撤上限、敞口与今日运行进度，仅作只读监控，不修改任何实盘配置。",
 } as const;
 
 export type DeskKey = keyof typeof zh;

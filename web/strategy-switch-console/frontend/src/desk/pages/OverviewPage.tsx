@@ -27,7 +27,6 @@ import {
   headlineCounts,
   meter,
   sparkPaths,
-  toNumber,
 } from "../overview/model.ts";
 import type { Tone } from "../overview/model.ts";
 import { bookReturnSummary, portfolioReturnSummary } from "../overview/returns.ts";
@@ -35,23 +34,9 @@ import { bookReturnSummary, portfolioReturnSummary } from "../overview/returns.t
 const UNKNOWN = "—";
 const METER_CELLS = 10;
 
-type RiskTierId = "conservative" | "moderate" | "aggressive";
-const RISK_TIERS: readonly { id: RiskTierId; limit: string; bars: number; tone: "ok" | "accent" | "warn" }[] = [
-  { id: "conservative", limit: "15%", bars: 1, tone: "ok" },
-  { id: "moderate", limit: "30%", bars: 2, tone: "accent" },
-  { id: "aggressive", limit: "50%", bars: 3, tone: "warn" },
-];
-
-function inferObservedTier(limitRatio: string | null | undefined): RiskTierId | null {
-  const num = toNumber(limitRatio);
-  if (num === null) return null;
-  const abs = Math.abs(num);
-  // Only mark an observed tier when the live drawdown limit matches a standard tier (15%/30%/50%)
-  // within 0.5pp, so custom limits (e.g. 20% or 35%) never contradict the fixed reference cards.
-  if (Math.abs(abs - 0.15) < 0.005) return "conservative";
-  if (Math.abs(abs - 0.30) < 0.005) return "moderate";
-  if (Math.abs(abs - 0.50) < 0.005) return "aggressive";
-  return null;
+function isUsdLike(currency: string | null | undefined): boolean {
+  const code = String(currency || "").toUpperCase();
+  return code === "USD" || code === "USDT";
 }
 
 function signOfPercent(text: string | null): "up" | "down" | "flat" | "unknown" {
@@ -66,15 +51,12 @@ function signOfPercent(text: string | null): "up" | "down" | "flat" | "unknown" 
 function NavFigure({ text, masked }: { text: string | null; masked: boolean }) {
   if (text === null) return <span className="mrd-ov-nav mrd-ov-unknown">{UNKNOWN}</span>;
   if (masked) return <span className="mrd-ov-nav">••••••</span>;
-  const suffixIndex = text.endsWith(" USDT") ? text.length - 5 : text.length;
-  const numericPart = text.slice(0, suffixIndex);
-  const suffix = text.slice(suffixIndex);
-  const split = numericPart.lastIndexOf(".");
+  const split = text.lastIndexOf(".");
   if (split < 0) return <span className="mrd-ov-nav">{text}</span>;
   return (
     <span className="mrd-ov-nav">
-      {numericPart.slice(0, split)}
-      <span className="mrd-ov-nav-frac">{numericPart.slice(split)}{suffix}</span>
+      {text.slice(0, split)}
+      <span className="mrd-ov-nav-frac">{text.slice(split)}</span>
     </span>
   );
 }
@@ -297,7 +279,6 @@ export function OverviewView({
   const [hideAmounts, setHideAmounts] = useState(false);
   const [scopeTargetId, setScopeTargetId] = useState<string | null>(initialScopeTargetId);
   const [drawerTargetId, setDrawerTargetId] = useState<string | null>(null);
-  const observedTier = inferObservedTier(data.totals.drawdown?.limit_ratio);
 
   const stale = data.freshness.data_status !== "ready";
   const totals = data.totals;
@@ -317,7 +298,7 @@ export function OverviewView({
     ? (selectedBook.nav.status === "unknown"
         ? { value: null, currency: displayCurrency, status: "unavailable" as const }
         : convertOverviewAmount(selectedBook.nav.amount, selectedBook.nav.currency, selectedBook.nav.usd, displayCurrency, usdRates))
-    : convertOverviewAmount(totals.nav, data.reporting_currency, data.reporting_currency === "USD" ? totals.nav : null, displayCurrency, usdRates);
+    : convertOverviewAmount(totals.nav, data.reporting_currency, isUsdLike(data.reporting_currency) ? totals.nav : null, displayCurrency, usdRates);
 
   const heroNavText = heroConverted.value !== null
     ? formatDisplayMoney(heroConverted.value, displayCurrency, language, 2)
@@ -341,13 +322,17 @@ export function OverviewView({
     ? convertOverviewAmount(
         activeDayChange.amount,
         dayCurrency,
-        dayCurrency.toUpperCase() === "USD" ? activeDayChange.amount : null,
+        isUsdLike(dayCurrency) ? activeDayChange.amount : null,
         displayCurrency,
         usdRates,
       )
     : null;
   const dayAmount = dayAmountConverted !== null && dayAmountConverted.value !== null
     ? formatDisplaySignedMoney(dayAmountConverted.value, displayCurrency, language, 0)
+    : null;
+  const dayFxUnavailable = dayAmountConverted?.status === "unavailable" && activeDayChange !== null && activeDayChange.amount !== null;
+  const dayNativeFallback = dayFxUnavailable && activeDayChange !== null && activeDayChange.amount !== null
+    ? `${dayCurrency} ${activeDayChange.amount}`
     : null;
   const selectedBookNavStale = selectedBook && selectedBook.nav.status === "stale"
     ? t("overview.book.nav_stale", { age: formatAge(selectedBook.nav.age_seconds, language) ?? UNKNOWN })
@@ -365,9 +350,10 @@ export function OverviewView({
       )
     : [];
 
-  const drawdown = formatSignedPercent(totals.drawdown?.ratio ?? null);
-  const drawdownLimit = formatSignedPercent(totals.drawdown?.limit_ratio ?? null, 0);
-  const drawdownCells = meter(totals.drawdown?.ratio ?? null, totals.drawdown?.limit_ratio ?? null, METER_CELLS);
+  const activeDrawdown = selectedBook ? selectedBook.drawdown : totals.drawdown;
+  const drawdown = formatSignedPercent(activeDrawdown?.ratio ?? null);
+  const drawdownLimit = formatSignedPercent(activeDrawdown?.limit_ratio ?? null, 0);
+  const drawdownCells = meter(activeDrawdown?.ratio ?? null, activeDrawdown?.limit_ratio ?? null, METER_CELLS);
   const exposure = formatMultiple(totals.gross_exposure_ratio);
   const leveraged = formatMultiple(totals.leveraged_etf_exposure_ratio);
   const runs = totals.runs_today;
@@ -486,14 +472,16 @@ export function OverviewView({
                   ? "•••"
                   : dayAmount !== null
                     ? t("overview.day_change", { ratio: dayRatio, amount: dayAmount })
-                    : dayRatio}
+                    : dayNativeFallback !== null
+                      ? t("overview.day_change", { ratio: dayRatio, amount: dayNativeFallback })
+                      : dayRatio}
             </p>
             {selectedBookNavStale ? (
               <p className="mrd-ov-coverage" data-read="stale" role="status">
                 {selectedBookNavStale}
               </p>
             ) : null}
-            {fxMissing ? (
+            {fxMissing || (!fxMissing && dayFxUnavailable) ? (
               <p className="mrd-ov-coverage" role="status">
                 {t("overview.currency.unavailable", { currency: displayCurrency })}
                 {heroNativeFallback ? ` · ${heroNativeFallback}` : ""}
@@ -653,57 +641,19 @@ export function OverviewView({
         {data.book.status === "partial" ? <p className="mrd-ov-note" role="status">{t("n1.partial", { coverage: coverageText(data.book.coverage) })}</p> : null}
       </section>
 
-      {/* Read-only Risk Level Reference + Live Risk Envelope */}
+      {/* Live Risk Envelope driven strictly by observed backend N1 drawdown and exposure readbacks */}
       <div className="mrd-card mrd-ov-risk">
         <div className="mrd-ov-section-head">
-          <span className="mrd-label">{t("overview.tier.title")}</span>
-          <InfoTip label={t("overview.tier.tip_label")} text={t("overview.tier.tip")} />
+          <span className="mrd-label">{t("overview.risk.title")}</span>
+          <InfoTip label={t("overview.risk.title")} text={t("overview.tier.tip")} />
         </div>
-        <div className="mrd-ov-tier-grid" aria-label={t("overview.tier.title")}>
-          {RISK_TIERS.map(tier => {
-            const isObserved = observedTier === tier.id;
-            return (
-              <article
-                key={tier.id}
-                className="mrd-ov-tier"
-                data-active={isObserved ? "true" : "false"}
-                data-observed={isObserved ? "true" : "false"}
-                data-tier-tone={tier.tone}
-              >
-                <div className="mrd-ov-tier-btn">
-                  <span className="mrd-ov-tier-head">
-                    <strong className="mrd-ov-tier-name">{t(`overview.tier.${tier.id}.name` as DeskKey)}</strong>
-                    {isObserved ? <span className="mrd-ov-tier-pill">{t("overview.tier.observed")}</span> : null}
-                  </span>
-                  <span className="mrd-ov-tier-limit">
-                    <span className="mrd-ov-tier-limit-lbl">{t("overview.tier.limit_label")}</span>
-                    <strong className="mrd-ov-tier-limit-val">{tier.limit}</strong>
-                  </span>
-                  <span className="mrd-ov-tier-bars" aria-hidden="true">
-                    {[1, 2, 3].map(step => (
-                      <span key={step} className="mrd-ov-tier-bar" data-on={step <= tier.bars ? "1" : "0"} />
-                    ))}
-                  </span>
-                  <span className="mrd-ov-tier-summary">{t(`overview.tier.${tier.id}.summary` as DeskKey)}</span>
-                </div>
-                <details className="mrd-ov-tier-details">
-                  <summary>{t("overview.tier.details")}</summary>
-                  <p>{t(`overview.tier.${tier.id}.params` as DeskKey)}</p>
-                </details>
-              </article>
-            );
-          })}
-        </div>
-
-        <div className="mrd-ov-risk-divider" />
-        <span className="mrd-label">{t("overview.risk.title")}</span>
         <div className="mrd-ov-risk-row">
           <div className="mrd-ov-risk-item">
             <span className="mrd-ov-risk-name">{t("overview.risk.drawdown")}</span>
             <Meter filled={drawdownCells.filled} tone={drawdownCells.tone}
-              label={t("overview.risk.meter", { value: drawdown ?? UNKNOWN, limit: drawdownLimit ?? UNKNOWN })} />
+              label={t("overview.risk.meter", { value: hideAmounts && drawdown !== null ? "•••" : (drawdown ?? UNKNOWN), limit: drawdownLimit ?? UNKNOWN })} />
             <span className="mrd-ov-risk-value" data-tone={drawdownCells.tone}>
-              {drawdown ?? UNKNOWN}
+              {drawdown === null ? UNKNOWN : hideAmounts ? "•••" : drawdown}
               <span className="mrd-ov-risk-limit">{drawdownLimit ? t("overview.risk.limit", { limit: drawdownLimit }) : t("read.unknown")}</span>
             </span>
           </div>

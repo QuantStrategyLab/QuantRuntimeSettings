@@ -79,20 +79,22 @@ export function portfolioReturnSummary(data: N1Overview): ReturnSummary {
     }
   }
 
-  // Year-to-date return: require a boundary observation near the start of the latest year.
+  // Year-to-date return: require a boundary observation within MAX_ANCHOR_GAP_DAYS of Jan 1
+  // (preferring the latest observation on/before Jan 1, or the first observation on/after Jan 1).
   let ytd: string | null = null;
   const latestYear = last.date.slice(0, 4);
   const yearStartMs = Date.parse(`${latestYear}-01-01T00:00:00Z`);
   if (first.ms <= yearStartMs + MAX_ANCHOR_GAP_DAYS * DAY_MS) {
     let base: { ms: number; val: number } | null = null;
     for (const pt of points) {
-      if (pt.ms <= yearStartMs) base = pt;
-      else break;
+      if (pt.ms <= yearStartMs) {
+        if (yearStartMs - pt.ms <= MAX_ANCHOR_GAP_DAYS * DAY_MS) base = pt;
+      } else {
+        if (!base && pt.ms - yearStartMs <= MAX_ANCHOR_GAP_DAYS * DAY_MS) base = pt;
+        break;
+      }
     }
-    if (!base && first.ms >= yearStartMs && first.ms <= yearStartMs + MAX_ANCHOR_GAP_DAYS * DAY_MS) {
-      base = first;
-    }
-    if (base && base.ms < last.ms && yearStartMs - base.ms <= MAX_ANCHOR_GAP_DAYS * DAY_MS) {
+    if (base && base.ms < last.ms) {
       ytd = ratioFromIndexed(base.val, last.val);
     }
   }
