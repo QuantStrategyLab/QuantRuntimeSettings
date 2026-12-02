@@ -79,10 +79,11 @@ assert.doesNotMatch(app, /previous\.state === "ready" \? previous/, "no keep-las
 
 // 4b. Desk locks cleanly on runtime session invalidation and drops the ribbon; api/client.ts dispatches it on window.
 assert.equal(deskAccess({ state: "failed", failure: "unauthorized" }), "login");
+assert.equal(deskAccess({ state: "failed", failure: "forbidden" }), "denied");
 assert.match(app, /window\.addEventListener\("qsl-private-session-invalid",\s*onSessionInvalid\)/, "DeskApp listens on window for session invalidation");
-assert.match(app, /setSession\(\{\s*state:\s*"failed",\s*failure:\s*"unauthorized"\s*\}\)/, "session invalidation locks Desk to login");
+assert.match(app, /setSession\(\{\s*state:\s*"failed",\s*failure:\s*status === 403 \? "forbidden" : "unauthorized"\s*\}\)/, "session invalidation distinguishes 403 forbidden from 401 unauthorized");
 assert.match(app, /const signOut = useCallback/, "DeskApp defines signOut handler");
-assert.match(src("api/client.ts"), /window\.dispatchEvent\(new Event\("qsl-private-session-invalid"\)\)/, "shared API client dispatches session-invalid event on window");
+assert.match(src("api/client.ts"), /new CustomEvent\("qsl-private-session-invalid",\s*\{\s*detail:\s*\{\s*status\s*\}\s*\}\)/, "shared API client dispatches status-tagged session-invalid event");
 assert.match(src("desk/api/endpoints.ts"), /from "\.\.\/\.\.\/api\/client\.ts"/, "Desk endpoints read through shared API client");
 assert.ok(Boolean(DESK_MESSAGES.zh["access.signout"]) && Boolean(DESK_MESSAGES.en["access.signout"]), "access.signout copy exists in both locales");
 

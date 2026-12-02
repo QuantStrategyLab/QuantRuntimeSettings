@@ -88,8 +88,9 @@ export default function DeskApp() {
   }, []);
 
   useEffect(() => {
-    const onSessionInvalid = () => {
-      setSession({ state: "failed", failure: "unauthorized" });
+    const onSessionInvalid = (event: Event) => {
+      const status = (event as CustomEvent<{ status?: number }>).detail?.status;
+      setSession({ state: "failed", failure: status === 403 ? "forbidden" : "unauthorized" });
       setRibbon({ state: "failed" });
     };
     window.addEventListener("qsl-private-session-invalid", onSessionInvalid);
@@ -187,9 +188,10 @@ export default function DeskApp() {
     : ribbon.state === "failed" ? { kind: "failed" }
     : { kind: "read", ...ribbon.result.data.freshness };
 
-  const overviewRibbon = ribbon.state === "ready"
-    ? { state: "ready" as const, data: ribbon.result.data }
-    : ribbon;
+  const overviewRibbon = useMemo(
+    () => (ribbon.state === "ready" ? { state: "ready" as const, data: ribbon.result.data } : ribbon),
+    [ribbon],
+  );
 
   const pageContent = page === "performance" ? <PerformancePage api={api} t={t} language={language} />
     : page === "overview" ? <OverviewPage api={api} t={t} language={language} sharedRibbon={overviewRibbon} />

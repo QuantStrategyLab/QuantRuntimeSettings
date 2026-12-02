@@ -39,10 +39,13 @@ let privateRequestEpoch = 0;
 let privateReadRevision = 0;
 export function readRevision(): number { return privateReadRevision; }
 
-export function invalidatePrivateSession(): void {
+export function invalidatePrivateSession(status?: number): void {
   privateRequestEpoch += 1;
   privateReadRevision += 1;
-  window.dispatchEvent(new Event("qsl-private-session-invalid"));
+  const event = typeof CustomEvent === "function"
+    ? new CustomEvent("qsl-private-session-invalid", { detail: { status } })
+    : new Event("qsl-private-session-invalid");
+  window.dispatchEvent(event);
 }
 
 function assertCurrent(epoch: number): void {
@@ -59,7 +62,7 @@ export async function getJson<T>(path: string): Promise<T> {
   });
   if (response.status === 401 || response.status === 403) {
     const payload = await response.json().catch(() => ({}));
-    invalidatePrivateSession();
+    invalidatePrivateSession(response.status);
     throw new AccessError(response.status, fixedErrorCode(payload));
   }
   assertCurrent(epoch);
@@ -90,7 +93,7 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
     && ROTATION_MUTATION_PATTERN.test(path)
     && code === "step_up_invalid";
   if (response.status === 401 || (response.status === 403 && !stepUpRejected)) {
-    invalidatePrivateSession();
+    invalidatePrivateSession(response.status);
     throw new AccessError(response.status, code);
   }
   if (!response.ok || (payload as { ok?: boolean })?.ok === false) {
