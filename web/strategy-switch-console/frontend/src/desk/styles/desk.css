@@ -135,7 +135,7 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
   font: 600 10px/1 var(--font-sans);
   font-style: normal;
   text-align: center;
-  box-shadow: 0 0 0 2px var(--mrd-panel);
+  box-shadow: 0 0 0 2px var(--mrd-panel-2);
 }
 .mrd-dock-item .mrd-badge[data-unknown="true"] {
   background: var(--mrd-unknown);
@@ -468,6 +468,8 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
 .mrd-drawer-list dd { margin: 0; font-weight: 500; text-align: right; }
 .mrd-drawer-actions a { text-decoration: none; color: var(--mrd-violet); }
 @media (max-width: 1040px) {
+  .mrd-shell-bar-inner { grid-template-columns: 1fr; }
+  .mrd-dock { flex-wrap: wrap; }
   .mrd-ov-hero-metrics { grid-template-columns: minmax(0, 1fr); }
   .mrd-ov-book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

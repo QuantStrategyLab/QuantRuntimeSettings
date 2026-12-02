@@ -83,14 +83,16 @@ function unknownText(read: N1Read<unknown>, t: DeskTranslate): string {
   return read.status === "unknown" ? `${t("read.unknown_mark")} · ${t(n1ReasonKey(read.reason))}` : "";
 }
 
-function brokerBadge(platform: string): { code: string; tone: string } {
-  const p = platform.trim().toLowerCase();
+export function brokerBadge(platform: string | null | undefined): { code: string; tone: string } {
+  const trimmed = String(platform ?? "").trim();
+  const p = trimmed.toLowerCase();
   if (p.includes("schwab")) return { code: "SC", tone: "schwab" };
   if (p.includes("ibkr") || p.includes("interactive brokers")) return { code: "IB", tone: "ibkr" };
   if (p.includes("firstrade")) return { code: "FT", tone: "firstrade" };
   if (p.includes("longbridge")) return { code: "LB", tone: "longbridge" };
   if (p.includes("binance")) return { code: "BN", tone: "binance" };
-  return { code: platform.trim().slice(0, 2).toUpperCase() || "AC", tone: "other" };
+  const chars = Array.from(trimmed).slice(0, 2).join("").toUpperCase();
+  return { code: chars || "AC", tone: "other" };
 }
 
 function BookCard({

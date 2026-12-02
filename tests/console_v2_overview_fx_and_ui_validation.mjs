@@ -205,7 +205,7 @@ const compiled = require("esbuild").buildSync({
     resolveDir: join(frontend, "src"),
     loader: "tsx",
     contents: `
-      export { OverviewView } from "./desk/pages/OverviewPage";
+      export { OverviewView, brokerBadge } from "./desk/pages/OverviewPage";
       export { InfoTip } from "./desk/components/InfoTip";
       export { AccountDetailDrawer } from "./desk/components/AccountDetailDrawer";
     `,
@@ -221,7 +221,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const mod = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, mod, mod.exports);
-const { OverviewView, InfoTip, AccountDetailDrawer } = mod.exports;
+const { OverviewView, brokerBadge, InfoTip, AccountDetailDrawer } = mod.exports;
 
 for (const language of ["zh", "en"]) {
   const t = (key, params) => deskTranslate(language, key, params);
@@ -446,5 +446,17 @@ const usdtHeroHtml = render(h(OverviewView, {
   initialDisplayCurrency: "HKD",
 }));
 assert.ok(usdtHeroHtml.includes("HK$"), "USDT-reported portfolio converts to HKD cleanly");
+
+// Broker monogram badge covers all 5 supported brokers, alias, unknown fallback, and null/empty safety.
+assert.deepEqual(brokerBadge("Charles Schwab"), { code: "SC", tone: "schwab" });
+assert.deepEqual(brokerBadge("IBKR"), { code: "IB", tone: "ibkr" });
+assert.deepEqual(brokerBadge("Interactive Brokers"), { code: "IB", tone: "ibkr" });
+assert.deepEqual(brokerBadge("Firstrade"), { code: "FT", tone: "firstrade" });
+assert.deepEqual(brokerBadge("LongBridge"), { code: "LB", tone: "longbridge" });
+assert.deepEqual(brokerBadge("Binance"), { code: "BN", tone: "binance" });
+assert.deepEqual(brokerBadge("  Vanguard  "), { code: "VA", tone: "other" });
+assert.deepEqual(brokerBadge(null), { code: "AC", tone: "other" });
+assert.deepEqual(brokerBadge(""), { code: "AC", tone: "other" });
+assert.ok(usdtHeroHtml.includes('class="mrd-ov-monogram"'), "Overview renders broker monogram badge on account cards");
 
 console.log("console_v2_overview_fx_and_ui_validation: PASS");
