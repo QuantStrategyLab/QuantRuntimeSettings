@@ -37,10 +37,10 @@ const UNKNOWN = "—";
 const METER_CELLS = 10;
 
 type RiskTierId = "conservative" | "moderate" | "aggressive";
-const RISK_TIERS: readonly { id: RiskTierId; bars: number; tone: "ok" | "accent" | "warn" }[] = [
-  { id: "conservative", bars: 1, tone: "ok" },
-  { id: "moderate", bars: 2, tone: "accent" },
-  { id: "aggressive", bars: 3, tone: "warn" },
+const RISK_TIERS: readonly { id: RiskTierId; limit: string; bars: number; tone: "ok" | "accent" | "warn" }[] = [
+  { id: "conservative", limit: "15%", bars: 1, tone: "ok" },
+  { id: "moderate", limit: "30%", bars: 2, tone: "accent" },
+  { id: "aggressive", limit: "50%", bars: 3, tone: "warn" },
 ];
 
 function inferDefaultTier(limitRatio: string | null | undefined): RiskTierId {
@@ -625,7 +625,7 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
                   </span>
                   <span className="mrd-ov-tier-limit">
                     <span className="mrd-ov-tier-limit-lbl">{t("overview.tier.limit_label")}</span>
-                    <strong className="mrd-ov-tier-limit-val">{t(`overview.tier.${tier.id}.limit` as DeskKey)}</strong>
+                    <strong className="mrd-ov-tier-limit-val">{tier.limit}</strong>
                   </span>
                   <span className="mrd-ov-tier-bars" aria-hidden="true">
                     {[1, 2, 3].map(step => (
