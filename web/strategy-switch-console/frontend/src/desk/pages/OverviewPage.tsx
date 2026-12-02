@@ -43,9 +43,9 @@ const RISK_TIERS: readonly { id: RiskTierId; limit: string; bars: number; tone: 
   { id: "aggressive", limit: "50%", bars: 3, tone: "warn" },
 ];
 
-function inferDefaultTier(limitRatio: string | null | undefined): RiskTierId {
+function inferObservedTier(limitRatio: string | null | undefined): RiskTierId | null {
   const num = toNumber(limitRatio);
-  if (num === null) return "moderate";
+  if (num === null) return null;
   const abs = Math.abs(num);
   if (abs <= 0.2) return "conservative";
   if (abs >= 0.4) return "aggressive";
@@ -272,7 +272,8 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
   const [hideAmounts, setHideAmounts] = useState(false);
   const [scope, setScope] = useState<string>("all");
   const [drawerRow, setDrawerRow] = useState<N1BookRow | null>(null);
-  const [selectedTier, setSelectedTier] = useState<RiskTierId>(() => inferDefaultTier(data.totals.drawdown?.limit_ratio));
+  const observedTier = inferObservedTier(data.totals.drawdown?.limit_ratio);
+  const [previewTier, setPreviewTier] = useState<RiskTierId | null>(null);
 
   const stale = data.freshness.data_status !== "ready";
   const totals = data.totals;
@@ -301,11 +302,14 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
 
   const activeDayChange = selectedBook ? selectedBook.day_change : totals.day_change;
   const dayRatio = activeDayChange ? formatSignedPercent(activeDayChange.ratio) : null;
+  const dayCurrency = selectedBook
+    ? (selectedBook.day_change?.currency ?? data.reporting_currency)
+    : data.reporting_currency;
   const dayAmountConverted = activeDayChange && activeDayChange.amount !== null
     ? convertOverviewAmount(
         activeDayChange.amount,
-        selectedBook ? (selectedBook.nav.status !== "unknown" ? selectedBook.nav.currency : data.reporting_currency) : data.reporting_currency,
-        !selectedBook && data.reporting_currency === "USD" ? activeDayChange.amount : null,
+        dayCurrency,
+        dayCurrency.toUpperCase() === "USD" ? activeDayChange.amount : null,
         displayCurrency,
         usdRates,
       )
@@ -605,23 +609,27 @@ export function OverviewView({ data, source, ribbon, t, language, narrow, usdRat
         </div>
         <div className="mrd-ov-tier-grid" role="group" aria-label={t("overview.tier.title")}>
           {RISK_TIERS.map(tier => {
-            const active = selectedTier === tier.id;
+            const isObserved = observedTier === tier.id;
+            const isPreview = previewTier === tier.id;
             return (
               <div
                 key={tier.id}
                 className="mrd-ov-tier"
-                data-active={active ? "true" : "false"}
+                data-active={isObserved || isPreview ? "true" : "false"}
+                data-observed={isObserved ? "true" : "false"}
                 data-tier-tone={tier.tone}
               >
                 <button
                   type="button"
                   className="mrd-ov-tier-btn"
-                  aria-pressed={active}
-                  onClick={() => setSelectedTier(tier.id)}
+                  aria-pressed={isPreview}
+                  onClick={() => setPreviewTier(prev => (prev === tier.id ? null : tier.id))}
                 >
                   <span className="mrd-ov-tier-head">
                     <strong className="mrd-ov-tier-name">{t(`overview.tier.${tier.id}.name` as DeskKey)}</strong>
-                    {active ? <span className="mrd-ov-tier-pill">{t("overview.tier.active")}</span> : null}
+                    {isObserved ? <span className="mrd-ov-tier-pill">{t("overview.tier.observed")}</span>
+                      : isPreview ? <span className="mrd-ov-tier-pill">{t("overview.tier.preview")}</span>
+                      : null}
                   </span>
                   <span className="mrd-ov-tier-limit">
                     <span className="mrd-ov-tier-limit-lbl">{t("overview.tier.limit_label")}</span>

@@ -87,17 +87,37 @@ assert.ok(Math.abs(Number(fullReturns.month30d) - 0.05) < 1e-6, "30D return matc
 assert.ok(Math.abs(Number(fullReturns.ytd) - 0.155) < 1e-6, "YTD return matches 100 -> 115.5");
 assert.ok(Number(fullReturns.annualized) > 0.30, "annualized return computed when span >= 90d");
 
+// Short 26-day span or unadjusted NAV basis never masquerades as 30D return.
+const short26d = structuredClone(fullCurveOverview);
+short26d.equity_curve.value.portfolio = {
+  dates: ["2030-06-05", "2030-07-01"],
+  indexed: ["100.00", "105.00"],
+};
+assert.equal(portfolioReturnSummary(short26d).month30d, null, "26-day span cannot publish 30D return");
+
+const sparseOld = structuredClone(fullCurveOverview);
+sparseOld.equity_curve.value.portfolio = {
+  dates: ["2030-04-01", "2030-07-01"],
+  indexed: ["100.00", "120.00"],
+};
+assert.equal(portfolioReturnSummary(sparseOld).month30d, null, "stale anchor >5d before T-30d cannot publish 30D return");
+
+const unadjusted = structuredClone(fullCurveOverview);
+unadjusted.equity_curve.value.return_basis = "nav_change_unadjusted";
+assert.equal(portfolioReturnSummary(unadjusted).month30d, null, "unadjusted NAV basis never publishes period returns");
+
+// Single-account raw NAV sparkline never produces a monthly/YTD/annualized return (cash-flow fail-closed).
 const rowWithSpark = structuredClone(overview.book.value[0]);
-rowWithSpark.day_change = { amount: "50.00", ratio: "0.005" };
+rowWithSpark.day_change = { amount: "50.00", ratio: "0.005", currency: "USD" };
 rowWithSpark.sparkline_30d = {
-  points: ["1000", "1040", "1080"],
+  points: ["1000", "1040", "2000"],
   dates_from: "2030-06-01",
   dates_to: "2030-07-01",
   gap_dates: [],
 };
 const singleRet = bookReturnSummary(rowWithSpark);
 assert.equal(singleRet.day, "0.005");
-assert.ok(Math.abs(Number(singleRet.month30d) - 0.08) < 1e-6);
+assert.equal(singleRet.month30d, null, "raw NAV sparkline never invents 30D return");
 assert.equal(singleRet.ytd, null, "single-account 30d sparkline never invents YTD");
 assert.equal(singleRet.annualized, null, "single-account 30d sparkline never invents CAGR");
 
@@ -186,10 +206,28 @@ assert.ok(drawerHtml.includes(rowWithSpark.platform_label));
 assert.ok(drawerHtml.includes('closedby="any"'));
 assert.ok(drawerHtml.includes("#/desk/accounts?tab=credentials"));
 
-// Source checks for Safari fallbacks mandated by Modern Web Guidance.
+// Source checks for Safari fallbacks mandated by Modern Web Guidance & lazy route error boundary.
 const infoTipSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/components/InfoTip.tsx", import.meta.url), "utf8");
 assert.match(infoTipSrc, /beforetoggle/, "InfoTip includes Safari beforetoggle fallback");
 const drawerSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/components/AccountDetailDrawer.tsx", import.meta.url), "utf8");
 assert.match(drawerSrc, /closedBy/, "AccountDetailDrawer includes Safari closedBy backdrop fallback");
+const deskAppSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/DeskApp.tsx", import.meta.url), "utf8");
+assert.match(deskAppSrc, /class DeskRouteBoundary/, "lazy Desk routes are guarded by an error boundary");
+const overviewSrc = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/pages/OverviewPage.tsx", import.meta.url), "utf8");
+assert.match(overviewSrc, /selectedBook\.day_change\?\.currency/, "selected account daily change converts using its own currency");
+
+// When drawdown limit_ratio is unknown, no tier is marked as observed.
+const unknownLimitOverview = structuredClone(fullCurveOverview);
+unknownLimitOverview.totals.drawdown = { ratio: null, limit_ratio: null, state: "unknown" };
+const unknownLimitHtml = render(h(OverviewView, {
+  data: unknownLimitOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("en", key, params),
+  language: "en",
+  narrow: false,
+  usdRates: rates,
+}));
+assert.equal(unknownLimitHtml.includes('data-observed="true"'), false, "unknown drawdown limit never marks an observed tier");
 
 console.log("console_v2_overview_fx_and_ui_validation: PASS");

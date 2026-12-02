@@ -1,7 +1,7 @@
 /**
  * Pure return-period helpers for the Overview Hero (Daily, 30D/Monthly, YTD, Annualized).
- * Fail-closed: if the underlying series does not cover a period, returns null (shown as "—")
- * instead of extrapolating or fabricating a rate.
+ * Fail-closed: raw NAV sparklines are never treated as cash-flow-qualified returns, and any
+ * period without a qualified boundary observation returns null (rendered as "—").
  */
 import type { N1BookRow, N1Overview } from "../contract/n1";
 import { toNumber } from "./model.ts";
@@ -15,6 +15,7 @@ export interface ReturnSummary {
 }
 
 const DAY_MS = 86_400_000;
+const MAX_ANCHOR_GAP_DAYS = 5;
 
 function parseIsoDay(raw: string | null | undefined): number | null {
   if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
@@ -29,12 +30,12 @@ function ratioFromIndexed(startVal: number, endVal: number): string | null {
 
 /**
  * Compute portfolio-level Daily / 30D / YTD / Annualized / Period returns from the
- * N1Overview payload without inventing missing windows.
+ * N1Overview payload without inventing missing windows or substituting shorter spans.
  */
 export function portfolioReturnSummary(data: N1Overview): ReturnSummary {
   const day = data.totals.day_change?.ratio ?? null;
   const curve = data.equity_curve.status === "unknown" ? null : data.equity_curve.value;
-  if (!curve) {
+  if (!curve || curve.return_basis === "nav_change_unadjusted" || curve.return_basis === "unavailable") {
     return { day, month30d: null, ytd: null, annualized: null, period: null };
   }
 
@@ -61,29 +62,35 @@ export function portfolioReturnSummary(data: N1Overview): ReturnSummary {
   const last = points[points.length - 1];
   const period = ratioFromIndexed(first.val, last.val);
 
-  // 30-day trailing return: only when stored history reaches at least 25 calendar days back.
+  // 30-day trailing return: require a real observation at or before T-30d,
+  // anchored within MAX_ANCHOR_GAP_DAYS (5 calendar days) of the 30-day boundary.
   let month30d: string | null = null;
   const target30Ms = last.ms - 30 * DAY_MS;
-  if (first.ms <= last.ms - 25 * DAY_MS) {
-    let base = points[0];
+  if (first.ms <= target30Ms) {
+    let base: { ms: number; val: number } | null = null;
     for (const pt of points) {
       if (pt.ms <= target30Ms) base = pt;
       else break;
     }
-    month30d = ratioFromIndexed(base.val, last.val);
+    if (base && target30Ms - base.ms <= MAX_ANCHOR_GAP_DAYS * DAY_MS) {
+      month30d = ratioFromIndexed(base.val, last.val);
+    }
   }
 
-  // Year-to-date return: only when history starts on or before Jan 10 of the latest year.
+  // Year-to-date return: require a boundary observation near the start of the latest year.
   let ytd: string | null = null;
   const latestYear = last.date.slice(0, 4);
   const yearStartMs = Date.parse(`${latestYear}-01-01T00:00:00Z`);
-  if (first.ms <= yearStartMs + 10 * DAY_MS) {
-    let base = points[0];
+  if (first.ms <= yearStartMs + MAX_ANCHOR_GAP_DAYS * DAY_MS) {
+    let base: { ms: number; val: number } | null = null;
     for (const pt of points) {
       if (pt.ms <= yearStartMs) base = pt;
       else break;
     }
-    if (base.ms < last.ms) {
+    if (!base && first.ms >= yearStartMs && first.ms <= yearStartMs + MAX_ANCHOR_GAP_DAYS * DAY_MS) {
+      base = first;
+    }
+    if (base && base.ms < last.ms && yearStartMs - base.ms <= MAX_ANCHOR_GAP_DAYS * DAY_MS) {
       ytd = ratioFromIndexed(base.val, last.val);
     }
   }
@@ -100,14 +107,16 @@ export function portfolioReturnSummary(data: N1Overview): ReturnSummary {
 }
 
 /**
- * Compute single-account return summary from its day_change and 30-day sparkline.
- * YTD and Annualized stay null unless backed by full series (fail-closed).
+ * Single-account return summary: only surfaces the backend-qualified daily change ratio.
+ * Raw 30-day NAV sparklines are not cash-flow-adjusted returns and therefore never populate
+ * 30D, YTD, or annualized return figures (fail-closed).
  */
 export function bookReturnSummary(row: N1BookRow): ReturnSummary {
-  const day = row.day_change?.ratio ?? null;
-  const vals = row.sparkline_30d.points
-    .map(v => toNumber(v))
-    .filter((v): v is number => v !== null && v > 0);
-  const month30d = vals.length >= 2 ? ratioFromIndexed(vals[0], vals[vals.length - 1]) : null;
-  return { day, month30d, ytd: null, annualized: null, period: month30d };
+  return {
+    day: row.day_change?.ratio ?? null,
+    month30d: null,
+    ytd: null,
+    annualized: null,
+    period: null,
+  };
 }
