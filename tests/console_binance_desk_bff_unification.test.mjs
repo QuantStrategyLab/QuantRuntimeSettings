@@ -369,7 +369,13 @@ test("readFactsModel propagates unavailable_reason and feeds accountsProjection 
   assert.equal(binanceCard.data_freshness.data_status, "ready");
   assert.equal(binanceCard.data_freshness.age_seconds, 420);
 
-  // Stale (>36h) Binance snapshot flows through readFactsModel -> bookNav, accountsProjection, and overviewTotals.
+  // Stale (>36h) Binance snapshot in an isolated single-account Binance cohort:
+  // bookNav & accountsProjection mark it stale, while overviewTotals pins exact stale handling.
+  const onlyBinanceConfig = {
+    ok: true,
+    value: { options: { binance: SAMPLE_CONFIG.value.options.binance } },
+  };
+  const onlyBinanceTargets = [SAMPLE_TARGETS[1]];
   const staleFacts = await readFactsModel(ENV, {
     ...deps,
     binanceFacts: async () => ({
@@ -383,21 +389,23 @@ test("readFactsModel propagates unavailable_reason and feeds accountsProjection 
       observed_finished_at: "2026-12-01T00:01:00Z",
       balances: [{ currency: "USDT", net_assets: "250.50" }],
     }),
-  }, SAMPLE_CONFIG, NOW);
+  }, onlyBinanceConfig, NOW);
   const staleRow = staleFacts.model.accounts.find(row => row.platform === "binance");
   assert.equal(staleRow.binding_status, "bound");
   assert.equal(staleRow.data_status, "stale");
   assert.equal(bookNav(staleRow, staleFacts, NOW).status, "stale");
   const staleAccountsView = accountsProjection({
-    config: SAMPLE_CONFIG,
+    config: onlyBinanceConfig,
     facts: staleFacts,
     credential: { ok: false },
     now: NOW,
   });
   const staleCard = staleAccountsView.brokers.value.find(b => b.platform === "binance");
   assert.equal(staleCard.data_freshness.data_status, "stale");
-  const staleOverview = overviewTotals({ targets: SAMPLE_TARGETS, facts: staleFacts, now: NOW });
+  const staleOverview = overviewTotals({ targets: onlyBinanceTargets, facts: staleFacts, now: NOW });
   assert.equal(staleOverview.totals.status, "unavailable");
+  assert.equal(staleOverview.totals.nav, null);
+  assert.equal(staleOverview.totals.observed_live, undefined);
 });
 
 test("Real worker wiring: /api/desk/accounts exercises production deskN1Deps Binance bridge", async () => {
