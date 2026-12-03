@@ -105,3 +105,16 @@ test("broker_native_twr return basis is consistently supported across contract, 
     assert.ok(content.includes("broker_native_twr"), `${rel} must support broker_native_twr`);
   }
 });
+
+test("Every manifest secret is wired into deploy-strategy-switch-console.yml env", () => {
+  const workflowPath = fileURLToPath(new URL("../.github/workflows/deploy-strategy-switch-console.yml", import.meta.url));
+  const workflow = fs.readFileSync(workflowPath, "utf8");
+  assert.ok(workflow.includes("node scripts/sync-worker-secrets.mjs"), "expected sync-worker-secrets.mjs invocation");
+  for (const entry of WORKER_SECRET_MANIFEST) {
+    assert.match(
+      workflow,
+      new RegExp(`^\\s+${entry.name}:`, "m"),
+      `deploy workflow env is missing manifest secret ${entry.name}`,
+    );
+  }
+});
