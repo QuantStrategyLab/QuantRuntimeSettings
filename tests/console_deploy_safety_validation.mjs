@@ -51,14 +51,14 @@ for (const missingAt of [1,2]) {
  return new Response(JSON.stringify({success:true,result:{id:url.split("/").at(-1),resources:v}}),{headers:{"content-type":"application/json"}});}, {log:x=>out.push(x)});
  assert.equal(JSON.parse(out[0]).category,"comparison_failed");assert.equal(process.exitCode,1);assert.ok(!out[0].includes("PRIVATE"));
 }
-const writers = steps.filter(step => /\bsecret put\b|\/api\/internal\/sync-strategy-profiles/.test(step));
-assert.equal(writers.length, 16, "inspect every secret and profile writer");
+const writers = steps.filter(step => /\bsecret put\b|node scripts\/sync-worker-secrets\.mjs|\/api\/internal\/sync-strategy-profiles/.test(step));
+assert.equal(writers.length, 2, "inspect manifest secret writer and profile writer");
 for (const step of writers) {
   const name = step.split("\n")[0];
   const gate = step.match(/^        if: (.+)$/m)?.[1];
   assert.ok(gate, `${name} requires a gate`);
   assert.match(gate, /github\.event_name == 'workflow_dispatch'/, name);
-  const input = step.includes("secret put") ? "sync_secrets" : "sync_strategy_profiles";
+  const input = (step.includes("secret put") || step.includes("sync-worker-secrets.mjs")) ? "sync_secrets" : "sync_strategy_profiles";
   assert.match(gate, new RegExp(`inputs\\.${input}\\b`), name);
   for (const event of ["push", "workflow_dispatch"]) {
     for (const optedIn of [false, true]) {
