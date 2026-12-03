@@ -472,7 +472,8 @@ assert.equal(overviewAccountRef("schwab", { account_scope: "live" }, "live", "Sc
 assert.equal(overviewAccountRef("schwab", { broker_environment: "paper", account_scope: "live" }, "sim", "Schwab").account_ref, "paper", "broker_environment=paper overrides non-paper scope");
 assert.equal(overviewAccountRef("ibkr", { broker_environment: "paper", account_selector: "U00001234" }, "sim", "IBKR").account_ref, "paper", "IBKR broker_environment=paper with non-DU selector maps to paper");
 assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "main", "Schwab").account_ref, "main", "arbitrary non-IBKR numeric selector is not leaked unmasked");
-assert.equal(overviewAccountRef("firstrade", { label: "Private 99887766", account_selector: "99887766" }, "custom-slot", "Firstrade").account_ref, "Firstrade ••••7766", "unlisted scope/key falls back to maskedAccount");
+assert.equal(overviewAccountRef("firstrade", { label: "Private 99887766", account_selector: "99887766" }, "custom-slot", "Firstrade").account_ref, "Firstrade ••••7766", "unlisted scope/key with selector falls back to maskedAccount");
+assert.equal(overviewAccountRef("binance", { account_selector: "" }, "custom-slot", "Binance").account_ref, "Binance", "empty suffix falls back to clean platform label without trailing dots");
 assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
 
 // End-to-end: application-layer overviewTotals projects observed_live from authoritative
@@ -521,10 +522,34 @@ assert.deepEqual(projectedPartial.totals.observed_live, {
   has_stale: true,
 });
 
-for (const unsafeReason of ["physical_identity_unverified", "duplicate_account_mapping", "management_status_unknown"]) {
+for (const unsafeReason of ["physical_identity_unverified", "duplicate_account_mapping"]) {
   const blocked = overviewTotals({ targets: cohortTargets, facts: makeFacts(unsafeReason), now: nowInstant });
   assert.equal(blocked.totals.observed_live, undefined, `${unsafeReason} must suppress totals.observed_live`);
 }
+
+// management_status_unknown keeps strict totals.nav null while surfacing observed_live
+// for bound live rows (excluding explicitly unmanaged rows).
+const mgmtUnknownFacts = makeFacts("management_status_unknown");
+mgmtUnknownFacts.model.asset_coverage = { management_scope: "known_managed" };
+mgmtUnknownFacts.model.accounts[1].management_disposition = "unknown";
+mgmtUnknownFacts.model.accounts[2].management_disposition = "managed";
+const mgmtTargets = [
+  ...cohortTargets,
+  { id: "ibkr/unmanaged", platform: "ibkr", key: "unmanaged", config: { account_selector: "U00000009" } },
+];
+mgmtUnknownFacts.model.accounts.push({
+  platform: "ibkr", account_key: "unmanaged", account_scope: "live", management_disposition: "unmanaged",
+  binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+  balances: [{ currency: "USD", net_assets: "500.00" }],
+});
+const mgmtProjected = overviewTotals({ targets: mgmtTargets, facts: mgmtUnknownFacts, now: nowInstant });
+assert.equal(mgmtProjected.totals.nav, null, "management_status_unknown keeps strict totals.nav null");
+assert.deepEqual(mgmtProjected.totals.observed_live, {
+  by_currency: [{ currency: "USD", amount: "80.00" }],
+  included: 2,
+  eligible: 3,
+  has_stale: true,
+}, "management_status_unknown surfaces observed_live while excluding explicitly unmanaged rows");
 
 // Physical-ID dedup: two targets bound to the same physical IBKR ID count once (known > stale),
 // and an IBKR DU\d+ paper selector is excluded even without broker_environment="paper".
