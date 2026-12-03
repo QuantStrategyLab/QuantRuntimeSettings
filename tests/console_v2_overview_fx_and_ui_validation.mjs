@@ -492,6 +492,7 @@ assert.deepEqual(observedSummary, {
 const partialOverview = structuredClone(fullCurveOverview);
 partialOverview.totals.status = "unavailable";
 partialOverview.totals.nav = null;
+partialOverview.totals.excluded_reasons = ["coverage_incomplete"];
 partialOverview.totals.coverage = { state: "unavailable", included: 0, total: null, reasons: ["coverage_incomplete"] };
 partialOverview.book.value = [
   { ...overview.book.value[0], target_id: "ibkr/a1", platform: "ibkr", platform_label: "IBKR", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00", observed_at: "2030-07-01T12:00:00Z" } },

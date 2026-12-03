@@ -158,21 +158,17 @@ export function observedLivePortfolioNav(
   usdRates: Readonly<Record<string, string>>,
 ): ObservedLiveNavSummary {
   const liveRows = rows.filter(row => !isPaperAccount(row));
-  const bestByPhysical = new Map<string, typeof liveRows[number]>();
-  const nonPhysicalRows: typeof liveRows[number][] = [];
+  const rank = (nav: typeof liveRows[number]["nav"]) => (nav.status === "known" ? 2 : nav.status === "stale" ? 1 : 0);
+  const bestByKey = new Map<string, typeof liveRows[number]>();
   for (const row of liveRows) {
-    const ref = row.account_ref.trim();
-    if (!/^[A-Z]\d{4,}$/i.test(ref)) {
-      nonPhysicalRows.push(row);
-      continue;
-    }
-    const key = `${row.platform ?? ""}:${ref.toUpperCase()}`;
-    const prev = bestByPhysical.get(key);
-    if (!prev || (prev.nav.status === "unknown" && row.nav.status !== "unknown")) {
-      bestByPhysical.set(key, row);
+    const ref = row.account_ref.trim().toUpperCase();
+    const key = ref ? `${row.platform ?? ""}:${ref}` : row.target_id;
+    const prev = bestByKey.get(key);
+    if (!prev || rank(row.nav) > rank(prev.nav)) {
+      bestByKey.set(key, row);
     }
   }
-  const dedupedRows = [...nonPhysicalRows, ...bestByPhysical.values()];
+  const dedupedRows = [...bestByKey.values()];
   let sum = 0;
   let included = 0;
   let fxUnavailableCount = 0;
