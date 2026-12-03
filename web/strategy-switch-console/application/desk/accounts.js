@@ -46,6 +46,9 @@ const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|
 export function overviewAccountRef(platform, option, targetKey, label) {
   if (platform === "ibkr") return accountRef(platform, option, label);
   const masked = maskedAccount(option, label);
+  if (typeof option?.broker_environment === "string" && option.broker_environment.trim().toLowerCase() === "paper") {
+    return { ...masked, account_ref: "paper" };
+  }
   const clean = [option?.account_scope, option?.account_selector, targetKey]
     .map(v => (typeof v === "string" ? v.trim() : ""))
     .find(v => SAFE_NON_IBKR_SCOPE.test(v));

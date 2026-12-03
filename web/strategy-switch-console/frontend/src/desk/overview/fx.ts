@@ -158,15 +158,21 @@ export function observedLivePortfolioNav(
   usdRates: Readonly<Record<string, string>>,
 ): ObservedLiveNavSummary {
   const liveRows = rows.filter(row => !isPaperAccount(row));
-  const seenPhysical = new Set<string>();
-  const dedupedRows = liveRows.filter(row => {
+  const bestByPhysical = new Map<string, typeof liveRows[number]>();
+  const nonPhysicalRows: typeof liveRows[number][] = [];
+  for (const row of liveRows) {
     const ref = row.account_ref.trim();
-    if (!/^[A-Z]\d{4,}$/i.test(ref)) return true;
+    if (!/^[A-Z]\d{4,}$/i.test(ref)) {
+      nonPhysicalRows.push(row);
+      continue;
+    }
     const key = `${row.platform ?? ""}:${ref.toUpperCase()}`;
-    if (seenPhysical.has(key)) return false;
-    seenPhysical.add(key);
-    return true;
-  });
+    const prev = bestByPhysical.get(key);
+    if (!prev || (prev.nav.status === "unknown" && row.nav.status !== "unknown")) {
+      bestByPhysical.set(key, row);
+    }
+  }
+  const dedupedRows = [...nonPhysicalRows, ...bestByPhysical.values()];
   let sum = 0;
   let included = 0;
   let fxUnavailableCount = 0;
