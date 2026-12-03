@@ -84,11 +84,26 @@ def generate(platform, source, now):
     current = project(deepcopy(template), now - timedelta(minutes=1))
     assert "broker_reported_positions" in expanded, expanded
     assert "broker_reported_positions" in current, current
-    prepare = getattr(module, "prepare_sync_payload", None) or module.strip_archive_only_keys
-    result = {"archive_future_contract": expanded,
-              "published_current_contract": prepare(
-                  project(deepcopy(template), now - timedelta(hours=25))),
-              "published_newer_contract": prepare(current)}
+    prepare = getattr(module, "prepare_sync_payload", None)
+    # Production publishers in InteractiveBrokersPlatform and CharlesSchwabPlatform call
+    # prepare_sync_payload(body, include_positions=False) for current/newer published syncs and
+    # prepare_sync_payload(body, include_positions=True) for future positions-enabled syncs,
+    # stripping archive-only keys (e.g. forward_reconciliation) that belong only in GCS archives.
+    # Legacy producers without prepare_sync_payload use strip_archive_only_keys for all sync payloads.
+    if prepare is not None:
+        archive_future = prepare(deepcopy(expanded), include_positions=True)
+        published_current = prepare(project(deepcopy(template), now - timedelta(hours=25)), include_positions=False)
+        published_newer = prepare(deepcopy(current), include_positions=False)
+    else:
+        archive_future = module.strip_archive_only_keys(deepcopy(expanded))
+        published_current = module.strip_archive_only_keys(project(deepcopy(template), now - timedelta(hours=25)))
+        published_newer = module.strip_archive_only_keys(deepcopy(current))
+    assert "forward_reconciliation" not in archive_future, archive_future
+    assert "broker_reported_positions" in archive_future, archive_future
+    assert "broker_reported_positions_scope" in archive_future, archive_future
+    result = {"archive_future_contract": archive_future,
+              "published_current_contract": published_current,
+              "published_newer_contract": published_newer}
     # Producer omission is not a fabricated zero-holdings statement.
     for label, change in (("missing", None), ("empty", []), ("invalid", [{"symbol": "SOXL", "quantity": "NaN"}])):
         report = deepcopy(template)
