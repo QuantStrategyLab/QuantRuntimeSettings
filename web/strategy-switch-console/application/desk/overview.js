@@ -212,18 +212,29 @@ function physicalIdentityKey(target, row) {
   return target.id;
 }
 
+const isIbkrPaperSelector = (target, row) => {
+  if (target.platform !== "ibkr") return false;
+  const sel = String(target.config?.account_selector ?? "").trim();
+  if (/^DU\d+$/i.test(sel)) return true;
+  return Array.isArray(row?.account_ids) && row.account_ids.some(id => /^DU\d+$/i.test(String(id).trim()));
+};
+
 /**
  * Authoritative partial/multi-currency observed live breakdown for the Hero when strict
  * full-cohort `totals.nav` is null. Fail-closed behind an explicit benign-reason allowlist;
- * deduplicates by verified physical account ID (known > stale > unknown) before summing.
+ * excludes paper accounts (including IBKR `DU\d+` selectors) and deduplicates by verified
+ * physical account ID (known > stale > unknown) before summing.
  */
 function observedLiveBreakdown({ targets, facts, now, aggregate }) {
   const isMixedCurrency = aggregate?.status === "by_currency" && Array.isArray(aggregate.by_currency) && aggregate.by_currency.length > 1;
   const reason = aggregate?.reason ?? null;
   if (!facts.ok) return null;
   if (reason !== null ? !SAFE_OBSERVED_LIVE_REASONS.has(reason) : !isMixedCurrency) return null;
-  const cohort = targets.filter(target => nonPaper(target, factsRowFor(facts.model, target))
-    && (!managementAware(facts) || managedLive(facts.model, target)));
+  const cohort = targets.filter(target => {
+    const row = factsRowFor(facts.model, target);
+    return nonPaper(target, row) && !isIbkrPaperSelector(target, row)
+      && (!managementAware(facts) || managedLive(facts.model, target));
+  });
   if (!cohort.length) return null;
   const navRank = nav => (nav.status === "known" ? 2 : nav.status === "stale" ? 1 : 0);
   const deduped = new Map();

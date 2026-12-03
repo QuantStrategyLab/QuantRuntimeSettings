@@ -526,17 +526,24 @@ for (const unsafeReason of ["physical_identity_unverified", "duplicate_account_m
   assert.equal(blocked.totals.observed_live, undefined, `${unsafeReason} must suppress totals.observed_live`);
 }
 
-// Physical-ID dedup: two targets bound to the same physical IBKR ID count once (known > stale).
+// Physical-ID dedup: two targets bound to the same physical IBKR ID count once (known > stale),
+// and an IBKR DU\d+ paper selector is excluded even without broker_environment="paper".
 const dupTargets = [
   ...cohortTargets,
   { id: "ibkr/a1-dup", platform: "ibkr", key: "a1-dup", config: { account_selector: "U00000001" } },
+  { id: "ibkr/du-demo", platform: "ibkr", key: "du-demo", config: { account_selector: "DU1234567" } },
 ];
 const dupFacts = makeFacts("coverage_incomplete");
 dupFacts.model.accounts[1].account_ids = ["U00000001"];
 dupFacts.model.accounts.push({
   platform: "ibkr", account_key: "a1-dup", account_scope: "live", account_ids: ["U00000001"],
   binding_status: "bound", data_status: "stale", observed_finished_at: "2030-07-01T08:00:00Z",
-  balances: [{ currency: "USD", net_assets: "30.00" }],
+  balances: [{ currency: "USD", net_assets: "99.00" }],
+});
+dupFacts.model.accounts.push({
+  platform: "ibkr", account_key: "du-demo", account_scope: "live", account_ids: ["DU1234567"],
+  binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+  balances: [{ currency: "USD", net_assets: "88888.00" }],
 });
 const dedupedProjected = overviewTotals({ targets: dupTargets, facts: dupFacts, now: nowInstant });
 assert.deepEqual(dedupedProjected.totals.observed_live, {
@@ -544,7 +551,7 @@ assert.deepEqual(dedupedProjected.totals.observed_live, {
   included: 2,
   eligible: 3,
   has_stale: true,
-}, "duplicate physical account ID is never double-counted");
+}, "duplicate physical account prefers fresh over stale and IBKR DU paper selector is excluded");
 
 // Mixed-currency aggregate with an unsafe reason stays fail-closed (no bypass).
 const mixedUnsafe = makeFacts("physical_identity_unverified");
