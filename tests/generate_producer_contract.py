@@ -87,14 +87,15 @@ def generate(platform, source, now):
     prepare_sync = getattr(module, "prepare_sync_payload", None)
     # Production publishers in InteractiveBrokersPlatform (scripts/publish_account_facts_from_report.py)
     # and CharlesSchwabPlatform (scripts/publish_account_facts_from_reports.py) call
-    # prepare_sync_payload(body, include_positions=...) before POSTing to /api/account-facts/sync,
+    # prepare_sync_payload(body, include_positions=False) for current/newer published syncs and
+    # prepare_sync_payload(body, include_positions=True) for future positions-enabled syncs,
     # stripping archive-only keys (e.g. forward_reconciliation) that belong only in GCS archives.
-    # Legacy producers without prepare_sync_payload use strip_archive_only_keys instead.
+    # Legacy producers without prepare_sync_payload use strip_archive_only_keys for all sync payloads.
     prepare_published = prepare_sync or module.strip_archive_only_keys
     archive_future = (
         prepare_sync(deepcopy(expanded), include_positions=True)
         if prepare_sync is not None
-        else deepcopy(expanded)
+        else module.strip_archive_only_keys(deepcopy(expanded))
     )
     assert "forward_reconciliation" not in archive_future, archive_future
     assert "broker_reported_positions" in archive_future, archive_future
