@@ -269,8 +269,17 @@ for (const language of ["zh", "en"]) {
   const unavailableBrokers = golden("accounts", "ok");
   unavailableBrokers.brokers.value[0].data_freshness = { data_status: "unavailable", age_seconds: null };
   const unavailableBrokersHtml = brokers(unavailableBrokers);
-  assert.ok(unavailableBrokersHtml.includes(t("states.stale_no_age")), "unavailable broker shows plain stale wording without placeholder age");
+  assert.ok(unavailableBrokersHtml.includes(`<span>${t("states.stale_no_age")} ·`), "unavailable broker shows plain stale wording without placeholder age");
   assert.equal(unavailableBrokersHtml.includes(t("states.stale", { age: "—" })), false, "never renders placeholder age suffix");
+  const staleNoAgeChip = render(h(TopBar, {
+    page: "overview", t, language, theme: "light",
+    gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } },
+    nowIso: at, serverClock: true, mock: null,
+    freshness: { kind: "read", data_status: "stale", age_seconds: null },
+    onLanguage: () => {}, onTheme: () => {},
+  }));
+  assert.ok(staleNoAgeChip.includes(`>${t("states.freshness.stale_no_age")}<`), "freshness chip omits placeholder age suffix");
+  assert.equal(staleNoAgeChip.includes(t("states.freshness.stale", { age: "—" })), false, "freshness chip never renders placeholder age");
   const failed = golden("accounts", "ok");
   failed.brokers = { status: "unknown", reason: "read_failed", observed_at: null, coverage: cover("unavailable", 0, null, ["read_failed"]) };
   const failedHtml = brokers(failed);
