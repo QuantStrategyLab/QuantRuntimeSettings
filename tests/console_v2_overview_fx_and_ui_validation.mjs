@@ -528,20 +528,39 @@ for (const unsafeReason of ["physical_identity_unverified", "duplicate_account_m
 }
 
 // management_status_unknown keeps strict totals.nav null while surfacing observed_live
-// for bound live rows (excluding explicitly unmanaged rows).
+// for bound live rows (excluding disabled/not_under_management/paper rows and failing closed on conflict/unverified).
 const mgmtUnknownFacts = makeFacts("management_status_unknown");
 mgmtUnknownFacts.model.asset_coverage = { management_scope: "known_managed" };
 mgmtUnknownFacts.model.accounts[1].management_disposition = "unknown";
+mgmtUnknownFacts.model.accounts[1].aggregation_status = "included";
 mgmtUnknownFacts.model.accounts[2].management_disposition = "managed";
+mgmtUnknownFacts.model.accounts[2].aggregation_status = "included";
 const mgmtTargets = [
   ...cohortTargets,
-  { id: "ibkr/unmanaged", platform: "ibkr", key: "unmanaged", config: { account_selector: "U00000009" } },
+  { id: "ibkr/disabled", platform: "ibkr", key: "disabled", config: { account_selector: "U00000008" } },
+  { id: "ibkr/not-managed", platform: "ibkr", key: "not-managed", config: { account_selector: "U00000009" } },
+  { id: "ibkr/dup-row", platform: "ibkr", key: "dup-row", config: { account_selector: "U00000010" } },
 ];
-mgmtUnknownFacts.model.accounts.push({
-  platform: "ibkr", account_key: "unmanaged", account_scope: "live", management_disposition: "unmanaged",
-  binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
-  balances: [{ currency: "USD", net_assets: "500.00" }],
-});
+mgmtUnknownFacts.model.accounts.push(
+  {
+    platform: "ibkr", account_key: "disabled", account_scope: "live",
+    management_disposition: "disabled", management_status: "management_disabled", aggregation_status: "included",
+    binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+    balances: [{ currency: "USD", net_assets: "400.00" }],
+  },
+  {
+    platform: "ibkr", account_key: "not-managed", account_scope: "live",
+    management_disposition: "not_under_management", management_status: "not_under_management", aggregation_status: "included",
+    binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+    balances: [{ currency: "USD", net_assets: "500.00" }],
+  },
+  {
+    platform: "ibkr", account_key: "dup-row", account_scope: "live",
+    management_disposition: "managed", aggregation_status: "duplicate",
+    binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T11:00:00Z",
+    balances: [{ currency: "USD", net_assets: "30.00" }],
+  },
+);
 const mgmtProjected = overviewTotals({ targets: mgmtTargets, facts: mgmtUnknownFacts, now: nowInstant });
 assert.equal(mgmtProjected.totals.nav, null, "management_status_unknown keeps strict totals.nav null");
 assert.deepEqual(mgmtProjected.totals.observed_live, {
@@ -549,7 +568,23 @@ assert.deepEqual(mgmtProjected.totals.observed_live, {
   included: 2,
   eligible: 3,
   has_stale: true,
-}, "management_status_unknown surfaces observed_live while excluding explicitly unmanaged rows");
+}, "management_status_unknown surfaces observed_live while excluding disabled/not_under_management/duplicate rows");
+
+// Row-level conflict or unverified identity fails closed even under management_status_unknown.
+const conflictFacts = structuredClone(mgmtUnknownFacts);
+conflictFacts.model.accounts[1].aggregation_status = "conflict";
+assert.equal(
+  overviewTotals({ targets: mgmtTargets, facts: conflictFacts, now: nowInstant }).totals.observed_live,
+  undefined,
+  "row aggregation_status=conflict suppresses totals.observed_live",
+);
+const unverifiedRowFacts = structuredClone(mgmtUnknownFacts);
+unverifiedRowFacts.model.accounts[1].aggregation_status = "unverified";
+assert.equal(
+  overviewTotals({ targets: mgmtTargets, facts: unverifiedRowFacts, now: nowInstant }).totals.observed_live,
+  undefined,
+  "row aggregation_status=unverified suppresses totals.observed_live",
+);
 
 // Physical-ID dedup: two targets bound to the same physical IBKR ID count once (known > stale),
 // and an IBKR DU\d+ paper selector is excluded even without broker_environment="paper".

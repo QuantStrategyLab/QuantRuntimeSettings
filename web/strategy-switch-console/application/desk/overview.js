@@ -220,10 +220,14 @@ const isIbkrPaperSelector = (target, row) => {
   return Array.isArray(row?.account_ids) && row.account_ids.some(id => /^DU\d+$/i.test(String(id).trim()));
 };
 
+const EXCLUDED_MANAGEMENT_DISPOSITIONS = new Set(["disabled", "not_under_management", "paper"]);
+const EXCLUDED_MANAGEMENT_STATUSES = new Set(["management_disabled", "not_under_management", "paper"]);
+
 /**
  * Authoritative partial/multi-currency observed live breakdown for the Hero when strict
  * full-cohort `totals.nav` is null. Fail-closed behind an explicit benign-reason allowlist;
- * excludes paper accounts (including IBKR `DU\d+` selectors) and deduplicates by verified
+ * enforces row-level `aggregation_status` (`conflict`/`unverified` fail closed, `duplicate`
+ * skipped), excludes paper & disabled/not-under-management rows, and deduplicates by verified
  * physical account ID (known > stale > unknown) before summing.
  */
 function observedLiveBreakdown({ targets, facts, now, aggregate }) {
@@ -231,12 +235,13 @@ function observedLiveBreakdown({ targets, facts, now, aggregate }) {
   const reason = aggregate?.reason ?? null;
   if (!facts.ok) return null;
   if (reason !== null ? !SAFE_OBSERVED_LIVE_REASONS.has(reason) : !isMixedCurrency) return null;
-  const explicitlyUnmanaged = row => row?.management_disposition === "unmanaged" || row?.management_status === "unmanaged";
+  const explicitlyExcluded = row => EXCLUDED_MANAGEMENT_DISPOSITIONS.has(row?.management_disposition)
+    || EXCLUDED_MANAGEMENT_STATUSES.has(row?.management_status);
   const cohort = targets.filter(target => {
     const row = factsRowFor(facts.model, target);
     if (!nonPaper(target, row) || isIbkrPaperSelector(target, row)) return false;
-    if (!managementAware(facts)) return true;
-    if (reason === "management_status_unknown") return !explicitlyUnmanaged(row);
+    if (!managementAware(facts)) return !explicitlyExcluded(row);
+    if (reason === "management_status_unknown") return !explicitlyExcluded(row);
     return managedLive(facts.model, target);
   });
   if (!cohort.length) return null;
@@ -244,7 +249,10 @@ function observedLiveBreakdown({ targets, facts, now, aggregate }) {
   const deduped = new Map();
   for (const target of cohort) {
     const row = factsRowFor(facts.model, target);
+    if (row?.aggregation_status === "conflict") return null;
+    if (row?.aggregation_status === "duplicate") continue;
     const nav = bookNav(row, facts, now);
+    if ((nav.status === "known" || nav.status === "stale") && row?.aggregation_status === "unverified") return null;
     const key = physicalIdentityKey(target, row);
     const prev = deduped.get(key);
     if (!prev || navRank(nav) > navRank(prev.nav)) {
