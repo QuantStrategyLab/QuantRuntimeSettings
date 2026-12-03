@@ -234,6 +234,51 @@ jobs:
             exit 1
           fi
 
+          verify_kv_readback() {
+            local mode="$1"
+            local expected_file="$2"
+            local readback_file="$3"
+            local saw_mismatch=false
+            local attempt
+            for attempt in 1 2 3 4 5 6; do
+              if npx --yes wrangler@4.106.0 kv key get account_facts_bindings \
+                --namespace-id "$STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID" --remote \
+                > "$readback_file" 2>/dev/null; then
+                if [ "$mode" = "init" ]; then
+                  if node ./prepare_ibkr_account_facts_bindings.mjs \
+                    --verify "$expected_file" "$readback_file" >/dev/null 2>&1; then
+                    return 0
+                  fi
+                else
+                  if node --input-type=module - "$expected_file" "$readback_file" <<'NODE'
+          import { readFileSync } from "node:fs";
+          import { isDeepStrictEqual } from "node:util";
+          try {
+            const expected = JSON.parse(readFileSync(process.argv[2], "utf8"));
+            const actual = JSON.parse(readFileSync(process.argv[3], "utf8"));
+            if (!isDeepStrictEqual(actual, expected)) process.exit(1);
+          } catch {
+            process.exit(1);
+          }
+          NODE
+                  then
+                    return 0
+                  fi
+                fi
+                saw_mismatch=true
+              fi
+              if [ "$attempt" -lt 6 ]; then
+                sleep 5
+              fi
+            done
+            if [ "$saw_mismatch" = "true" ]; then
+              echo "status=blocked reason=binding_readback_mismatch"
+            else
+              echo "status=blocked reason=binding_readback_failed"
+            fi
+            return 1
+          }
+
           if [ "$INITIALIZE_IBKR_BINDINGS" = "true" ]; then
             if ! node ./prepare_ibkr_account_facts_bindings.mjs \
               "$temp_dir/account-options.json" "$temp_dir/account-facts-bindings.json" \
@@ -249,25 +294,7 @@ jobs:
               echo "status=blocked reason=binding_write_failed"
               exit 1
             fi
-            readback_ok=false
-            for attempt in 1 2 3 4 5 6; do
-              if npx --yes wrangler@4.106.0 kv key get account_facts_bindings \
-                --namespace-id "$STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID" --remote \
-                > "$temp_dir/readback.json" 2>/dev/null \
-                && node ./prepare_ibkr_account_facts_bindings.mjs \
-                  --verify "$temp_dir/next-bindings.json" "$temp_dir/readback.json" >/dev/null 2>&1; then
-                readback_ok=true
-                break
-              fi
-              if [ "$attempt" -lt 6 ]; then
-                sleep 5
-              fi
-            done
-            if [ "$readback_ok" != "true" ]; then
-              node ./prepare_ibkr_account_facts_bindings.mjs \
-                --verify "$temp_dir/next-bindings.json" "$temp_dir/readback.json"
-              exit $?
-            fi
+            verify_kv_readback "init" "$temp_dir/next-bindings.json" "$temp_dir/readback.json" || exit 1
             echo "status=applied"
             exit 0
           fi
@@ -512,41 +539,5 @@ jobs:
             echo "status=blocked reason=binding_write_failed"
             exit 1
           fi
-          readback_status="read_failed"
-          for attempt in 1 2 3 4 5 6; do
-            if npx --yes wrangler@4.106.0 kv key get account_facts_bindings \
-              --namespace-id "$STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID" --remote \
-              > "$temp_dir/readback.json" 2>/dev/null; then
-              if node --input-type=module - "$temp_dir/next-bindings.json" "$temp_dir/readback.json" <<'NODE'
-          import { readFileSync } from "node:fs";
-          import { isDeepStrictEqual } from "node:util";
-          try {
-            const expected = JSON.parse(readFileSync(process.argv[2], "utf8"));
-            const actual = JSON.parse(readFileSync(process.argv[3], "utf8"));
-            if (!isDeepStrictEqual(actual, expected)) process.exit(1);
-          } catch {
-            process.exit(1);
-          }
-          NODE
-              then
-                readback_status="matched"
-                break
-              else
-                readback_status="mismatch"
-              fi
-            else
-              readback_status="read_failed"
-            fi
-            if [ "$attempt" -lt 6 ]; then
-              sleep 5
-            fi
-          done
-          if [ "$readback_status" != "matched" ]; then
-            if [ "$readback_status" = "read_failed" ]; then
-              echo "status=blocked reason=binding_readback_failed"
-            else
-              echo "status=blocked reason=binding_readback_mismatch"
-            fi
-            exit 1
-          fi
+          verify_kv_readback "rotate" "$temp_dir/next-bindings.json" "$temp_dir/readback.json" || exit 1
           echo "status=applied"
