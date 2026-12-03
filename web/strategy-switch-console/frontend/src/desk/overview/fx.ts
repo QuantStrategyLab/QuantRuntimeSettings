@@ -130,14 +130,15 @@ export interface ObservedLiveNavSummary {
   readonly complete: boolean;
   /** Count of live accounts with known/stale NAV whose FX conversion to `target` was unavailable. */
   readonly fxUnavailableCount: number;
+  /** True when at least one included account NAV is stale. */
+  readonly hasStale: boolean;
 }
 
-function isPaperAccount(row: { readonly target_id: string; readonly account_ref: string; readonly account_suffix?: string }): boolean {
+function isPaperAccount(row: { readonly target_id: string; readonly account_ref: string }): boolean {
   const ref = row.account_ref.trim();
   return /(?:^|[/_\s-])paper(?:$|[/_\s-])/i.test(row.target_id)
     || /^DU\d+$/i.test(ref)
-    || /^paper$/i.test(ref)
-    || row.account_suffix === "APER";
+    || /^paper$/i.test(ref);
 }
 
 /**
@@ -162,6 +163,7 @@ export function observedLivePortfolioNav(
   let sum = 0;
   let included = 0;
   let fxUnavailableCount = 0;
+  let hasStale = false;
   for (const row of liveRows) {
     if (row.nav.status === "unknown") continue;
     const conv = convertOverviewAmount(row.nav.amount, row.nav.currency, row.nav.usd, target, usdRates);
@@ -169,7 +171,8 @@ export function observedLivePortfolioNav(
     if (num !== null) {
       sum += num;
       included += 1;
-    } else if (conv.status === "unavailable") {
+      if (row.nav.status === "stale") hasStale = true;
+    } else {
       fxUnavailableCount += 1;
     }
   }
@@ -179,5 +182,6 @@ export function observedLivePortfolioNav(
     eligible: liveRows.length,
     complete: liveRows.length > 0 && included === liveRows.length,
     fxUnavailableCount,
+    hasStale,
   };
 }

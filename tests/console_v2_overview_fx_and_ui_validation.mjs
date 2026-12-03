@@ -473,7 +473,7 @@ assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "l
 const observedSummary = observedLivePortfolioNav([
   { target_id: "longbridge/paper", account_ref: "PAPER", account_suffix: "APER", nav: { status: "known", amount: "99999.00", currency: "USD", usd: "99999.00" } },
   { target_id: "ibkr/demo", account_ref: "DU1234567", nav: { status: "known", amount: "88888.00", currency: "USD", usd: "88888.00" } },
-  { target_id: "ibkr/a1", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
+  { target_id: "ibkr/a1", account_ref: "U00000001", account_suffix: "APER", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
   { target_id: "schwab/live", account_ref: "live paper-note", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00" } },
   { target_id: "ibkr/a2", account_ref: "U00000002", nav: { status: "unknown" } },
 ], "USD", rates);
@@ -483,6 +483,7 @@ assert.deepEqual(observedSummary, {
   eligible: 3,
   complete: false,
   fxUnavailableCount: 0,
+  hasStale: true,
 });
 
 // Hero surfaces observed live total + partial coverage count when server totals.nav is null.
