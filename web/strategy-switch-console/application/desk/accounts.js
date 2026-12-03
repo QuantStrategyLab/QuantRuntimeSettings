@@ -39,17 +39,16 @@ const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|
 
 /**
  * Authenticated Overview account reference: delegates IBKR to `accountRef` (full
- * validated IBKR ID, single source of truth) and uses clean unmasked scope/label
- * identifiers for non-IBKR platforms without exposing arbitrary account numbers.
+ * validated IBKR ID, single source of truth) and restricts non-IBKR identifiers
+ * to validated scope tokens so free-form labels or raw account numbers are never
+ * leaked and paper scopes are never shadowed by custom labels.
  */
 export function overviewAccountRef(platform, option, targetKey, label) {
   if (platform === "ibkr") return accountRef(platform, option, label);
   const masked = maskedAccount(option, label);
-  const rawSelector = typeof option?.account_selector === "string" ? option.account_selector.trim() : "";
-  const safeSelector = SAFE_NON_IBKR_SCOPE.test(rawSelector) ? rawSelector : "";
-  const clean = [option?.label, option?.account_scope, safeSelector, targetKey]
+  const clean = [option?.account_scope, option?.account_selector, targetKey]
     .map(v => (typeof v === "string" ? v.trim() : ""))
-    .find(v => v.length > 0);
+    .find(v => SAFE_NON_IBKR_SCOPE.test(v));
   return { ...masked, account_ref: clean || label };
 }
 

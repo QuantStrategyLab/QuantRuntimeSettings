@@ -461,27 +461,28 @@ assert.deepEqual(brokerBadge(null), { code: "AC", tone: "other" });
 assert.deepEqual(brokerBadge(""), { code: "AC", tone: "other" });
 assert.ok(usdtHeroHtml.includes('class="mrd-ov-monogram"'), "Overview renders broker monogram badge on account cards");
 
-// Unmasked clear account refs on authenticated Overview (no •••• masking or duplicated prefixes).
+// Unmasked clear account refs on authenticated Overview (no •••• masking or free-form/numeric leaks).
 assert.equal(overviewAccountRef("ibkr", { account_selector: "U00001234" }, "tqqq", "IBKR").account_ref, "U00001234");
 assert.equal(overviewAccountRef("longbridge", { account_scope: "SG" }, "sg", "LongBridge").account_ref, "SG");
-assert.equal(overviewAccountRef("longbridge", { label: "LongBridge HK", account_scope: "HK" }, "hk", "LongBridge").account_ref, "LongBridge HK");
+assert.equal(overviewAccountRef("longbridge", { label: "LB 88776655", account_scope: "HK" }, "hk", "LongBridge").account_ref, "HK", "free-form label with numbers is never leaked");
+assert.equal(overviewAccountRef("longbridge", { label: "Custom Sim", account_scope: "paper" }, "sim", "LongBridge").account_ref, "paper", "paper scope is never shadowed by free-form label");
 assert.equal(overviewAccountRef("schwab", { account_scope: "live" }, "live", "Schwab").account_ref, "live");
 assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "main", "Schwab").account_ref, "main", "arbitrary non-IBKR numeric selector is not leaked unmasked");
 assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
 
-// Observed live portfolio NAV aggregates known/stale non-paper accounts and excludes paper accounts (including DU-prefixed IBKR paper).
+// End-to-end: IBKR paper selector through overviewAccountRef -> observedLivePortfolioNav stays excluded.
+const ibkrPaperProjected = overviewAccountRef("ibkr", { account_selector: "DU1234567" }, "demo", "IBKR");
 const observedSummary = observedLivePortfolioNav([
-  { target_id: "longbridge/paper", account_ref: "PAPER", account_suffix: "APER", nav: { status: "known", amount: "99999.00", currency: "USD", usd: "99999.00" } },
-  { target_id: "ibkr/demo", account_ref: "DU1234567", nav: { status: "known", amount: "88888.00", currency: "USD", usd: "88888.00" } },
-  { target_id: "ibkr/a1", account_ref: "U00000001", account_suffix: "APER", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
-  { target_id: "schwab/live", account_ref: "live paper-note", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00" } },
+  { target_id: "longbridge/paper", account_ref: "paper", nav: { status: "known", amount: "99999.00", currency: "USD", usd: "99999.00" } },
+  { target_id: "ibkr/demo", account_ref: ibkrPaperProjected.account_ref, nav: { status: "known", amount: "88888.00", currency: "USD", usd: "88888.00" } },
+  { target_id: "ibkr/a1", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
+  { target_id: "schwab/live", account_ref: "live", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00" } },
   { target_id: "ibkr/a2", account_ref: "U00000002", nav: { status: "unknown" } },
 ], "USD", rates);
 assert.deepEqual(observedSummary, {
   total: "80.00",
   included: 2,
   eligible: 3,
-  complete: false,
   fxUnavailableCount: 0,
   hasStale: true,
 });

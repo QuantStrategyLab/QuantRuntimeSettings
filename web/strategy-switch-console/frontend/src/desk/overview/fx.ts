@@ -126,8 +126,6 @@ export interface ObservedLiveNavSummary {
   readonly included: number;
   /** Total number of eligible live (non-paper) accounts in the book. */
   readonly eligible: number;
-  /** True when every eligible live account is included in `total`. */
-  readonly complete: boolean;
   /** Count of live accounts with known/stale NAV whose FX conversion to `target` was unavailable. */
   readonly fxUnavailableCount: number;
   /** True when at least one included account NAV is stale. */
@@ -151,7 +149,6 @@ export function observedLivePortfolioNav(
   rows: readonly {
     readonly target_id: string;
     readonly account_ref: string;
-    readonly account_suffix?: string;
     readonly nav:
       | { readonly status: "unknown" }
       | { readonly status: "known" | "stale"; readonly amount: string; readonly currency: string; readonly usd: string | null };
@@ -180,7 +177,6 @@ export function observedLivePortfolioNav(
     total: included > 0 ? sum.toFixed(2) : null,
     included,
     eligible: liveRows.length,
-    complete: liveRows.length > 0 && included === liveRows.length,
     fxUnavailableCount,
     hasStale,
   };
