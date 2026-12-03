@@ -36,6 +36,22 @@ export function maskedAccount(option, label) {
 export const IBKR_ACCOUNT_ID_UNAVAILABLE = "账户号不可用 / Account ID unavailable";
 
 /**
+ * Authenticated Overview account reference: shows full validated IBKR account IDs
+ * and clean unmasked scope/label identifiers for non-IBKR platforms (no `••••` masking
+ * or duplicated broker prefixes on private authenticated surfaces).
+ */
+export function overviewAccountRef(platform, option, targetKey, label) {
+  const masked = maskedAccount(option, label);
+  if (platform === "ibkr") {
+    return { ...masked, account_ref: ibkrAccountId(platform, option?.account_selector) ?? IBKR_ACCOUNT_ID_UNAVAILABLE };
+  }
+  const clean = [option?.label, option?.account_scope, option?.account_selector, targetKey]
+    .map(v => (typeof v === "string" ? v.trim() : ""))
+    .find(v => v.length > 0);
+  return { ...masked, account_ref: clean || label };
+}
+
+/**
  * Authenticated account reference. IBKR is named only by its full validated ID;
  * a missing or invalid selector is shown as unavailable, never as a suffix-derived
  * name. Other platforms keep the masked form. account_suffix is unchanged.

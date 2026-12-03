@@ -11,7 +11,9 @@ import {
   DISPLAY_CURRENCIES,
   formatDisplayMoney,
   formatDisplaySignedMoney,
+  observedLivePortfolioNav,
 } from "../web/strategy-switch-console/frontend/src/desk/overview/fx.ts";
+import { overviewAccountRef } from "../web/strategy-switch-console/application/desk/accounts.js";
 import {
   bookReturnSummary,
   portfolioReturnSummary,
@@ -458,5 +460,49 @@ assert.deepEqual(brokerBadge("  Vanguard  "), { code: "VA", tone: "other" });
 assert.deepEqual(brokerBadge(null), { code: "AC", tone: "other" });
 assert.deepEqual(brokerBadge(""), { code: "AC", tone: "other" });
 assert.ok(usdtHeroHtml.includes('class="mrd-ov-monogram"'), "Overview renders broker monogram badge on account cards");
+
+// Unmasked clear account refs on authenticated Overview (no •••• masking or duplicated prefixes).
+assert.equal(overviewAccountRef("ibkr", { account_selector: "U00001234" }, "tqqq", "IBKR").account_ref, "U00001234");
+assert.equal(overviewAccountRef("longbridge", { account_scope: "SG" }, "sg", "LongBridge").account_ref, "SG");
+assert.equal(overviewAccountRef("longbridge", { label: "LongBridge HK", account_scope: "HK" }, "hk", "LongBridge").account_ref, "LongBridge HK");
+assert.equal(overviewAccountRef("schwab", { account_scope: "live" }, "live", "Schwab").account_ref, "live");
+assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
+
+// Observed live portfolio NAV aggregates known/stale non-paper accounts and excludes paper accounts.
+const observedSummary = observedLivePortfolioNav([
+  { target_id: "longbridge/paper", account_ref: "PAPER", account_suffix: "APER", nav: { status: "known", amount: "99999.00", currency: "USD", usd: "99999.00" } },
+  { target_id: "ibkr/a1", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
+  { target_id: "schwab/live", account_ref: "live", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00" } },
+  { target_id: "ibkr/a2", account_ref: "U00000002", nav: { status: "unknown" } },
+], "USD", rates);
+assert.deepEqual(observedSummary, {
+  total: "80.00",
+  included: 2,
+  eligible: 3,
+  complete: false,
+  fxUnavailableCount: 0,
+});
+
+// Hero surfaces observed live total + partial coverage count when server totals.nav is null.
+const partialOverview = structuredClone(fullCurveOverview);
+partialOverview.totals.status = "unavailable";
+partialOverview.totals.nav = null;
+partialOverview.totals.coverage = { state: "unavailable", included: 0, total: null, reasons: ["coverage_incomplete"] };
+partialOverview.book.value = [
+  { ...overview.book.value[0], target_id: "ibkr/a1", platform: "ibkr", platform_label: "IBKR", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00", observed_at: "2030-07-01T12:00:00Z" } },
+  { ...overview.book.value[0], target_id: "schwab/live", platform: "schwab", platform_label: "Schwab", account_ref: "live", nav: { status: "known", amount: "50.00", currency: "USD", usd: "50.00", observed_at: "2030-07-01T12:00:00Z" } },
+  { ...overview.book.value[0], target_id: "ibkr/a2", platform: "ibkr", platform_label: "IBKR", account_ref: "U00000002", nav: { status: "unknown", reason: "source_unavailable" } },
+];
+const partialHeroHtml = render(h(OverviewView, {
+  data: partialOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("zh", key, params),
+  language: "zh",
+  narrow: false,
+  usdRates: rates,
+}));
+assert.ok(partialHeroHtml.includes("$80"), "Hero displays observed live NAV sum ($80) instead of collapsing to —");
+assert.ok(partialHeroHtml.includes("2/3") || partialHeroHtml.includes("2 / 3"), "Hero displays honest observed/eligible account coverage (2/3)");
 
 console.log("console_v2_overview_fx_and_ui_validation: PASS");

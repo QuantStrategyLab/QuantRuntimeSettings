@@ -118,3 +118,64 @@ export function formatDisplaySignedMoney(
   if (Number(rounded) === 0) return formatted;
   return `${value > 0 ? "+" : "\u2212"}${formatted}`;
 }
+
+export interface ObservedLiveNavSummary {
+  /** Sum of all converted live (non-paper) account NAVs in the selected currency, or null if none converted. */
+  readonly total: string | null;
+  /** Number of live accounts successfully included in `total`. */
+  readonly included: number;
+  /** Total number of eligible live (non-paper) accounts in the book. */
+  readonly eligible: number;
+  /** True when every eligible live account is included in `total`. */
+  readonly complete: boolean;
+  /** Count of live accounts with known/stale NAV whose FX conversion to `target` was unavailable. */
+  readonly fxUnavailableCount: number;
+}
+
+function isPaperAccount(row: { readonly target_id: string; readonly account_ref: string; readonly account_suffix?: string }): boolean {
+  return /(?:^|[/_\s-])paper(?:$|[/_\s-])/i.test(row.target_id)
+    || /(?:^|[/_\s-])paper(?:$|[/_\s-])/i.test(row.account_ref)
+    || row.account_suffix === "APER";
+}
+
+/**
+ * Sum all observed live (non-paper) account NAVs into the selected display currency
+ * using the same fail-closed converter (`convertOverviewAmount`). Used when the server
+ * aggregate is unavailable/partial so known balances still surface alongside explicit
+ * partial-coverage counts rather than collapsing to `0/?`.
+ */
+export function observedLivePortfolioNav(
+  rows: readonly {
+    readonly target_id: string;
+    readonly account_ref: string;
+    readonly account_suffix?: string;
+    readonly nav:
+      | { readonly status: "unknown" }
+      | { readonly status: "known" | "stale"; readonly amount: string; readonly currency: string; readonly usd: string | null };
+  }[],
+  target: DisplayCurrency,
+  usdRates: Readonly<Record<string, string>>,
+): ObservedLiveNavSummary {
+  const liveRows = rows.filter(row => !isPaperAccount(row));
+  let sum = 0;
+  let included = 0;
+  let fxUnavailableCount = 0;
+  for (const row of liveRows) {
+    if (row.nav.status === "unknown") continue;
+    const conv = convertOverviewAmount(row.nav.amount, row.nav.currency, row.nav.usd, target, usdRates);
+    const num = finiteDecimal(conv.value);
+    if (num !== null) {
+      sum += num;
+      included += 1;
+    } else if (conv.status === "unavailable") {
+      fxUnavailableCount += 1;
+    }
+  }
+  return {
+    total: included > 0 ? sum.toFixed(2) : null,
+    included,
+    eligible: liveRows.length,
+    complete: liveRows.length > 0 && included === liveRows.length,
+    fxUnavailableCount,
+  };
+}
