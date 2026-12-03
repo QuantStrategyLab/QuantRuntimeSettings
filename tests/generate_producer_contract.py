@@ -10,6 +10,7 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
 from unittest.mock import patch
 
 FIXTURES = Path(__file__).parent / "fixtures" / "producer_contract"
@@ -33,7 +34,17 @@ def iso(value):
 def generate(platform, source, now):
     spec = importlib.util.spec_from_file_location(f"contract_{platform}", source)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    extra_paths = [str(source.parent), str(source.parent.parent / "src")]
+    added = [p for p in extra_paths if p not in sys.path]
+    for p in reversed(added):
+        sys.path.insert(0, p)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        for p in added:
+            if p in sys.path:
+                sys.path.remove(p)
+        sys.modules.pop("console_config", None)
     template = json.loads((FIXTURES / f"{platform}-report.json").read_text())
     if platform == "schwab":
         # The pinned historical producer uses a module-level deployment setting.
@@ -73,10 +84,11 @@ def generate(platform, source, now):
     current = project(deepcopy(template), now - timedelta(minutes=1))
     assert "broker_reported_positions" in expanded, expanded
     assert "broker_reported_positions" in current, current
+    prepare = getattr(module, "prepare_sync_payload", None) or module.strip_archive_only_keys
     result = {"archive_future_contract": expanded,
-              "published_current_contract": module.strip_archive_only_keys(
+              "published_current_contract": prepare(
                   project(deepcopy(template), now - timedelta(hours=25))),
-              "published_newer_contract": module.strip_archive_only_keys(current)}
+              "published_newer_contract": prepare(current)}
     # Producer omission is not a fabricated zero-holdings statement.
     for label, change in (("missing", None), ("empty", []), ("invalid", [{"symbol": "SOXL", "quantity": "NaN"}])):
         report = deepcopy(template)
