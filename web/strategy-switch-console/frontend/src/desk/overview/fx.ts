@@ -118,3 +118,58 @@ export function formatDisplaySignedMoney(
   if (Number(rounded) === 0) return formatted;
   return `${value > 0 ? "+" : "\u2212"}${formatted}`;
 }
+
+export interface ObservedLiveNavSummary {
+  /** Sum of all converted live (non-paper) account NAVs in the selected currency, or null if unavailable. */
+  readonly total: string | null;
+  /** Number of live accounts included in the server-projected observed breakdown. */
+  readonly included: number;
+  /** Total number of eligible live (non-paper) accounts in the cohort. */
+  readonly eligible: number;
+  /** Count of currency buckets whose FX conversion to `target` was unavailable. */
+  readonly fxUnavailableCount: number;
+  /** True when at least one included account NAV is stale. */
+  readonly hasStale: boolean;
+}
+
+/**
+ * Convert a server-projected `totals.observed_live` breakdown into the selected display
+ * currency using `convertOverviewAmount`. Fails closed (`total: null`) if any currency
+ * bucket cannot be converted so multi-currency totals never silently drop a currency.
+ */
+export function convertObservedLiveTotals(
+  observed: {
+    readonly by_currency: readonly { readonly currency: string; readonly amount: string }[];
+    readonly included: number;
+    readonly eligible: number;
+    readonly has_stale: boolean;
+  },
+  target: DisplayCurrency,
+  usdRates: Readonly<Record<string, string>>,
+): ObservedLiveNavSummary {
+  let sum = 0;
+  let fxUnavailableCount = 0;
+  for (const bucket of observed.by_currency) {
+    const src = bucket.currency.trim().toUpperCase();
+    const conv = convertOverviewAmount(
+      bucket.amount,
+      src,
+      src === "USD" || src === "USDT" ? bucket.amount : null,
+      target,
+      usdRates,
+    );
+    const num = finiteDecimal(conv.value);
+    if (num !== null) {
+      sum += num;
+    } else {
+      fxUnavailableCount += 1;
+    }
+  }
+  return {
+    total: observed.by_currency.length > 0 && fxUnavailableCount === 0 ? sum.toFixed(2) : null,
+    included: observed.included,
+    eligible: observed.eligible,
+    fxUnavailableCount,
+    hasStale: observed.has_stale,
+  };
+}

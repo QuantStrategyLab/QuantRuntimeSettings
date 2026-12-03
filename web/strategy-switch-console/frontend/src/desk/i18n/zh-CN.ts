@@ -534,7 +534,7 @@ export const zh = {
   "overview.nav.label": "净资产 · {accounts}/{total} 个账户",
   "overview.day_change": "今日 {ratio} · {amount}",
   "overview.day.unknown": "今日变动未知",
-  "overview.account_ref_note": "账户只显示脱敏后缀",
+  "overview.account_ref_note": "已登录总览显示账户标识",
   "overview.risk.title": "风险边界",
   "overview.risk.drawdown": "回撤",
   "overview.risk.limit": "上限 {limit}",
