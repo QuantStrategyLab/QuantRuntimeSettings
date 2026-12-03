@@ -35,7 +35,7 @@ export function maskedAccount(option, label) {
 /** Bilingual (zh-CN first) account reference for an IBKR target without a validated broker ID. */
 export const IBKR_ACCOUNT_ID_UNAVAILABLE = "账户号不可用 / Account ID unavailable";
 
-const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|margin)$/i;
+const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|margin|crypto|futures|account|primary|secondary)$/i;
 
 /**
  * Authenticated Overview account reference: delegates IBKR to `accountRef` (full
@@ -60,7 +60,8 @@ export function overviewAccountRef(platform, option, targetKey, label) {
   const clean = [option?.account_scope, option?.account_selector, targetKey]
     .map(v => (typeof v === "string" ? v.trim() : ""))
     .find(v => SAFE_NON_IBKR_SCOPE.test(v));
-  return { ...masked, account_ref: clean || masked.account_ref };
+  const fallback = masked.account_suffix ? masked.account_ref : label;
+  return { ...masked, account_ref: clean || fallback };
 }
 
 /**

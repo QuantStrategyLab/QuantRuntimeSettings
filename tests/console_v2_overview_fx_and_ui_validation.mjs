@@ -472,7 +472,8 @@ assert.equal(overviewAccountRef("schwab", { account_scope: "live" }, "live", "Sc
 assert.equal(overviewAccountRef("schwab", { broker_environment: "paper", account_scope: "live" }, "sim", "Schwab").account_ref, "paper", "broker_environment=paper overrides non-paper scope");
 assert.equal(overviewAccountRef("ibkr", { broker_environment: "paper", account_selector: "U00001234" }, "sim", "IBKR").account_ref, "paper", "IBKR broker_environment=paper with non-DU selector maps to paper");
 assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "main", "Schwab").account_ref, "main", "arbitrary non-IBKR numeric selector is not leaked unmasked");
-assert.equal(overviewAccountRef("firstrade", { label: "Private 99887766", account_selector: "99887766" }, "custom-slot", "Firstrade").account_ref, "Firstrade ••••7766", "unlisted scope/key falls back to maskedAccount");
+assert.equal(overviewAccountRef("firstrade", { label: "Private 99887766", account_selector: "99887766" }, "custom-slot", "Firstrade").account_ref, "Firstrade ••••7766", "unlisted scope/key with selector falls back to maskedAccount");
+assert.equal(overviewAccountRef("binance", { account_selector: "" }, "custom-slot", "Binance").account_ref, "Binance", "empty suffix falls back to clean platform label without trailing dots");
 assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
 
 // End-to-end: application-layer overviewTotals projects observed_live from authoritative
@@ -521,10 +522,69 @@ assert.deepEqual(projectedPartial.totals.observed_live, {
   has_stale: true,
 });
 
-for (const unsafeReason of ["physical_identity_unverified", "duplicate_account_mapping", "management_status_unknown"]) {
+for (const unsafeReason of ["physical_identity_unverified", "duplicate_account_mapping"]) {
   const blocked = overviewTotals({ targets: cohortTargets, facts: makeFacts(unsafeReason), now: nowInstant });
   assert.equal(blocked.totals.observed_live, undefined, `${unsafeReason} must suppress totals.observed_live`);
 }
+
+// management_status_unknown keeps strict totals.nav null while surfacing observed_live
+// for bound live rows (excluding disabled/not_under_management/paper rows and failing closed on conflict/unverified).
+const mgmtUnknownFacts = makeFacts("management_status_unknown");
+mgmtUnknownFacts.model.asset_coverage = { management_scope: "known_managed" };
+mgmtUnknownFacts.model.accounts[1].management_disposition = "unknown";
+mgmtUnknownFacts.model.accounts[1].aggregation_status = "included";
+mgmtUnknownFacts.model.accounts[2].management_disposition = "managed";
+mgmtUnknownFacts.model.accounts[2].aggregation_status = "included";
+const mgmtTargets = [
+  ...cohortTargets,
+  { id: "ibkr/disabled", platform: "ibkr", key: "disabled", config: { account_selector: "U00000008" } },
+  { id: "ibkr/not-managed", platform: "ibkr", key: "not-managed", config: { account_selector: "U00000009" } },
+  { id: "ibkr/dup-row", platform: "ibkr", key: "dup-row", config: { account_selector: "U00000010" } },
+];
+mgmtUnknownFacts.model.accounts.push(
+  {
+    platform: "ibkr", account_key: "disabled", account_scope: "live",
+    management_disposition: "disabled", management_status: "management_disabled", aggregation_status: "included",
+    binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+    balances: [{ currency: "USD", net_assets: "400.00" }],
+  },
+  {
+    platform: "ibkr", account_key: "not-managed", account_scope: "live",
+    management_disposition: "not_under_management", management_status: "not_under_management", aggregation_status: "included",
+    binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+    balances: [{ currency: "USD", net_assets: "500.00" }],
+  },
+  {
+    platform: "ibkr", account_key: "dup-row", account_scope: "live",
+    management_disposition: "managed", aggregation_status: "duplicate",
+    binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T11:00:00Z",
+    balances: [{ currency: "USD", net_assets: "30.00" }],
+  },
+);
+const mgmtProjected = overviewTotals({ targets: mgmtTargets, facts: mgmtUnknownFacts, now: nowInstant });
+assert.equal(mgmtProjected.totals.nav, null, "management_status_unknown keeps strict totals.nav null");
+assert.deepEqual(mgmtProjected.totals.observed_live, {
+  by_currency: [{ currency: "USD", amount: "80.00" }],
+  included: 2,
+  eligible: 3,
+  has_stale: true,
+}, "management_status_unknown surfaces observed_live while excluding disabled/not_under_management/duplicate rows");
+
+// Row-level conflict or unverified identity fails closed even under management_status_unknown.
+const conflictFacts = structuredClone(mgmtUnknownFacts);
+conflictFacts.model.accounts[1].aggregation_status = "conflict";
+assert.equal(
+  overviewTotals({ targets: mgmtTargets, facts: conflictFacts, now: nowInstant }).totals.observed_live,
+  undefined,
+  "row aggregation_status=conflict suppresses totals.observed_live",
+);
+const unverifiedRowFacts = structuredClone(mgmtUnknownFacts);
+unverifiedRowFacts.model.accounts[1].aggregation_status = "unverified";
+assert.equal(
+  overviewTotals({ targets: mgmtTargets, facts: unverifiedRowFacts, now: nowInstant }).totals.observed_live,
+  undefined,
+  "row aggregation_status=unverified suppresses totals.observed_live",
+);
 
 // Physical-ID dedup: two targets bound to the same physical IBKR ID count once (known > stale),
 // and an IBKR DU\d+ paper selector is excluded even without broker_environment="paper".

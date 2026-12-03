@@ -199,6 +199,7 @@ const SAFE_OBSERVED_LIVE_REASONS = new Set([
   "coverage_incomplete",
   "fx_unavailable",
   "mixed_currency",
+  "management_status_unknown",
 ]);
 
 function physicalIdentityKey(target, row) {
@@ -219,10 +220,14 @@ const isIbkrPaperSelector = (target, row) => {
   return Array.isArray(row?.account_ids) && row.account_ids.some(id => /^DU\d+$/i.test(String(id).trim()));
 };
 
+const EXCLUDED_MANAGEMENT_DISPOSITIONS = new Set(["disabled", "not_under_management", "paper"]);
+const EXCLUDED_MANAGEMENT_STATUSES = new Set(["management_disabled", "not_under_management", "paper"]);
+
 /**
  * Authoritative partial/multi-currency observed live breakdown for the Hero when strict
  * full-cohort `totals.nav` is null. Fail-closed behind an explicit benign-reason allowlist;
- * excludes paper accounts (including IBKR `DU\d+` selectors) and deduplicates by verified
+ * enforces row-level `aggregation_status` (`conflict`/`unverified` fail closed, `duplicate`
+ * skipped), excludes paper & disabled/not-under-management rows, and deduplicates by verified
  * physical account ID (known > stale > unknown) before summing.
  */
 function observedLiveBreakdown({ targets, facts, now, aggregate }) {
@@ -230,17 +235,24 @@ function observedLiveBreakdown({ targets, facts, now, aggregate }) {
   const reason = aggregate?.reason ?? null;
   if (!facts.ok) return null;
   if (reason !== null ? !SAFE_OBSERVED_LIVE_REASONS.has(reason) : !isMixedCurrency) return null;
+  const explicitlyExcluded = row => EXCLUDED_MANAGEMENT_DISPOSITIONS.has(row?.management_disposition)
+    || EXCLUDED_MANAGEMENT_STATUSES.has(row?.management_status);
   const cohort = targets.filter(target => {
     const row = factsRowFor(facts.model, target);
-    return nonPaper(target, row) && !isIbkrPaperSelector(target, row)
-      && (!managementAware(facts) || managedLive(facts.model, target));
+    if (!nonPaper(target, row) || isIbkrPaperSelector(target, row)) return false;
+    if (!managementAware(facts)) return !explicitlyExcluded(row);
+    if (reason === "management_status_unknown") return !explicitlyExcluded(row);
+    return managedLive(facts.model, target);
   });
   if (!cohort.length) return null;
   const navRank = nav => (nav.status === "known" ? 2 : nav.status === "stale" ? 1 : 0);
   const deduped = new Map();
   for (const target of cohort) {
     const row = factsRowFor(facts.model, target);
+    if (row?.aggregation_status === "conflict") return null;
+    if (row?.aggregation_status === "duplicate") continue;
     const nav = bookNav(row, facts, now);
+    if ((nav.status === "known" || nav.status === "stale") && row?.aggregation_status === "unverified") return null;
     const key = physicalIdentityKey(target, row);
     const prev = deduped.get(key);
     if (!prev || navRank(nav) > navRank(prev.nav)) {
@@ -280,9 +292,11 @@ export function overviewTotals({ targets, facts, now }) {
       coverage: coverage("unavailable", 0, total || null, ["read_failed"]) } };
   }
   const aggregate = facts.model.totals || { status: "unavailable", reason: "coverage_incomplete", by_currency: [] };
-  // Unknown management membership is no total at all: never a partial sum.
+  // Unknown management membership keeps strict totals.nav null; observed_live still surfaces bound live rows.
   if (aggregate.reason === "management_status_unknown") {
-    return { reporting: "USD", totals: { ...base, status: "unavailable", excluded_reasons: ["coverage_incomplete"],
+    const observed_live = observedLiveBreakdown({ targets, facts, now, aggregate });
+    return { reporting: "USD", totals: { ...base, ...(observed_live ? { observed_live } : {}), status: "unavailable",
+      excluded_reasons: ["coverage_incomplete"],
       coverage: coverage("unavailable", 0, total || null, ["coverage_incomplete"]) } };
   }
   if (aggregate.status === "by_currency" && aggregate.by_currency.length === 1 && included === total && total > 0) {
