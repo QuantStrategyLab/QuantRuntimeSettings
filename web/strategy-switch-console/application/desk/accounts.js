@@ -220,7 +220,7 @@ export function accountsProjection({ config, facts, credential, now, readbacks9a
     return {
       platform,
       label,
-      targets: own.map(target => ({ target_id: target.id, account_ref: accountRef(platform, target.config, label).account_ref })),
+      targets: own.map(target => ({ target_id: target.id, account_ref: overviewAccountRef(platform, target.config, target.key, label).account_ref })),
       connectivity: notSupported(),
       connectivity_detail: null,
       heartbeat: notSupported(),
