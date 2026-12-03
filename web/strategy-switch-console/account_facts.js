@@ -1084,24 +1084,28 @@ export function buildAccountFactsReadModel({
         && bindingStatus === "missing"
         && binanceFacts?.platform === "binance"
         && binanceFacts.account_key === option.key
+        && binanceFacts.account_scope === option.account_scope
         && typeof binanceFacts.source_binding_id === "string"
       ) {
         const validBalances = Array.isArray(binanceFacts.balances)
           ? binanceFacts.balances.filter(item => item && typeof item.currency === "string" && typeof item.net_assets === "string")
           : [];
+        const resolvedStatus = validBalances.length === 1 && (binanceFacts.data_status === "fresh" || binanceFacts.data_status === "stale")
+          ? binanceFacts.data_status
+          : "unavailable";
         Object.assign(accountRow, {
           binding_status: "bound",
           binding_reason: "bound",
           identity_status: "verified_identity",
           identity_mismatch: false,
-          data_status: binanceFacts.data_status === "fresh" ? "fresh" : "stale",
+          data_status: resolvedStatus,
           target_id: typeof binanceFacts.target_id === "string" ? binanceFacts.target_id : accountRow.target_id,
           source_binding_id: binanceFacts.source_binding_id,
           observed_started_at: typeof binanceFacts.observed_started_at === "string" ? binanceFacts.observed_started_at : null,
           observed_finished_at: typeof binanceFacts.observed_finished_at === "string" ? binanceFacts.observed_finished_at : null,
           balances: validBalances,
         });
-        if (validBalances.length === 1) {
+        if (validBalances.length === 1 && resolvedStatus !== "unavailable") {
           physicalIdentity = `binance:${binanceFacts.source_binding_id}`;
         }
       }
