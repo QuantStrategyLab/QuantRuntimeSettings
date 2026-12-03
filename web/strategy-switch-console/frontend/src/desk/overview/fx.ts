@@ -120,83 +120,56 @@ export function formatDisplaySignedMoney(
 }
 
 export interface ObservedLiveNavSummary {
-  /** Sum of all converted live (non-paper) account NAVs in the selected currency, or null if none converted. */
+  /** Sum of all converted live (non-paper) account NAVs in the selected currency, or null if unavailable. */
   readonly total: string | null;
-  /** Number of live accounts successfully included in `total`. */
+  /** Number of live accounts included in the server-projected observed breakdown. */
   readonly included: number;
-  /** Total number of eligible live (non-paper) accounts in the book. */
+  /** Total number of eligible live (non-paper) accounts in the cohort. */
   readonly eligible: number;
-  /** Count of live accounts with known/stale NAV whose FX conversion to `target` was unavailable. */
+  /** Count of currency buckets whose FX conversion to `target` was unavailable. */
   readonly fxUnavailableCount: number;
   /** True when at least one included account NAV is stale. */
   readonly hasStale: boolean;
 }
 
-function isPaperAccount(row: { readonly target_id: string; readonly account_ref: string }): boolean {
-  const ref = row.account_ref.trim();
-  return /(?:^|[/_\s-])paper(?:$|[/_\s-])/i.test(row.target_id)
-    || /^DU\d+$/i.test(ref)
-    || /^paper$/i.test(ref);
-}
-
 /**
- * Sum all observed live (non-paper) account NAVs into the selected display currency
- * using the same fail-closed converter (`convertOverviewAmount`). Used when the server
- * aggregate is unavailable/partial so known balances still surface alongside explicit
- * partial-coverage counts rather than collapsing to `0/?`.
+ * Convert a server-projected `totals.observed_live` breakdown into the selected display
+ * currency using `convertOverviewAmount`. Fails closed (`total: null`) if any currency
+ * bucket cannot be converted so multi-currency totals never silently drop a currency.
  */
-export function observedLivePortfolioNav(
-  rows: readonly {
-    readonly target_id: string;
-    readonly platform?: string;
-    readonly account_ref: string;
-    readonly account_suffix?: string;
-    readonly nav:
-      | { readonly status: "unknown" }
-      | { readonly status: "known" | "stale"; readonly amount: string; readonly currency: string; readonly usd: string | null };
-  }[],
+export function convertObservedLiveTotals(
+  observed: {
+    readonly by_currency: readonly { readonly currency: string; readonly amount: string }[];
+    readonly included: number;
+    readonly eligible: number;
+    readonly has_stale: boolean;
+  },
   target: DisplayCurrency,
   usdRates: Readonly<Record<string, string>>,
 ): ObservedLiveNavSummary {
-  const liveRows = rows.filter(row => !isPaperAccount(row));
-  const rank = (nav: typeof liveRows[number]["nav"]) => (nav.status === "known" ? 2 : nav.status === "stale" ? 1 : 0);
-  const bestByKey = new Map<string, typeof liveRows[number]>();
-  for (const row of liveRows) {
-    const ref = row.account_ref.trim();
-    const suffix = (row.account_suffix ?? "").trim().toUpperCase();
-    const currency = row.nav.status === "unknown" ? "" : row.nav.currency.trim().toUpperCase();
-    const key = /^[A-Z]\d{4,}$/i.test(ref)
-      ? `${row.platform ?? ""}:${ref.toUpperCase()}`
-      : suffix && currency
-        ? `${row.platform ?? ""}:suffix:${suffix}:${currency}`
-        : row.target_id;
-    const prev = bestByKey.get(key);
-    if (!prev || rank(row.nav) > rank(prev.nav)) {
-      bestByKey.set(key, row);
-    }
-  }
-  const dedupedRows = [...bestByKey.values()];
   let sum = 0;
-  let included = 0;
   let fxUnavailableCount = 0;
-  let hasStale = false;
-  for (const row of dedupedRows) {
-    if (row.nav.status === "unknown") continue;
-    const conv = convertOverviewAmount(row.nav.amount, row.nav.currency, row.nav.usd, target, usdRates);
+  for (const bucket of observed.by_currency) {
+    const src = bucket.currency.trim().toUpperCase();
+    const conv = convertOverviewAmount(
+      bucket.amount,
+      src,
+      src === "USD" ? bucket.amount : null,
+      target,
+      usdRates,
+    );
     const num = finiteDecimal(conv.value);
     if (num !== null) {
       sum += num;
-      included += 1;
-      if (row.nav.status === "stale") hasStale = true;
     } else {
       fxUnavailableCount += 1;
     }
   }
   return {
-    total: included > 0 ? sum.toFixed(2) : null,
-    included,
-    eligible: dedupedRows.length,
+    total: observed.by_currency.length > 0 && fxUnavailableCount === 0 ? sum.toFixed(2) : null,
+    included: observed.included,
+    eligible: observed.eligible,
     fxUnavailableCount,
-    hasStale,
+    hasStale: observed.has_stale,
   };
 }

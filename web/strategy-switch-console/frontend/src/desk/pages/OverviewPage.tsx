@@ -14,11 +14,11 @@ import { useNarrow } from "../components/useNarrow.ts";
 import { P } from "../components/deskStyles.ts";
 import { tapeStateKey } from "../logs/model.ts";
 import {
+  convertObservedLiveTotals,
   convertOverviewAmount,
   DISPLAY_CURRENCIES,
   formatDisplayMoney,
   formatDisplaySignedMoney,
-  observedLivePortfolioNav,
   type DisplayCurrency,
 } from "../overview/fx.ts";
 import {
@@ -33,7 +33,6 @@ import type { Tone } from "../overview/model.ts";
 import { bookReturnSummary, portfolioReturnSummary } from "../overview/returns.ts";
 
 const UNKNOWN = "—";
-const BENIGN_FALLBACK_REASONS = new Set(["coverage_incomplete", "fx_unavailable", "mixed_currency"]);
 const METER_CELLS = 10;
 
 function isUsdLike(currency: string | null | undefined): boolean {
@@ -320,10 +319,8 @@ export function OverviewView({
   const returns = selectedBook ? bookReturnSummary(selectedBook) : portfolioReturnSummary(data);
 
   // Convert active NAV (combined portfolio or single selected account) into the chosen currency.
-  const excludedReasons = totals.excluded_reasons ?? [];
-  const fallbackAllowed = excludedReasons.length > 0 && excludedReasons.every(r => BENIGN_FALLBACK_REASONS.has(r));
-  const observedLive = !selectedBook && totals.nav === null && fallbackAllowed
-    ? observedLivePortfolioNav(book, displayCurrency, usdRates)
+  const observedLive = !selectedBook && totals.nav === null && totals.observed_live
+    ? convertObservedLiveTotals(totals.observed_live, displayCurrency, usdRates)
     : null;
   const usingObservedFallback = observedLive !== null && observedLive.total !== null;
 

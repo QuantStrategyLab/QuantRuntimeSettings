@@ -205,7 +205,7 @@ for (const language of ["zh", "en"]) {
 
   const degraded = view(golden("overview", "degraded"));
   assert.ok(degraded.includes(t("overview.needs.unavailable", { reason: t("read.reason.read_failed") })), "unknown to-do list is not empty");
-  assert.ok(degraded.includes(t("states.partial_detail", { included: 1, total: 2 })), "observed USD row counted while unconvertible HKD row stays excluded");
+  assert.ok(degraded.includes(t("states.partial_detail", { included: 0, total: 2 })), "degraded totals stay at 0/2 when no observed_live breakdown is projected");
   assert.equal(degraded.includes("null"), false, "degraded fallback never renders literal null");
 
   // A per-account last run that could not be read is never "no run today".

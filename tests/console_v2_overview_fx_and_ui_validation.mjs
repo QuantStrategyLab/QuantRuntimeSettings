@@ -7,13 +7,15 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
+  convertObservedLiveTotals,
   convertOverviewAmount,
   DISPLAY_CURRENCIES,
   formatDisplayMoney,
   formatDisplaySignedMoney,
-  observedLivePortfolioNav,
 } from "../web/strategy-switch-console/frontend/src/desk/overview/fx.ts";
 import { overviewAccountRef } from "../web/strategy-switch-console/application/desk/accounts.js";
+import { overviewTotals } from "../web/strategy-switch-console/application/desk/overview.js";
+import { isN1Overview } from "../web/strategy-switch-console/frontend/src/desk/api/n1.ts";
 import {
   bookReturnSummary,
   portfolioReturnSummary,
@@ -473,35 +475,86 @@ assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "mai
 assert.equal(overviewAccountRef("firstrade", { label: "Private 99887766", account_selector: "99887766" }, "custom-slot", "Firstrade").account_ref, "Firstrade ••••7766", "unlisted scope/key falls back to maskedAccount");
 assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
 
-// End-to-end: IBKR paper selector excluded & duplicate physical IBKR account deduplicated.
-const ibkrPaperProjected = overviewAccountRef("ibkr", { account_selector: "DU1234567" }, "demo", "IBKR");
-const observedSummary = observedLivePortfolioNav([
-  { target_id: "longbridge/paper", platform: "longbridge", account_ref: "paper", nav: { status: "known", amount: "99999.00", currency: "USD", usd: "99999.00" } },
-  { target_id: "ibkr/demo", platform: "ibkr", account_ref: ibkrPaperProjected.account_ref, nav: { status: "known", amount: "88888.00", currency: "USD", usd: "88888.00" } },
-  { target_id: "ibkr/a1", platform: "ibkr", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
-  { target_id: "ibkr/a1-dup", platform: "ibkr", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
-  { target_id: "schwab/live", platform: "schwab", account_ref: "live", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00" } },
-  { target_id: "ibkr/a2", platform: "ibkr", account_ref: "U00000002", nav: { status: "unknown" } },
-], "USD", rates);
-assert.deepEqual(observedSummary, {
+// End-to-end: application-layer overviewTotals projects observed_live from authoritative
+// non-paper bound rows and suppresses it on unverified identity or duplicate mappings.
+const nowInstant = new Date("2030-07-01T12:05:00Z");
+const cohortTargets = [
+  { id: "longbridge/paper", platform: "longbridge", key: "paper", config: { broker_environment: "paper", account_scope: "paper" } },
+  { id: "ibkr/a1", platform: "ibkr", key: "a1", config: { account_selector: "U00000001" } },
+  { id: "schwab/live", platform: "schwab", key: "live", config: { account_scope: "live" } },
+  { id: "ibkr/a2", platform: "ibkr", key: "a2", config: { account_selector: "U00000002" } },
+];
+const makeFacts = (aggregateReason) => ({
+  ok: true,
+  model: {
+    totals: { status: "unavailable", reason: aggregateReason, by_currency: [] },
+    accounts: [
+      {
+        platform: "longbridge", account_key: "paper", account_scope: "paper", broker_environment: "paper",
+        binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+        balances: [{ currency: "USD", net_assets: "99999.00" }],
+      },
+      {
+        platform: "ibkr", account_key: "a1", account_scope: "live",
+        binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+        balances: [{ currency: "USD", net_assets: "30.00" }],
+      },
+      {
+        platform: "schwab", account_key: "live", account_scope: "live",
+        binding_status: "bound", data_status: "stale", observed_finished_at: "2030-07-01T10:00:00Z",
+        balances: [{ currency: "USD", net_assets: "50.00" }],
+      },
+      {
+        platform: "ibkr", account_key: "a2", account_scope: "live",
+        binding_status: "unbound", data_status: "unavailable",
+        balances: [],
+      },
+    ],
+  },
+});
+
+const projectedPartial = overviewTotals({ targets: cohortTargets, facts: makeFacts("coverage_incomplete"), now: nowInstant });
+assert.deepEqual(projectedPartial.totals.observed_live, {
+  by_currency: [{ currency: "USD", amount: "80.00" }],
+  included: 2,
+  eligible: 3,
+  has_stale: true,
+});
+
+for (const unsafeReason of ["physical_identity_unverified", "duplicate_account_mapping", "management_status_unknown"]) {
+  const blocked = overviewTotals({ targets: cohortTargets, facts: makeFacts(unsafeReason), now: nowInstant });
+  assert.equal(blocked.totals.observed_live, undefined, `${unsafeReason} must suppress totals.observed_live`);
+}
+
+// FX converter for totals.observed_live fails closed when any currency bucket lacks a rate.
+assert.deepEqual(convertObservedLiveTotals(projectedPartial.totals.observed_live, "USD", rates), {
   total: "80.00",
   included: 2,
   eligible: 3,
   fxUnavailableCount: 0,
   hasStale: true,
 });
+assert.deepEqual(convertObservedLiveTotals({
+  by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "JPY", amount: "1000.00" }],
+  included: 2,
+  eligible: 3,
+  has_stale: false,
+}, "USD", rates), {
+  total: null,
+  included: 2,
+  eligible: 3,
+  fxUnavailableCount: 1,
+  hasStale: false,
+});
 
-// Hero surfaces observed live total + partial coverage count when server totals.nav is null.
+// Hero surfaces server-projected totals.observed_live + partial coverage count when totals.nav is null.
 const partialOverview = structuredClone(fullCurveOverview);
-partialOverview.totals.status = "unavailable";
+partialOverview.totals.status = projectedPartial.totals.status;
 partialOverview.totals.nav = null;
-partialOverview.totals.excluded_reasons = ["coverage_incomplete"];
-partialOverview.totals.coverage = { state: "unavailable", included: 0, total: null, reasons: ["coverage_incomplete"] };
-partialOverview.book.value = [
-  { ...overview.book.value[0], target_id: "ibkr/a1", platform: "ibkr", platform_label: "IBKR", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00", observed_at: "2030-07-01T12:00:00Z" } },
-  { ...overview.book.value[0], target_id: "schwab/live", platform: "schwab", platform_label: "Schwab", account_ref: "live", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00", observed_at: "2030-07-01T10:00:00Z", age_seconds: 7200 } },
-  { ...overview.book.value[0], target_id: "ibkr/a2", platform: "ibkr", platform_label: "IBKR", account_ref: "U00000002", nav: { status: "unknown", reason: "source_unavailable" } },
-];
+partialOverview.totals.excluded_reasons = projectedPartial.totals.excluded_reasons;
+partialOverview.totals.coverage = projectedPartial.totals.coverage;
+partialOverview.totals.observed_live = projectedPartial.totals.observed_live;
+assert.ok(isN1Overview(partialOverview), "isN1Overview accepts totals.observed_live");
 const partialHeroHtml = render(h(OverviewView, {
   data: partialOverview,
   source: "live",
@@ -515,9 +568,11 @@ assert.ok(partialHeroHtml.includes("$80"), "Hero displays observed live NAV sum 
 assert.ok(partialHeroHtml.includes("2/3") || partialHeroHtml.includes("2 / 3"), "Hero displays honest observed/eligible account coverage (2/3)");
 assert.ok(partialHeroHtml.includes('data-read="stale"'), "Hero discloses stale status when observed fallback includes stale NAV");
 
-// Interlock: physical_identity_unverified suppresses observed fallback (stays fail-closed).
+// Interlock: omitting totals.observed_live (e.g. physical_identity_unverified) suppresses Hero fallback.
 const unverifiedOverview = structuredClone(partialOverview);
+delete unverifiedOverview.totals.observed_live;
 unverifiedOverview.totals.excluded_reasons = ["physical_identity_unverified"];
+assert.ok(isN1Overview(unverifiedOverview), "isN1Overview accepts omitted totals.observed_live");
 const unverifiedHtml = render(h(OverviewView, {
   data: unverifiedOverview,
   source: "live",
@@ -527,10 +582,10 @@ const unverifiedHtml = render(h(OverviewView, {
   narrow: false,
   usdRates: rates,
 }));
-assert.equal(unverifiedHtml.includes("$80"), false, "physical_identity_unverified suppresses observed fallback NAV");
+assert.equal(unverifiedHtml.includes("$80"), false, "absent totals.observed_live suppresses Hero fallback NAV");
 
 // Interlock: book.status === 'unknown' with totals.nav === null renders safely without throwing.
-const unknownBookOverview = structuredClone(partialOverview);
+const unknownBookOverview = structuredClone(unverifiedOverview);
 unknownBookOverview.book = { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } };
 const unknownBookHtml = render(h(OverviewView, {
   data: unknownBookOverview,

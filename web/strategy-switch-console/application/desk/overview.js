@@ -176,6 +176,61 @@ function cohortObservations({ targets, facts }) {
   return { total: cohort.length, included };
 }
 
+/** Parse a validated decimal string to fixed-scale BigInt (6 fractional digits). */
+function decimalToMicros(text) {
+  const neg = text.startsWith("-");
+  const body = neg ? text.slice(1) : text;
+  const [whole, frac = ""] = body.split(".");
+  const padded = (frac + "000000").slice(0, 6);
+  const val = BigInt(whole) * 1000000n + BigInt(padded);
+  return neg ? -val : val;
+}
+
+function microsToDecimal(val) {
+  const neg = val < 0n;
+  const abs = neg ? -val : val;
+  const whole = abs / 1000000n;
+  const frac = String(abs % 1000000n).padStart(6, "0").replace(/0+$/, "");
+  const formatted = frac.length >= 2 ? `${whole}.${frac}` : `${whole}.${frac.padEnd(2, "0")}`;
+  return neg ? `-${formatted}` : formatted;
+}
+
+const UNSAFE_OBSERVED_LIVE_REASONS = new Set([
+  "management_status_unknown",
+  "physical_identity_unverified",
+  "duplicate_account_mapping",
+]);
+
+/**
+ * Authoritative partial/multi-currency observed live breakdown for the Hero when strict
+ * full-cohort `totals.nav` is null. Uses the exact same non-paper & managed-live cohort
+ * and fail-closed `bookNav` validation; returns null whenever identity or membership is unverified.
+ */
+function observedLiveBreakdown({ targets, facts, now, aggregateReason }) {
+  if (!facts.ok || UNSAFE_OBSERVED_LIVE_REASONS.has(aggregateReason)) return null;
+  const cohort = targets.filter(target => nonPaper(target, factsRowFor(facts.model, target))
+    && (!managementAware(facts) || managedLive(facts.model, target)));
+  if (!cohort.length) return null;
+  const sumsByCurrency = new Map();
+  let included = 0;
+  let hasStale = false;
+  for (const target of cohort) {
+    const row = factsRowFor(facts.model, target);
+    const nav = bookNav(row, facts, now);
+    if (nav.status !== "known" && nav.status !== "stale") continue;
+    if (!AMOUNT_TEXT.test(nav.amount)) continue;
+    const prev = sumsByCurrency.get(nav.currency) ?? 0n;
+    sumsByCurrency.set(nav.currency, prev + decimalToMicros(nav.amount));
+    included += 1;
+    if (nav.status === "stale") hasStale = true;
+  }
+  if (included === 0) return null;
+  const by_currency = [...sumsByCurrency.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, micros]) => ({ currency, amount: microsToDecimal(micros) }));
+  return { by_currency, included, eligible: cohort.length, has_stale: hasStale };
+}
+
 /** Totals from the existing account-facts aggregation; no FX and no partial sums. */
 export function overviewTotals({ targets, facts, now }) {
   const { total, included } = cohortObservations({ targets, facts });
@@ -197,9 +252,11 @@ export function overviewTotals({ targets, facts, now }) {
     return { reporting: aggregate.by_currency[0].currency, totals: { ...base, status: "complete", excluded_reasons: [],
       nav: aggregate.by_currency[0].net_assets, coverage: coverage("complete", included, total) } };
   }
+  const observed_live = observedLiveBreakdown({ targets, facts, now, aggregateReason: aggregate.reason });
+  const observedField = observed_live ? { observed_live } : {};
   if (aggregate.status === "by_currency" && aggregate.by_currency.length > 1) {
     // Display-only USD convention: no converted value is claimed.
-    return { reporting: "USD", totals: { ...base, status: "unavailable", excluded_reasons: ["fx_unavailable"],
+    return { reporting: "USD", totals: { ...base, ...observedField, status: "unavailable", excluded_reasons: ["fx_unavailable"],
       coverage: coverage("unavailable", 0, total, ["mixed_currency"]) } };
   }
   if (total === 0) {
@@ -207,7 +264,7 @@ export function overviewTotals({ targets, facts, now }) {
       coverage: coverage("verified_empty", 0, 0) } };
   }
   const excluded = EXCLUDED[aggregate.reason] || "coverage_incomplete";
-  return { reporting: "USD", totals: { ...base, status: included > 0 ? "partial" : "unavailable", excluded_reasons: [excluded],
+  return { reporting: "USD", totals: { ...base, ...observedField, status: included > 0 ? "partial" : "unavailable", excluded_reasons: [excluded],
     coverage: coverage(included > 0 ? "partial" : "unavailable", included, total,
       [excluded === "physical_identity_unverified" ? "identity_unverified" : "coverage_incomplete"]) } };
 }
