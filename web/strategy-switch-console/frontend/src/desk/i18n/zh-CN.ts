@@ -184,10 +184,12 @@ export const zh = {
   "states.retry": "重试",
   "states.read_failed_after": "10 秒内没有回应，已按读取失败处理。",
   "states.stale": "数据已过期 · {age}前",
+  "states.stale_no_age": "数据已过期",
   "states.partial_detail": "已包含 {included} / {total} 项；缺失项保持未知。",
   "states.freshness.loading": "正在读取数据新鲜度",
   "states.freshness.ready": "数据新鲜 · {age}前",
   "states.freshness.stale": "数据已过期 · {age}前",
+  "states.freshness.stale_no_age": "数据已过期",
   "states.freshness.unavailable": "数据新鲜度未知",
   "states.freshness.failed": "新鲜度读取失败",
 
