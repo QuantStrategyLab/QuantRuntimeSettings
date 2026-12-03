@@ -201,23 +201,45 @@ const SAFE_OBSERVED_LIVE_REASONS = new Set([
   "mixed_currency",
 ]);
 
+function physicalIdentityKey(target, row) {
+  if (typeof row?.physical_account_key === "string" && row.physical_account_key) return row.physical_account_key;
+  if (typeof row?.broker_account_hash === "string" && row.broker_account_hash) return `${target.platform}:hash:${row.broker_account_hash}`;
+  if (typeof row?.broker_account_id === "string" && row.broker_account_id) return `${target.platform}:id:${row.broker_account_id}`;
+  if (Array.isArray(row?.account_ids) && row.account_ids.length === 1 && typeof row.account_ids[0] === "string" && row.account_ids[0]) {
+    return `${target.platform}:id:${row.account_ids[0]}`;
+  }
+  if (typeof row?.source_binding_id === "string" && row.source_binding_id) return `${target.platform}:binding:${row.source_binding_id}`;
+  return target.id;
+}
+
 /**
  * Authoritative partial/multi-currency observed live breakdown for the Hero when strict
  * full-cohort `totals.nav` is null. Fail-closed behind an explicit benign-reason allowlist;
- * uses the exact same non-paper & managed-live cohort and `bookNav` validation.
+ * deduplicates by verified physical account ID (known > stale > unknown) before summing.
  */
 function observedLiveBreakdown({ targets, facts, now, aggregate }) {
   const isMixedCurrency = aggregate?.status === "by_currency" && Array.isArray(aggregate.by_currency) && aggregate.by_currency.length > 1;
-  if (!facts.ok || (!isMixedCurrency && !SAFE_OBSERVED_LIVE_REASONS.has(aggregate?.reason))) return null;
+  const reason = aggregate?.reason ?? null;
+  if (!facts.ok) return null;
+  if (reason !== null ? !SAFE_OBSERVED_LIVE_REASONS.has(reason) : !isMixedCurrency) return null;
   const cohort = targets.filter(target => nonPaper(target, factsRowFor(facts.model, target))
     && (!managementAware(facts) || managedLive(facts.model, target)));
   if (!cohort.length) return null;
-  const sumsByCurrency = new Map();
-  let included = 0;
-  let hasStale = false;
+  const navRank = nav => (nav.status === "known" ? 2 : nav.status === "stale" ? 1 : 0);
+  const deduped = new Map();
   for (const target of cohort) {
     const row = factsRowFor(facts.model, target);
     const nav = bookNav(row, facts, now);
+    const key = physicalIdentityKey(target, row);
+    const prev = deduped.get(key);
+    if (!prev || navRank(nav) > navRank(prev.nav)) {
+      deduped.set(key, { nav });
+    }
+  }
+  const sumsByCurrency = new Map();
+  let included = 0;
+  let hasStale = false;
+  for (const { nav } of deduped.values()) {
     if (nav.status !== "known" && nav.status !== "stale") continue;
     if (!AMOUNT_TEXT.test(nav.amount)) continue;
     const prev = sumsByCurrency.get(nav.currency) ?? 0n;
@@ -229,7 +251,7 @@ function observedLiveBreakdown({ targets, facts, now, aggregate }) {
   const by_currency = [...sumsByCurrency.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([currency, micros]) => ({ currency, amount: microsToDecimal(micros) }));
-  return { by_currency, included, eligible: cohort.length, has_stale: hasStale };
+  return { by_currency, included, eligible: deduped.size, has_stale: hasStale };
 }
 
 /** Totals from the existing account-facts aggregation; no FX and no partial sums. */

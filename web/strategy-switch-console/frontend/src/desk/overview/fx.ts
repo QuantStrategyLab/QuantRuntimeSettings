@@ -154,7 +154,7 @@ export function convertObservedLiveTotals(
     const conv = convertOverviewAmount(
       bucket.amount,
       src,
-      src === "USD" ? bucket.amount : null,
+      src === "USD" || src === "USDT" ? bucket.amount : null,
       target,
       usdRates,
     );
