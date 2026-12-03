@@ -368,6 +368,36 @@ test("readFactsModel propagates unavailable_reason and feeds accountsProjection 
   const binanceCard = accountsView.brokers.value.find(b => b.platform === "binance");
   assert.equal(binanceCard.data_freshness.data_status, "ready");
   assert.equal(binanceCard.data_freshness.age_seconds, 420);
+
+  // Stale (>36h) Binance snapshot flows through readFactsModel -> bookNav, accountsProjection, and overviewTotals.
+  const staleFacts = await readFactsModel(ENV, {
+    ...deps,
+    binanceFacts: async () => ({
+      platform: "binance",
+      account_key: "main",
+      target_id: "binance:main",
+      source_binding_id: "b".repeat(64),
+      account_scope: "spot+flexible_earn",
+      data_status: "stale",
+      observed_started_at: "2026-12-01T00:00:00Z",
+      observed_finished_at: "2026-12-01T00:01:00Z",
+      balances: [{ currency: "USDT", net_assets: "250.50" }],
+    }),
+  }, SAMPLE_CONFIG, NOW);
+  const staleRow = staleFacts.model.accounts.find(row => row.platform === "binance");
+  assert.equal(staleRow.binding_status, "bound");
+  assert.equal(staleRow.data_status, "stale");
+  assert.equal(bookNav(staleRow, staleFacts, NOW).status, "stale");
+  const staleAccountsView = accountsProjection({
+    config: SAMPLE_CONFIG,
+    facts: staleFacts,
+    credential: { ok: false },
+    now: NOW,
+  });
+  const staleCard = staleAccountsView.brokers.value.find(b => b.platform === "binance");
+  assert.equal(staleCard.data_freshness.data_status, "stale");
+  const staleOverview = overviewTotals({ targets: SAMPLE_TARGETS, facts: staleFacts, now: NOW });
+  assert.equal(staleOverview.totals.status, "unavailable");
 });
 
 test("Real worker wiring: /api/desk/accounts exercises production deskN1Deps Binance bridge", async () => {
