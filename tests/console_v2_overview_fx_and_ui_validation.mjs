@@ -467,7 +467,10 @@ assert.equal(overviewAccountRef("longbridge", { account_scope: "SG" }, "sg", "Lo
 assert.equal(overviewAccountRef("longbridge", { label: "LB 88776655", account_scope: "HK" }, "hk", "LongBridge").account_ref, "HK", "free-form label with numbers is never leaked");
 assert.equal(overviewAccountRef("longbridge", { label: "Custom Sim", account_scope: "paper" }, "sim", "LongBridge").account_ref, "paper", "paper scope is never shadowed by free-form label");
 assert.equal(overviewAccountRef("schwab", { account_scope: "live" }, "live", "Schwab").account_ref, "live");
+assert.equal(overviewAccountRef("schwab", { broker_environment: "paper", account_scope: "live" }, "sim", "Schwab").account_ref, "paper", "broker_environment=paper overrides non-paper scope");
+assert.equal(overviewAccountRef("ibkr", { broker_environment: "paper", account_selector: "U00001234" }, "sim", "IBKR").account_ref, "paper", "IBKR broker_environment=paper with non-DU selector maps to paper");
 assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "main", "Schwab").account_ref, "main", "arbitrary non-IBKR numeric selector is not leaked unmasked");
+assert.equal(overviewAccountRef("firstrade", { label: "Private 99887766", account_selector: "99887766" }, "custom-slot", "Firstrade").account_ref, "Firstrade ••••7766", "unlisted scope/key falls back to maskedAccount");
 assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
 
 // End-to-end: IBKR paper selector excluded & duplicate physical IBKR account deduplicated.

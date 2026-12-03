@@ -150,6 +150,7 @@ export function observedLivePortfolioNav(
     readonly target_id: string;
     readonly platform?: string;
     readonly account_ref: string;
+    readonly account_suffix?: string;
     readonly nav:
       | { readonly status: "unknown" }
       | { readonly status: "known" | "stale"; readonly amount: string; readonly currency: string; readonly usd: string | null };
@@ -159,21 +160,22 @@ export function observedLivePortfolioNav(
 ): ObservedLiveNavSummary {
   const liveRows = rows.filter(row => !isPaperAccount(row));
   const rank = (nav: typeof liveRows[number]["nav"]) => (nav.status === "known" ? 2 : nav.status === "stale" ? 1 : 0);
-  const bestByPhysical = new Map<string, typeof liveRows[number]>();
-  const nonPhysicalRows: typeof liveRows[number][] = [];
+  const bestByKey = new Map<string, typeof liveRows[number]>();
   for (const row of liveRows) {
     const ref = row.account_ref.trim();
-    if (!/^[A-Z]\d{4,}$/i.test(ref)) {
-      nonPhysicalRows.push(row);
-      continue;
-    }
-    const key = `${row.platform ?? ""}:${ref.toUpperCase()}`;
-    const prev = bestByPhysical.get(key);
+    const suffix = (row.account_suffix ?? "").trim().toUpperCase();
+    const currency = row.nav.status === "unknown" ? "" : row.nav.currency.trim().toUpperCase();
+    const key = /^[A-Z]\d{4,}$/i.test(ref)
+      ? `${row.platform ?? ""}:${ref.toUpperCase()}`
+      : suffix && currency
+        ? `${row.platform ?? ""}:suffix:${suffix}:${currency}`
+        : row.target_id;
+    const prev = bestByKey.get(key);
     if (!prev || rank(row.nav) > rank(prev.nav)) {
-      bestByPhysical.set(key, row);
+      bestByKey.set(key, row);
     }
   }
-  const dedupedRows = [...nonPhysicalRows, ...bestByPhysical.values()];
+  const dedupedRows = [...bestByKey.values()];
   let sum = 0;
   let included = 0;
   let fxUnavailableCount = 0;

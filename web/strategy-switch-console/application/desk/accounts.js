@@ -44,9 +44,17 @@ const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|
  * leaked and paper scopes are never shadowed by custom labels.
  */
 export function overviewAccountRef(platform, option, targetKey, label) {
-  if (platform === "ibkr") return accountRef(platform, option, label);
+  const isPaperEnv = typeof option?.broker_environment === "string"
+    && option.broker_environment.trim().toLowerCase() === "paper";
+  if (platform === "ibkr") {
+    const res = accountRef(platform, option, label);
+    if (isPaperEnv && !/^DU\d+$/i.test(res.account_ref)) {
+      return { ...res, account_ref: "paper" };
+    }
+    return res;
+  }
   const masked = maskedAccount(option, label);
-  if (typeof option?.broker_environment === "string" && option.broker_environment.trim().toLowerCase() === "paper") {
+  if (isPaperEnv) {
     return { ...masked, account_ref: "paper" };
   }
   const clean = [option?.account_scope, option?.account_selector, targetKey]
