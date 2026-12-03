@@ -84,13 +84,19 @@ def generate(platform, source, now):
     current = project(deepcopy(template), now - timedelta(minutes=1))
     assert "broker_reported_positions" in expanded, expanded
     assert "broker_reported_positions" in current, current
-    prepare = getattr(module, "prepare_sync_payload", None)
-    strip = prepare or module.strip_archive_only_keys
-    archive_future = prepare(expanded, include_positions=True) if prepare is not None else expanded
+    prepare_sync = getattr(module, "prepare_sync_payload", None)
+    # Legacy producers without prepare_sync_payload predate archive-only keys like
+    # forward_reconciliation; current pinned IBKR/Schwab producers expose
+    # prepare_sync_payload(body, *, include_positions=...).
+    prepare_published = prepare_sync or module.strip_archive_only_keys
+    archive_future = prepare_sync(expanded, include_positions=True) if prepare_sync is not None else expanded
+    assert "forward_reconciliation" not in archive_future, archive_future
+    assert "broker_reported_positions" in archive_future, archive_future
+    assert "broker_reported_positions_scope" in archive_future, archive_future
     result = {"archive_future_contract": archive_future,
-              "published_current_contract": strip(
+              "published_current_contract": prepare_published(
                   project(deepcopy(template), now - timedelta(hours=25))),
-              "published_newer_contract": strip(current)}
+              "published_newer_contract": prepare_published(current)}
     # Producer omission is not a fabricated zero-holdings statement.
     for label, change in (("missing", None), ("empty", []), ("invalid", [{"symbol": "SOXL", "quantity": "NaN"}])):
         report = deepcopy(template)
