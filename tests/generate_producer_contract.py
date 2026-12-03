@@ -86,7 +86,13 @@ def generate(platform, source, now):
     assert "broker_reported_positions" in current, current
     prepare_sync = getattr(module, "prepare_sync_payload", None)
     prepare = prepare_sync or module.strip_archive_only_keys
-    extended_body = prepare_sync(expanded, include_positions=True) if prepare_sync is not None else expanded
+    extended_body = (
+        prepare_sync(expanded, include_positions=True)
+        if prepare_sync is not None
+        else {k: v for k, v in expanded.items() if k != "forward_reconciliation"}
+    )
+    assert "broker_reported_positions" in extended_body, extended_body
+    assert "forward_reconciliation" not in extended_body, extended_body
     result = {"archive_future_contract": extended_body,
               "published_current_contract": prepare(
                   project(deepcopy(template), now - timedelta(hours=25))),
