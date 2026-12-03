@@ -287,6 +287,7 @@ const {
   loadAccountOptionsConfig,
   loadAccountFactsBindings,
   loadStoredAccountFactsMap,
+  loadStoredBinanceAccountFacts,
   isFrozenStrategyProfile,
   isDcaProfile,
   supportedExecutionModesForPlatform,
@@ -821,6 +822,9 @@ function deskN1Deps() {
     factsBindings: e => loadAccountFactsBindings(e, { propagateReadErrors: true }),
     // The stored-facts loader issues only the allowlisted account_facts_list read.
     factsStored: (e, options, bindings) => loadStoredAccountFactsMap(e, options, bindings),
+    // Unified BFF bridge: reads the verified stored Binance snapshot so Desk routes
+    // stay platform-agnostic and frontend never couples to raw Binance KV schemas.
+    binanceFacts: (e, now) => loadStoredBinanceAccountFacts(e, { now }),
     // The shared management cohort of the totals (Q5).
     managementReadback: fetchManagementReadback,
     // One stored runtime-daily summary for a New York business date (16:00Z is inside it).

@@ -3200,6 +3200,47 @@ export async function binanceAccountFactsResponse(request, env) {
   } catch { return json({ ok: true, report_status: "unavailable", report: null }); }
 }
 
+const BINANCE_DESK_STALE_MS = 36 * 60 * 60 * 1000;
+
+/**
+ * Read the verified, stored Binance account-facts snapshot (fail-closed) so
+ * `/api/desk/*` projections unify Binance alongside IBKR/Schwab/LongBridge/Firstrade
+ * without leaking platform-specific KV schemas into the frontend.
+ */
+export async function loadStoredBinanceAccountFacts(env, { now = Date.now() } = {}) {
+  try {
+    const binding = await trustedBinanceFactsBinding(env);
+    if (!binding) return null;
+    const raw = await readConfigJson(env, `${BINANCE_FACTS_KEY}:${binding.source_binding.id}`);
+    if (!raw) return null;
+    const report = normalizeBinanceAccountFacts(raw, binding, { now });
+    const observedMs = Date.parse(report.observed_finished_at);
+    const dataStatus = Number.isFinite(observedMs) && (Number(now) - observedMs) <= BINANCE_DESK_STALE_MS
+      ? "fresh" : "stale";
+    const valuation = report.wallet_valuation;
+    const hasValuation = valuation?.status === "available"
+      && typeof valuation.amount === "string"
+      && typeof valuation.currency === "string";
+    return {
+      platform: "binance",
+      account_key: binding.account_key,
+      target_id: binding.target_id,
+      source_binding_id: binding.source_binding.id,
+      account_scope: binding.account_scope,
+      data_status: dataStatus,
+      observed_started_at: report.observed_started_at,
+      observed_finished_at: hasValuation && typeof valuation.observed_at === "string"
+        ? valuation.observed_at
+        : report.observed_finished_at,
+      balances: hasValuation
+        ? [{ currency: valuation.currency, net_assets: valuation.amount }]
+        : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function binancePrivateScopeResponse(request, env) {
   return binancePrivateScopeResponseImpl(request, env, {
     readSession,

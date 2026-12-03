@@ -448,8 +448,7 @@ async function runReaderRotation({ env, fetchImpl, command }) {
   const nextReaderRevision = requiredString(
     env.BINANCE_FACTS_NEXT_READER_REVISION, "reader_revision_missing",
   );
-  if (!/^[a-f0-9]{40}$/.test(nextReaderRevision)
-      || nextReaderRevision === oldReaderRevision) {
+  if (!/^[a-f0-9]{40}$/.test(nextReaderRevision)) {
     fail("reader_revision_invalid");
   }
   const ghToken = requiredString(env.GH_TOKEN, "github_token_unavailable");
@@ -481,6 +480,11 @@ async function runReaderRotation({ env, fetchImpl, command }) {
   if (!/^[a-f0-9]{40}$/.test(variables.BINANCE_RUNTIME_RELEASE_SHA || "")) {
     fail("runtime_application_revision_mismatch");
   }
+  const appRevisionChanged = variables.BINANCE_RUNTIME_RELEASE_SHA !== oldBinding.approved_application_revision;
+  const readerRevisionChanged = nextReaderRevision !== oldReaderRevision;
+  if (!readerRevisionChanged && !appRevisionChanged && !rotateScope) {
+    fail("reader_revision_invalid");
+  }
   await assertApplicationRevisionIsTrusted(context, variables.BINANCE_RUNTIME_RELEASE_SHA);
   const accountOptions = parseJson(command("npx", ["--yes", "wrangler@4.106.0", "kv", "key", "get", "account_options",
     "--namespace-id", namespaceId, "--remote"], {
@@ -491,7 +495,7 @@ async function runReaderRotation({ env, fetchImpl, command }) {
     variables,
     accountOptions,
     allowAccountScopeMismatch: rotateScope,
-    allowApplicationRevisionMismatch: rotateScope,
+    allowApplicationRevisionMismatch: rotateScope || appRevisionChanged,
     context,
     mismatchCode: "current_binding_conflict",
   });
@@ -546,19 +550,13 @@ async function runReaderRotation({ env, fetchImpl, command }) {
     if (historyChanged) historyBindings = [...historyBindings, oldBinding];
   }
   if (historyBindings.length > HISTORY_BINDINGS_MAX) fail("history_binding_limit_exceeded");
-  const expectedNextBinding = rotateScope
-    ? {
-        ...oldBinding,
-        account_scope_sha256: nextBinding.account_scope_sha256,
-        approved_application_revision: variables.BINANCE_RUNTIME_RELEASE_SHA,
-        reader_revision: nextReaderRevision,
-        source_binding: { ...oldBinding.source_binding, id: nextBinding.source_binding.id },
-      }
-    : {
-        ...oldBinding,
-        reader_revision: nextReaderRevision,
-        source_binding: { ...oldBinding.source_binding, id: nextBinding.source_binding.id },
-      };
+  const expectedNextBinding = {
+    ...oldBinding,
+    ...(rotateScope ? { account_scope_sha256: nextBinding.account_scope_sha256 } : {}),
+    ...(rotateScope || appRevisionChanged ? { approved_application_revision: variables.BINANCE_RUNTIME_RELEASE_SHA } : {}),
+    reader_revision: nextReaderRevision,
+    source_binding: { ...oldBinding.source_binding, id: nextBinding.source_binding.id },
+  };
   if (!isDeepStrictEqual(nextBinding, expectedNextBinding)) fail("binding_rotation_scope_changed");
 
   if (env.BINANCE_FACTS_BOOTSTRAP_APPLY !== "true") {

@@ -261,7 +261,34 @@ export async function readFactsModel(env, deps, config, now) {
     if (!(storedByAccount instanceof Map)) throw new TypeError("invalid stored facts");
     // The shared management cohort; the production wiring supplies `deps.managementReadback`.
     const management = deps.managementReadback ? managementCohort(await deps.managementReadback(env)) : null;
-    return { bindings, model: buildAccountFactsReadModel({ accountOptions: config.value.options, bindings, storedByAccount, now, management }) };
+    const model = buildAccountFactsReadModel({ accountOptions: config.value.options, bindings, storedByAccount, now, management });
+    if (typeof deps.binanceFacts === "function" && Array.isArray(model?.accounts)) {
+      const binanceRead = await readOnce(() => deps.binanceFacts(env, now));
+      const bf = binanceRead.ok ? binanceRead.value : null;
+      if (bf && bf.platform === "binance" && typeof bf.account_key === "string" && typeof bf.source_binding_id === "string") {
+        const matches = model.accounts.filter(row => row.platform === "binance" && row.account_key === bf.account_key);
+        if (matches.length === 1 && matches[0].binding_status === "missing") {
+          const validBalances = Array.isArray(bf.balances)
+            ? bf.balances.filter(item => item && typeof item.currency === "string" && typeof item.net_assets === "string")
+            : [];
+          Object.assign(matches[0], {
+            binding_status: "bound",
+            binding_reason: "bound",
+            identity_status: "verified_identity",
+            identity_mismatch: false,
+            data_status: bf.data_status === "fresh" ? "fresh" : "stale",
+            target_id: typeof bf.target_id === "string" ? bf.target_id : matches[0].target_id,
+            source_binding_id: bf.source_binding_id,
+            physical_account_key: bf.source_binding_id,
+            aggregation_status: validBalances.length === 1 ? "included" : "excluded",
+            observed_started_at: typeof bf.observed_started_at === "string" ? bf.observed_started_at : null,
+            observed_finished_at: typeof bf.observed_finished_at === "string" ? bf.observed_finished_at : null,
+            balances: validBalances,
+          });
+        }
+      }
+    }
+    return { bindings, model };
   });
   return read.ok && Array.isArray(read.value.model?.accounts) ? { ok: true, ...read.value } : { ok: false };
 }
