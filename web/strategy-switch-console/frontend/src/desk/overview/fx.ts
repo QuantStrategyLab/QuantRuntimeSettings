@@ -133,8 +133,10 @@ export interface ObservedLiveNavSummary {
 }
 
 function isPaperAccount(row: { readonly target_id: string; readonly account_ref: string; readonly account_suffix?: string }): boolean {
+  const ref = row.account_ref.trim();
   return /(?:^|[/_\s-])paper(?:$|[/_\s-])/i.test(row.target_id)
-    || /(?:^|[/_\s-])paper(?:$|[/_\s-])/i.test(row.account_ref)
+    || /^DU\d+$/i.test(ref)
+    || /^paper$/i.test(ref)
     || row.account_suffix === "APER";
 }
 

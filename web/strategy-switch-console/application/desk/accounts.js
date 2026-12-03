@@ -35,17 +35,19 @@ export function maskedAccount(option, label) {
 /** Bilingual (zh-CN first) account reference for an IBKR target without a validated broker ID. */
 export const IBKR_ACCOUNT_ID_UNAVAILABLE = "账户号不可用 / Account ID unavailable";
 
+const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|margin)$/i;
+
 /**
- * Authenticated Overview account reference: shows full validated IBKR account IDs
- * and clean unmasked scope/label identifiers for non-IBKR platforms (no `••••` masking
- * or duplicated broker prefixes on private authenticated surfaces).
+ * Authenticated Overview account reference: delegates IBKR to `accountRef` (full
+ * validated IBKR ID, single source of truth) and uses clean unmasked scope/label
+ * identifiers for non-IBKR platforms without exposing arbitrary account numbers.
  */
 export function overviewAccountRef(platform, option, targetKey, label) {
+  if (platform === "ibkr") return accountRef(platform, option, label);
   const masked = maskedAccount(option, label);
-  if (platform === "ibkr") {
-    return { ...masked, account_ref: ibkrAccountId(platform, option?.account_selector) ?? IBKR_ACCOUNT_ID_UNAVAILABLE };
-  }
-  const clean = [option?.label, option?.account_scope, option?.account_selector, targetKey]
+  const rawSelector = typeof option?.account_selector === "string" ? option.account_selector.trim() : "";
+  const safeSelector = SAFE_NON_IBKR_SCOPE.test(rawSelector) ? rawSelector : "";
+  const clean = [option?.label, option?.account_scope, safeSelector, targetKey]
     .map(v => (typeof v === "string" ? v.trim() : ""))
     .find(v => v.length > 0);
   return { ...masked, account_ref: clean || label };
