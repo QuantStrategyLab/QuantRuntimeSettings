@@ -35,6 +35,23 @@ export function maskedAccount(option, label) {
 /** Bilingual (zh-CN first) account reference for an IBKR target without a validated broker ID. */
 export const IBKR_ACCOUNT_ID_UNAVAILABLE = "账户号不可用 / Account ID unavailable";
 
+const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|margin)$/i;
+
+/**
+ * Authenticated Overview account reference: delegates IBKR to `accountRef` (full
+ * validated IBKR ID, single source of truth) and restricts non-IBKR identifiers
+ * to validated scope tokens so free-form labels or raw account numbers are never
+ * leaked and paper scopes are never shadowed by custom labels.
+ */
+export function overviewAccountRef(platform, option, targetKey, label) {
+  if (platform === "ibkr") return accountRef(platform, option, label);
+  const masked = maskedAccount(option, label);
+  const clean = [option?.account_scope, option?.account_selector, targetKey]
+    .map(v => (typeof v === "string" ? v.trim() : ""))
+    .find(v => SAFE_NON_IBKR_SCOPE.test(v));
+  return { ...masked, account_ref: clean || masked.account_ref };
+}
+
 /**
  * Authenticated account reference. IBKR is named only by its full validated ID;
  * a missing or invalid selector is shown as unavailable, never as a suffix-derived

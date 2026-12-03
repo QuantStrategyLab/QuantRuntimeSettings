@@ -262,6 +262,7 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
         'missing': ('报告缺失（原因未明）', 'Report missing (cause unknown)'),
         'stale': ('报告过期', 'Report stale'),
         'not_run': ('未运行', 'Not run'),
+        'paused': ('已暂停，未运行', 'Paused; not running'),
         'scheduled_idle': ('当日无排班，待机', 'Not scheduled today; standing by'),
         'market_closed': ('休市待机', 'Market closed; standing by'),
         'read_failed': ('报告读取失败', 'Report read failed'),

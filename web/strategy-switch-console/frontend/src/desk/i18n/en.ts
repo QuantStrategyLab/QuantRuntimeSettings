@@ -526,7 +526,7 @@ export const en: Record<DeskKey, string> = {
   "overview.nav.label": "Net asset value · {accounts}/{total} accounts",
   "overview.day_change": "{ratio} today · {amount}",
   "overview.day.unknown": "Today's change is unknown",
-  "overview.account_ref_note": "Accounts show masked suffixes only",
+  "overview.account_ref_note": "Authenticated overview displays account identifiers",
   "overview.risk.title": "Risk envelope",
   "overview.risk.drawdown": "Drawdown",
   "overview.risk.limit": "Limit {limit}",
