@@ -495,7 +495,7 @@ partialOverview.totals.nav = null;
 partialOverview.totals.coverage = { state: "unavailable", included: 0, total: null, reasons: ["coverage_incomplete"] };
 partialOverview.book.value = [
   { ...overview.book.value[0], target_id: "ibkr/a1", platform: "ibkr", platform_label: "IBKR", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00", observed_at: "2030-07-01T12:00:00Z" } },
-  { ...overview.book.value[0], target_id: "schwab/live", platform: "schwab", platform_label: "Schwab", account_ref: "live", nav: { status: "known", amount: "50.00", currency: "USD", usd: "50.00", observed_at: "2030-07-01T12:00:00Z" } },
+  { ...overview.book.value[0], target_id: "schwab/live", platform: "schwab", platform_label: "Schwab", account_ref: "live", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00", observed_at: "2030-07-01T10:00:00Z", age_seconds: 7200 } },
   { ...overview.book.value[0], target_id: "ibkr/a2", platform: "ibkr", platform_label: "IBKR", account_ref: "U00000002", nav: { status: "unknown", reason: "source_unavailable" } },
 ];
 const partialHeroHtml = render(h(OverviewView, {
@@ -509,6 +509,7 @@ const partialHeroHtml = render(h(OverviewView, {
 }));
 assert.ok(partialHeroHtml.includes("$80"), "Hero displays observed live NAV sum ($80) instead of collapsing to —");
 assert.ok(partialHeroHtml.includes("2/3") || partialHeroHtml.includes("2 / 3"), "Hero displays honest observed/eligible account coverage (2/3)");
+assert.ok(partialHeroHtml.includes('data-read="stale"'), "Hero discloses stale status when observed fallback includes stale NAV");
 
 // Interlock: physical_identity_unverified suppresses observed fallback (stays fail-closed).
 const unverifiedOverview = structuredClone(partialOverview);
