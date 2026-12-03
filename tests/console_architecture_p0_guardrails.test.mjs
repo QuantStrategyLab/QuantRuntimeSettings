@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { selectSecretsToSync, syncWorkerSecrets, WORKER_SECRET_MANIFEST } from "../scripts/sync-worker-secrets.mjs";
 
 test("selectSecretsToSync enforces required secrets and conditional gates", () => {
@@ -51,10 +52,20 @@ test("syncWorkerSecrets pipes secret values via stdin without leaking into CLI a
   assert.equal(calls[0].cmd, "npx");
   assert.equal(calls[0].args.includes("secret-val"), false);
   assert.equal(calls[0].opts.input, "secret-val");
+
+  assert.throws(
+    () => syncWorkerSecrets({
+      env: { M0_RESEARCH_SYNC_TOKEN: "secret-val" },
+      runner: () => ({ status: null, error: Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" }) }),
+    }),
+    /wrangler_secret_put_spawn_failed:M0_RESEARCH_SYNC_TOKEN:ENOENT/,
+  );
 });
 
 test("Desk frontend/backend boundary guardrail blocks legacy page imports except explicit Flex panel", () => {
-  const deskDir = path.resolve("web/strategy-switch-console/frontend/src/desk");
+  const deskDir = fileURLToPath(new URL("../web/strategy-switch-console/frontend/src/desk", import.meta.url));
+  const pagesDir = fileURLToPath(new URL("../web/strategy-switch-console/frontend/src/pages", import.meta.url));
+  const specifierRe = /(?:from\s+|import\s*\(\s*|import\s+|require\s*\(\s*)["'`]([^"'`]+)["'`]/g;
   const violations = [];
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -64,12 +75,33 @@ test("Desk frontend/backend boundary guardrail blocks legacy page imports except
       } else if (/\.(ts|tsx)$/.test(entry.name)) {
         const rel = path.relative(deskDir, full);
         const text = fs.readFileSync(full, "utf8");
-        if (/from\s+["']\.\.\/\.\.\/pages\//.test(text) && rel !== "components/FlexRotationCard.tsx") {
-          violations.push(rel);
+        for (const match of text.matchAll(specifierRe)) {
+          const spec = match[1];
+          if (!spec.startsWith(".")) continue;
+          const resolved = path.resolve(path.dirname(full), spec);
+          if ((resolved === pagesDir || resolved.startsWith(pagesDir + path.sep)) && rel !== "components/FlexRotationCard.tsx") {
+            violations.push(`${rel} -> ${spec}`);
+          }
         }
       }
     }
   };
   walk(deskDir);
   assert.deepEqual(violations, []);
+});
+
+test("broker_native_twr return basis is consistently supported across contract, guards, returns, and i18n", () => {
+  const frontendSrc = fileURLToPath(new URL("../web/strategy-switch-console/frontend/src", import.meta.url));
+  const filesToCheck = [
+    "desk/contract/types.ts",
+    "desk/api/guards.ts",
+    "desk/api/n1.ts",
+    "desk/overview/returns.ts",
+    "desk/i18n/zh-CN.ts",
+    "desk/i18n/en.ts",
+  ];
+  for (const rel of filesToCheck) {
+    const content = fs.readFileSync(path.join(frontendSrc, rel), "utf8");
+    assert.ok(content.includes("broker_native_twr"), `${rel} must support broker_native_twr`);
+  }
 });

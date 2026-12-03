@@ -9,11 +9,12 @@ const runtimeInstallIndex = workflow.indexOf("npm ci --prefix web/strategy-switc
 const walletHistoryTestIndex = workflow.indexOf("tests/binance_account_facts_validation.mjs");
 assert.ok(runtimeInstallIndex >= 0 && walletHistoryTestIndex > runtimeInstallIndex,
   "deployment installs the locked Worker test runtime before running the wallet history test");
-const syncIndex = workflow.indexOf("- name: Sync optional Binance account-facts credentials");
+const syncIndex = workflow.indexOf("node scripts/sync-worker-secrets.mjs");
 const verifyIndex = workflow.indexOf("- name: Verify optional Binance account-facts receiver credentials");
 assert.ok(syncIndex >= 0 && verifyIndex > syncIndex);
+const secretSyncScript = readFileSync(new URL("../scripts/sync-worker-secrets.mjs", import.meta.url), "utf8");
 assert.match(workflow, /BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON: \$\{\{ secrets\.BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON \|\| '\[\]' \}\}/);
-assert.match(workflow.slice(syncIndex, syncIndex + 900), /secret put BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON/);
+assert.match(secretSyncScript, /BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON/);
 assert.match(workflow, /assertBinanceFactsHistoryBindings/);
 assert.match(workflow.slice(verifyIndex, verifyIndex + 320), /if: env\.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN != ''/);
 assert.match(workflow.slice(verifyIndex, verifyIndex + 320), /scripts\/verify_binance_account_facts_receiver\.mjs/);
@@ -415,9 +416,9 @@ for (const missingToken of ["", undefined, null]) {
 }
 
 const gateIndex = workflow.indexOf("- name: Wait for optional Binance account-facts readiness stability");
-const m0Index = workflow.indexOf("- name: Sync M0 research-ledger ingress token");
 const publishIndex = workflow.indexOf("- name: Sync bundled strategy profiles to KV");
-assert.ok(syncIndex < m0Index && m0Index < gateIndex && gateIndex < verifyIndex && verifyIndex < publishIndex,
+assert.match(secretSyncScript, /M0_RESEARCH_SYNC_TOKEN/);
+assert.ok(syncIndex >= 0 && syncIndex < gateIndex && gateIndex < verifyIndex && verifyIndex < publishIndex,
   "all secret sync, including M0, precedes the gate, retained single POST, then catalog publication");
 const gateStep = workflow.slice(gateIndex, verifyIndex);
 assert.match(gateStep, /if: env\.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN != ''/);

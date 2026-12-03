@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const DEFAULT_WORKER_CWD = fileURLToPath(new URL("../web/strategy-switch-console", import.meta.url));
 
 /**
  * Declarative manifest of Cloudflare Worker secrets synced during Console deploy.
@@ -48,7 +50,7 @@ export function selectSecretsToSync(env, manifest = WORKER_SECRET_MANIFEST) {
 
 export function syncWorkerSecrets({
   env = process.env,
-  cwd = "web/strategy-switch-console",
+  cwd = DEFAULT_WORKER_CWD,
   config = "wrangler.toml",
   runner = spawnSync,
 } = {}) {
@@ -62,8 +64,11 @@ export function syncWorkerSecrets({
       ["wrangler@4.106.0", "secret", "put", name, "--config", config],
       { cwd, input: value, encoding: "utf8", stdio: ["pipe", "inherit", "inherit"] },
     );
-    if (res.status !== 0) {
-      throw new Error(`wrangler_secret_put_failed:${name}:${res.status ?? "unknown"}`);
+    if (res?.error) {
+      throw new Error(`wrangler_secret_put_spawn_failed:${name}:${res.error.code || res.error.message}`);
+    }
+    if (res?.status !== 0) {
+      throw new Error(`wrangler_secret_put_failed:${name}:${res?.status ?? "unknown"}`);
     }
   }
   return secrets.map(item => item.name);

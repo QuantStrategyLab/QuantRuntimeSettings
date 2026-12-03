@@ -91,9 +91,10 @@ test("the deploy renderer pins account-facts, runtime-daily and external-flow fl
   const renderer = heredoc[1].split("\n").map((line) => line.replace(/^ {10}/, "")).join("\n");
   assert.match(workflow, /ACCOUNT_FACTS_READ_MODEL_ENABLED: \$\{\{ vars\.ACCOUNT_FACTS_READ_MODEL_ENABLED \}\}/);
   assert.match(workflow, /ACCOUNT_FACTS_SYNC_TOKEN: \$\{\{ secrets\.ACCOUNT_FACTS_SYNC_TOKEN \}\}/);
+  const secretSyncScript = readFileSync(new URL("../scripts/sync-worker-secrets.mjs", import.meta.url), "utf8");
   assert.match(workflow, /IBKR_ACCOUNT_FACTS_SYNC_TOKEN: \$\{\{ secrets\.IBKR_ACCOUNT_FACTS_SYNC_TOKEN \}\}/);
-  assert.match(workflow, /Sync optional IBKR account-facts ingress token/);
-  assert.match(workflow, /secret put IBKR_ACCOUNT_FACTS_SYNC_TOKEN/);
+  assert.match(workflow, /node scripts\/sync-worker-secrets\.mjs/);
+  assert.match(secretSyncScript, /IBKR_ACCOUNT_FACTS_SYNC_TOKEN/);
   assert.match(workflow, /RUNTIME_DAILY_READ_MODEL_ENABLED: \$\{\{ vars\.RUNTIME_DAILY_READ_MODEL_ENABLED \}\}/);
   assert.match(workflow, /CONSOLE_EXTERNAL_FLOW_ENABLED: \$\{\{ vars\.CONSOLE_EXTERNAL_FLOW_ENABLED \}\}/);
   assert.match(workflow, /EXECUTION_EVIDENCE_SYNC_TOKEN: \$\{\{ secrets\.EXECUTION_EVIDENCE_SYNC_TOKEN \}\}/);
