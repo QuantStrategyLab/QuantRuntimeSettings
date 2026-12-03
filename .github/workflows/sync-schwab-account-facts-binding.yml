@@ -255,18 +255,7 @@ jobs:
                     last_rc=$?
                   fi
                 else
-                  if node --input-type=module - "$expected_file" "$readback_file" <<'NODE'
-          import { readFileSync } from "node:fs";
-          import { isDeepStrictEqual } from "node:util";
-          try {
-            const expected = JSON.parse(readFileSync(process.argv[2], "utf8"));
-            const actual = JSON.parse(readFileSync(process.argv[3], "utf8"));
-            if (!isDeepStrictEqual(actual, expected)) process.exit(1);
-          } catch {
-            process.exit(1);
-          }
-          NODE
-                  then
+                  if node --input-type=module -e 'import { readFileSync } from "node:fs"; import { isDeepStrictEqual } from "node:util"; try { if (!isDeepStrictEqual(JSON.parse(readFileSync(process.argv[2], "utf8")), JSON.parse(readFileSync(process.argv[1], "utf8")))) process.exit(1); } catch { process.exit(1); }' "$expected_file" "$readback_file"; then
                     return 0
                   fi
                 fi
