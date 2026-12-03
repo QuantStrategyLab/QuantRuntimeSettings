@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 
 /**
  * Declarative manifest of Cloudflare Worker secrets synced during Console deploy.
  * Replaces 16 duplicated inline workflow steps with one data-driven contract.
  */
 export const WORKER_SECRET_MANIFEST = [
-  { name: "UX1_RESEARCH_JOB_TOKEN", gateEnv: "UX1_PREVIEW_MODE", gateEquals: "github_actions" },
+  { name: "UX1_RESEARCH_JOB_TOKEN", gateEnv: "UX1_PREVIEW_MODE", gateEquals: "github_actions", optional: false },
   { name: "CONTROL_PLANE_SYNC_TOKEN", optional: true },
   { name: "AAB_VALIDATION_SYNC_TOKEN", optional: true },
   { name: "STRATEGY_HEALTH_SYNC_TOKEN", optional: true },
@@ -19,8 +20,8 @@ export const WORKER_SECRET_MANIFEST = [
   { name: "SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN", optional: true },
   { name: "FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN", optional: true },
   { name: "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", optional: true },
-  { name: "BINANCE_ACCOUNT_FACTS_BINDING_JSON", gateEnv: "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN" },
-  { name: "BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON", gateEnv: "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN" },
+  { name: "BINANCE_ACCOUNT_FACTS_BINDING_JSON", gateEnv: "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", optional: false },
+  { name: "BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON", gateEnv: "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", optional: false },
   { name: "M0_RESEARCH_SYNC_TOKEN", optional: false },
 ];
 
@@ -52,6 +53,9 @@ export function syncWorkerSecrets({
   runner = spawnSync,
 } = {}) {
   const secrets = selectSecretsToSync(env);
+  if (!secrets.length) {
+    throw new Error("no_worker_secrets_selected");
+  }
   for (const { name, value } of secrets) {
     const res = runner(
       "npx",
@@ -65,6 +69,6 @@ export function syncWorkerSecrets({
   return secrets.map(item => item.name);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   syncWorkerSecrets();
 }

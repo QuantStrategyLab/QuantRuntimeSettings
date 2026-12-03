@@ -16,6 +16,7 @@ test("selectSecretsToSync enforces required secrets and conditional gates", () =
     UX1_RESEARCH_JOB_TOKEN: "ux1-tok",
     BINANCE_ACCOUNT_FACTS_SYNC_TOKEN: "bn-tok",
     BINANCE_ACCOUNT_FACTS_BINDING_JSON: "{\"ok\":true}",
+    BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON: "[]",
     IBKR_ACCOUNT_FACTS_SYNC_TOKEN: "ib-tok",
   });
   assert.deepEqual(
@@ -25,10 +26,15 @@ test("selectSecretsToSync enforces required secrets and conditional gates", () =
       "IBKR_ACCOUNT_FACTS_SYNC_TOKEN",
       "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN",
       "BINANCE_ACCOUNT_FACTS_BINDING_JSON",
+      "BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON",
       "M0_RESEARCH_SYNC_TOKEN",
     ],
   );
-  assert.ok(WORKER_SECRET_MANIFEST.length >= 16);
+  assert.throws(
+    () => selectSecretsToSync({ M0_RESEARCH_SYNC_TOKEN: "m0-tok", BINANCE_ACCOUNT_FACTS_SYNC_TOKEN: "bn-tok" }),
+    /missing_required_worker_secret:BINANCE_ACCOUNT_FACTS_BINDING_JSON/,
+  );
+  assert.equal(WORKER_SECRET_MANIFEST.length, 17);
 });
 
 test("syncWorkerSecrets pipes secret values via stdin without leaking into CLI args", () => {
