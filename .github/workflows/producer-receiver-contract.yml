@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * *'
 
 permissions:
   contents: read
@@ -20,19 +23,25 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: QuantStrategyLab/InteractiveBrokersPlatform
-          ref: bd5c1a12d9cd0df8dbd88c1eb8b058b7b849990f
+          ref: 7e6b3499d0db7bfb02dda6e9fd3eb569e496a8f0
           path: .contract-sources/ibkr
           persist-credentials: false
-          sparse-checkout: scripts/publish_account_facts_from_report.py
+          sparse-checkout: |
+            scripts/publish_account_facts_from_report.py
+            scripts/console_config.py
+            src/interactive_brokers_platform
           sparse-checkout-cone-mode: false
       - name: Checkout exact Schwab projection source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: QuantStrategyLab/CharlesSchwabPlatform
-          ref: 5b563ad3609eefd9cf431ead82d0f30c586645db
+          ref: f04bad9e8daf6e2d01f466d36dccf672aa61cb4e
           path: .contract-sources/schwab
           persist-credentials: false
-          sparse-checkout: scripts/publish_account_facts_from_reports.py
+          sparse-checkout: |
+            scripts/publish_account_facts_from_reports.py
+            scripts/console_config.py
+            src/charles_schwab_platform
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
