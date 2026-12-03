@@ -268,7 +268,9 @@ for (const language of ["zh", "en"]) {
   assert.equal(staleBrokersHtml.includes(t("states.stale", { age: "—" })), false, "a reported age is not dropped");
   const unavailableBrokers = golden("accounts", "ok");
   unavailableBrokers.brokers.value[0].data_freshness = { data_status: "unavailable", age_seconds: null };
-  assert.ok(brokers(unavailableBrokers).includes(t("states.stale", { age: "—" })), "no age is invented for an unavailable broker");
+  const unavailableBrokersHtml = brokers(unavailableBrokers);
+  assert.ok(unavailableBrokersHtml.includes(t("states.stale_no_age")), "unavailable broker shows plain stale wording without placeholder age");
+  assert.equal(unavailableBrokersHtml.includes(t("states.stale", { age: "—" })), false, "never renders placeholder age suffix");
   const failed = golden("accounts", "ok");
   failed.brokers = { status: "unknown", reason: "read_failed", observed_at: null, coverage: cover("unavailable", 0, null, ["read_failed"]) };
   const failedHtml = brokers(failed);
