@@ -472,6 +472,18 @@ test("Real worker wiring: /api/desk/accounts exercises production deskN1Deps Bin
   const binanceBroker = payload.brokers.value.find(b => b.platform === "binance");
   assert.ok(binanceBroker, "expected binance broker card from real worker wiring");
   assert.equal(binanceBroker.data_freshness.data_status, "ready");
+
+  // Also exercise /api/desk/overview end-to-end with the exact same production binding shape.
+  const overviewRes = await worker.fetch(new Request("https://synthetic.example/api/desk/overview", {
+    headers: { Cookie: `qsl_switch_session=${cookie}` },
+  }), env);
+  assert.equal(overviewRes.status, 200);
+  const overviewPayload = await overviewRes.json();
+  const binanceBookRow = overviewPayload.book.value.find(row => row.platform === "binance");
+  assert.ok(binanceBookRow, "expected binance row in /api/desk/overview book");
+  assert.equal(binanceBookRow.nav.status, "known");
+  assert.equal(binanceBookRow.nav.currency, "USDT");
+  assert.equal(binanceBookRow.nav.amount, "250.5");
 });
 
 test("Frontend/Backend separation guardrail: Desk frontend modules never call raw platform-specific endpoints", () => {
