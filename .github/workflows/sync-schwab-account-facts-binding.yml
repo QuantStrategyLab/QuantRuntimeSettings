@@ -295,7 +295,7 @@ jobs:
               echo "status=blocked reason=binding_write_failed"
               exit 1
             fi
-            verify_kv_readback "init" "$temp_dir/next-bindings.json" "$temp_dir/readback.json" || exit 1
+            verify_kv_readback "init" "$temp_dir/next-bindings.json" "$temp_dir/readback.json" || exit $?
             echo "status=applied"
             exit 0
           fi

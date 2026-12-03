@@ -365,7 +365,12 @@ case "$*" in
   *"kv key get account_options"*) cat "$MOCK_ACCOUNT_OPTIONS" ;;
   *"kv key get account_facts_bindings"*)
     if [ -f "$MOCK_KV_PUT_MARKER" ] && [ "$MOCK_READBACK_MODE" = "fail" ]; then exit 28; fi
-    cat "$MOCK_KV_STORE" ;;
+    if [ -f "$MOCK_KV_PUT_MARKER" ] && [ "$MOCK_READBACK_MODE" = "stale_once" ] && [ ! -f "$MOCK_KV_PUT_MARKER.retried" ]; then
+      : > "$MOCK_KV_PUT_MARKER.retried"
+      cat "$MOCK_ACCOUNT_FACTS_BINDINGS"
+    else
+      cat "$MOCK_KV_STORE"
+    fi ;;
   *"kv key put account_facts_bindings"*)
     : > "$MOCK_KV_PUT_MARKER"
     path=""
@@ -495,6 +500,15 @@ assert.equal(failedReadbackInitialization.status, 1);
 assert.match(failedReadbackInitialization.stdout, /status=blocked reason=binding_readback_failed/);
 assert.equal(failedReadbackInitialization.putCount, 1);
 assert.equal(failedReadbackInitialization.calls.length, 15);
+
+const convergedReadbackInitialization = runInitializationWorkflow({
+  options: initializationOptions, bindings: initializationExisting, requests: initializationRequests,
+  apply: true, readback: "stale_once",
+});
+assert.equal(convergedReadbackInitialization.status, 0, convergedReadbackInitialization.stderr);
+assert.match(convergedReadbackInitialization.stdout, /status=applied/);
+assert.equal(convergedReadbackInitialization.putCount, 1);
+assert.equal(convergedReadbackInitialization.calls.length, 5);
 
 const cases = [
   {name: "firstrade_append", platform: "firstrade", rows: [primary, secondary], proposed: firstrade, expected: "prepared"},
