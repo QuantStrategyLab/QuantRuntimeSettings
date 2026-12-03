@@ -510,4 +510,32 @@ const partialHeroHtml = render(h(OverviewView, {
 assert.ok(partialHeroHtml.includes("$80"), "Hero displays observed live NAV sum ($80) instead of collapsing to —");
 assert.ok(partialHeroHtml.includes("2/3") || partialHeroHtml.includes("2 / 3"), "Hero displays honest observed/eligible account coverage (2/3)");
 
+// Interlock: physical_identity_unverified suppresses observed fallback (stays fail-closed).
+const unverifiedOverview = structuredClone(partialOverview);
+unverifiedOverview.totals.excluded_reasons = ["physical_identity_unverified"];
+const unverifiedHtml = render(h(OverviewView, {
+  data: unverifiedOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("zh", key, params),
+  language: "zh",
+  narrow: false,
+  usdRates: rates,
+}));
+assert.equal(unverifiedHtml.includes("$80"), false, "physical_identity_unverified suppresses observed fallback NAV");
+
+// Interlock: book.status === 'unknown' with totals.nav === null renders safely without throwing.
+const unknownBookOverview = structuredClone(partialOverview);
+unknownBookOverview.book = { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } };
+const unknownBookHtml = render(h(OverviewView, {
+  data: unknownBookOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("zh", key, params),
+  language: "zh",
+  narrow: false,
+  usdRates: rates,
+}));
+assert.equal(unknownBookHtml.includes("$80"), false, "unknown book renders safely with no observed NAV");
+
 console.log("console_v2_overview_fx_and_ui_validation: PASS");

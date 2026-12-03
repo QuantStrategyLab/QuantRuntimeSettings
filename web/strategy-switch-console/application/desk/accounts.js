@@ -49,7 +49,7 @@ export function overviewAccountRef(platform, option, targetKey, label) {
   const clean = [option?.account_scope, option?.account_selector, targetKey]
     .map(v => (typeof v === "string" ? v.trim() : ""))
     .find(v => SAFE_NON_IBKR_SCOPE.test(v));
-  return { ...masked, account_ref: clean || label };
+  return { ...masked, account_ref: clean || masked.account_ref };
 }
 
 /**

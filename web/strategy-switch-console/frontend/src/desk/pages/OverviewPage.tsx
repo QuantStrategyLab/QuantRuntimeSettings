@@ -526,7 +526,7 @@ export function OverviewView({
                 {heroNativeFallback ? ` · ${heroNativeFallback}` : ""}
               </p>
             ) : null}
-            {!selectedBook && totals.status !== "complete" ? (
+            {!selectedBook && (totals.status !== "complete" || usingObservedFallback) ? (
               <p className="mrd-ov-coverage" data-read={usingObservedFallback && observedLive.hasStale ? "stale" : undefined} role="status">
                 {t("states.partial_detail", { included: coverageIncluded, total: coverageTotal })}
               </p>
