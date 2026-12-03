@@ -84,8 +84,10 @@ def generate(platform, source, now):
     current = project(deepcopy(template), now - timedelta(minutes=1))
     assert "broker_reported_positions" in expanded, expanded
     assert "broker_reported_positions" in current, current
-    prepare = getattr(module, "prepare_sync_payload", None) or module.strip_archive_only_keys
-    result = {"archive_future_contract": expanded,
+    prepare_sync = getattr(module, "prepare_sync_payload", None)
+    prepare = prepare_sync or module.strip_archive_only_keys
+    extended_body = prepare_sync(expanded, include_positions=True) if prepare_sync is not None else expanded
+    result = {"archive_future_contract": extended_body,
               "published_current_contract": prepare(
                   project(deepcopy(template), now - timedelta(hours=25))),
               "published_newer_contract": prepare(current)}
