@@ -401,6 +401,7 @@ esac
         MOCK_WRANGLER_TRACE: tracePath,
         MOCK_KV_PUT_MARKER: putMarkerPath,
         MOCK_READBACK_MODE: readback,
+        KV_READBACK_SLEEP_SECONDS: "0",
       },
     });
     const calls = existsSync(tracePath) ? readFileSync(tracePath, "utf8").trim().split("\n").filter(Boolean) : [];
@@ -493,7 +494,7 @@ const failedReadbackInitialization = runInitializationWorkflow({
 assert.equal(failedReadbackInitialization.status, 1);
 assert.match(failedReadbackInitialization.stdout, /status=blocked reason=binding_readback_failed/);
 assert.equal(failedReadbackInitialization.putCount, 1);
-assert.equal(failedReadbackInitialization.calls.length, 4);
+assert.equal(failedReadbackInitialization.calls.length, 15);
 
 const cases = [
   {name: "firstrade_append", platform: "firstrade", rows: [primary, secondary], proposed: firstrade, expected: "prepared"},
