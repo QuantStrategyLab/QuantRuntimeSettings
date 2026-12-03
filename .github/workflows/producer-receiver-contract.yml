@@ -41,6 +41,7 @@ jobs:
           sparse-checkout: |
             scripts/publish_account_facts_from_reports.py
             scripts/console_config.py
+            src/charles_schwab_platform
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
