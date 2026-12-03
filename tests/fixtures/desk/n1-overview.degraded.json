@@ -35,6 +35,21 @@
     "drawdown": null,
     "gross_exposure_ratio": null,
     "leveraged_etf_exposure_ratio": null,
+    "observed_live": {
+      "by_currency": [
+        {
+          "currency": "HKD",
+          "amount": "8000.00"
+        },
+        {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      ],
+      "included": 2,
+      "eligible": 2,
+      "has_stale": false
+    },
     "status": "unavailable",
     "excluded_reasons": [
       "fx_unavailable"

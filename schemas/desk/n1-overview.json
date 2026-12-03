@@ -63,6 +63,39 @@
             }
           ]
         },
+        "observed_live": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "by_currency": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "currency": {
+                        "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Currency"
+                      },
+                      "amount": {
+                        "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Decimal"
+                      }
+                    },
+                    "required": ["currency", "amount"],
+                    "additionalProperties": false
+                  }
+                },
+                "included": { "type": "integer", "minimum": 0 },
+                "eligible": { "type": "integer", "minimum": 0 },
+                "has_stale": { "type": "boolean" }
+              },
+              "required": ["by_currency", "included", "eligible", "has_stale"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "day_change": {
           "$ref": "https://schemas.example.invalid/qsl/desk/overview.json#/properties/totals/properties/day_change"
         },

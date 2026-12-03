@@ -35,6 +35,17 @@
     "drawdown": null,
     "gross_exposure_ratio": null,
     "leveraged_etf_exposure_ratio": null,
+    "observed_live": {
+      "by_currency": [
+        {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      ],
+      "included": 1,
+      "eligible": 2,
+      "has_stale": false
+    },
     "status": "partial",
     "excluded_reasons": [
       "coverage_incomplete"
