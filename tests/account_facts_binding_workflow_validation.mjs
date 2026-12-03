@@ -365,7 +365,14 @@ case "$*" in
   *"kv key get account_options"*) cat "$MOCK_ACCOUNT_OPTIONS" ;;
   *"kv key get account_facts_bindings"*)
     if [ -f "$MOCK_KV_PUT_MARKER" ] && [ "$MOCK_READBACK_MODE" = "fail" ]; then exit 28; fi
-    cat "$MOCK_KV_STORE" ;;
+    if [ -f "$MOCK_KV_PUT_MARKER" ] && [ "$MOCK_READBACK_MODE" = "mismatch" ]; then
+      cat "$MOCK_ACCOUNT_FACTS_BINDINGS"
+    elif [ -f "$MOCK_KV_PUT_MARKER" ] && [ "$MOCK_READBACK_MODE" = "stale_once" ] && [ ! -f "$MOCK_KV_PUT_MARKER.retried" ]; then
+      : > "$MOCK_KV_PUT_MARKER.retried"
+      cat "$MOCK_ACCOUNT_FACTS_BINDINGS"
+    else
+      cat "$MOCK_KV_STORE"
+    fi ;;
   *"kv key put account_facts_bindings"*)
     : > "$MOCK_KV_PUT_MARKER"
     path=""
@@ -401,6 +408,7 @@ esac
         MOCK_WRANGLER_TRACE: tracePath,
         MOCK_KV_PUT_MARKER: putMarkerPath,
         MOCK_READBACK_MODE: readback,
+        KV_READBACK_SLEEP_SECONDS: "0",
       },
     });
     const calls = existsSync(tracePath) ? readFileSync(tracePath, "utf8").trim().split("\n").filter(Boolean) : [];
@@ -493,7 +501,25 @@ const failedReadbackInitialization = runInitializationWorkflow({
 assert.equal(failedReadbackInitialization.status, 1);
 assert.match(failedReadbackInitialization.stdout, /status=blocked reason=binding_readback_failed/);
 assert.equal(failedReadbackInitialization.putCount, 1);
-assert.equal(failedReadbackInitialization.calls.length, 4);
+assert.equal(failedReadbackInitialization.calls.length, 15);
+
+const convergedReadbackInitialization = runInitializationWorkflow({
+  options: initializationOptions, bindings: initializationExisting, requests: initializationRequests,
+  apply: true, readback: "stale_once",
+});
+assert.equal(convergedReadbackInitialization.status, 0, convergedReadbackInitialization.stderr);
+assert.match(convergedReadbackInitialization.stdout, /status=applied/);
+assert.equal(convergedReadbackInitialization.putCount, 1);
+assert.equal(convergedReadbackInitialization.calls.length, 5);
+
+const mismatchReadbackInitialization = runInitializationWorkflow({
+  options: initializationOptions, bindings: initializationExisting, requests: initializationRequests,
+  apply: true, readback: "mismatch",
+});
+assert.equal(mismatchReadbackInitialization.status, 1);
+assert.match(mismatchReadbackInitialization.stdout, /status=blocked reason=readback_mismatch/);
+assert.equal(mismatchReadbackInitialization.putCount, 1);
+assert.equal(mismatchReadbackInitialization.calls.length, 15);
 
 const cases = [
   {name: "firstrade_append", platform: "firstrade", rows: [primary, secondary], proposed: firstrade, expected: "prepared"},
@@ -828,6 +854,95 @@ for (const disabledFlag of ["false", ""]) {
   assert.equal(legacy.calls.length, 3);
   assert.match(legacy.calls[2], /kv key put/);
 }
+
+const runSourceRotationApply = ({ readback = "ok" } = {}) => {
+  const temp = mkdtempSync(join(tmpdir(), "qsl-source-rotation-apply-"));
+  try {
+    const bin = join(temp, "bin");
+    mkdirSync(bin);
+    const optionsPath = join(temp, "options.json");
+    const originalPath = join(temp, "original-bindings.json");
+    const storePath = join(temp, "kv-store.json");
+    const trace = join(temp, "trace.log");
+    const put = join(temp, "put-called");
+    const doc = { schema_version: schema, bindings: [primary, secondary] };
+    writeFileSync(optionsPath, JSON.stringify({ ibkr: [primary, secondary].map(optionFor) }), { mode: 0o600 });
+    writeFileSync(originalPath, JSON.stringify(doc), { mode: 0o600 });
+    writeFileSync(storePath, JSON.stringify(doc), { mode: 0o600 });
+    const mock = join(bin, "npx");
+    writeFileSync(mock, `#!/bin/sh
+set -eu
+printf '%s\\n' "$*" >> "$MOCK_TRACE"
+case "$*" in
+  *"kv key get account_options"*) cat "$MOCK_OPTIONS" ;;
+  *"kv key get account_facts_bindings"*)
+    if [ -f "$MOCK_PUT" ] && [ "$MOCK_READBACK_MODE" = "fail" ]; then exit 28; fi
+    if [ -f "$MOCK_PUT" ] && [ "$MOCK_READBACK_MODE" = "mismatch" ]; then
+      cat "$MOCK_ORIGINAL"
+    elif [ -f "$MOCK_PUT" ] && [ "$MOCK_READBACK_MODE" = "stale_once" ] && [ ! -f "$MOCK_PUT.retried" ]; then
+      : > "$MOCK_PUT.retried"
+      cat "$MOCK_ORIGINAL"
+    else
+      cat "$MOCK_STORE"
+    fi ;;
+  *"kv key put account_facts_bindings"*)
+    : > "$MOCK_PUT"
+    path=""
+    take_path=0
+    for arg in "$@"; do
+      if [ "$take_path" = "1" ]; then path="$arg"; take_path=0
+      elif [ "$arg" = "--path" ]; then take_path=1
+      fi
+    done
+    [ -n "$path" ] || exit 29
+    cp "$path" "$MOCK_STORE" ;;
+  *) exit 30 ;;
+esac
+`);
+    chmodSync(mock, 0o700);
+    const child = spawnSync("/bin/bash", ["-e", "-u", "-o", "pipefail", "-c", setupShell + "\n" + syncShell], {
+      cwd: join(root, "web/strategy-switch-console"), encoding: "utf8",
+      env: {
+        ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp,
+        BINDING_PLATFORM: "ibkr", PREVIEW_IBKR_SOURCE_ROTATION: "false",
+        INSPECT_IBKR_BINDINGS: "false", INSPECT_IBKR_LIFECYCLE: "false",
+        INITIALIZE_IBKR_BINDINGS: "false", APPLY_INITIAL_IBKR_BINDINGS: "false",
+        INPUT_EVENT_NAME: "workflow_dispatch", INPUT_REF: "refs/heads/main",
+        IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: JSON.stringify(rotation),
+        IBKR_ACCOUNT_FACTS_INITIAL_BINDINGS_JSON: "", CLOUDFLARE_API_TOKEN: "synthetic-token",
+        CLOUDFLARE_WRANGLER_CONFIG_TOML: "", STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID: "synthetic-namespace",
+        MOCK_OPTIONS: optionsPath, MOCK_ORIGINAL: originalPath, MOCK_STORE: storePath,
+        MOCK_TRACE: trace, MOCK_PUT: put, MOCK_READBACK_MODE: readback,
+        KV_READBACK_SLEEP_SECONDS: "0",
+      },
+    });
+    const calls = existsSync(trace) ? readFileSync(trace, "utf8").trim().split("\n").filter(Boolean) : [];
+    return {
+      status: child.status, stdout: child.stdout, stderr: child.stderr, calls,
+      putCount: calls.filter((call) => call.includes("kv key put account_facts_bindings")).length,
+    };
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+};
+
+const rotateStaleOnce = runSourceRotationApply({ readback: "stale_once" });
+assert.equal(rotateStaleOnce.status, 0, rotateStaleOnce.stderr);
+assert.match(rotateStaleOnce.stdout, /status=applied/);
+assert.equal(rotateStaleOnce.putCount, 1);
+assert.equal(rotateStaleOnce.calls.length, 5);
+
+const rotateMismatch = runSourceRotationApply({ readback: "mismatch" });
+assert.equal(rotateMismatch.status, 1);
+assert.match(rotateMismatch.stdout, /status=blocked reason=binding_readback_mismatch/);
+assert.equal(rotateMismatch.putCount, 1);
+assert.equal(rotateMismatch.calls.length, 15);
+
+const rotateReadbackFail = runSourceRotationApply({ readback: "fail" });
+assert.equal(rotateReadbackFail.status, 1);
+assert.match(rotateReadbackFail.stdout, /status=blocked reason=binding_readback_failed/);
+assert.equal(rotateReadbackFail.putCount, 1);
+assert.equal(rotateReadbackFail.calls.length, 15);
 assert.match(workflow, /preview_ibkr_source_rotation:[\s\S]*?default: false/);
 
 const rotateTempDir = mkdtempSync(join(tmpdir(), "ibkr-rotate-bindings-"));
