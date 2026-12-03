@@ -319,7 +319,7 @@ export function OverviewView({
   const returns = selectedBook ? bookReturnSummary(selectedBook) : portfolioReturnSummary(data);
 
   // Convert active NAV (combined portfolio or single selected account) into the chosen currency.
-  const observedLive = !selectedBook && totals.nav === null && totals.observed_live
+  const observedLive = !selectedBook && data.book.status !== "unknown" && totals.nav === null && totals.observed_live
     ? convertObservedLiveTotals(totals.observed_live, displayCurrency, usdRates)
     : null;
   const usingObservedFallback = observedLive !== null && observedLive.total !== null;

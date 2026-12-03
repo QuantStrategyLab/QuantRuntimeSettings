@@ -195,19 +195,20 @@ function microsToDecimal(val) {
   return neg ? `-${formatted}` : formatted;
 }
 
-const UNSAFE_OBSERVED_LIVE_REASONS = new Set([
-  "management_status_unknown",
-  "physical_identity_unverified",
-  "duplicate_account_mapping",
+const SAFE_OBSERVED_LIVE_REASONS = new Set([
+  "coverage_incomplete",
+  "fx_unavailable",
+  "mixed_currency",
 ]);
 
 /**
  * Authoritative partial/multi-currency observed live breakdown for the Hero when strict
- * full-cohort `totals.nav` is null. Uses the exact same non-paper & managed-live cohort
- * and fail-closed `bookNav` validation; returns null whenever identity or membership is unverified.
+ * full-cohort `totals.nav` is null. Fail-closed behind an explicit benign-reason allowlist;
+ * uses the exact same non-paper & managed-live cohort and `bookNav` validation.
  */
-function observedLiveBreakdown({ targets, facts, now, aggregateReason }) {
-  if (!facts.ok || UNSAFE_OBSERVED_LIVE_REASONS.has(aggregateReason)) return null;
+function observedLiveBreakdown({ targets, facts, now, aggregate }) {
+  const isMixedCurrency = aggregate?.status === "by_currency" && Array.isArray(aggregate.by_currency) && aggregate.by_currency.length > 1;
+  if (!facts.ok || (!isMixedCurrency && !SAFE_OBSERVED_LIVE_REASONS.has(aggregate?.reason))) return null;
   const cohort = targets.filter(target => nonPaper(target, factsRowFor(facts.model, target))
     && (!managementAware(facts) || managedLive(facts.model, target)));
   if (!cohort.length) return null;
@@ -252,7 +253,7 @@ export function overviewTotals({ targets, facts, now }) {
     return { reporting: aggregate.by_currency[0].currency, totals: { ...base, status: "complete", excluded_reasons: [],
       nav: aggregate.by_currency[0].net_assets, coverage: coverage("complete", included, total) } };
   }
-  const observed_live = observedLiveBreakdown({ targets, facts, now, aggregateReason: aggregate.reason });
+  const observed_live = observedLiveBreakdown({ targets, facts, now, aggregate });
   const observedField = observed_live ? { observed_live } : {};
   if (aggregate.status === "by_currency" && aggregate.by_currency.length > 1) {
     // Display-only USD convention: no converted value is claimed.

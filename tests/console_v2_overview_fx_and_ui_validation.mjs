@@ -584,8 +584,8 @@ const unverifiedHtml = render(h(OverviewView, {
 }));
 assert.equal(unverifiedHtml.includes("$80"), false, "absent totals.observed_live suppresses Hero fallback NAV");
 
-// Interlock: book.status === 'unknown' with totals.nav === null renders safely without throwing.
-const unknownBookOverview = structuredClone(unverifiedOverview);
+// Interlock: book.status === 'unknown' suppresses observed fallback even when totals.observed_live is present.
+const unknownBookOverview = structuredClone(partialOverview);
 unknownBookOverview.book = { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } };
 const unknownBookHtml = render(h(OverviewView, {
   data: unknownBookOverview,
@@ -596,6 +596,6 @@ const unknownBookHtml = render(h(OverviewView, {
   narrow: false,
   usdRates: rates,
 }));
-assert.equal(unknownBookHtml.includes("$80"), false, "unknown book renders safely with no observed NAV");
+assert.equal(unknownBookHtml.includes("$80"), false, "unknown book suppresses observed NAV even when totals.observed_live is set");
 
 console.log("console_v2_overview_fx_and_ui_validation: PASS");
