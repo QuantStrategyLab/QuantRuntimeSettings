@@ -5,7 +5,7 @@ import { BINANCE_FACTS_KEY, normalizeBinanceAccountFacts } from "../../binance_a
 export const BINANCE_DESK_STALE_MS = 36 * 60 * 60 * 1000;
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
-function unavailableSnapshot(binding) {
+function unavailableSnapshot(binding, reason = "binance_snapshot_unavailable") {
   return {
     platform: "binance",
     account_key: binding.account_key,
@@ -13,6 +13,7 @@ function unavailableSnapshot(binding) {
     source_binding_id: binding.source_binding.id,
     account_scope: binding.account_scope,
     data_status: "unavailable",
+    unavailable_reason: reason,
     observed_started_at: null,
     observed_finished_at: null,
     balances: [],
@@ -34,12 +35,13 @@ export async function loadStoredBinanceAccountFacts(env, deps, { now = Date.now(
   if (!binding) return null;
   try {
     const raw = await deps.readConfigJson(env, `${BINANCE_FACTS_KEY}:${binding.source_binding.id}`);
-    if (!raw) return unavailableSnapshot(binding);
+    if (!raw) return unavailableSnapshot(binding, "binance_snapshot_missing");
     const report = normalizeBinanceAccountFacts(raw, binding, { now });
     const valuation = report.wallet_valuation;
     const hasValuation = valuation?.status === "available"
       && typeof valuation.amount === "string"
-      && typeof valuation.currency === "string";
+      && typeof valuation.currency === "string"
+      && report.completeness === "complete_for_scope";
     const observedFinishedAt = hasValuation && typeof valuation.observed_at === "string"
       ? valuation.observed_at
       : report.observed_finished_at;
@@ -57,13 +59,14 @@ export async function loadStoredBinanceAccountFacts(env, deps, { now = Date.now(
       source_binding_id: binding.source_binding.id,
       account_scope: binding.account_scope,
       data_status: dataStatus,
+      ...(hasValuation ? {} : { unavailable_reason: valuation?.reason_code || "wallet_valuation_unavailable" }),
       observed_started_at: report.observed_started_at,
       observed_finished_at: observedFinishedAt,
       balances: hasValuation
         ? [{ currency: valuation.currency, net_assets: valuation.amount }]
         : [],
     };
-  } catch {
-    return unavailableSnapshot(binding);
+  } catch (error) {
+    return unavailableSnapshot(binding, error?.code || "binance_snapshot_read_failed");
   }
 }

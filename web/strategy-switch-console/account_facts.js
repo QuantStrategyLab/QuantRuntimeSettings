@@ -1103,7 +1103,7 @@ export function buildAccountFactsReadModel({
           source_binding_id: binanceFacts.source_binding_id,
           observed_started_at: typeof binanceFacts.observed_started_at === "string" ? binanceFacts.observed_started_at : null,
           observed_finished_at: typeof binanceFacts.observed_finished_at === "string" ? binanceFacts.observed_finished_at : null,
-          balances: validBalances,
+          balances: resolvedStatus === "unavailable" ? [] : validBalances,
         });
         if (validBalances.length === 1 && resolvedStatus !== "unavailable") {
           physicalIdentity = `binance:${binanceFacts.source_binding_id}`;
