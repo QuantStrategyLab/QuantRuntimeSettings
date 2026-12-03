@@ -63,7 +63,7 @@ export interface Freshness {
 export type Severity = "critical" | "warning" | "info";
 export type Comparison = "match" | "drift" | "unknown";
 export type ConfigState = "synced" | "drift" | "unknown";
-export type ReturnBasis = "native_ibkr_twr" | "nav_change_unadjusted" | "unavailable";
+export type ReturnBasis = "native_ibkr_twr" | "broker_native_twr" | "nav_change_unadjusted" | "unavailable";
 export type PortfolioBasis = ReturnBasis | "mixed";
 export type DrawdownState = "ok" | "near_limit" | "breached" | "unknown";
 export type RunOutcome = "filled" | "orders_submitted" | "no_op" | "drift" | "error" | "skipped";

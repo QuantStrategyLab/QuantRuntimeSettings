@@ -84,7 +84,7 @@ const isBookRow = (value: unknown) => {
     isObject(spark) && Array.isArray(spark.points) && spark.points.every(isDecimal) && Array.isArray(spark.gap_dates) &&
     isObject(drawdown) && nullable(isDecimal)(drawdown.ratio) && oneOf("ok", "near_limit", "breached", "unknown")(drawdown.state) &&
     isObject(config) && oneOf("synced", "drift", "unknown")(config.state) && isCount(config.drift_count) &&
-    oneOf("native_ibkr_twr", "nav_change_unadjusted", "unavailable")(value.return_basis);
+    oneOf("native_ibkr_twr", "broker_native_twr", "nav_change_unadjusted", "unavailable")(value.return_basis);
 };
 
 const isNeed = (value: unknown) => isObject(value) && isString(value.id) && oneOf("critical", "warning", "info")(value.severity) &&

@@ -212,7 +212,7 @@ const isBookRow = (value: unknown) => closed(value, {
   drawdown: v => closed(v, { ratio: nullable(isDecimal), limit_ratio: nullable(isDecimal), state: oneOf("ok", "near_limit", "breached", "unknown") }),
   config: v => closed(v, { state: oneOf("synced", "drift", "unknown"), drift_count: read(isCount), checked_at: nullable(isIso) }),
   last_run: read(nullable(v => closed(v, { at: isIso, outcome: OUTCOME }))),
-  return_basis: oneOf("native_ibkr_twr", "nav_change_unadjusted", "unavailable"),
+  return_basis: oneOf("native_ibkr_twr", "broker_native_twr", "nav_change_unadjusted", "unavailable"),
 }, BOOK_RUNTIME_FIELDS);
 const isNeed = (value: unknown) => closed(value, {
   id: isString, kind: oneOf("config_drift", "credential_expiring", "decision_pending", "drawdown_near_limit", "run_missed", "data_stale", "other"),
@@ -259,7 +259,7 @@ export function isN1Overview(value: unknown): value is N1Overview {
       range: oneOf("1M", "3M", "6M", "YTD", "1Y", "ALL"),
       portfolio: p => closed(p, { dates: arrayOf(isDate), indexed: arrayOf(isDecimal) }) && (p as { dates: unknown[]; indexed: unknown[] }).dates.length === (p as { indexed: unknown[] }).indexed.length,
       drawdown: arrayOf(isDecimal), history_starts: nullable(isDate),
-      return_basis: oneOf("native_ibkr_twr", "nav_change_unadjusted", "mixed", "unavailable"),
+      return_basis: oneOf("native_ibkr_twr", "broker_native_twr", "nav_change_unadjusted", "mixed", "unavailable"),
     })),
     needs_you: read(v => Array.isArray(v) && v.length <= 5 && v.every(isNeed)),
   }, { fleet_mode_summary: isFleetModeSummary, owner_queue_12a: isOwnerQueue12A });
@@ -321,8 +321,8 @@ export function isN1Performance(value: unknown): value is N1Performance {
     scope: v => v === "all",
     history: v => closed(v, { first_date: nullable(isDate), requested_from: nullable(isDate), truncated_by: nullable(oneOf("retention", "inception")), retention_days: d => d === 366 }),
     return_basis: v => closed(v, {
-      kind: oneOf("native_ibkr_twr", "nav_change_unadjusted", "mixed", "unavailable"),
-      per_target: p => isObject(p) && Object.entries(p).every(([key, basis]) => isTargetId(key) && oneOf("native_ibkr_twr", "nav_change_unadjusted", "unavailable")(basis)),
+      kind: oneOf("native_ibkr_twr", "broker_native_twr", "nav_change_unadjusted", "mixed", "unavailable"),
+      per_target: p => isObject(p) && Object.entries(p).every(([key, basis]) => isTargetId(key) && oneOf("native_ibkr_twr", "broker_native_twr", "nav_change_unadjusted", "unavailable")(basis)),
     }),
     equity: read(v => closed(v, {
       dates: arrayOf(isDate), portfolio_indexed: arrayOf(isDecimal), drawdown_ratio: arrayOf(isDecimal), gap_dates: arrayOf(isDate),

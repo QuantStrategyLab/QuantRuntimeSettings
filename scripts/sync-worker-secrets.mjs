@@ -1,0 +1,70 @@
+import { spawnSync } from "node:child_process";
+
+/**
+ * Declarative manifest of Cloudflare Worker secrets synced during Console deploy.
+ * Replaces 16 duplicated inline workflow steps with one data-driven contract.
+ */
+export const WORKER_SECRET_MANIFEST = [
+  { name: "UX1_RESEARCH_JOB_TOKEN", gateEnv: "UX1_PREVIEW_MODE", gateEquals: "github_actions" },
+  { name: "CONTROL_PLANE_SYNC_TOKEN", optional: true },
+  { name: "AAB_VALIDATION_SYNC_TOKEN", optional: true },
+  { name: "STRATEGY_HEALTH_SYNC_TOKEN", optional: true },
+  { name: "RESEARCH_TASK_SYNC_TOKEN", optional: true },
+  { name: "RESEARCH_PROMOTION_SYNC_TOKEN", optional: true },
+  { name: "EXECUTION_EVIDENCE_SYNC_TOKEN", optional: true },
+  { name: "RECONCILIATION_RECOVERY_SYNC_TOKEN", optional: true },
+  { name: "RECONCILIATION_RECOVERY_CONTROLLER_TOKEN", optional: true },
+  { name: "ACCOUNT_FACTS_SYNC_TOKEN", optional: true },
+  { name: "IBKR_ACCOUNT_FACTS_SYNC_TOKEN", optional: true },
+  { name: "SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN", optional: true },
+  { name: "FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN", optional: true },
+  { name: "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", optional: true },
+  { name: "BINANCE_ACCOUNT_FACTS_BINDING_JSON", gateEnv: "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN" },
+  { name: "BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON", gateEnv: "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN" },
+  { name: "M0_RESEARCH_SYNC_TOKEN", optional: false },
+];
+
+export function selectSecretsToSync(env, manifest = WORKER_SECRET_MANIFEST) {
+  const selected = [];
+  for (const entry of manifest) {
+    if (entry.gateEnv) {
+      const gateVal = String(env?.[entry.gateEnv] || "");
+      if (entry.gateEquals !== undefined ? gateVal !== entry.gateEquals : !gateVal) {
+        continue;
+      }
+    }
+    const value = String(env?.[entry.name] || "");
+    if (!value) {
+      if (entry.optional === false) {
+        throw new Error(`missing_required_worker_secret:${entry.name}`);
+      }
+      continue;
+    }
+    selected.push({ name: entry.name, value });
+  }
+  return selected;
+}
+
+export function syncWorkerSecrets({
+  env = process.env,
+  cwd = "web/strategy-switch-console",
+  config = "wrangler.toml",
+  runner = spawnSync,
+} = {}) {
+  const secrets = selectSecretsToSync(env);
+  for (const { name, value } of secrets) {
+    const res = runner(
+      "npx",
+      ["wrangler@4.106.0", "secret", "put", name, "--config", config],
+      { cwd, input: value, encoding: "utf8", stdio: ["pipe", "inherit", "inherit"] },
+    );
+    if (res.status !== 0) {
+      throw new Error(`wrangler_secret_put_failed:${name}:${res.status ?? "unknown"}`);
+    }
+  }
+  return secrets.map(item => item.name);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  syncWorkerSecrets();
+}
