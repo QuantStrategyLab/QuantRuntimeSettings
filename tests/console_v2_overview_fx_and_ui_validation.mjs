@@ -559,6 +559,28 @@ assert.equal(
   "by_currency never bypasses an unsafe aggregate reason",
 );
 
+// Malformed NAV amount fails closed (never silently dropped); negative margin NAV is summed accurately;
+// identical physical_account_key across different platforms stays distinct.
+const malformedFacts = makeFacts("coverage_incomplete");
+malformedFacts.model.accounts[1].balances[0].net_assets = "NaN";
+assert.equal(
+  overviewTotals({ targets: cohortTargets, facts: malformedFacts, now: nowInstant }).totals.observed_live,
+  undefined,
+  "malformed NAV amount fails closed instead of understating total",
+);
+
+const negFacts = makeFacts("coverage_incomplete");
+negFacts.model.accounts[1].balances[0].net_assets = "-10.50";
+negFacts.model.accounts[1].physical_account_key = "shared-key";
+negFacts.model.accounts[2].physical_account_key = "shared-key";
+const negProjected = overviewTotals({ targets: cohortTargets, facts: negFacts, now: nowInstant });
+assert.deepEqual(negProjected.totals.observed_live, {
+  by_currency: [{ currency: "USD", amount: "39.50" }],
+  included: 2,
+  eligible: 3,
+  has_stale: true,
+}, "negative margin NAV sums accurately and cross-platform keys do not collide");
+
 // FX converter for totals.observed_live handles USDT buckets and fails closed on missing rates.
 assert.deepEqual(convertObservedLiveTotals({
   by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "USDT", amount: "20.00" }],

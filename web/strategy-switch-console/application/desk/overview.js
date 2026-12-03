@@ -202,7 +202,7 @@ const SAFE_OBSERVED_LIVE_REASONS = new Set([
 ]);
 
 function physicalIdentityKey(target, row) {
-  if (typeof row?.physical_account_key === "string" && row.physical_account_key) return row.physical_account_key;
+  if (typeof row?.physical_account_key === "string" && row.physical_account_key) return `${target.platform}:key:${row.physical_account_key}`;
   if (typeof row?.broker_account_hash === "string" && row.broker_account_hash) return `${target.platform}:hash:${row.broker_account_hash}`;
   if (typeof row?.broker_account_id === "string" && row.broker_account_id) return `${target.platform}:id:${row.broker_account_id}`;
   if (Array.isArray(row?.account_ids) && row.account_ids.length === 1 && typeof row.account_ids[0] === "string" && row.account_ids[0]) {
@@ -241,7 +241,7 @@ function observedLiveBreakdown({ targets, facts, now, aggregate }) {
   let hasStale = false;
   for (const { nav } of deduped.values()) {
     if (nav.status !== "known" && nav.status !== "stale") continue;
-    if (!AMOUNT_TEXT.test(nav.amount)) continue;
+    if (!AMOUNT_TEXT.test(nav.amount)) return null;
     const prev = sumsByCurrency.get(nav.currency) ?? 0n;
     sumsByCurrency.set(nav.currency, prev + decimalToMicros(nav.amount));
     included += 1;
@@ -254,7 +254,10 @@ function observedLiveBreakdown({ targets, facts, now, aggregate }) {
   return { by_currency, included, eligible: deduped.size, has_stale: hasStale };
 }
 
-/** Totals from the existing account-facts aggregation; no FX and no partial sums. */
+/**
+ * Strict full-cohort `totals.nav` (no server FX and no partial sums), plus an optional
+ * fail-closed `totals.observed_live` per-currency breakdown for partial/multi-currency cohorts.
+ */
 export function overviewTotals({ targets, facts, now }) {
   const { total, included } = cohortObservations({ targets, facts });
   const base = {
