@@ -405,7 +405,8 @@ test("readFactsModel propagates unavailable_reason and feeds accountsProjection 
   const staleOverview = overviewTotals({ targets: onlyBinanceTargets, facts: staleFacts, now: NOW });
   assert.equal(staleOverview.totals.status, "unavailable");
   assert.equal(staleOverview.totals.nav, null);
-  assert.equal(staleOverview.totals.observed_live, undefined);
+  assert.equal(staleOverview.totals.observed_live?.has_stale, true);
+  assert.deepEqual(staleOverview.totals.observed_live?.by_currency, [{ currency: "USDT", amount: "250.50" }]);
 });
 
 test("Real worker wiring: /api/desk/accounts exercises production deskN1Deps Binance bridge", async () => {
