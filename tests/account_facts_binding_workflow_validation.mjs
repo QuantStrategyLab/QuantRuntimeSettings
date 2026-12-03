@@ -365,7 +365,9 @@ case "$*" in
   *"kv key get account_options"*) cat "$MOCK_ACCOUNT_OPTIONS" ;;
   *"kv key get account_facts_bindings"*)
     if [ -f "$MOCK_KV_PUT_MARKER" ] && [ "$MOCK_READBACK_MODE" = "fail" ]; then exit 28; fi
-    if [ -f "$MOCK_KV_PUT_MARKER" ] && [ "$MOCK_READBACK_MODE" = "stale_once" ] && [ ! -f "$MOCK_KV_PUT_MARKER.retried" ]; then
+    if [ -f "$MOCK_KV_PUT_MARKER" ] && [ "$MOCK_READBACK_MODE" = "mismatch" ]; then
+      cat "$MOCK_ACCOUNT_FACTS_BINDINGS"
+    elif [ -f "$MOCK_KV_PUT_MARKER" ] && [ "$MOCK_READBACK_MODE" = "stale_once" ] && [ ! -f "$MOCK_KV_PUT_MARKER.retried" ]; then
       : > "$MOCK_KV_PUT_MARKER.retried"
       cat "$MOCK_ACCOUNT_FACTS_BINDINGS"
     else
@@ -509,6 +511,15 @@ assert.equal(convergedReadbackInitialization.status, 0, convergedReadbackInitial
 assert.match(convergedReadbackInitialization.stdout, /status=applied/);
 assert.equal(convergedReadbackInitialization.putCount, 1);
 assert.equal(convergedReadbackInitialization.calls.length, 5);
+
+const mismatchReadbackInitialization = runInitializationWorkflow({
+  options: initializationOptions, bindings: initializationExisting, requests: initializationRequests,
+  apply: true, readback: "mismatch",
+});
+assert.equal(mismatchReadbackInitialization.status, 1);
+assert.match(mismatchReadbackInitialization.stdout, /status=blocked reason=readback_mismatch/);
+assert.equal(mismatchReadbackInitialization.putCount, 1);
+assert.equal(mismatchReadbackInitialization.calls.length, 15);
 
 const cases = [
   {name: "firstrade_append", platform: "firstrade", rows: [primary, secondary], proposed: firstrade, expected: "prepared"},
