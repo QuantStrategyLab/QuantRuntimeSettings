@@ -106,15 +106,46 @@ test("broker_native_twr return basis is consistently supported across contract, 
   }
 });
 
-test("Every manifest secret is wired into deploy-strategy-switch-console.yml env", () => {
+function extractYamlEnvKeys(block) {
+  const keys = new Set();
+  for (const line of block.split(/\r?\n/)) {
+    const match = line.match(/^\s+([A-Z0-9_]+):/);
+    if (match) keys.add(match[1]);
+  }
+  return keys;
+}
+
+test("Every manifest secret and gate env is wired into deploy job or sync-worker-secrets step env", () => {
   const workflowPath = fileURLToPath(new URL("../.github/workflows/deploy-strategy-switch-console.yml", import.meta.url));
   const workflow = fs.readFileSync(workflowPath, "utf8");
-  assert.ok(workflow.includes("node scripts/sync-worker-secrets.mjs"), "expected sync-worker-secrets.mjs invocation");
+
+  // Extract `deploy:` job-level `env:` block (indentation: 4 spaces for `env:`, 6 spaces for entries).
+  const deployJobMatch = workflow.match(/^  deploy:\r?\n([\s\S]*?)(?=^\S|^  [a-zA-Z0-9_-]+:|(?![\s\S]))/m);
+  assert.ok(deployJobMatch, "expected deploy job block");
+  const jobEnvMatch = deployJobMatch[1].match(/^    env:\r?\n((?:      .*\r?\n)*)/m);
+  assert.ok(jobEnvMatch, "expected deploy job-level env block");
+  const jobEnvKeys = extractYamlEnvKeys(jobEnvMatch[1]);
+
+  // Extract the consolidated `Sync Worker secrets from declarative manifest` step block.
+  const syncStepMatch = deployJobMatch[1].match(
+    /^      - name: Sync Worker secrets from declarative manifest\r?\n([\s\S]*?)(?=^      - name:|(?![\s\S]))/m,
+  );
+  assert.ok(syncStepMatch, "expected consolidated Sync Worker secrets step");
+  assert.match(syncStepMatch[1], /^\s+run:\s+node scripts\/sync-worker-secrets\.mjs\s*$/m);
+  const stepEnvMatch = syncStepMatch[1].match(/^        env:\r?\n((?:          .*\r?\n)*)/m);
+  const stepEnvKeys = stepEnvMatch ? extractYamlEnvKeys(stepEnvMatch[1]) : new Set();
+
+  const effectiveEnvKeys = new Set([...jobEnvKeys, ...stepEnvKeys]);
   for (const entry of WORKER_SECRET_MANIFEST) {
-    assert.match(
-      workflow,
-      new RegExp(`^\\s+${entry.name}:`, "m"),
-      `deploy workflow env is missing manifest secret ${entry.name}`,
+    assert.ok(
+      effectiveEnvKeys.has(entry.name),
+      `sync-worker-secrets.mjs step effective env is missing manifest secret ${entry.name}`,
     );
+    if (entry.gateEnv) {
+      assert.ok(
+        effectiveEnvKeys.has(entry.gateEnv),
+        `sync-worker-secrets.mjs step effective env is missing gate env ${entry.gateEnv}`,
+      );
+    }
   }
 });

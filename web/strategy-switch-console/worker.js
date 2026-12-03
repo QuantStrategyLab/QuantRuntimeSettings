@@ -5,6 +5,7 @@ import { DeskReadbackStore, deskReadbackResponse, deskReadbackSessionOwner, buil
 import { deskCredentialsResponse } from "./application/desk/credentials.js";
 import { deskSwitchTargetsResponse } from "./application/desk/switch_targets.js";
 import { deskAccountsResponse, accountsCredentialCalendarProjection } from "./application/desk/accounts.js";
+import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.js";
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
@@ -287,6 +288,8 @@ const {
   loadAccountOptionsConfig,
   loadAccountFactsBindings,
   loadStoredAccountFactsMap,
+  readConfigJson,
+  trustedBinanceFactsBinding,
   isFrozenStrategyProfile,
   isDcaProfile,
   supportedExecutionModesForPlatform,
@@ -821,6 +824,8 @@ function deskN1Deps() {
     factsBindings: e => loadAccountFactsBindings(e, { propagateReadErrors: true }),
     // The stored-facts loader issues only the allowlisted account_facts_list read.
     factsStored: (e, options, bindings) => loadStoredAccountFactsMap(e, options, bindings),
+    // Unified Desk BFF bridge: reads the verified stored Binance snapshot via domain loader.
+    binanceFacts: (e, now) => loadStoredBinanceAccountFacts(e, { trustedBinanceFactsBinding, readConfigJson }, { now }),
     // The shared management cohort of the totals (Q5).
     managementReadback: fetchManagementReadback,
     // One stored runtime-daily summary for a New York business date (16:00Z is inside it).

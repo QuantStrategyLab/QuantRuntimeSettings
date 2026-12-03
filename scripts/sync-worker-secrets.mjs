@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DEFAULT_WORKER_CWD = fileURLToPath(new URL("../web/strategy-switch-console", import.meta.url));
@@ -74,6 +75,10 @@ export function syncWorkerSecrets({
   return secrets.map(item => item.name);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const isDirectExecution = Boolean(
+  process.argv[1]
+  && pathToFileURL(fs.realpathSync(process.argv[1])).href === pathToFileURL(fs.realpathSync(fileURLToPath(import.meta.url))).href,
+);
+if (isDirectExecution) {
   syncWorkerSecrets();
 }
