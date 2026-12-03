@@ -238,16 +238,21 @@ jobs:
             local mode="$1"
             local expected_file="$2"
             local readback_file="$3"
+            local verify_out="$temp_dir/verify-readback.out"
+            local last_rc=1
             local saw_mismatch=false
             local attempt
-            for attempt in 1 2 3 4 5 6; do
+            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
               if npx --yes wrangler@4.106.0 kv key get account_facts_bindings \
                 --namespace-id "$STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID" --remote \
                 > "$readback_file" 2>/dev/null; then
                 if [ "$mode" = "init" ]; then
                   if node ./prepare_ibkr_account_facts_bindings.mjs \
-                    --verify "$expected_file" "$readback_file" >/dev/null 2>&1; then
+                    --verify "$expected_file" "$readback_file" >"$verify_out" 2>&1; then
+                    cat "$verify_out"
                     return 0
+                  else
+                    last_rc=$?
                   fi
                 else
                   if node --input-type=module - "$expected_file" "$readback_file" <<'NODE'
@@ -267,11 +272,15 @@ jobs:
                 fi
                 saw_mismatch=true
               fi
-              if [ "$attempt" -lt 6 ]; then
+              if [ "$attempt" -lt 12 ]; then
                 sleep 5
               fi
             done
             if [ "$saw_mismatch" = "true" ]; then
+              if [ "$mode" = "init" ] && [ -s "$verify_out" ]; then
+                cat "$verify_out"
+                return "${last_rc:-1}"
+              fi
               echo "status=blocked reason=binding_readback_mismatch"
             else
               echo "status=blocked reason=binding_readback_failed"
