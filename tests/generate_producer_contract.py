@@ -34,15 +34,17 @@ def iso(value):
 def generate(platform, source, now):
     spec = importlib.util.spec_from_file_location(f"contract_{platform}", source)
     module = importlib.util.module_from_spec(spec)
-    scripts_dir = str(source.parent)
-    added = scripts_dir not in sys.path
-    if added:
-        sys.path.insert(0, scripts_dir)
+    extra_paths = [str(source.parent), str(source.parent.parent / "src")]
+    added = [p for p in extra_paths if p not in sys.path]
+    for p in reversed(added):
+        sys.path.insert(0, p)
     try:
         spec.loader.exec_module(module)
     finally:
-        if added and scripts_dir in sys.path:
-            sys.path.remove(scripts_dir)
+        for p in added:
+            if p in sys.path:
+                sys.path.remove(p)
+        sys.modules.pop("console_config", None)
     template = json.loads((FIXTURES / f"{platform}-report.json").read_text())
     if platform == "schwab":
         # The pinned historical producer uses a module-level deployment setting.

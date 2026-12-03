@@ -1,6 +1,6 @@
 {
   "repository": "QuantStrategyLab/InteractiveBrokersPlatform",
-  "revision": "d452c523ab5402b89b03752d9796a9a6c8cd4897",
+  "revision": "7e6b3499d0db7bfb02dda6e9fd3eb569e496a8f0",
   "path": "scripts/publish_account_facts_from_report.py",
   "sha256": "87ac16526471be32391cb70906124a07f4d7c547954048f0d9861e85ee08f934"
 }
