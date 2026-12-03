@@ -470,14 +470,15 @@ assert.equal(overviewAccountRef("schwab", { account_scope: "live" }, "live", "Sc
 assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "main", "Schwab").account_ref, "main", "arbitrary non-IBKR numeric selector is not leaked unmasked");
 assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
 
-// End-to-end: IBKR paper selector through overviewAccountRef -> observedLivePortfolioNav stays excluded.
+// End-to-end: IBKR paper selector excluded & duplicate physical IBKR account deduplicated.
 const ibkrPaperProjected = overviewAccountRef("ibkr", { account_selector: "DU1234567" }, "demo", "IBKR");
 const observedSummary = observedLivePortfolioNav([
-  { target_id: "longbridge/paper", account_ref: "paper", nav: { status: "known", amount: "99999.00", currency: "USD", usd: "99999.00" } },
-  { target_id: "ibkr/demo", account_ref: ibkrPaperProjected.account_ref, nav: { status: "known", amount: "88888.00", currency: "USD", usd: "88888.00" } },
-  { target_id: "ibkr/a1", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
-  { target_id: "schwab/live", account_ref: "live", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00" } },
-  { target_id: "ibkr/a2", account_ref: "U00000002", nav: { status: "unknown" } },
+  { target_id: "longbridge/paper", platform: "longbridge", account_ref: "paper", nav: { status: "known", amount: "99999.00", currency: "USD", usd: "99999.00" } },
+  { target_id: "ibkr/demo", platform: "ibkr", account_ref: ibkrPaperProjected.account_ref, nav: { status: "known", amount: "88888.00", currency: "USD", usd: "88888.00" } },
+  { target_id: "ibkr/a1", platform: "ibkr", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
+  { target_id: "ibkr/a1-dup", platform: "ibkr", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
+  { target_id: "schwab/live", platform: "schwab", account_ref: "live", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00" } },
+  { target_id: "ibkr/a2", platform: "ibkr", account_ref: "U00000002", nav: { status: "unknown" } },
 ], "USD", rates);
 assert.deepEqual(observedSummary, {
   total: "80.00",

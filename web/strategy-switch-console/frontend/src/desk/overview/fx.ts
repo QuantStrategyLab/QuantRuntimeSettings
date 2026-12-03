@@ -148,6 +148,7 @@ function isPaperAccount(row: { readonly target_id: string; readonly account_ref:
 export function observedLivePortfolioNav(
   rows: readonly {
     readonly target_id: string;
+    readonly platform?: string;
     readonly account_ref: string;
     readonly nav:
       | { readonly status: "unknown" }
@@ -157,11 +158,20 @@ export function observedLivePortfolioNav(
   usdRates: Readonly<Record<string, string>>,
 ): ObservedLiveNavSummary {
   const liveRows = rows.filter(row => !isPaperAccount(row));
+  const seenPhysical = new Set<string>();
+  const dedupedRows = liveRows.filter(row => {
+    const ref = row.account_ref.trim();
+    if (!/^[A-Z]\d{4,}$/i.test(ref)) return true;
+    const key = `${row.platform ?? ""}:${ref.toUpperCase()}`;
+    if (seenPhysical.has(key)) return false;
+    seenPhysical.add(key);
+    return true;
+  });
   let sum = 0;
   let included = 0;
   let fxUnavailableCount = 0;
   let hasStale = false;
-  for (const row of liveRows) {
+  for (const row of dedupedRows) {
     if (row.nav.status === "unknown") continue;
     const conv = convertOverviewAmount(row.nav.amount, row.nav.currency, row.nav.usd, target, usdRates);
     const num = finiteDecimal(conv.value);
@@ -176,7 +186,7 @@ export function observedLivePortfolioNav(
   return {
     total: included > 0 ? sum.toFixed(2) : null,
     included,
-    eligible: liveRows.length,
+    eligible: dedupedRows.length,
     fxUnavailableCount,
     hasStale,
   };
