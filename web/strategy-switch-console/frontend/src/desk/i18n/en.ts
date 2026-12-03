@@ -178,10 +178,12 @@ export const en: Record<DeskKey, string> = {
   "states.retry": "Retry",
   "states.read_failed_after": "No answer within 10 s, so this is treated as a read failure.",
   "states.stale": "Data is stale · {age} ago",
+  "states.stale_no_age": "Data is stale",
   "states.partial_detail": "Included {included} of {total}; missing items stay unknown.",
   "states.freshness.loading": "Reading data freshness",
   "states.freshness.ready": "Data is fresh · {age} ago",
   "states.freshness.stale": "Data is stale · {age} ago",
+  "states.freshness.stale_no_age": "Data is stale",
   "states.freshness.unavailable": "Data freshness unknown",
   "states.freshness.failed": "Freshness read failed",
 
