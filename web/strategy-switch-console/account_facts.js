@@ -969,6 +969,9 @@ export function buildAccountFactsReadModel({
   // callers always pass one, an unreadable readback giving an all-unknown
   // cohort; omitting it is the pure-builder form with no management claim.
   management = null,
+  // Optional verified Binance snapshot loaded via the Desk domain bridge so
+  // Binance participates in totals and asset_coverage before aggregation.
+  binanceFacts = null,
 } = {}) {
   const normalizedBindings = bindings
     ? normalizeAccountFactsBindings(bindings)
@@ -1075,8 +1078,34 @@ export function buildAccountFactsReadModel({
       };
       // Account snapshots do not contain source-qualified forward financial evidence.
       accountRow.forward_reconciliation = projectForwardReconciliation(null, { now });
+      let physicalIdentity = physicalIdentityForProjection(platform, projected, binding);
+      if (
+        platform === "binance"
+        && bindingStatus === "missing"
+        && binanceFacts?.platform === "binance"
+        && binanceFacts.account_key === option.key
+        && typeof binanceFacts.source_binding_id === "string"
+      ) {
+        const validBalances = Array.isArray(binanceFacts.balances)
+          ? binanceFacts.balances.filter(item => item && typeof item.currency === "string" && typeof item.net_assets === "string")
+          : [];
+        Object.assign(accountRow, {
+          binding_status: "bound",
+          binding_reason: "bound",
+          identity_status: "verified_identity",
+          identity_mismatch: false,
+          data_status: binanceFacts.data_status === "fresh" ? "fresh" : "stale",
+          target_id: typeof binanceFacts.target_id === "string" ? binanceFacts.target_id : accountRow.target_id,
+          source_binding_id: binanceFacts.source_binding_id,
+          observed_started_at: typeof binanceFacts.observed_started_at === "string" ? binanceFacts.observed_started_at : null,
+          observed_finished_at: typeof binanceFacts.observed_finished_at === "string" ? binanceFacts.observed_finished_at : null,
+          balances: validBalances,
+        });
+        if (validBalances.length === 1) {
+          physicalIdentity = `binance:${binanceFacts.source_binding_id}`;
+        }
+      }
       accounts.push(accountRow);
-      const physicalIdentity = physicalIdentityForProjection(platform, projected, binding);
       if (physicalIdentity) physicalIdentities.set(accountRow, physicalIdentity);
     }
   }
