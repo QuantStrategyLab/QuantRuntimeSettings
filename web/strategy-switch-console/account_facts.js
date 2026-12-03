@@ -1079,7 +1079,16 @@ export function buildAccountFactsReadModel({
       // Account snapshots do not contain source-qualified forward financial evidence.
       accountRow.forward_reconciliation = projectForwardReconciliation(null, { now });
       let physicalIdentity = physicalIdentityForProjection(platform, projected, binding);
-      if (
+      // Precedence: standard account_facts_bindings (when present) take priority.
+      // Only when no standard binding exists (`bindingStatus === "missing"`) does
+      // the verified Binance Desk bridge project either an explicit binding-read
+      // error or the matched verified Binance KV snapshot.
+      if (platform === "binance" && bindingStatus === "missing" && binanceFacts?.binding_read_failed === true) {
+        accountRow.data_status = "unavailable";
+        accountRow.unavailable_reason = typeof binanceFacts.unavailable_reason === "string"
+          ? binanceFacts.unavailable_reason
+          : "binance_binding_read_failed";
+      } else if (
         platform === "binance"
         && bindingStatus === "missing"
         && binanceFacts?.platform === "binance"
@@ -1099,6 +1108,9 @@ export function buildAccountFactsReadModel({
           identity_status: "verified_identity",
           identity_mismatch: false,
           data_status: resolvedStatus,
+          ...(resolvedStatus === "unavailable"
+            ? { unavailable_reason: typeof binanceFacts.unavailable_reason === "string" ? binanceFacts.unavailable_reason : "binance_snapshot_unavailable" }
+            : {}),
           target_id: typeof binanceFacts.target_id === "string" ? binanceFacts.target_id : accountRow.target_id,
           source_binding_id: binanceFacts.source_binding_id,
           observed_started_at: typeof binanceFacts.observed_started_at === "string" ? binanceFacts.observed_started_at : null,

@@ -894,6 +894,5 @@ await assert.rejects(runBootstrap({
 environmentVariables.delete("BINANCE_RISK_AUTHORITY_SOURCE_REVISION");
 environmentVariables.delete("BINANCE_RUNTIME_RELEASE_SHA");
 assert.equal(writes.filter(item => item.command === "gh").length, 0);
-environmentVariables.delete("BINANCE_RISK_AUTHORITY_SOURCE_REVISION");
 
 console.log("Binance account-facts bootstrap preview/apply boundaries and synthetic identity checks PASS");

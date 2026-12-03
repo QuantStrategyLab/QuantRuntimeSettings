@@ -29,8 +29,15 @@ export async function loadStoredBinanceAccountFacts(env, deps, { now = Date.now(
   let binding;
   try {
     binding = await deps.trustedBinanceFactsBinding(env);
-  } catch {
-    return null;
+  } catch (error) {
+    // Surface binding-read failures explicitly instead of collapsing them into null ("unbound").
+    return {
+      platform: "binance",
+      binding_read_failed: true,
+      data_status: "unavailable",
+      unavailable_reason: error?.code || "binance_binding_read_failed",
+      balances: [],
+    };
   }
   if (!binding) return null;
   try {
@@ -47,11 +54,20 @@ export async function loadStoredBinanceAccountFacts(env, deps, { now = Date.now(
       : report.observed_finished_at;
     const observedMs = Date.parse(observedFinishedAt);
     const ageMs = Number(now) - observedMs;
-    const dataStatus = !hasValuation
+    const invalidTimestamp = !Number.isFinite(ageMs) || ageMs < -MAX_FUTURE_SKEW_MS;
+    const dataStatus = !hasValuation || invalidTimestamp
       ? "unavailable"
-      : Number.isFinite(ageMs) && ageMs >= -MAX_FUTURE_SKEW_MS && ageMs <= BINANCE_DESK_STALE_MS
+      : ageMs <= BINANCE_DESK_STALE_MS
         ? "fresh"
         : "stale";
+    const unavailableReason = !hasValuation
+      ? (valuation?.reason_code || "wallet_valuation_unavailable")
+      : invalidTimestamp
+        ? "binance_snapshot_timestamp_invalid"
+        : null;
+    const usableBalances = dataStatus === "unavailable"
+      ? []
+      : [{ currency: valuation.currency, net_assets: valuation.amount }];
     return {
       platform: "binance",
       account_key: binding.account_key,
@@ -59,12 +75,10 @@ export async function loadStoredBinanceAccountFacts(env, deps, { now = Date.now(
       source_binding_id: binding.source_binding.id,
       account_scope: binding.account_scope,
       data_status: dataStatus,
-      ...(hasValuation ? {} : { unavailable_reason: valuation?.reason_code || "wallet_valuation_unavailable" }),
+      ...(unavailableReason ? { unavailable_reason: unavailableReason } : {}),
       observed_started_at: report.observed_started_at,
       observed_finished_at: observedFinishedAt,
-      balances: hasValuation
-        ? [{ currency: valuation.currency, net_assets: valuation.amount }]
-        : [],
+      balances: usableBalances,
     };
   } catch (error) {
     return unavailableSnapshot(binding, error?.code || "binance_snapshot_read_failed");

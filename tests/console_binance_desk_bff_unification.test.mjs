@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { readFactsModel } from "../web/strategy-switch-console/application/desk/accounts.js";
+import { fileURLToPath } from "node:url";
+import { accountsProjection, readFactsModel } from "../web/strategy-switch-console/application/desk/accounts.js";
 import { loadStoredBinanceAccountFacts } from "../web/strategy-switch-console/application/desk/binance_facts.js";
 import { bookNav, overviewTotals } from "../web/strategy-switch-console/application/desk/overview.js";
 import { BINANCE_FACTS_KEY, BINANCE_FACTS_SCHEMA, BINANCE_FACTS_KIND } from "../web/strategy-switch-console/binance_account_facts.js";
+import worker, { __test } from "../web/strategy-switch-console/worker.js";
 
 const NOW = Date.parse("2026-12-03T15:15:00Z");
 
@@ -266,10 +268,224 @@ test("readFactsModel isolates Binance read errors without breaking other account
   assert.equal(binanceRow.data_status, "unavailable");
 });
 
-test("Frontend/Backend separation guardrail: Desk pages never call raw platform-specific endpoints", () => {
-  const pagesDir = path.resolve("web/strategy-switch-console/frontend/src/desk/pages");
-  const files = fs.readdirSync(pagesDir).filter(name => /\.(ts|tsx)$/.test(name));
-  assert.ok(files.length > 0, "expected Desk page components");
+test("loadStoredBinanceAccountFacts rejects future/invalid timestamps and surfaces binding read failures", async () => {
+  const binding = sampleBinanceBinding();
+  const futurePayload = sampleRawBinanceReport({
+    valuation: {
+      status: "available",
+      amount: "250.5",
+      currency: "USDT",
+      source: "GET /sapi/v1/asset/wallet/balance",
+      scope: "provider_returned_wallet_rows",
+      observed_at: "2026-12-03T16:30:00Z",
+      wallet_count: 2,
+    },
+  });
+  // normalizeBinanceAccountFacts itself rejects future observed_at (>5m skew) -> unavailable;
+  // also verify loadStoredBinanceAccountFacts fails closed when now precedes observed_at.
+  const futureRes = await loadStoredBinanceAccountFacts(ENV, {
+    trustedBinanceFactsBinding: async () => binding,
+    readConfigJson: async () => futurePayload,
+  }, { now: NOW });
+  assert.equal(futureRes.data_status, "unavailable");
+  assert.ok(typeof futureRes.unavailable_reason === "string" && futureRes.unavailable_reason.length > 0);
+  assert.deepEqual(futureRes.balances, []);
+
+  // Even if normalize succeeds at a later `now`, an invalid/future clock comparison marks unavailable (not stale).
+  const nanNowRes = await loadStoredBinanceAccountFacts(ENV, {
+    trustedBinanceFactsBinding: async () => binding,
+    readConfigJson: async () => sampleRawBinanceReport(),
+  }, { now: Number.NaN });
+  assert.equal(nanNowRes.data_status, "unavailable");
+  assert.equal(nanNowRes.unavailable_reason, "binance_snapshot_timestamp_invalid");
+  assert.deepEqual(nanNowRes.balances, []);
+
+  const errRes = await loadStoredBinanceAccountFacts(ENV, {
+    trustedBinanceFactsBinding: async () => {
+      const err = new Error("kv_down");
+      err.code = "kv_unavailable";
+      throw err;
+    },
+    readConfigJson: async () => { throw new Error("should not be called"); },
+  }, { now: NOW });
+  assert.equal(errRes.binding_read_failed, true);
+  assert.equal(errRes.data_status, "unavailable");
+  assert.equal(errRes.unavailable_reason, "kv_unavailable");
+
+  const facts = await readFactsModel(ENV, {
+    factsBindings: async () => ({ schema_version: "qsl_account_facts_bindings.v1", bindings: [] }),
+    factsStored: async () => new Map(),
+    binanceFacts: async () => errRes,
+  }, SAMPLE_CONFIG, NOW);
+  const binanceRow = facts.model.accounts.find(row => row.platform === "binance");
+  assert.equal(binanceRow.binding_status, "missing");
+  assert.equal(binanceRow.data_status, "unavailable");
+  assert.equal(binanceRow.unavailable_reason, "kv_unavailable");
+});
+
+test("readFactsModel propagates unavailable_reason and feeds accountsProjection data_freshness", async () => {
+  const deps = {
+    factsBindings: async () => ({ schema_version: "qsl_account_facts_bindings.v1", bindings: [] }),
+    factsStored: async () => new Map(),
+    binanceFacts: async () => ({
+      platform: "binance",
+      account_key: "main",
+      target_id: "binance:main",
+      source_binding_id: "b".repeat(64),
+      account_scope: "spot+flexible_earn",
+      data_status: "unavailable",
+      unavailable_reason: "binance_snapshot_missing",
+      observed_started_at: null,
+      observed_finished_at: null,
+      balances: [],
+    }),
+  };
+  const unavailableFacts = await readFactsModel(ENV, deps, SAMPLE_CONFIG, NOW);
+  const unavailableRow = unavailableFacts.model.accounts.find(row => row.platform === "binance");
+  assert.equal(unavailableRow.data_status, "unavailable");
+  assert.equal(unavailableRow.unavailable_reason, "binance_snapshot_missing");
+
+  const freshFacts = await readFactsModel(ENV, {
+    ...deps,
+    binanceFacts: async () => ({
+      platform: "binance",
+      account_key: "main",
+      target_id: "binance:main",
+      source_binding_id: "b".repeat(64),
+      account_scope: "spot+flexible_earn",
+      data_status: "fresh",
+      observed_started_at: "2026-12-03T15:07:00Z",
+      observed_finished_at: "2026-12-03T15:08:00Z",
+      balances: [{ currency: "USDT", net_assets: "250.50" }],
+    }),
+  }, SAMPLE_CONFIG, NOW);
+  const accountsView = accountsProjection({
+    config: SAMPLE_CONFIG,
+    facts: freshFacts,
+    credential: { ok: false },
+    now: NOW,
+  });
+  const binanceCard = accountsView.brokers.value.find(b => b.platform === "binance");
+  assert.equal(binanceCard.data_freshness.data_status, "ready");
+  assert.equal(binanceCard.data_freshness.age_seconds, 420);
+});
+
+test("Real worker wiring: /api/desk/accounts exercises production deskN1Deps Binance bridge", async () => {
+  const material = {
+    account_scope_sha256: "a".repeat(64),
+    approved_application_revision: "2".repeat(40),
+    reader_public_revision: "1".repeat(40),
+    scope: "spot+flexible_earn",
+  };
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(material)));
+  const bindingId = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+  const binding = {
+    platform: "binance",
+    account_key: "main",
+    account_scope: "live",
+    account_scope_sha256: material.account_scope_sha256,
+    target_name: "main",
+    service_name: "",
+    deployment_selector: "dep-binance",
+    account_selector: "spot",
+    target_id: "binance-main",
+    reader_revision: material.reader_public_revision,
+    approved_application_revision: material.approved_application_revision,
+    source_binding: { kind: BINANCE_FACTS_KIND, id: bindingId },
+  };
+  const nowIso = offsetMs => new Date(Date.now() + offsetMs).toISOString();
+  const snapshot = sampleRawBinanceReport({
+    startedAt: nowIso(-120_000),
+    spotAt: nowIso(-100_000),
+    earnAt: nowIso(-80_000),
+    finishedAt: nowIso(-60_000),
+    valuation: {
+      status: "available",
+      amount: "250.5",
+      currency: "USDT",
+      source: "GET /sapi/v1/asset/wallet/balance",
+      scope: "provider_returned_wallet_rows",
+      observed_at: nowIso(-65_000),
+      wallet_count: 2,
+    },
+  });
+  snapshot.target_id = binding.target_id;
+  snapshot.source_binding = binding.source_binding;
+  const accountOptions = {
+    binance: [{
+      key: "main",
+      label: "Binance",
+      broker_environment: "live",
+      target_name: "main",
+      service_name: "",
+      deployment_selector: "dep-binance",
+      account_scope: "live",
+      account_selector: "spot",
+    }],
+  };
+  const kvMap = new Map([
+    ["account_options", JSON.stringify(accountOptions)],
+    ["account_facts_bindings", JSON.stringify({ schema_version: "qsl_account_facts_bindings.v1", bindings: [] })],
+    [`${BINANCE_FACTS_KEY}:${binding.source_binding.id}`, JSON.stringify(snapshot)],
+  ]);
+  const kv = {
+    async get(key, type) {
+      const val = kvMap.get(key) ?? null;
+      if (val === null) return null;
+      return type === "json" ? JSON.parse(val) : val;
+    },
+    async put() { throw new Error("read route must not write KV"); },
+  };
+  const doNamespace = {
+    idFromName: () => "id",
+    get: () => ({
+      async fetch() {
+        return new Response(JSON.stringify({
+          ok: true,
+          initialized: true,
+          revision: 1,
+          account_options: accountOptions,
+          items: [],
+          accounts: [],
+          records: {},
+        }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    }),
+  };
+  const env = {
+    SESSION_SECRET: "synthetic-session-secret",
+    ALLOWED_GITHUB_LOGINS: "synthetic-reader",
+    ACCOUNT_FACTS_READ_MODEL_ENABLED: "true",
+    BINANCE_ACCOUNT_FACTS_BINDING_JSON: JSON.stringify(binding),
+    STRATEGY_SWITCH_CONFIG: kv,
+    STRATEGY_SWITCH_RUNTIME_INSTANCES: doNamespace,
+  };
+  const cookie = await __test.makeSession("synthetic-reader", [], env);
+  const res = await worker.fetch(new Request("https://synthetic.example/api/desk/accounts", {
+    headers: { Cookie: `qsl_switch_session=${cookie}` },
+  }), env);
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  const binanceBroker = payload.brokers.value.find(b => b.platform === "binance");
+  assert.ok(binanceBroker, "expected binance broker card from real worker wiring");
+  assert.equal(binanceBroker.data_freshness.data_status, "ready");
+});
+
+test("Frontend/Backend separation guardrail: Desk frontend modules never call raw platform-specific endpoints", () => {
+  const deskDir = fileURLToPath(new URL("../web/strategy-switch-console/frontend/src/desk", import.meta.url));
+  const files = [];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(entry.name)) files.push(full);
+    }
+  };
+  walk(deskDir);
+  assert.ok(files.length > 0, "expected Desk frontend modules");
   const forbidden = [
     "/api/binance-account-facts",
     "/api/binance-wallet-history",
@@ -277,12 +493,13 @@ test("Frontend/Backend separation guardrail: Desk pages never call raw platform-
     "private_binance_account_facts",
   ];
   for (const file of files) {
-    const text = fs.readFileSync(path.join(pagesDir, file), "utf8");
+    const text = fs.readFileSync(file, "utf8");
+    const rel = path.relative(deskDir, file);
     for (const pattern of forbidden) {
       assert.equal(
         text.includes(pattern),
         false,
-        `${file} must consume unified /api/desk/* BFF endpoints, not raw ${pattern}`,
+        `${rel} must consume unified /api/desk/* BFF endpoints, not raw ${pattern}`,
       );
     }
   }
