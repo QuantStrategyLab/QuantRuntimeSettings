@@ -85,18 +85,24 @@ def generate(platform, source, now):
     assert "broker_reported_positions" in expanded, expanded
     assert "broker_reported_positions" in current, current
     prepare_sync = getattr(module, "prepare_sync_payload", None)
-    # Legacy producers without prepare_sync_payload predate archive-only keys like
-    # forward_reconciliation; current pinned IBKR/Schwab producers expose
-    # prepare_sync_payload(body, *, include_positions=...).
+    # Production publishers in InteractiveBrokersPlatform (scripts/publish_account_facts_from_report.py)
+    # and CharlesSchwabPlatform (scripts/publish_account_facts_from_reports.py) call
+    # prepare_sync_payload(body, include_positions=...) before POSTing to /api/account-facts/sync,
+    # stripping archive-only keys (e.g. forward_reconciliation) that belong only in GCS archives.
+    # Legacy producers without prepare_sync_payload use strip_archive_only_keys instead.
     prepare_published = prepare_sync or module.strip_archive_only_keys
-    archive_future = prepare_sync(expanded, include_positions=True) if prepare_sync is not None else expanded
+    archive_future = (
+        prepare_sync(deepcopy(expanded), include_positions=True)
+        if prepare_sync is not None
+        else deepcopy(expanded)
+    )
     assert "forward_reconciliation" not in archive_future, archive_future
     assert "broker_reported_positions" in archive_future, archive_future
     assert "broker_reported_positions_scope" in archive_future, archive_future
     result = {"archive_future_contract": archive_future,
               "published_current_contract": prepare_published(
                   project(deepcopy(template), now - timedelta(hours=25))),
-              "published_newer_contract": prepare_published(current)}
+              "published_newer_contract": prepare_published(deepcopy(current))}
     # Producer omission is not a fabricated zero-holdings statement.
     for label, change in (("missing", None), ("empty", []), ("invalid", [{"symbol": "SOXL", "quantity": "NaN"}])):
         report = deepcopy(template)
