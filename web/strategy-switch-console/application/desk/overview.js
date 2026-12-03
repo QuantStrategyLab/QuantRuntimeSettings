@@ -10,7 +10,7 @@
 // as "nothing to do" or "no accounts".
 import { RUNTIME_DAILY_TIMEZONE } from "../../runtime_daily_contract.js";
 import {
-  FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, maskedAccount, platformLabel, readConfig, readCredential, readFactsModel,
+  FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, overviewAccountRef, platformLabel, readConfig, readCredential, readFactsModel,
 } from "./accounts.js";
 import { DeskError } from "./http.js";
 import { performanceProjection, readPerformanceSources } from "./performance.js";
@@ -290,7 +290,7 @@ export function overviewProjection({ config, facts, credential, summary, busines
       target_id: target.id,
       platform: target.platform,
       platform_label: label,
-      ...maskedAccount(target.config, label),
+      ...overviewAccountRef(target.platform, target.config, target.key, label),
       // Configuration is not evidence of the running strategy, mode or runtime.
       strategy: legacyUnknown("never_read"),
       mode: legacyUnknown("not_supported"),

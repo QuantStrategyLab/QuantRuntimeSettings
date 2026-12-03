@@ -118,3 +118,83 @@ export function formatDisplaySignedMoney(
   if (Number(rounded) === 0) return formatted;
   return `${value > 0 ? "+" : "\u2212"}${formatted}`;
 }
+
+export interface ObservedLiveNavSummary {
+  /** Sum of all converted live (non-paper) account NAVs in the selected currency, or null if none converted. */
+  readonly total: string | null;
+  /** Number of live accounts successfully included in `total`. */
+  readonly included: number;
+  /** Total number of eligible live (non-paper) accounts in the book. */
+  readonly eligible: number;
+  /** Count of live accounts with known/stale NAV whose FX conversion to `target` was unavailable. */
+  readonly fxUnavailableCount: number;
+  /** True when at least one included account NAV is stale. */
+  readonly hasStale: boolean;
+}
+
+function isPaperAccount(row: { readonly target_id: string; readonly account_ref: string }): boolean {
+  const ref = row.account_ref.trim();
+  return /(?:^|[/_\s-])paper(?:$|[/_\s-])/i.test(row.target_id)
+    || /^DU\d+$/i.test(ref)
+    || /^paper$/i.test(ref);
+}
+
+/**
+ * Sum all observed live (non-paper) account NAVs into the selected display currency
+ * using the same fail-closed converter (`convertOverviewAmount`). Used when the server
+ * aggregate is unavailable/partial so known balances still surface alongside explicit
+ * partial-coverage counts rather than collapsing to `0/?`.
+ */
+export function observedLivePortfolioNav(
+  rows: readonly {
+    readonly target_id: string;
+    readonly platform?: string;
+    readonly account_ref: string;
+    readonly nav:
+      | { readonly status: "unknown" }
+      | { readonly status: "known" | "stale"; readonly amount: string; readonly currency: string; readonly usd: string | null };
+  }[],
+  target: DisplayCurrency,
+  usdRates: Readonly<Record<string, string>>,
+): ObservedLiveNavSummary {
+  const liveRows = rows.filter(row => !isPaperAccount(row));
+  const rank = (nav: typeof liveRows[number]["nav"]) => (nav.status === "known" ? 2 : nav.status === "stale" ? 1 : 0);
+  const bestByPhysical = new Map<string, typeof liveRows[number]>();
+  const nonPhysicalRows: typeof liveRows[number][] = [];
+  for (const row of liveRows) {
+    const ref = row.account_ref.trim();
+    if (!/^[A-Z]\d{4,}$/i.test(ref)) {
+      nonPhysicalRows.push(row);
+      continue;
+    }
+    const key = `${row.platform ?? ""}:${ref.toUpperCase()}`;
+    const prev = bestByPhysical.get(key);
+    if (!prev || rank(row.nav) > rank(prev.nav)) {
+      bestByPhysical.set(key, row);
+    }
+  }
+  const dedupedRows = [...nonPhysicalRows, ...bestByPhysical.values()];
+  let sum = 0;
+  let included = 0;
+  let fxUnavailableCount = 0;
+  let hasStale = false;
+  for (const row of dedupedRows) {
+    if (row.nav.status === "unknown") continue;
+    const conv = convertOverviewAmount(row.nav.amount, row.nav.currency, row.nav.usd, target, usdRates);
+    const num = finiteDecimal(conv.value);
+    if (num !== null) {
+      sum += num;
+      included += 1;
+      if (row.nav.status === "stale") hasStale = true;
+    } else {
+      fxUnavailableCount += 1;
+    }
+  }
+  return {
+    total: included > 0 ? sum.toFixed(2) : null,
+    included,
+    eligible: dedupedRows.length,
+    fxUnavailableCount,
+    hasStale,
+  };
+}

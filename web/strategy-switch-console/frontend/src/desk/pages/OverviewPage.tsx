@@ -18,6 +18,7 @@ import {
   DISPLAY_CURRENCIES,
   formatDisplayMoney,
   formatDisplaySignedMoney,
+  observedLivePortfolioNav,
   type DisplayCurrency,
 } from "../overview/fx.ts";
 import {
@@ -32,6 +33,7 @@ import type { Tone } from "../overview/model.ts";
 import { bookReturnSummary, portfolioReturnSummary } from "../overview/returns.ts";
 
 const UNKNOWN = "—";
+const BENIGN_FALLBACK_REASONS = new Set(["coverage_incomplete", "fx_unavailable", "mixed_currency"]);
 const METER_CELLS = 10;
 
 function isUsdLike(currency: string | null | undefined): boolean {
@@ -81,6 +83,14 @@ function configText(config: N1BookRow["config"], t: DeskTranslate): string {
 /** "?" plus the reason for an unknown read, so an unread value is never shown as empty or zero. */
 function unknownText(read: N1Read<unknown>, t: DeskTranslate): string {
   return read.status === "unknown" ? `${t("read.unknown_mark")} · ${t(n1ReasonKey(read.reason))}` : "";
+}
+
+function scopeAccountLabel(row: Pick<N1BookRow, "platform_label" | "account_ref">): string {
+  const ref = row.account_ref.trim();
+  const plat = row.platform_label.trim();
+  if (!ref || ref.toLowerCase() === plat.toLowerCase()) return plat;
+  if (ref.toLowerCase().startsWith(plat.toLowerCase())) return ref;
+  return `${plat} · ${ref}`;
 }
 
 export function brokerBadge(platform: string | null | undefined): { code: string; tone: string } {
@@ -310,17 +320,29 @@ export function OverviewView({
   const returns = selectedBook ? bookReturnSummary(selectedBook) : portfolioReturnSummary(data);
 
   // Convert active NAV (combined portfolio or single selected account) into the chosen currency.
+  const excludedReasons = totals.excluded_reasons ?? [];
+  const fallbackAllowed = excludedReasons.length > 0 && excludedReasons.every(r => BENIGN_FALLBACK_REASONS.has(r));
+  const observedLive = !selectedBook && totals.nav === null && fallbackAllowed
+    ? observedLivePortfolioNav(book, displayCurrency, usdRates)
+    : null;
+  const usingObservedFallback = observedLive !== null && observedLive.total !== null;
+
   const heroConverted = selectedBook
     ? (selectedBook.nav.status === "unknown"
         ? { value: null, currency: displayCurrency, status: "unavailable" as const }
         : convertOverviewAmount(selectedBook.nav.amount, selectedBook.nav.currency, selectedBook.nav.usd, displayCurrency, usdRates))
-    : convertOverviewAmount(totals.nav, data.reporting_currency, isUsdLike(data.reporting_currency) ? totals.nav : null, displayCurrency, usdRates);
+    : totals.nav !== null
+      ? convertOverviewAmount(totals.nav, data.reporting_currency, isUsdLike(data.reporting_currency) ? totals.nav : null, displayCurrency, usdRates)
+      : usingObservedFallback
+        ? { value: observedLive.total, currency: displayCurrency, status: "converted" as const }
+        : { value: null, currency: displayCurrency, status: "unavailable" as const };
 
   const heroNavText = heroConverted.value !== null
     ? formatDisplayMoney(heroConverted.value, displayCurrency, language, 2)
     : null;
-  const fxMissing = heroConverted.status === "unavailable"
-    && (selectedBook ? selectedBook.nav.status !== "unknown" : totals.nav !== null);
+  const fxMissing = (heroConverted.status === "unavailable"
+      && (selectedBook ? selectedBook.nav.status !== "unknown" : totals.nav !== null))
+    || (!selectedBook && totals.nav === null && (observedLive?.fxUnavailableCount ?? 0) > 0);
   const heroNativeFallback = fxMissing
     ? selectedBook && selectedBook.nav.status !== "unknown"
       ? t("overview.drawer.native", { amount: hideAmounts ? "••••••" : `${selectedBook.nav.currency} ${selectedBook.nav.amount}` })
@@ -381,7 +403,10 @@ export function OverviewView({
   const tape = ribbon.state === "ready" ? ribbon.data.tape : null;
   // The tape is oldest first: Recent Signals shows the newest five, newest first.
   const signals = tape ? (readValue(tape) ?? []).slice(-5).reverse() : [];
-  const coverageTotal = totals.coverage.total ?? t("read.unknown_mark");
+  const coverageIncluded = usingObservedFallback ? observedLive.included : totals.coverage.included;
+  const coverageTotal = usingObservedFallback
+    ? observedLive.eligible
+    : (totals.coverage.total ?? t("read.unknown_mark"));
 
   // An unread book proves nothing about what is running.
   const headline = data.book.status === "unknown" ? t("overview.headline.unread")
@@ -463,7 +488,7 @@ export function OverviewView({
                 aria-pressed={selectedBook?.target_id === row.target_id}
                 onClick={() => setScopeTargetId(row.target_id)}
               >
-                {row.platform_label} · {row.account_ref}
+                {scopeAccountLabel(row)}
               </button>
             ))}
           </div>
@@ -474,8 +499,8 @@ export function OverviewView({
           <div className="mrd-ov-hero-navcol">
             <span className="mrd-label mrd-ov-nav-label">
               {selectedBook
-                ? `${selectedBook.platform_label} · ${selectedBook.account_ref}`
-                : t("overview.nav.label", { accounts: totals.coverage.included, total: coverageTotal })}
+                ? scopeAccountLabel(selectedBook)
+                : t("overview.nav.label", { accounts: coverageIncluded, total: coverageTotal })}
             </span>
             <div className="mrd-ov-navrow">
               <NavFigure text={heroNavText} masked={hideAmounts} />
@@ -503,9 +528,10 @@ export function OverviewView({
                 {heroNativeFallback ? ` · ${heroNativeFallback}` : ""}
               </p>
             ) : null}
-            {!selectedBook && totals.status !== "complete" ? (
-              <p className="mrd-ov-coverage" role="status">
-                {t("states.partial_detail", { included: totals.coverage.included, total: coverageTotal })}
+            {!selectedBook && (totals.status !== "complete" || usingObservedFallback) ? (
+              <p className="mrd-ov-coverage" data-read={usingObservedFallback && observedLive.hasStale ? "stale" : undefined} role="status">
+                {t("states.partial_detail", { included: coverageIncluded, total: coverageTotal })}
+                {usingObservedFallback && observedLive.hasStale ? ` · ${t("read.stale", { age: UNKNOWN })}` : ""}
               </p>
             ) : null}
           </div>

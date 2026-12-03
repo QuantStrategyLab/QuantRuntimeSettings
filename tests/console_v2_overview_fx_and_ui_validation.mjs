@@ -11,7 +11,9 @@ import {
   DISPLAY_CURRENCIES,
   formatDisplayMoney,
   formatDisplaySignedMoney,
+  observedLivePortfolioNav,
 } from "../web/strategy-switch-console/frontend/src/desk/overview/fx.ts";
+import { overviewAccountRef } from "../web/strategy-switch-console/application/desk/accounts.js";
 import {
   bookReturnSummary,
   portfolioReturnSummary,
@@ -458,5 +460,84 @@ assert.deepEqual(brokerBadge("  Vanguard  "), { code: "VA", tone: "other" });
 assert.deepEqual(brokerBadge(null), { code: "AC", tone: "other" });
 assert.deepEqual(brokerBadge(""), { code: "AC", tone: "other" });
 assert.ok(usdtHeroHtml.includes('class="mrd-ov-monogram"'), "Overview renders broker monogram badge on account cards");
+
+// Unmasked clear account refs on authenticated Overview (no •••• masking or free-form/numeric leaks).
+assert.equal(overviewAccountRef("ibkr", { account_selector: "U00001234" }, "tqqq", "IBKR").account_ref, "U00001234");
+assert.equal(overviewAccountRef("longbridge", { account_scope: "SG" }, "sg", "LongBridge").account_ref, "SG");
+assert.equal(overviewAccountRef("longbridge", { label: "LB 88776655", account_scope: "HK" }, "hk", "LongBridge").account_ref, "HK", "free-form label with numbers is never leaked");
+assert.equal(overviewAccountRef("longbridge", { label: "Custom Sim", account_scope: "paper" }, "sim", "LongBridge").account_ref, "paper", "paper scope is never shadowed by free-form label");
+assert.equal(overviewAccountRef("schwab", { account_scope: "live" }, "live", "Schwab").account_ref, "live");
+assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "main", "Schwab").account_ref, "main", "arbitrary non-IBKR numeric selector is not leaked unmasked");
+assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
+
+// End-to-end: IBKR paper selector excluded & duplicate physical IBKR account deduplicated.
+const ibkrPaperProjected = overviewAccountRef("ibkr", { account_selector: "DU1234567" }, "demo", "IBKR");
+const observedSummary = observedLivePortfolioNav([
+  { target_id: "longbridge/paper", platform: "longbridge", account_ref: "paper", nav: { status: "known", amount: "99999.00", currency: "USD", usd: "99999.00" } },
+  { target_id: "ibkr/demo", platform: "ibkr", account_ref: ibkrPaperProjected.account_ref, nav: { status: "known", amount: "88888.00", currency: "USD", usd: "88888.00" } },
+  { target_id: "ibkr/a1", platform: "ibkr", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
+  { target_id: "ibkr/a1-dup", platform: "ibkr", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00" } },
+  { target_id: "schwab/live", platform: "schwab", account_ref: "live", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00" } },
+  { target_id: "ibkr/a2", platform: "ibkr", account_ref: "U00000002", nav: { status: "unknown" } },
+], "USD", rates);
+assert.deepEqual(observedSummary, {
+  total: "80.00",
+  included: 2,
+  eligible: 3,
+  fxUnavailableCount: 0,
+  hasStale: true,
+});
+
+// Hero surfaces observed live total + partial coverage count when server totals.nav is null.
+const partialOverview = structuredClone(fullCurveOverview);
+partialOverview.totals.status = "unavailable";
+partialOverview.totals.nav = null;
+partialOverview.totals.excluded_reasons = ["coverage_incomplete"];
+partialOverview.totals.coverage = { state: "unavailable", included: 0, total: null, reasons: ["coverage_incomplete"] };
+partialOverview.book.value = [
+  { ...overview.book.value[0], target_id: "ibkr/a1", platform: "ibkr", platform_label: "IBKR", account_ref: "U00000001", nav: { status: "known", amount: "30.00", currency: "USD", usd: "30.00", observed_at: "2030-07-01T12:00:00Z" } },
+  { ...overview.book.value[0], target_id: "schwab/live", platform: "schwab", platform_label: "Schwab", account_ref: "live", nav: { status: "stale", amount: "50.00", currency: "USD", usd: "50.00", observed_at: "2030-07-01T10:00:00Z", age_seconds: 7200 } },
+  { ...overview.book.value[0], target_id: "ibkr/a2", platform: "ibkr", platform_label: "IBKR", account_ref: "U00000002", nav: { status: "unknown", reason: "source_unavailable" } },
+];
+const partialHeroHtml = render(h(OverviewView, {
+  data: partialOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("zh", key, params),
+  language: "zh",
+  narrow: false,
+  usdRates: rates,
+}));
+assert.ok(partialHeroHtml.includes("$80"), "Hero displays observed live NAV sum ($80) instead of collapsing to —");
+assert.ok(partialHeroHtml.includes("2/3") || partialHeroHtml.includes("2 / 3"), "Hero displays honest observed/eligible account coverage (2/3)");
+assert.ok(partialHeroHtml.includes('data-read="stale"'), "Hero discloses stale status when observed fallback includes stale NAV");
+
+// Interlock: physical_identity_unverified suppresses observed fallback (stays fail-closed).
+const unverifiedOverview = structuredClone(partialOverview);
+unverifiedOverview.totals.excluded_reasons = ["physical_identity_unverified"];
+const unverifiedHtml = render(h(OverviewView, {
+  data: unverifiedOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("zh", key, params),
+  language: "zh",
+  narrow: false,
+  usdRates: rates,
+}));
+assert.equal(unverifiedHtml.includes("$80"), false, "physical_identity_unverified suppresses observed fallback NAV");
+
+// Interlock: book.status === 'unknown' with totals.nav === null renders safely without throwing.
+const unknownBookOverview = structuredClone(partialOverview);
+unknownBookOverview.book = { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } };
+const unknownBookHtml = render(h(OverviewView, {
+  data: unknownBookOverview,
+  source: "live",
+  ribbon: { state: "ready", data: golden("ribbon", "ok") },
+  t: (key, params) => deskTranslate("zh", key, params),
+  language: "zh",
+  narrow: false,
+  usdRates: rates,
+}));
+assert.equal(unknownBookHtml.includes("$80"), false, "unknown book renders safely with no observed NAV");
 
 console.log("console_v2_overview_fx_and_ui_validation: PASS");
