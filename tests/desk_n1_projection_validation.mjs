@@ -352,7 +352,16 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
       { key: "invalid", label: "tqqq", target_name: "invalid", account_selector: "EXAMPLE0003" },
       { key: "unbound", label: "soxl", target_name: "unbound" },
     ],
-    firstrade: [{ key: "fake-9", target_name: "target9", account_selector: "U00000009" }],
+    firstrade: [
+      { key: "fake-9", target_name: "target9", account_selector: "U00000009" },
+      { key: "default", target_name: "live_scope", account_scope: "live", account_selector: "default" },
+    ],
+    binance: [
+      { key: "spot", target_name: "spot_main", account_scope: "spot", account_selector: "spot" },
+    ],
+    schwab: [
+      { key: "paper_slot", target_name: "paper_slot", broker_environment: "paper", account_selector: "99887766" },
+    ],
   };
   const optionsBefore = JSON.stringify(ibkrOptions);
   const ibkrWorld = world();
@@ -361,12 +370,15 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   conforms("accounts", ibkrBody);
   const refs = Object.fromEntries(ibkrBody.brokers.value.flatMap(broker => broker.targets.map(row => [row.target_id, row.account_ref])));
   assert.deepEqual(refs, {
+    "binance/spot_main": "spot",
+    "firstrade/live_scope": "live",
     "firstrade/target9": "Firstrade ••••0009",
     "ibkr/tqqq": "U00000001",
     "ibkr/soxl": "DU0000002",
     "ibkr/invalid": "账户号不可用 / Account ID unavailable",
     "ibkr/unbound": "账户号不可用 / Account ID unavailable",
-  }, "IBKR refs are native IDs or explicitly unavailable; target IDs and other platforms are unchanged");
+    "schwab/paper_slot": "paper",
+  }, "IBKR refs are native IDs or explicitly unavailable; non-IBKR safe scopes match overviewAccountRef while raw selectors stay masked");
   assert.equal(IBKR_ACCOUNT_ID_UNAVAILABLE, refs["ibkr/unbound"]);
   assert.equal(JSON.stringify(ibkrOptions), optionsBefore, "the configured options are not rewritten");
 }
