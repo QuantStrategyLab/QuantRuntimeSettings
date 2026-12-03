@@ -261,10 +261,19 @@ export async function readFactsModel(env, deps, config, now) {
     if (!(storedByAccount instanceof Map)) throw new TypeError("invalid stored facts");
     // The shared management cohort; the production wiring supplies `deps.managementReadback`.
     const management = deps.managementReadback ? managementCohort(await deps.managementReadback(env)) : null;
-    const binanceRead = typeof deps.binanceFacts === "function"
+    const hasBinanceLoader = typeof deps.binanceFacts === "function";
+    const binanceRead = hasBinanceLoader
       ? await readOnce(() => deps.binanceFacts(env, now))
-      : { ok: false, value: null };
-    const binanceFacts = binanceRead.ok ? binanceRead.value : null;
+      : { ok: true, value: null };
+    const binanceFacts = binanceRead.ok
+      ? binanceRead.value
+      : {
+        platform: "binance",
+        binding_read_failed: true,
+        data_status: "unavailable",
+        unavailable_reason: "binance_facts_read_failed",
+        balances: [],
+      };
     return {
       bindings,
       model: buildAccountFactsReadModel({

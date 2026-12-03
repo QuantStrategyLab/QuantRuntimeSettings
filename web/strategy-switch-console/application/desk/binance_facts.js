@@ -1,16 +1,28 @@
 // Domain loader for verified Binance account-facts snapshots used by Desk BFF routes.
 // Runtime storage helpers are injected via `deps` to preserve the thin-worker boundary.
+import { ACCOUNT_FACTS_STALE_MS } from "../../account_facts.js";
 import { BINANCE_FACTS_KEY, normalizeBinanceAccountFacts } from "../../binance_account_facts.js";
 
-export const BINANCE_DESK_STALE_MS = 36 * 60 * 60 * 1000;
+// Reuse the single canonical account-facts freshness threshold (36h) shared by all platforms.
+export const BINANCE_DESK_STALE_MS = ACCOUNT_FACTS_STALE_MS;
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
 function unavailableSnapshot(binding, reason = "binance_snapshot_unavailable") {
+  const bindingId = typeof binding?.source_binding?.id === "string" ? binding.source_binding.id : null;
+  if (!bindingId) {
+    return {
+      platform: "binance",
+      binding_read_failed: true,
+      data_status: "unavailable",
+      unavailable_reason: reason,
+      balances: [],
+    };
+  }
   return {
     platform: "binance",
     account_key: binding.account_key,
     target_id: binding.target_id,
-    source_binding_id: binding.source_binding.id,
+    source_binding_id: bindingId,
     account_scope: binding.account_scope,
     data_status: "unavailable",
     unavailable_reason: reason,

@@ -266,6 +266,31 @@ test("readFactsModel isolates Binance read errors without breaking other account
   const binanceRow = facts.model.accounts.find(row => row.platform === "binance");
   assert.equal(binanceRow.binding_status, "missing");
   assert.equal(binanceRow.data_status, "unavailable");
+  assert.equal(binanceRow.unavailable_reason, "binance_facts_read_failed");
+});
+
+test("loadStoredBinanceAccountFacts enforces exact shared 36h freshness threshold boundary", async () => {
+  const binding = sampleBinanceBinding();
+  const baseMs = Date.parse("2026-12-03T15:07:50Z");
+  const atBoundary = await loadStoredBinanceAccountFacts({}, {
+    trustedBinanceFactsBinding: async () => binding,
+    readConfigJson: async () => sampleRawBinanceReport(),
+  }, { now: baseMs + 36 * 60 * 60 * 1000 });
+  assert.equal(atBoundary.data_status, "fresh");
+
+  const pastBoundary = await loadStoredBinanceAccountFacts({}, {
+    trustedBinanceFactsBinding: async () => binding,
+    readConfigJson: async () => sampleRawBinanceReport(),
+  }, { now: baseMs + 36 * 60 * 60 * 1000 + 1000 });
+  assert.equal(pastBoundary.data_status, "stale");
+
+  // Malformed binding without source_binding degrades fail-closed without throwing.
+  const malformedRes = await loadStoredBinanceAccountFacts({}, {
+    trustedBinanceFactsBinding: async () => ({ platform: "binance" }),
+    readConfigJson: async () => { throw new Error("should not be reached"); },
+  }, { now: NOW });
+  assert.equal(malformedRes.binding_read_failed, true);
+  assert.equal(malformedRes.data_status, "unavailable");
 });
 
 test("loadStoredBinanceAccountFacts rejects future/invalid timestamps and surfaces binding read failures", async () => {
