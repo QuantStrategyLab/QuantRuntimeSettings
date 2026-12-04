@@ -286,6 +286,7 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             if name not in strategies:
                 strategies.append(name)
         snapshot_only = all(outcome == 'snapshot_only' for _, outcome in bindings)
+        all_paused = all(outcome == 'paused' for _, outcome in bindings)
         strategy_label = ' / '.join(strategies)
         if snapshot_only:
             strategy_label = '账户快照' if zh else 'Account snapshot'
@@ -293,7 +294,7 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
         details = []
         for binding, outcome in bindings:
             if outcome not in {'present', 'snapshot_only'} and not (
-                    outcome in {'not_run', 'scheduled_idle', 'market_closed'} and len(bindings) == 1):
+                    outcome in {'not_run', 'scheduled_idle', 'market_closed', 'paused'} and len(bindings) == 1):
                 fallback = '未命名策略' if zh else 'Unnamed strategy'
                 strategy = safe_display_text(display_name('strategies', binding.get('strategy_profile', ''), locale, fallback=fallback)) or fallback
                 text = outcome_text.get(outcome, ('状态未知', 'Status unknown'))[0 if zh else 1]
@@ -351,6 +352,7 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
 
         unconfirmed_runs = any(not has_order_evidence(row) for row in unconfirmed)
         unconfirmed_orders = any(has_order_evidence(row) for row in unconfirmed)
+        clean_execution = not blocked and not execution_issue and not has_simulation and not unconfirmed_runs and not unconfirmed_orders
         details.extend(dict.fromkeys(
             _evidence_attention_text(row, locale) for row in rows
             if row.evidence_persistence_status == 'persistence_failed' or row.evidence_delivery_status == 'delivery_failed'
@@ -551,6 +553,8 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
                 state = '⏳ 已提交，成交待确认' if zh else '⏳ Submitted, fills unconfirmed'
         elif account_idle:
             state = '😴 无交易' if zh else '😴 No trades'
+        elif all_paused and clean_execution:
+            state = '⏸️ 已暂停，未运行' if zh else '⏸️ Paused; not running'
         elif receipt_candidates and rows:
             uncertain_run_in_state = True
             configured_runs = [
@@ -604,15 +608,16 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             and not fills
             and not any((_known_count(r, 'order') and r.order_count > 0) or (_known_count(r, 'fill') and r.fill_count > 0) for r in rows)
         )
-        standby_outcomes = all(outcome in {'scheduled_idle', 'market_closed', 'not_run', 'snapshot_only'} for _, outcome in bindings)
-        clean_execution = not blocked and not execution_issue and not has_simulation and not unconfirmed_runs and not unconfirmed_orders
+        standby_outcomes = all(outcome in {'scheduled_idle', 'market_closed', 'not_run', 'snapshot_only', 'paused'}
+                               for _, outcome in bindings)
         if filled:
             summary_counts['traded'] += 1
         elif terminal or pending:
             summary_counts['pending'] += 1
         elif account_idle:
             summary_counts['quiet'] += 1
-        elif all(outcome in {'scheduled_idle', 'market_closed'} for _, outcome in bindings) and clean_execution and not receipt_candidates:
+        elif clean_execution and (all_paused or (
+                all(outcome in {'scheduled_idle', 'market_closed'} for _, outcome in bindings) and not receipt_candidates)):
             summary_counts['standby'] += 1
         elif (snapshot_only or (caps.get('snapshot_standby_when_not_run') and snapshots
                                 and all(outcome == 'not_run' for _, outcome in bindings))) and clean_execution:
