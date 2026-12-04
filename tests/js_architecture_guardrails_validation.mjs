@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -22,6 +22,7 @@ function runDepcruise() {
     ["--config", ".dependency-cruiser.cjs", "web/strategy-switch-console"],
     { cwd: ROOT, encoding: "utf8" },
   );
+  if (res.error) throw res.error;
   return { status: res.status ?? 1, output: `${res.stdout || ""}${res.stderr || ""}` };
 }
 
@@ -31,12 +32,21 @@ function runKnip() {
     ["--config", "knip.json", "--include", "files", "--no-progress"],
     { cwd: CONSOLE_DIR, encoding: "utf8" },
   );
+  if (res.error) throw res.error;
   return { status: res.status ?? 1, output: `${res.stdout || ""}${res.stderr || ""}` };
 }
+
+let createdScriptsDir = false;
 
 function cleanCanaries() {
   for (const file of [CANARY_DEP, CANARY_BRIDGE, CANARY_APP, CANARY_SCRIPT, CANARY_ROOT_SCRIPT, CANARY_DEAD]) {
     rmSync(file, { force: true });
+  }
+  if (createdScriptsDir) {
+    try {
+      rmdirSync(path.dirname(CANARY_ROOT_SCRIPT));
+    } catch {}
+    createdScriptsDir = false;
   }
 }
 
@@ -45,6 +55,7 @@ const originalLeaf = readFileSync(LEAF_FILE, "utf8");
 function restoreAll() {
   cleanCanaries();
   writeFileSync(LEAF_FILE, originalLeaf, "utf8");
+  assert.equal(readFileSync(LEAF_FILE, "utf8"), originalLeaf, "LEAF_FILE restoration failed");
 }
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
@@ -57,7 +68,11 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 try {
   // 1. Direct frontend -> worker.js and frontend -> console + repo-root node scripts.
   writeFileSync(CANARY_SCRIPT, "export const canaryScript = 1;\n", "utf8");
-  mkdirSync(path.dirname(CANARY_ROOT_SCRIPT), { recursive: true });
+  const scriptsDir = path.dirname(CANARY_ROOT_SCRIPT);
+  if (!existsSync(scriptsDir)) {
+    mkdirSync(scriptsDir, { recursive: true });
+    createdScriptsDir = true;
+  }
   writeFileSync(CANARY_ROOT_SCRIPT, "export const canaryRootScript = 1;\n", "utf8");
   writeFileSync(
     CANARY_DEP,
