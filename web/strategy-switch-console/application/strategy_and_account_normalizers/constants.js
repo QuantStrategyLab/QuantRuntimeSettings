@@ -4,6 +4,7 @@ import {
 } from "../../config.js";
 
 export const SUPPORTED_PLATFORMS = Object.keys(PLATFORM_CONFIG);
+export const OBSERVATION_ROLES = Object.freeze(["active", "paused", "snapshot_only", "archived"]);
 export const LEGACY_CASH_ONLY_EXECUTION_VARIABLE = "CASH_ONLY_EXECUTION";
 export const CASH_ONLY_EXECUTION_MODES = ["current", "enabled", "disabled"];
 export const INCOME_LAYER_ENABLED_VARIABLE = "INCOME_LAYER_ENABLED";

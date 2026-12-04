@@ -26,6 +26,7 @@ import {
   DCA_PROFILE_CONFIG,
   LEGACY_INCOME_LAYER_CONTROL_FIELDS,
   LEGACY_INCOME_LAYER_VARIABLES,
+  OBSERVATION_ROLES,
   OPTION_OVERLAY_CONTROL_FIELDS,
   OPTION_OVERLAY_MODES,
   OPTION_OVERLAY_PROFILE_FIELDS,
@@ -33,8 +34,48 @@ import {
   SUPPORTED_PLATFORMS,
 } from "./constants.js";
 
+function cleanObservationRole(value, field) {
+  if (typeof value !== "string") throw new Error(`${field} must be a string`);
+  return cleanChoice(value.trim().toLowerCase(), OBSERVATION_ROLES, field);
+}
+
+function cleanSnapshotOnly(value, field) {
+  if (typeof value !== "boolean") throw new Error(`${field} must be boolean`);
+  return value;
+}
+
 export function validateAccountOptionsSchemaOrThrow(payload, fieldName = "account_options") {
-  return normalizeAccountOptionsSchemaPayload(payload, fieldName);
+  const normalized = normalizeAccountOptionsSchemaPayload(payload, fieldName);
+  // The legacy schema projection predates the control-plane role fields. Retain
+  // them here matched by cleaned option identity (falling back to unique index
+  // only when keys match) so a config save/load round-trip cannot turn a paused
+  // account back into an active one or misattach roles on reordering.
+  for (const [platform, options] of Object.entries(normalized)) {
+    const raw = payload?.[platform];
+    if (!Array.isArray(raw)) continue;
+    const rawByIdentity = new Map();
+    for (const [index, item] of raw.entries()) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const rawKey = typeof item.key === "string" && item.key.trim() ? item.key.trim() : null;
+      const rawTarget = typeof item.target_name === "string" && item.target_name.trim() ? item.target_name.trim() : null;
+      const identity = rawKey || rawTarget || `${platform}-${index}`;
+      if (!rawByIdentity.has(identity)) rawByIdentity.set(identity, { item, index });
+    }
+    for (const [index, option] of options.entries()) {
+      const lookupKey = option.key || option.target_name || `${platform}-${index}`;
+      const match = rawByIdentity.get(lookupKey) || (options.length === raw.length ? { item: raw[index], index } : null);
+      const source = match?.item;
+      if (!source || typeof source !== "object" || Array.isArray(source)) continue;
+      const field = `${fieldName}.${platform}[${match.index}]`;
+      if (source.observation_role !== undefined) {
+        option.observation_role = cleanObservationRole(source.observation_role, `${field}.observation_role`);
+      }
+      if (source.snapshot_only !== undefined) {
+        option.snapshot_only = cleanSnapshotOnly(source.snapshot_only, `${field}.snapshot_only`);
+      }
+    }
+  }
+  return normalized;
 }
 
 export function cleanCurrentStrategy(value) {
@@ -343,6 +384,15 @@ export function cleanAccountOption(item, platform, index) {
     label,
     target_name: cleanSlug(item.target_name || key, "target_name"),
   };
+  // The control-plane role survives the env/KV round-trip. An explicit role is
+  // allowlisted (fail closed); snapshot_only is a strict boolean when present.
+  if (item.observation_role !== undefined) {
+    option.observation_role = cleanObservationRole(item.observation_role,
+      `account option ${platform}[${index}].observation_role`);
+  }
+  if (item.snapshot_only !== undefined) {
+    option.snapshot_only = cleanSnapshotOnly(item.snapshot_only, `account option ${platform}[${index}].snapshot_only`);
+  }
   addConfigOptional(option, "account_selector", item.account_selector, cleanCsv);
   addConfigOptional(option, "deployment_selector", item.deployment_selector, cleanSlug);
   addConfigOptional(option, "account_scope", item.account_scope, cleanSlug);
