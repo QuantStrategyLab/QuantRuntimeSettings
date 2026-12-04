@@ -45,6 +45,7 @@
   "project": [
     "application/**/*.js",
     "frontend/src/**/*.{ts,tsx,js,jsx}",
+    "frontend/scripts/**/*.mjs",
     "*.{js,mjs}"
   ],
   "ignore": [

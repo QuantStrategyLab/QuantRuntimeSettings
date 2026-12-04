@@ -38,4 +38,4 @@ jobs:
 
       - name: Run knip dead-file check
         working-directory: web/strategy-switch-console
-        run: ./frontend/node_modules/.bin/knip --include files
+        run: ./frontend/node_modules/.bin/knip --config knip.json --include files --no-progress
