@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta, timezone
 from math import isfinite
 
+from daily_digest_notify import count_field_state, merge_count_field, resolve_count_field
 from notification_snapshot.unified_contract import SGT, sgt_business_window
 
 SIMULATION_MODES = frozenset({'dry_run', 'paper', 'shadow', 'plan_only'})
@@ -147,12 +148,25 @@ def _add_unique(records, conflicts, key, value):
         records[key] = value
 
 
+def _count_evidence(row, name):
+    """Return one row's (value, status) for a three-valued count field."""
+    status = count_field_state(row, name)
+    if status != 'known':
+        return None, status
+    return resolve_count_field(row, name)[0], 'known'
+
+
 def collect_account_facts(rows, expected, business_day):
     """Return verified observations for bound accounts, with unknown coverage.
 
     Current projection attests strategy observations only. Neither per-run
     counts nor a producer's boolean proves the entire broker account window.
     An empty list and false completeness flag do not assert zero activity.
+
+    ``binding_activity``, ``binding_counts``, ``binding_count_unknown`` and
+    ``binding_reasons`` keep per-binding evidence that the run filter drops: a
+    non-run row can still carry broker order/fill counts, an execution inside
+    the window, or a producer reason code that the renderer must show.
     """
     day = date.fromisoformat(business_day)
     end = datetime.combine(day + timedelta(days=1), time(6), SGT)
@@ -165,10 +179,16 @@ def collect_account_facts(rows, expected, business_day):
     current_fill_conflicts = {key: set() for key in accounts}
     unverified_fill_windows = set()
     mixed_fill_windows = set()
+    binding_activity = {key: {} for key in accounts}
+    binding_counts = {key: {} for key in accounts}
+    binding_count_unknown = {key: {} for key in accounts}
+    binding_day_rows = {key: {} for key in accounts}
+    binding_reasons = {key: {} for key in accounts}
+    binding_reason_ran = {key: {} for key in accounts}
     for row in rows:
         if not isinstance(row, Mapping) or tuple(row.get(name) for name in identity) not in allowed:
             continue
-        if str(row.get('execution_mode') or '').strip().lower() in SIMULATION_MODES:
+        if str(row.get('execution_mode') or row.get('executionMode') or '').strip().lower() in SIMULATION_MODES:
             continue
         try:
             row_day = date.fromisoformat(row.get('business_day', ''))
@@ -176,24 +196,40 @@ def collect_account_facts(rows, expected, business_day):
             continue
         if row_day > day:
             continue
+        account = (row['platform_id'], row['opaque_account_uid'])
+        target = tuple(row.get(name) for name in identity)
         facts = row.get('account_daily_facts')
+        if row_day == day:
+            if row.get('actually_ran') is True:
+                binding_activity[account][target] = True
+            binding_day_rows[account].setdefault(target, []).append(row)
+            reason = row.get('reason_code')
+            if isinstance(reason, str) and reason.strip():
+                ran = row.get('actually_ran') is True
+                if (target not in binding_reasons[account] or ran
+                        or not binding_reason_ran[account][target]):
+                    binding_reasons[account][target] = reason.strip()
+                    binding_reason_ran[account][target] = ran
         if not isinstance(facts, Mapping):
             continue
-        account = (row['platform_id'], row['opaque_account_uid'])
         if row_day == day and facts.get('fills_window_unknown') is True:
             unverified_fill_windows.add(account)
         if row_day == day and facts.get('fills_window_mixed') is True:
             mixed_fill_windows.add(account)
         # An already-read older run may contain a later, independently dated
         # fill. Its submission and run counts still belong to the older day.
-        for kind in ('orders', 'fills') if row_day == day else ('fills',):
+        for kind in ('orders', 'fills') if row_day == day else ('fills', 'orders'):
             source = facts.get(kind)
             if not isinstance(source, list):
                 continue
             for raw in source:
                 value = _execution(raw, row, kind, day)
                 if value is not None:
-                    _add_unique(records[account][kind], conflicts[account][kind], value['id'], value)
+                    # The execution time, not the candidate's business day,
+                    # decides whether this binding was active in the window.
+                    binding_activity[account][target] = True
+                    if row_day == day or kind == 'fills':
+                        _add_unique(records[account][kind], conflicts[account][kind], value['id'], value)
                     if kind == 'fills' and row_day == day:
                         _add_unique(current_fills[account], current_fill_conflicts[account], value['id'], value)
         source = facts.get('snapshots')
@@ -203,6 +239,22 @@ def collect_account_facts(rows, expected, business_day):
                 if value is not None and (row_day == day or _stamp(value['as_of']) < end - timedelta(days=1)):
                     key = _stamp(value['as_of']).timestamp()
                     _add_unique(records[account]['snapshots'], conflicts[account]['snapshots'], key, value)
+    for account, targets in binding_day_rows.items():
+        for target, day_rows in targets.items():
+            counts = binding_counts[account].setdefault(target, {})
+            unknown = {}
+            for name, kind in (('order_count', 'order'), ('fill_count', 'fill')):
+                value, status = merge_count_field(_count_evidence(row, name) for row in day_rows)
+                if status == 'unknown':
+                    # Unknown merged evidence still proves activity but never a
+                    # confirmed number, even when another row reported zero.
+                    unknown[kind] = True
+                    binding_activity[account][target] = True
+                elif status == 'known' and value > 0:
+                    counts[kind] = value
+                    binding_activity[account][target] = True
+            if unknown:
+                binding_count_unknown[account][target] = unknown
     additional_fills = {account for account in accounts
                         if conflicts[account]['fills']
                         or any(current_fills[account].get(key) != value
@@ -211,5 +263,9 @@ def collect_account_facts(rows, expected, business_day):
                       'orders_complete': False, 'fills_complete': False,
                       'additional_fills': account in additional_fills,
                       'fills_window_unknown': account in unverified_fill_windows,
-                      'fills_window_mixed': account in mixed_fill_windows}
+                      'fills_window_mixed': account in mixed_fill_windows,
+                      'binding_activity': binding_activity[account],
+                      'binding_counts': binding_counts[account],
+                      'binding_count_unknown': binding_count_unknown[account],
+                      'binding_reasons': binding_reasons[account]}
             for account, data in records.items()}

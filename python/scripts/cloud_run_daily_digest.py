@@ -279,6 +279,14 @@ def _binance_snapshot(configuration, binding, day, timeout):
     return snapshot, wallet
 
 
+def _empty_producer_reason(raw, items):
+    """Return the producer's machine reason for an empty candidate envelope."""
+    if items or not isinstance(raw, dict):
+        return ''
+    reason = raw.get('producer_reason')
+    return reason.strip() if isinstance(reason, str) and reason.strip() else ''
+
+
 def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
     def remember(binding, source, status, payload=None):
         if evidence is None:
@@ -331,6 +339,16 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
                     if any(tuple(item.get(name) for name in IDENTITY) != tuple(binding[name] for name in IDENTITY)
                            or item.get('legacy') is True for item in items):
                         raise ValueError('digest_candidate_binding_mismatch')
+                    producer_reason = _empty_producer_reason(raw, items)
+                    if producer_reason:
+                        # Preserve an empty envelope's machine reason as a
+                        # same-day observation; the run filter still drops it.
+                        stale_observations.append({
+                            **{name: binding[name] for name in IDENTITY},
+                            'business_day': day, 'actually_ran': False,
+                            'execution_mode': binding.get('execution_mode', ''),
+                            'reason_code': producer_reason,
+                        })
                     fresh, stale = adapter.partition(items, day)
                     if stale:
                         outcome = 'stale'

@@ -22,7 +22,7 @@ import math
 import re
 
 from dataclasses import InitVar, dataclass, field
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Iterable, Literal, Mapping, Sequence
 
 DigestLocale = Literal["zh", "en"]
 DigestLayout = Literal["v1", "sections_v2"]
@@ -467,6 +467,55 @@ def resolve_count_field(
     if value is None:
         return None, "unknown"
     return value, "known"
+
+
+def count_field_state(raw: Mapping[str, Any], field_name: str) -> str:
+    """Classify one row's count as ``known``, ``unknown`` or ``absent``.
+
+    Absent is distinct from unknown: a row that never carried the field must
+    not poison a confirmed zero from another row, while an explicit unknown
+    marker must.
+    """
+
+    status_map = _field_status_map(
+        raw.get("field_status") if isinstance(raw.get("field_status"), Mapping) else None
+    )
+    status = status_map.get(field_name, "")
+    if status in {"unknown", "counts_unknown", "unverified"}:
+        return "unknown"
+    if field_name not in raw:
+        reason = str(raw.get("reason_code") or "").strip().lower()
+        if reason in {"counts_unknown", "github_workflow_existence_only"}:
+            return "unknown"
+        return "absent"
+    value = raw.get(field_name)
+    # Strict: only a real non-negative int (not bool, not a float/str to coerce) is a known count;
+    # anything else is unknown evidence and must never raise or be truncated.
+    return "known" if type(value) is int and value >= 0 else "unknown"
+
+
+def merge_count_field(
+    pairs: Iterable[tuple[int | None, str]],
+) -> tuple[int | None, str]:
+    """Merge three-valued count evidence for one field across same-day rows.
+
+    A single explicit unknown wins over every other row: it is never replaced
+    by another row's zero or number. Known values combine by maximum because
+    repeated runs may report the same broker records.
+    """
+
+    known: int | None = None
+    seen_known = False
+    for value, status in pairs:
+        if status == "unknown":
+            return None, "unknown"
+        if status != "known":
+            continue
+        if type(value) is not int or value < 0:
+            return None, "unknown"
+        seen_known = True
+        known = value if known is None else max(known, value)
+    return (known, "known") if seen_known else (None, "absent")
 
 
 @dataclass(frozen=True)
@@ -1880,7 +1929,9 @@ __all__ = [
     "UNKNOWN_ACCOUNT_UID",
     "UNKNOWN_TARGET_ID",
     "account_block_tag",
+    "count_field_state",
     "filter_runs_for_digest",
+    "merge_count_field",
     "normalize_layout",
     "render_daily_digest_sections",
     "fills_are_verified_zero",

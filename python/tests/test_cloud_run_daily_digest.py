@@ -354,7 +354,8 @@ class CloudRunDigestTests(unittest.TestCase):
         ]}})
         self.run_request(configuration=self.enable())
         self.assertIn('总资产：USD 250.00 · 快照时间未知', self.sent[0])
-        self.assertIn('持仓：未取得', self.sent[0])
+        self.assertIn('持仓：快照未含持仓', self.sent[0])
+        self.assertNotIn('持仓：未取得', self.sent[0])
 
     def test_account_snapshot_keeps_independently_verified_fields(self):
         position = {'symbol': 'TQQQ', 'asset_type': 'etf', 'quantity': 3}
@@ -363,7 +364,7 @@ class CloudRunDigestTests(unittest.TestCase):
                     'holdings_complete': True, 'holdings': [position]}
         cases = (
             ({'equity_currency': None}, ('总资产：未取得', 'TQQQ 3股'), ('USD 250.00',)),
-            ({'holdings': None}, ('总资产：USD 250.00', '持仓：未取得'), ('空仓',)),
+            ({'holdings': None}, ('总资产：USD 250.00', '持仓：快照未含持仓'), ('空仓',)),
             ({'holdings': [position, {'symbol': 'BOXX'}]},
              ('总资产：USD 250.00', '持仓：TQQQ 3股'), ('空仓',)),
         )

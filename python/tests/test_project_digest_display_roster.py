@@ -63,6 +63,20 @@ class DisplayRosterTests(unittest.TestCase):
         self.assertEqual(project_display_roster(self.roster, self.management, self.links)[0]['account_label'],
                          'Singapore')
 
+    def test_optional_lifecycle_survives_the_target_roster_but_not_the_telegram_identity_mapping(self):
+        self.roster[0]['lifecycle'] = 'frozen'
+        self.roster[1]['lifecycle'] = 'dormant'
+        result = project_display_roster(self.roster, self.management, self.links)
+        self.assertEqual({item['platform_id']: item['lifecycle'] for item in result},
+                         {'ibkr': 'frozen', 'longbridge': 'dormant'})
+        settings = project_telegram_display_settings(self.roster, self.management, self.links, 'recipient')
+        targets = json.loads(settings['DIGEST_EXPECTED_TARGETS_JSON'])
+        self.assertEqual({item['platform_id']: item['lifecycle'] for item in targets},
+                         {'ibkr': 'frozen', 'longbridge': 'dormant'})
+        accounts = json.loads(settings['DIGEST_TELEGRAM_IBKR_ACCOUNT_IDS_JSON'])['accounts']
+        self.assertTrue(accounts)
+        self.assertFalse(any('lifecycle' in item for item in accounts))
+
     def test_exports_full_account_only_in_recipient_bound_settings(self):
         result = project_telegram_display_settings(self.roster, self.management, self.links, 'recipient')
         self.assertNotIn('U0001234', result['DIGEST_EXPECTED_TARGETS_JSON'])

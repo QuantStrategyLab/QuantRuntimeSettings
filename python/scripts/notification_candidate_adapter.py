@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any, Mapping, Sequence
 
 import daily_digest_notify as digest
+from digest_target_lifecycle import validate_lifecycle
 from notification_snapshot.unified_contract import NotificationEvent, sgt_business_window
 from notification_approved_gates import merge_reasons, validated_reasons
 
@@ -293,3 +294,4 @@ def validate_expected(expected):
         if not isinstance(row, Mapping) or row.get("platform_id") not in PLATFORMS or not all(
                 isinstance(row.get(name), str) and row[name].strip() for name in IDENTITY[:4]):
             raise ValueError("digest_expected_targets_invalid")
+        validate_lifecycle(row)

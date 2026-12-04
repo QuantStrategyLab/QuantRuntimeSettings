@@ -6,10 +6,19 @@ import re
 from collections.abc import Mapping
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from importlib import import_module
 from types import SimpleNamespace
 
 from account_daily_facts import SIMULATION_MODES
-from daily_digest_notify import block_reason_text, normalize_locale
+from daily_digest_notify import MISSING_EVIDENCE_REASONS, block_reason_text, merge_count_field, normalize_locale
+from digest_target_lifecycle import (
+    INACTIVE_STATES,
+    TAGGED_STATES,
+    activity_warning,
+    header_tag,
+    lifecycle_of,
+    state_text,
+)
 from display_names import broker_account_identity, display_name, safe_display_text
 from notification_approved_gates import render_reasons
 from notification_snapshot.unified_contract import SGT, sgt_business_window
@@ -195,6 +204,12 @@ def _count_value(count, observed, zh):
 # Notes and states are rendered from attributes carried by the input records.
 _POSITION_ORIGIN_NOTES = {'account_opening_gift': ('开户赠送', 'account-opening gift')}
 _PLAN_STATUS_TEXT = {'stopped': ('已停止', 'stopped'), 'enabled': ('已启用', 'enabled')}
+_REASON_CODE = re.compile(r'[a-z0-9_]{1,64}')
+# Uppercase reason codes are allowed only when the catalog knows them; this
+# local set covers the repository's own evidence codes and the documented A2
+# FUSE code when the optional catalog package is not installed.
+_KNOWN_UPPER_REASON_CODES = frozenset(MISSING_EVIDENCE_REASONS | {'FUSE_SESSION_BLOCKED'})
+_INVALID_REASON_TEXT = {'zh': '原因码格式无效', 'en': 'Invalid reason code format'}
 
 
 def _snapshot_label(stamp, window, zh):
@@ -205,6 +220,116 @@ def _snapshot_label(stamp, window, zh):
     if zh:
         return f'{label}（距截止 {hours} 小时，早于统计区间）'
     return f"{label} ({hours} hour{'' if hours == 1 else 's'} before the cutoff, earlier than the reporting window)"
+
+
+def _reason_text(code, locale):
+    """Render a producer code only when every +-joined token is a known code."""
+    language = 'zh' if locale == 'zh' else 'en'
+    text = str(code or '').strip()
+    if not text:
+        return _INVALID_REASON_TEXT[language]
+    try:
+        catalog = import_module('quant_platform_kit.notifications.reason_catalog')
+    except (ImportError, AttributeError):
+        catalog = None
+    render = getattr(catalog, 'render_reason', None) if catalog is not None else None
+    known = getattr(catalog, 'REASON_CODES', None) if catalog is not None else None
+    upper_codes = set(_KNOWN_UPPER_REASON_CODES)
+    if isinstance(known, (set, frozenset, tuple, list)):
+        upper_codes.update(item for item in known if isinstance(item, str) and item.isupper())
+    # Lowercase code-shaped tokens may pass through as-is; uppercase is reserved
+    # for codes the shared catalog (or this repository) already knows. Every
+    # token also passes the same display-identity filter as other rendered text,
+    # so an account number or producer prose never enters the message body.
+    tokens = text.split('+')
+    for token in tokens:
+        if not token or safe_display_text(token) != token:
+            return _INVALID_REASON_TEXT[language]
+        if token not in upper_codes and not _REASON_CODE.fullmatch(token):
+            return _INVALID_REASON_TEXT[language]
+        if broker_account_identity('schwab', token) or broker_account_identity('ibkr', token):
+            return _INVALID_REASON_TEXT[language]
+    if render:
+        try:
+            rendered = render(text, language)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            rendered = None
+        if isinstance(rendered, str) and rendered.strip():
+            return rendered.strip()
+    return text
+
+
+def _binding_key(binding):
+    return (binding.get('platform_id'), binding.get('opaque_account_uid'),
+            binding.get('target_id'), binding.get('strategy_profile'))
+
+
+def _row_matches(row, binding):
+    return (row.target_id == binding.get('target_id')
+            and row.strategy_profile == binding.get('strategy_profile'))
+
+
+def _binding_has_run(binding, rows):
+    return any(_row_matches(row, binding) and getattr(row, 'actually_ran', True) is True
+               for row in rows)
+
+
+def _binding_reason(binding, rows, account_fact):
+    key = _binding_key(binding)
+    reasons = account_fact.get('binding_reasons') if isinstance(account_fact, Mapping) else None
+    if isinstance(reasons, Mapping) and key in reasons:
+        return str(reasons[key])
+    candidates = [(getattr(row, 'actually_ran', False) is True,
+                   str(getattr(row, 'reason_code', '') or '').strip())
+                  for row in rows if _row_matches(row, binding)]
+    candidates = [(ran, code) for ran, code in candidates if code]
+    for ran, code in reversed(candidates):
+        if ran:
+            return code
+    return candidates[-1][1] if candidates else ''
+
+
+def _binding_positive_counts(account_fact, keys, name):
+    counts = account_fact.get('binding_counts') if isinstance(account_fact, Mapping) else None
+    if not isinstance(counts, Mapping):
+        return []
+    return [entry.get(name) for key, entry in counts.items()
+            if key in keys and isinstance(entry, Mapping)
+            and type(entry.get(name)) is int and entry[name] > 0]
+
+
+def _binding_positive_count(account_fact, keys, name):
+    values = _binding_positive_counts(account_fact, keys, name)
+    return max(values) if values else None
+
+
+def _binding_unknown_count(account_fact, keys, name):
+    """True when any same-day row for these bindings marked the field unknown."""
+    unknown = account_fact.get('binding_count_unknown') if isinstance(account_fact, Mapping) else None
+    if not isinstance(unknown, Mapping):
+        return False
+    return any(key in keys and isinstance(entry, Mapping) and entry.get(name) is True
+               for key, entry in unknown.items())
+
+
+def _binding_has_activity(binding, outcome, rows, account_fact, inactive_only):
+    """Evaluate one binding, never the whole account group."""
+    # `rows` has simulated runs removed; a 'present' outcome counts only when a
+    # non-simulated row for this binding exists (a dry_run/paper-only day is not activity).
+    if ((outcome == 'present' and any(_row_matches(row, binding) for row in rows))
+            or _binding_has_run(binding, rows)):
+        return True
+    key = _binding_key(binding)
+    activity = account_fact.get('binding_activity') if isinstance(account_fact, Mapping) else None
+    if isinstance(activity, Mapping):
+        if activity.get(key):
+            return True
+        if any(activity.values()):
+            return False
+    # Account-scoped order/fill facts cannot be attributed to one binding, so
+    # they are used only when the whole account is planned-inactive and no
+    # binding attribution already accounts for the activity.
+    return inactive_only and bool(account_fact.get('orders') or account_fact.get('fills'))
 
 
 def render_account_daily(payload, expected, outcomes, *, facts=None, known_platforms=(), max_units=3850,
@@ -256,7 +381,7 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
     ]
     contexts = _run_display_contexts(representatives, locale, account_labels=account_labels)
     all_idle = bool(groups)
-    summary_counts = {key: 0 for key in ('traded', 'pending', 'quiet', 'standby', 'snapshot', 'unconfirmed')}
+    summary_counts = {key: 0 for key in ('traded', 'pending', 'quiet', 'standby', 'inactive', 'snapshot', 'unconfirmed')}
     blocks = []
     outcome_text = {
         'missing': ('报告缺失（原因未明）', 'Report missing (cause unknown)'),
@@ -276,6 +401,27 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
         actual_rows = [row for row in rows if row.execution_mode.strip().lower() not in SIMULATION_MODES]
         has_simulation = len(actual_rows) != len(rows)
         rows = actual_rows
+        account_fact = facts.get((platform, uid)) or {}
+        evaluated = [(binding, outcome, lifecycle_of(binding), _binding_has_run(binding, rows))
+                     for binding, outcome in bindings]
+        lifecycles = [state for _, _, state, _ in evaluated]
+        inactive = [(binding, outcome, state) for binding, outcome, state, _ in evaluated
+                    if state in INACTIVE_STATES]
+        inactive_only = bool(inactive) and len(inactive) == len(bindings)
+        tagged = [header_tag(state, locale) for state in dict.fromkeys(lifecycles) if state in TAGGED_STATES]
+        inactivity = {_binding_key(binding): _binding_has_activity(
+            binding, outcome, rows, account_fact, inactive_only) for binding, outcome, _ in inactive}
+        activity = dict(inactivity)
+        binding_keys = {_binding_key(binding) for binding, _ in bindings}
+        # Planned-inactive bindings without activity do not prove that the
+        # account's active bindings are unconfirmed. Evaluate the remaining
+        # bindings, and keep an inactive binding that did run in scope. An
+        # inactive binding's stale source can still contain a confirmed
+        # current-day run; treat that run as present for state, while bindings
+        # without lifecycle keep the existing stale outcome.
+        state_pairs = [(binding, 'present' if ran and outcome == 'stale' and state in INACTIVE_STATES else outcome)
+                       for binding, outcome, state, ran in evaluated
+                       if state not in INACTIVE_STATES or activity[_binding_key(binding)]] or bindings
         strategies = []
         for binding, _ in bindings:
             fallback = '未命名策略' if zh else 'Unnamed strategy'
@@ -285,36 +431,75 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
                 name += f'（{status[0]}）' if zh else f' ({status[1]})'
             if name not in strategies:
                 strategies.append(name)
-        snapshot_only = all(outcome == 'snapshot_only' for _, outcome in bindings)
+        snapshot_only = all(outcome == 'snapshot_only' for _, outcome in state_pairs)
         strategy_label = ' / '.join(strategies)
         if snapshot_only:
             strategy_label = '账户快照' if zh else 'Account snapshot'
         header = '🏦 ' + ' · '.join((platform_label, account, strategy_label))
-        details = []
-        for binding, outcome in bindings:
-            if outcome not in {'present', 'snapshot_only'} and not (
-                    outcome in {'not_run', 'scheduled_idle', 'market_closed'} and len(bindings) == 1):
+        if tagged:
+            header += ' · ' + ' · '.join(tagged)
+        if inactive_only and not any(activity.values()):
+            summary_counts['inactive'] += 1
+            all_idle = False
+            inactive_lines = []
+            for binding, _, state in inactive:
                 fallback = '未命名策略' if zh else 'Unnamed strategy'
-                strategy = safe_display_text(display_name('strategies', binding.get('strategy_profile', ''), locale, fallback=fallback)) or fallback
-                text = outcome_text.get(outcome, ('状态未知', 'Status unknown'))[0 if zh else 1]
-                details.append(f'{strategy}：{text}' if zh else f'{strategy}: {text}')
-        account_fact = facts.get((platform, uid)) or {}
+                strategy = safe_display_text(display_name('strategies', binding.get('strategy_profile', ''), locale,
+                                                          fallback=fallback)) or fallback
+                text = state_text(state, locale)
+                reason = _binding_reason(binding, rows, account_fact)
+                if reason:
+                    text += ' · ' + _reason_text(reason, locale)
+                inactive_lines.append(f'{strategy}：{text}' if zh else f'{strategy}: {text}')
+            blocks.append((header, inactive_lines, [], [], 0))
+            continue
+        warning = activity_warning(locale) if any(activity.values()) else ''
+        details = []
+        for binding, outcome, state in inactive:
+            text = state_text(state, locale)
+            if not activity[_binding_key(binding)] and text not in details:
+                details.append(text)
+        for binding, outcome, state, _ in evaluated:
+            key = _binding_key(binding)
+            reason = _binding_reason(binding, rows, account_fact)
+            if state in INACTIVE_STATES and not activity[key] and not reason:
+                continue
+            if reason or outcome not in {'present', 'snapshot_only'}:
+                if reason or not (outcome in {'not_run', 'scheduled_idle', 'market_closed'} and len(bindings) == 1):
+                    fallback = '未命名策略' if zh else 'Unnamed strategy'
+                    strategy = safe_display_text(display_name('strategies', binding.get('strategy_profile', ''), locale, fallback=fallback)) or fallback
+                    text = (_reason_text(reason, locale) if reason
+                            else outcome_text.get(outcome, ('状态未知', 'Status unknown'))[0 if zh else 1])
+                    details.append(f'{strategy}：{text}' if zh else f'{strategy}: {text}')
         unknown_fill_window = account_fact.get('fills_window_unknown') is True
         mixed_fill_window = account_fact.get('fills_window_mixed') is True
         legacy_fill_window_unreliable = unknown_fill_window or mixed_fill_window
-        all_present = all(outcome == 'present' for _, outcome in bindings)
-        receipt_candidates = any(binding.get('receipt_candidate') for binding, _ in bindings)
+        all_present = all(outcome == 'present' for _, outcome in state_pairs)
+        receipt_candidates = any(binding.get('receipt_candidate') for binding, _ in state_pairs)
         bound_rows = all(any(r.target_id == b.get('target_id') and r.strategy_profile == b.get('strategy_profile') for r in rows)
-                         for b, _ in bindings)
+                         for b, _ in state_pairs)
         verified_idle_rows = (not receipt_candidates and all_present and bound_rows and bool(rows) and not legacy_fill_window_unreliable
                               and not account_fact.get('additional_fills')
                               and all(_verified_no_trade(row) for row in rows))
         counts = {}
         count_lines = []
+        field_unknown = {}
         for name, label in (('order', '提交订单' if zh else 'Orders submitted'), ('fill', '成交回报' if zh else 'Fill reports')):
             plural = name + 's'
             records = account_fact.get(plural) or []
-            if account_fact.get(plural + '_complete') is True:
+            # Three-valued merge over the aggregated rows plus any row the
+            # aggregator dropped but the facts projection preserved. An
+            # explicit unknown always wins; it is never replaced by a zero.
+            row_status = merge_count_field(
+                (getattr(row, name + '_count'), getattr(row, name + '_count_status', ''))
+                for row in rows
+            )[1]
+            field_is_unknown = (row_status == 'unknown'
+                                or _binding_unknown_count(account_fact, binding_keys, name))
+            field_unknown[name] = field_is_unknown
+            if field_is_unknown:
+                count = None
+            elif account_fact.get(plural + '_complete') is True:
                 count = len(records)
             elif verified_idle_rows and not records:
                 count = 0
@@ -324,13 +509,42 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
                 count = getattr(rows[0], name + '_count')
             else:
                 count = None
+            # Preserved per-binding evidence can come from a candidate row that
+            # the aggregator dropped. A known zero from the aggregated row must
+            # not hide a positive count observed in another row for the same day.
+            preserved = _binding_positive_count(account_fact, binding_keys, name)
+            if (not field_is_unknown and count is not None and account_fact.get(plural + '_complete') is not True
+                    and preserved is not None and preserved > count):
+                count = None
+            # A recovered fill count is usable only while the fill window is
+            # reliable. An unknown or mixed window keeps it unknown even though
+            # the binding's activity stays visible.
+            if (not field_is_unknown and count is None and any(activity.values()) and name == 'fill'
+                    and not legacy_fill_window_unreliable and account_fact.get('additional_fills') is not True
+                    # Counts from several bindings may overlap or be disjoint;
+                    # only a single contributing binding gives a usable total.
+                    and len(_binding_positive_counts(account_fact, binding_keys, name)) == 1):
+                count = preserved
             counts[name] = count
             observed = len(records)
             if count is None and not (name == 'fill' and legacy_fill_window_unreliable):
                 # Counts from different runs may cover the same broker records.
-                observed = max([observed, *(getattr(row, name + '_count') for row in rows if _known_count(row, name))])
+                # An inactive binding's preserved count is observed evidence,
+                # never an account-wide verified total.
+                observed = max([observed,
+                                *(preserved or 0,),
+                                *(getattr(row, name + '_count') for row in rows if _known_count(row, name))])
             value = _count_value(count, observed, zh)
             count_lines.append(f'{label} {value}' if zh else f'{label}: {value}')
+        unknown_activity = any(field_unknown.values())
+        known_positive_activity = (
+            any((counts[name] or 0) > 0 for name in ('order', 'fill'))
+            or any(_binding_positive_count(account_fact, binding_keys, name) is not None
+                   for name in ('order', 'fill'))
+            or any(_known_count(row, name) and getattr(row, name + '_count') > 0
+                   for row in rows for name in ('order', 'fill'))
+        )
+        merged_activity = unknown_activity or known_positive_activity
         quiet = sum(_verified_no_trade(row) for row in rows) if receipt_candidates else 0
         blocked = [row for row in rows if _execution_blocked(row)]
         for row in blocked:
@@ -405,6 +619,8 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
         no_spot_earn = False
         reported_assets = ''
         stamp_label, holding_stamp_label = '', ''
+        equity_historical = False
+        snapshot_seen = bool(snapshots)
         if snapshots:
             snapshots.sort(key=lambda pair: pair[0], reverse=True)
             asset_stamp = None
@@ -412,6 +628,7 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
                 equity = _balance_money(snapshot.get('equity'), snapshot.get('equity_currency'), unknown)
                 if equity != unknown:
                     asset_stamp = stamp
+                    equity_historical = stamp < window.start
                     stamp_label = _snapshot_label(stamp, window, zh)
                     break
             for stamp, snapshot in snapshots:
@@ -426,6 +643,7 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
         else:
             observations = {(row.equity, row.equity_currency, row.holdings, row.holdings_scope)
                             for row in rows if row.equity is not None or row.holdings}
+            snapshot_seen = bool(observations)
             if len(observations) == 1:
                 observed_equity, currency, observed_holdings, scope = next(iter(observations))
                 observed = _balance_money(observed_equity, currency, unknown)
@@ -436,7 +654,10 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
                     stamp_label = '持仓快照时间未知' if zh else 'Holding snapshot time unknown'
                 holdings = [{'symbol': h.symbol, 'quantity': h.quantity,
                              'asset_type': 'stock' if scope == 'stocks_only' else None} for h in observed_holdings]
-        asset_line = ('💰 总资产：' if zh else '💰 Total assets: ') + (equity if equity != unknown else reported_assets or not_obtained)
+        asset_value = equity if equity != unknown else reported_assets or not_obtained
+        if equity != unknown and equity_historical:
+            asset_value += '（历史值）' if zh else ' (historical value)'
+        asset_line = ('💰 总资产：' if zh else '💰 Total assets: ') + asset_value
         if stamp_label:
             asset_line += ' · ' + stamp_label
         wallet = account_fact.get('wallet_valuation') if caps.get('supports_wallet_valuation') else None
@@ -444,7 +665,10 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             currency = str(wallet.get('currency') or 'USDT')
             formatted_wallet = _format_money_amount(wallet.get('amount'), unknown)
             amount = f'{currency} {formatted_wallet}' if formatted_wallet != unknown else unknown
-            stamp = _snapshot_label(datetime.fromisoformat(wallet['as_of']), window, zh)
+            wallet_stamp = datetime.fromisoformat(wallet['as_of'])
+            if amount != unknown and wallet_stamp < window.start:
+                amount += '（历史值）' if zh else ' (historical value)'
+            stamp = _snapshot_label(wallet_stamp, window, zh)
             label = '💰 钱包估值（券商返回范围）：' if zh else '💰 Wallet valuation (provider-reported scope): '
             asset_line = label + amount + ' · ' + stamp
         cash_lines = []
@@ -468,6 +692,8 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
                 holding_label += '无股票持仓' if zh else 'No stock positions'
             elif no_spot_earn:
                 holding_label += '无现货与活期理财持仓' if zh else 'No spot or flexible Earn holdings'
+            elif snapshot_seen:
+                holding_label += '快照未含持仓' if zh else 'Snapshot has no holdings data'
             else:
                 holding_label += not_obtained
         raw_holding_lines = []
@@ -517,12 +743,17 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             details.append('部分委托明细未取得' if zh else 'Some order details are unavailable')
         if counts['fill'] is not None and counts['fill'] > len(fills):
             details.append('部分成交明细未取得' if zh else 'Some fill details are unavailable')
-        account_idle = verified_idle_rows and not orders and not fills
+        account_idle = verified_idle_rows and not orders and not fills and not merged_activity
         full_scope = all(account_fact.get(name + '_complete') is True for name in ('orders', 'fills'))
         all_idle = all_idle and account_idle and full_scope
-        filled = bool(fills) or (not legacy_fill_window_unreliable
-                                 and any(_known_count(row, 'fill') and row.fill_count > 0 for row in rows))
-        pending = bool(orders) or any(_known_count(row, 'order') and row.order_count > 0 for row in rows)
+        filled = (bool(fills)
+                  or (not legacy_fill_window_unreliable
+                      and (any(_known_count(row, 'fill') and row.fill_count > 0 for row in rows)
+                           or bool(_binding_positive_count(account_fact, binding_keys, 'fill'))))
+                  or (counts['fill'] or 0) > 0)
+        pending = (bool(orders) or any(_known_count(row, 'order') and row.order_count > 0 for row in rows)
+                   or (counts['order'] or 0) > 0
+                   or bool(_binding_positive_count(account_fact, binding_keys, 'order')))
         partial = any(_order_status(o) == 'partially_filled' or
                       (_number(o.get('filled_quantity')) and _number(o.get('quantity'))
                        and 0 < o['filled_quantity'] < o['quantity']) for o in orders)
@@ -549,9 +780,14 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
                 state = '⏳ 已提交，订单最终状态待确认' if zh else '⏳ Submitted, final order status unconfirmed'
             else:
                 state = '⏳ 已提交，成交待确认' if zh else '⏳ Submitted, fills unconfirmed'
+        elif unknown_activity and not unconfirmed_runs:
+            # An unknown merged count still proves activity; it must never
+            # collapse into today's verified no-trade state. When the run
+            # result itself is unconfirmed, that stronger state wins.
+            state = '有活动，数量未知' if zh else 'Activity present; count unknown'
         elif account_idle:
             state = '😴 无交易' if zh else '😴 No trades'
-        elif receipt_candidates and rows:
+        elif receipt_candidates and rows and not merged_activity:
             uncertain_run_in_state = True
             configured_runs = [
                 binding.get('expected_runs')
@@ -578,15 +814,15 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             state = '仅核实持仓快照，交易情况未知' if zh else 'Holdings snapshot verified, trading activity unknown'
             if equity != unknown or wallet:
                 state = '仅核实账户快照，交易情况未知' if zh else 'Account snapshot verified, trading activity unknown'
-        elif all(outcome == 'market_closed' for _, outcome in bindings):
+        elif all(outcome == 'market_closed' for _, outcome in state_pairs):
             state = '⏸️ 休市待机' if zh else '⏸️ Market closed; standing by'
-        elif all(outcome in {'scheduled_idle', 'market_closed'} for _, outcome in bindings):
+        elif all(outcome in {'scheduled_idle', 'market_closed'} for _, outcome in state_pairs):
             state = '⏸️ 当日无排班，待机' if zh else '⏸️ Not scheduled today; standing by'
-        elif caps.get('snapshot_standby_when_not_run') and snapshots and all(outcome == 'not_run' for _, outcome in bindings):
+        elif caps.get('snapshot_standby_when_not_run') and snapshots and all(outcome == 'not_run' for _, outcome in state_pairs):
             state = '仅核实持仓快照，交易情况未知' if zh else 'Holdings snapshot verified, trading activity unknown'
             if equity != unknown or wallet:
                 state = '仅核实账户快照，交易情况未知' if zh else 'Account snapshot verified, trading activity unknown'
-        elif all(outcome == 'not_run' for _, outcome in bindings):
+        elif all(outcome == 'not_run' for _, outcome in state_pairs):
             state = '策略未运行，账户交易未知' if zh else 'Strategy did not run; account trades unknown'
         else:
             state = '全天交易未确认' if zh else 'Daily activity unconfirmed'
@@ -604,23 +840,30 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             and not fills
             and not any((_known_count(r, 'order') and r.order_count > 0) or (_known_count(r, 'fill') and r.fill_count > 0) for r in rows)
         )
-        standby_outcomes = all(outcome in {'scheduled_idle', 'market_closed', 'not_run', 'snapshot_only'} for _, outcome in bindings)
+        standby_outcomes = all(outcome in {'scheduled_idle', 'market_closed', 'not_run', 'snapshot_only'} for _, outcome in state_pairs)
         clean_execution = not blocked and not execution_issue and not has_simulation and not unconfirmed_runs and not unconfirmed_orders
         if filled:
             summary_counts['traded'] += 1
         elif terminal or pending:
             summary_counts['pending'] += 1
+        elif unknown_activity:
+            # Same order as the account state: activity of unknown size needs a look.
+            summary_counts['unconfirmed'] += 1
         elif account_idle:
             summary_counts['quiet'] += 1
-        elif all(outcome in {'scheduled_idle', 'market_closed'} for _, outcome in bindings) and clean_execution and not receipt_candidates:
+        elif all(outcome in {'scheduled_idle', 'market_closed'} for _, outcome in state_pairs) and clean_execution and not receipt_candidates:
             summary_counts['standby'] += 1
         elif (snapshot_only or (caps.get('snapshot_standby_when_not_run') and snapshots
-                                and all(outcome == 'not_run' for _, outcome in bindings))) and clean_execution:
+                                and all(outcome == 'not_run' for _, outcome in state_pairs))) and clean_execution:
             summary_counts['snapshot'] += 1
         else:
             summary_counts['unconfirmed'] += 1
-        show_counts = not (all_counts_unknown and clean_execution and ((receipt_candidates and bool(rows)) or snapshot_only or standby_outcomes))
+        show_counts = not (all_counts_unknown and clean_execution and not any(activity.values())
+                           and not merged_activity
+                           and ((receipt_candidates and bool(rows)) or snapshot_only or standby_outcomes))
         core_lines = [state]
+        if warning:
+            core_lines.append(warning)
         if show_counts:
             core_lines.append(('｜' if zh else ' | ').join(count_lines))
         core_lines.extend((asset_line, *cash_lines, holding_label))
@@ -635,6 +878,7 @@ def render_account_daily(payload, expected, outcomes, *, facts=None, known_platf
             ('pending', '委托待确认', 'pending'),
             ('quiet', '无交易', 'no trades'),
             ('standby', '待机', 'standing by'),
+            ('inactive', '休眠/停用', 'dormant/disabled'),
             ('snapshot', '仅快照', 'snapshot only'),
             ('unconfirmed', '待核实', 'unconfirmed'),
         )

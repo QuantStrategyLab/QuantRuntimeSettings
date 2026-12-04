@@ -50,7 +50,19 @@ jobs:
           cp python/scripts/azure_timer_digest.py "$RUNNER_TEMP/digest-source/azure_timer_digest.py"
           cp python/scripts/account_daily_digest.py python/scripts/account_daily_facts.py \
             python/scripts/cloud_run_daily_digest.py \
+            python/scripts/daily_digest_aggregator.py \
+            python/scripts/daily_digest_delivery_axes.py \
+            python/scripts/daily_digest_delivery_store.py \
+            python/scripts/daily_digest_notify.py \
+            python/scripts/digest_target_lifecycle.py \
+            python/scripts/display_names.py \
+            python/scripts/merge_digest_candidates.py \
+            python/scripts/notification_approved_gates.py \
+            python/scripts/notification_candidate_adapter.py \
+            python/scripts/notification_mode.py \
+            python/scripts/unified_daily_digest.py \
             "$RUNNER_TEMP/digest-source/python/scripts/"
+          cp -R python/scripts/notification_snapshot "$RUNNER_TEMP/digest-source/python/scripts/"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: daily-digest-source
