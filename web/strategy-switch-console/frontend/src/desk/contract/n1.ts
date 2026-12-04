@@ -112,11 +112,19 @@ export interface N1RunsToday {
   source_timezone: string;
 }
 
+export interface N1ObservedLiveTotals {
+  readonly by_currency: readonly { readonly currency: Currency; readonly amount: Decimal }[];
+  readonly included: number;
+  readonly eligible: number;
+  readonly has_stale: boolean;
+}
+
 export interface N1OverviewTotals extends Omit<OverviewTotals, "coverage" | "runs_today" | "config_drift"> {
   excluded_reasons: OverviewTotals["coverage"]["excluded_reasons"];
   coverage: N1Coverage;
   runs_today: N1Read<N1RunsToday>;
   config_drift: N1Read<{ count: number | null; target_ids: TargetId[] | null }>;
+  observed_live?: N1ObservedLiveTotals | null;
 }
 
 export interface N1EquityCurve {

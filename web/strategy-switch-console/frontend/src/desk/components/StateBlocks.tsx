@@ -96,7 +96,7 @@ export function StalePartialBanner({ t, language, ageSeconds, included, total }:
     <div className="mrd-chip" data-tone="unknown" role="status" style={{ whiteSpace: "normal", alignItems: "flex-start" }}>
       <i aria-hidden="true" />
       <span>
-        {t("states.stale", { age: age ?? "—" })}
+        {age ? t("states.stale", { age }) : t("states.stale_no_age")}
         {partial ? ` · ${partial}` : ""}
       </span>
     </div>

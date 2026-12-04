@@ -35,6 +35,35 @@ export function maskedAccount(option, label) {
 /** Bilingual (zh-CN first) account reference for an IBKR target without a validated broker ID. */
 export const IBKR_ACCOUNT_ID_UNAVAILABLE = "账户号不可用 / Account ID unavailable";
 
+const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|margin|crypto|futures|account|primary|secondary)$/i;
+
+/**
+ * Authenticated Overview account reference: delegates IBKR to `accountRef` (full
+ * validated IBKR ID, single source of truth) and restricts non-IBKR identifiers
+ * to validated scope tokens so free-form labels or raw account numbers are never
+ * leaked and paper scopes are never shadowed by custom labels.
+ */
+export function overviewAccountRef(platform, option, targetKey, label) {
+  const isPaperEnv = typeof option?.broker_environment === "string"
+    && option.broker_environment.trim().toLowerCase() === "paper";
+  if (platform === "ibkr") {
+    const res = accountRef(platform, option, label);
+    if (isPaperEnv && !/^DU\d+$/i.test(res.account_ref)) {
+      return { ...res, account_ref: "paper" };
+    }
+    return res;
+  }
+  const masked = maskedAccount(option, label);
+  if (isPaperEnv) {
+    return { ...masked, account_ref: "paper" };
+  }
+  const clean = [option?.account_scope, option?.account_selector, targetKey]
+    .map(v => (typeof v === "string" ? v.trim() : ""))
+    .find(v => SAFE_NON_IBKR_SCOPE.test(v));
+  const fallback = masked.account_suffix ? masked.account_ref : label;
+  return { ...masked, account_ref: clean || fallback };
+}
+
 /**
  * Authenticated account reference. IBKR is named only by its full validated ID;
  * a missing or invalid selector is shown as unavailable, never as a suffix-derived
@@ -191,7 +220,7 @@ export function accountsProjection({ config, facts, credential, now, readbacks9a
     return {
       platform,
       label,
-      targets: own.map(target => ({ target_id: target.id, account_ref: accountRef(platform, target.config, label).account_ref })),
+      targets: own.map(target => ({ target_id: target.id, account_ref: overviewAccountRef(platform, target.config, target.key, label).account_ref })),
       connectivity: notSupported(),
       connectivity_detail: null,
       heartbeat: notSupported(),
@@ -232,7 +261,25 @@ export async function readFactsModel(env, deps, config, now) {
     if (!(storedByAccount instanceof Map)) throw new TypeError("invalid stored facts");
     // The shared management cohort; the production wiring supplies `deps.managementReadback`.
     const management = deps.managementReadback ? managementCohort(await deps.managementReadback(env)) : null;
-    return { bindings, model: buildAccountFactsReadModel({ accountOptions: config.value.options, bindings, storedByAccount, now, management }) };
+    const hasBinanceLoader = typeof deps.binanceFacts === "function";
+    const binanceRead = hasBinanceLoader
+      ? await readOnce(() => deps.binanceFacts(env, now))
+      : { ok: true, value: null };
+    const binanceFacts = binanceRead.ok
+      ? binanceRead.value
+      : {
+        platform: "binance",
+        binding_read_failed: true,
+        data_status: "unavailable",
+        unavailable_reason: "binance_facts_read_failed",
+        balances: [],
+      };
+    return {
+      bindings,
+      model: buildAccountFactsReadModel({
+        accountOptions: config.value.options, bindings, storedByAccount, now, management, binanceFacts,
+      }),
+    };
   });
   return read.ok && Array.isArray(read.value.model?.accounts) ? { ok: true, ...read.value } : { ok: false };
 }

@@ -224,6 +224,13 @@ const knownMembers = (members: string[]) => (value: unknown): boolean =>
   !isObject(value) || value.status !== "known" || members.every(key => isObject(value.value) && value.value[key] !== null);
 const isPending = arrayOf(v => closed(v, { target_id: isTargetId, due_at: isIso }));
 
+const isObservedLiveTotals = (v: unknown) => closed(v, {
+  by_currency: arrayOf(item => closed(item, { currency: c => isString(c) && /^[A-Z]{3,4}$/.test(c), amount: isDecimal })),
+  included: isCount,
+  eligible: isCount,
+  has_stale: b => typeof b === "boolean",
+});
+
 export function isN1Overview(value: unknown): value is N1Overview {
   return closed(value, {
     ...envelope("qsl.desk.overview.v2"),
@@ -246,7 +253,7 @@ export function isN1Overview(value: unknown): value is N1Overview {
       config_drift: r => isN1Read(r, x => closed(x, { count: nullable(isCount), target_ids: nullable(arrayOf(isTargetId)) }))
         && knownMembers(["count", "target_ids"])(r),
       data_age_seconds: nullable(isCount),
-    }),
+    }, { observed_live: nullable(isObservedLiveTotals) }),
     book: read(arrayOf(isBookRow)),
     equity_curve: read(v => closed(v, {
       range: oneOf("1M", "3M", "6M", "YTD", "1Y", "ALL"),
