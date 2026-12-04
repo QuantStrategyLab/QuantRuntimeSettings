@@ -35,7 +35,9 @@
     "application/**/*.js",
     "frontend/src/**/*.{ts,tsx,js,jsx}",
     "frontend/scripts/**/*.mjs",
-    "*.{js,mjs}"
+    "*.{js,mjs}",
+    "../../tests/**/*.{js,mjs}",
+    "../../scripts/**/*.mjs"
   ],
   "ignore": [
     "frontend/src/**/*.d.ts"
