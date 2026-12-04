@@ -2,7 +2,8 @@ import type { Language } from "../../lib/prefs";
 import type { CredentialItem } from "../contract/types";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
 import { formatCredentialAt, phaseLabel } from "./model.ts";
-import { credentialAction, signedDaysLeft, sortCredentials } from "./table.ts";
+import { signedDaysLeft, sortCredentials } from "./table.ts";
+import { calendarState, renewalHidesControls, renewalLine } from "./calendar.ts";
 import { InfoTip } from "../components/InfoTip.tsx";
 
 export type CredentialHealthTone = "ok" | "warn" | "risk" | "unknown" | "none";
@@ -35,7 +36,7 @@ export function credentialHealth(item: CredentialItem, readAt: string, t: DeskTr
       barPercent: null,
     };
   }
-  const days = signedDaysLeft(item.expiry.at, readAt);
+  const days = item.calendar?.days_remaining ?? signedDaysLeft(item.expiry.at, readAt);
   if (days === null) {
     return {
       tone: "unknown",
@@ -52,14 +53,12 @@ export function credentialHealth(item: CredentialItem, readAt: string, t: DeskTr
 }
 
 function CardAction({ item, t }: { item: CredentialItem; t: DeskTranslate }) {
-  const action = credentialAction(item);
-  if (action.kind === "rotate") {
+  // Tokens are renewed at the broker and pasted in the cloud console (CredentialLinks);
+  // the desk no longer links to the in-browser rotation form.
+  if (item.runbook) {
     return (
       <div className="mrd-cred-actions">
-        <a className="mrd-chip" href={item.rotation.route ?? undefined} data-credential-action="rotate">{t(action.label)}</a>
-        {item.runbook ? (
-          <a className="mrd-chip" href={item.runbook} target="_blank" rel="noopener noreferrer" data-credential-action="runbook">{t("credentials.action.runbook")}</a>
-        ) : null}
+        <a className="mrd-chip" href={item.runbook} target="_blank" rel="noopener noreferrer" data-credential-action="runbook">{t("credentials.action.runbook")}</a>
       </div>
     );
   }
@@ -96,40 +95,59 @@ export function CredentialCard({ item, readAt, t, language }: {
   language: Language;
 }) {
   const health = credentialHealth(item, readAt, t);
+  const state = calendarState(item, t, language);
+  const renewal = renewalLine(item, t, language);
+  const quiet = state !== null;
+  const autoOnly = renewalHidesControls(item);
+  const showFacts = !quiet && !autoOnly;
   const expiry = item.expiry.status === "known" ? formatCredentialAt(item.expiry.at, language) : null;
   const rotated = item.last_rotated_at ? formatCredentialAt(item.last_rotated_at, language) : null;
-  const urgency = health.tone === "risk" ? "expired" : health.tone === "warn" ? "due" : health.tone === "unknown" ? "unknown" : "calm";
+  const tone = state?.tone ?? (autoOnly ? "ok" : health.tone);
+  const label = state?.label ?? (autoOnly ? t("credentials.renewal.ok") : health.label);
+  const urgency = tone === "risk" ? "expired" : tone === "warn" ? "due" : tone === "unknown" ? "unknown" : "calm";
   return (
     <article className="mrd-cred-card" data-credential-id={item.id} data-credential-phase={item.phase}
+      data-calendar-phase={item.calendar?.phase} data-renewal-mode={item.renewal?.mode}
       data-urgency={urgency} data-broker={item.platform} data-expiry-status={item.expiry.status}>
       <header className="mrd-cred-card-head">
         <div className="mrd-cred-card-title">
           <b>{item.label}</b>
           <span className="mrd-cred-kind">{t(`credential.kind.${item.kind}` as DeskKey)}</span>
         </div>
-        <span className="mrd-cred-badge" data-tone={health.tone}>{health.label}</span>
+        <span className="mrd-cred-badge" data-tone={tone}>{label}</span>
       </header>
-      <dl className="mrd-cred-facts">
-        <div>
-          <dt>{t("credentials.card.expiry")}</dt>
-          <dd>{expiry ?? (item.expiry.status === "none" ? t("credentials.card.does_not_expire") : t("read.unknown_mark"))}</dd>
-        </div>
-        <div>
-          <dt>{t("credentials.card.rotated")}</dt>
-          <dd>{rotated ?? t("credentials.list.never_rotated")}</dd>
-        </div>
-        <div>
-          <dt>{t("credentials.card.phase")}</dt>
-          <dd>{phaseLabel(health.days !== null && health.days <= 0 ? "expired" : item.phase, t)}</dd>
-        </div>
-      </dl>
-      {health.barPercent !== null ? (
+      {renewal ? (
+        <p className="mrd-cred-renewal" data-tone={renewal.tone} role={renewal.tone === "error" ? "alert" : undefined}
+          style={renewal.tone === "error" ? { color: "var(--mrd-coral)" } : undefined}>
+          {renewal.text}
+        </p>
+      ) : null}
+      {quiet ? (
+        <p className="mrd-cred-note" role="status">{state.label}{state.note ? ` · ${state.note}` : ""}</p>
+      ) : null}
+      {showFacts ? (
+        <dl className="mrd-cred-facts">
+          <div>
+            <dt>{t("credentials.card.expiry")}</dt>
+            <dd>{expiry ?? (item.expiry.status === "none" ? t("credentials.card.does_not_expire") : t("read.unknown_mark"))}</dd>
+          </div>
+          <div>
+            <dt>{t("credentials.card.rotated")}</dt>
+            <dd>{rotated ?? t("credentials.list.never_rotated")}</dd>
+          </div>
+          <div>
+            <dt>{t("credentials.card.phase")}</dt>
+            <dd>{phaseLabel(health.days !== null && health.days <= 0 ? "expired" : item.phase, t)}</dd>
+          </div>
+        </dl>
+      ) : null}
+      {showFacts && health.barPercent !== null ? (
         <div className="mrd-cred-bar" role="progressbar" aria-label={health.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={health.barPercent}>
           <span data-tone={health.tone} style={{ width: `${health.barPercent}%` }} />
         </div>
       ) : null}
-      <CardAction item={item} t={t} />
-      <CredentialLinks item={item} t={t} />
+      {!quiet && !autoOnly ? <CardAction item={item} t={t} /> : null}
+      {!quiet && (!autoOnly || renewal?.manual) ? <CredentialLinks item={item} t={t} /> : null}
     </article>
   );
 }

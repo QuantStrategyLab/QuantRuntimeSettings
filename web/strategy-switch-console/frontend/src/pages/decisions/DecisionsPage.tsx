@@ -757,6 +757,25 @@ export default function DecisionsPage({ decision }: { decision: string | null })
                 <p className="decision-note">{t("decisions.application_uncertain")}</p>
               ) : (
                 <>
+                  <button
+                    type="button"
+                    className="decision-decline"
+                    data-decision-action="decline"
+                    disabled={anyBusy || !rejectAllowed}
+                    title={!rejectAllowed ? t("decisions.action.not_connected") : undefined}
+                    onClick={() => void onDecide(item, "decline")}
+                  >
+                    {busyIntent ? t("decisions.submitting") : t("decisions.action.decline")}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    data-decision-action="defer"
+                    disabled
+                    title={t("decisions.action.not_connected")}
+                  >
+                    {t("decisions.action.defer")}
+                  </button>
                   {options.length === 0 ? (
                     <p className="decision-note">{t("decisions.no_account_options")}</p>
                   ) : (
@@ -766,17 +785,9 @@ export default function DecisionsPage({ decision }: { decision: string | null })
                       disabled={anyBusy || !ready || !approveAllowed || applyLocks.current.isLocked(`apply:${subjectIdOf(item)}`)}
                       onClick={() => void onDecide(item, "adopt")}
                     >
-                      {busyApply ? t("decisions.submitting") : t("decisions.adopt_intent")}
+                      {busyApply ? t("decisions.submitting") : t("decisions.action.confirm")}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    disabled={anyBusy || !rejectAllowed}
-                    onClick={() => void onDecide(item, "decline")}
-                  >
-                    {busyIntent ? t("decisions.submitting") : t("decisions.decline_intent")}
-                  </button>
                 </>
               )}
               <p className="decision-note">{t(options.length === 0 || uncertain ? "decisions.intent_note" : "decisions.apply_note")}</p>
@@ -806,19 +817,30 @@ export default function DecisionsPage({ decision }: { decision: string | null })
             <div className="inbox-actions">
               <button
                 type="button"
-                className="button button-primary"
-                disabled={anyBusy || !approveAllowed || (item.category === "strategy_promotion" && (!chosen || promotionUnbound))}
-                onClick={() => void onDecide(item, "adopt")}
+                className="decision-decline"
+                data-decision-action="decline"
+                disabled={anyBusy || !rejectAllowed}
+                title={!rejectAllowed ? t("decisions.action.not_connected") : undefined}
+                onClick={() => void onDecide(item, "decline")}
               >
-                {busyIntent ? t("decisions.submitting") : t("decisions.adopt_intent")}
+                {busyIntent ? t("decisions.submitting") : t("decisions.action.decline")}
               </button>
               <button
                 type="button"
                 className="button button-secondary"
-                disabled={anyBusy || !rejectAllowed}
-                onClick={() => void onDecide(item, "decline")}
+                data-decision-action="defer"
+                disabled
+                title={t("decisions.action.not_connected")}
               >
-                {busyIntent ? t("decisions.submitting") : t("decisions.decline_intent")}
+                {t("decisions.action.defer")}
+              </button>
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={anyBusy || !approveAllowed || (item.category === "strategy_promotion" && (!chosen || promotionUnbound))}
+                onClick={() => void onDecide(item, "adopt")}
+              >
+                {busyIntent ? t("decisions.submitting") : t("decisions.action.confirm")}
               </button>
               {!approveAllowed && !serverBlockers?.blocked && <p className="decision-note">{t("cockpit.blocker.not_allowed")}</p>}
               {promotionUnbound && <p className="decision-note">{t("decisions.policy_unbound")}</p>}

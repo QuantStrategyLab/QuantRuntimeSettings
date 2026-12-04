@@ -1,7 +1,7 @@
 // Desk (Meridian) P1 acceptance: the F1–F4 findings, checked against rendered markup and the pure
 // models behind it — urgency ordering, summary chips, legend and disabled explanations (F1); the
 // switch-not-wired banner, its entries and the inert read-back actions (F2); the locked 401/403
-// shell (F3); one Flex status feeding both the card and the embedded panel (F4).
+// shell (F3); the web paste card is gone from the credentials page (F4).
 // Synthetic fixtures only: every identifier below is invented (fake-broker, cred_fake_*).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -143,7 +143,6 @@ const compiled = require("esbuild").buildSync({
     contents: `
       export { CredentialsBody } from "./desk/pages/CredentialsTab";
       export { CredentialTable, CredentialLegend, CredentialSummaryChips, daysLeft } from "./desk/credentials/CredentialTable";
-      export { FlexRotationCard } from "./desk/components/FlexRotationCard";
       export { StrategiesPage, TargetRow } from "./desk/pages/StrategiesPage";
       export { TopBar } from "./desk/shell/TopBar";
       export { Dock } from "./desk/shell/Dock";
@@ -160,7 +159,7 @@ const compiled = require("esbuild").buildSync({
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
 const {
-  CredentialsBody, FlexRotationCard, StrategiesPage, TargetRow, TopBar, Dock, AuthPage, I18nProvider, RotationPanel,
+  CredentialsBody, StrategiesPage, TargetRow, TopBar, Dock, AuthPage, I18nProvider, RotationPanel,
 } = desk.exports;
 
 const render = element => renderToStaticMarkup(element);
@@ -212,51 +211,20 @@ for (const language of ["zh", "en"]) {
   assert.deepEqual(values(html, "data-urgency"), ["expired", "due", "calm", "unknown", "calm", "due"]);
   assert.equal(html.includes("rotation.supported=false"), false, "no internal field codes in the visible UI");
   assert.equal(html.includes("expiry.status=none"), false, "no internal field codes in the visible UI");
-  assert.deepEqual(values(html, "data-credential-action"), ["rotate", "rotate", "rotate", "rotate"]);
+  assert.deepEqual(values(html, "data-credential-action"), [], "no in-browser rotation link; renewal goes through the broker and cloud links");
   assert.equal(html.includes("no_route"), false, "no No-rotation-route chip");
   assert.equal(html.includes("nothing_to_rotate"), false, "no Nothing-to-rotate chip");
-  assert.equal((html.match(/data-credential-action="rotate"/g) || []).length, 4);
+  assert.equal((html.match(/data-credential-action="rotate"/g) || []).length, 0);
   // The unreadable row shows ? and its reason: never 0 days, never "stopped".
   const unknownRow = html.slice(html.indexOf('data-credential-id="cred_fake_unreadable"'), html.indexOf('data-credential-id="cred_fake_never"'));
   assert.doesNotMatch(unknownRow, new RegExp(esc(copy(language, "credentials.days_left", { days: 0 }))));
   assert.ok(unknownRow.includes("?"), "an unreadable expiry keeps its unknown mark");
 
-  // Rotation sits beside the table, not under it.
-  const split = region(html, 'class="mrd-split"');
-  assert.ok(split.includes('data-credential-list="broker"'), "the broker-grouped cards are inside the split");
-  assert.ok(split.includes('data-flex-credential="cred_fake_flex"'), "the rotation card is inside the same split");
-  assert.ok(split.indexOf('data-credential-list="broker"') < split.indexOf("data-flex-credential"), "the panel is the second column");
+  // The web paste path is gone: no docked rotation card and no second column.
+  assert.equal(html.includes("mrd-split"), false, "the credentials page has no docked rotation column");
+  assert.equal(values(html, "data-flex-credential").length, 0, "no Flex rotation card is rendered");
   const css = src("styles/desk.css");
-  assert.match(css, /\.mrd-split \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 420px;/, "two real columns");
-  assert.match(css, /\.mrd-split \{ grid-template-columns: minmax\(0, 1fr\); \}/, "which stack on narrow screens");
-
-  // F4: the card and the embedded panel are fed by the same read.
-  const card = render(h(FlexRotationCard, { t, language, items: ITEMS, generatedAt: READ_AT }));
-  assert.match(card, /data-flex-credential="cred_fake_flex"/);
-  assert.match(card, /class="mrd-embed-label"/, "the frame labels the embedded component");
-  assert.ok(card.includes(copy(language, "credentials.panel.credential", { platform: FLEX.platform, kind: copy(language, `credential.kind.${FLEX.kind}`) })));
-  const panel = render(h(I18nProvider, { language },
-    h(RotationPanel, {
-      rotation: { phase: "ready", data: ready.envelope, error: null, reload: () => {} },
-      reminder: { phase: "ready", data: ready.maintenance, error: null, reload: () => {} },
-      confirm: async () => false,
-      onRotated: () => {},
-    })));
-  assert.ok(panel.includes(`<dd>${esc(FLEX.id)}</dd>`), "the panel names the same credential");
-  for (const value of [FLEX.last_rotated_at, FLEX.expiry.at]) {
-    assert.match(panel, new RegExp(`class="rotation-stamp">[^<]*${esc(formatDateTime(value, language, true).text)}`),
-      "the panel prints the very date the card reads");
-  }
-  assert.equal(panel.includes('data-empty="true"'), false, "a known value is never rendered as absent");
-
-  const unreadableCard = render(h(FlexRotationCard, { t, language, items: [UNREADABLE_FLEX], generatedAt: READ_AT }));
-  assert.match(unreadableCard, /role="status"/);
-  assert.equal(unreadableCard.includes("rotation-stamp"), false, "no dates without a readable credential");
-  assert.equal(unreadableCard.includes("mrd-rotation"), false, "no write entry without a readable credential");
-  assert.ok(unreadableCard.includes(copy(language, "read.reason.read_failed")));
-  const absentCard = render(h(FlexRotationCard, { t, language, items: [credential("cred_fake_oauth", { kind: "oauth_refresh" })], generatedAt: READ_AT }));
-  assert.ok(absentCard.includes(copy(language, "credentials.panel.absent")));
-  assert.equal(absentCard.includes(copy(language, "credentials.panel.unreadable")), false, "absent and unreadable stay distinct");
+  assert.doesNotMatch(css, /\.mrd-split \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 420px;/, "the old two-column split is gone");
 }
 
 // ------------------------------------------------------------------ F2: the switch entries
@@ -405,4 +373,4 @@ for (const key of [
 assert.match(src("credentials/rotation.ts"), /generatedAt/, "the panel feed is driven by the read");
 assert.doesNotMatch(src("components/FlexRotationCard.tsx"), /expires_at: "|phase: "30"/, "the card invents no status");
 
-console.log("console_desk_p1_acceptance_validation: PASS (F1 table + right column, F2 switch entries, F3 locked shell, F4 one Flex status; synthetic only)");
+console.log("console_desk_p1_acceptance_validation: PASS (F1 table, F2 switch entries, F3 locked shell, F4 no web paste card; synthetic only)");

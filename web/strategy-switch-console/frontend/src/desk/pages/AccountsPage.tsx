@@ -7,6 +7,7 @@ import { coverageText, n1ReasonKey, readValue } from "../api/n1.ts";
 import { formatAge } from "../format.ts";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
 import { CredentialExpiryRow } from "../components/CredentialExpiryRow.tsx";
+import { effectiveCredentialItems } from "../credentials/calendar.ts";
 import { DeskTabs } from "../components/DeskTabs.tsx";
 import { EmptyState, LoadingState, RecoverableErrorState, StalePartialBanner } from "../components/StateBlocks.tsx";
 import { useDeskLoad } from "../components/useDeskLoad.ts";
@@ -165,7 +166,7 @@ export function AccountsPage({ api, t, language, initialTab = "brokers" }: {
   useEffect(() => { setTab(initialTab); }, [initialTab]);
 
   // Frame N1: the credentials tab carries the credential count once the read is back.
-  const credentialCount = credentials.load.state === "ready" ? credentials.load.result.data.items.length : null;
+  const credentialCount = credentials.load.state === "ready" ? effectiveCredentialItems(credentials.load.result.data).length : null;
   const credentialsLabel = credentialCount === null
     ? t("accounts.tabs.credentials")
     : t("accounts.tabs.credentials_count", { label: t("accounts.tabs.credentials"), count: credentialCount });

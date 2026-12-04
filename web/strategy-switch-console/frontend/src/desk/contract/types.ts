@@ -733,6 +733,58 @@ export type CredentialExpiry =
   | { status: "none" }
   | { status: "unknown"; reason: ReadReason };
 
+export type CredentialCalendarPhase =
+  | "expired" | "due_7d" | "due_14d" | "due_30d" | "not_due" | "unknown" | "not_applicable" | "unsupported";
+export type CredentialApplicability = "applicable" | "not_applicable" | "unsupported" | "undetermined";
+export type CredentialEvidenceSource = "operator_declared" | "platform_metadata" | "unobserved";
+
+/** Optional renewal policy projected beside a credential. */
+export interface CredentialRenewal {
+  mode: "auto" | "manual" | "none";
+  last_success_at?: IsoTime | null;
+  last_error?: string | null;
+}
+
+/** One `qsl.credential_calendar.v1` record, as the Worker projects it. */
+export interface CredentialCalendarRecord {
+  credential_id: string;
+  platform: string;
+  credential_type: string;
+  environment: string;
+  applicability: CredentialApplicability;
+  evidence_source: CredentialEvidenceSource;
+  phase: CredentialCalendarPhase;
+  days_remaining: number | null;
+  requires_action: boolean;
+  reminder_suppressed?: boolean;
+  suppression_reason?: string | null;
+  status_reason?: string | null;
+  expires_at?: IsoTime | null;
+  observed_at?: IsoTime | null;
+  account_slot?: string;
+  renewal_runbook_ref?: string;
+  [key: string]: unknown;
+}
+
+export interface CredentialCalendar {
+  schema_version: "qsl.credential_calendar.v1";
+  projection_version: string;
+  evaluated_at: IsoTime;
+  platforms_supported: string[];
+  platforms_present: string[];
+  counts: Record<string, number>;
+  records: CredentialCalendarRecord[];
+}
+
+export interface CredentialCalendarView {
+  phase: CredentialCalendarPhase;
+  applicability: CredentialApplicability;
+  evidence_source: CredentialEvidenceSource;
+  days_remaining: number | null;
+  suppression_reason?: string | null;
+  status_reason?: string | null;
+}
+
 export interface CredentialItem {
   id: string;
   platform: string;
@@ -747,8 +799,14 @@ export interface CredentialItem {
   last_rotated_at: IsoTime | null;
   /** Optional external destinations: the broker's public portal and the cloud secret version page. */
   links?: { broker_portal?: string | null; secret_version?: string | null };
+  /** Optional automatic/manual renewal policy shown on the card. */
+  renewal?: CredentialRenewal;
+  /** Present when the card came from the multi-platform credential calendar. */
+  calendar?: CredentialCalendarView;
 }
 
 export interface Credentials extends DeskEnvelope<"qsl.desk.credentials.v1"> {
   items: CredentialItem[];
+  /** Additive C-SA-26 projection carried by the same credentials read. */
+  credential_calendar?: CredentialCalendar;
 }

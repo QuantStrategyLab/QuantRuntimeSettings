@@ -14,6 +14,7 @@
 // than coercing it into a neighbouring bucket.
 import { DeskError, deskResponse, deskErrorResponse } from "./http.js";
 import { projectCredentialCalendar } from "../credential_calendar/projector.js";
+import { defaultCredentialCalendarProjection } from "../credential_calendar/defaults.js";
 
 const PLATFORM = "ibkr";
 const LABEL = "IBKR Flex";
@@ -74,7 +75,13 @@ export async function deskCredentialsResponse(request, env, deps) {
     let record;
     try { record = await deps.command(env, { action: "credential_maintenance_read" }); }
     catch { throw new DeskError("read_failed", 502); }
-    return deskResponse("credentials", { items: credentialItems(record) });
+    const now = typeof deps.now === "function" ? deps.now() : Date.now();
+    // Additive C-SA-26 read on the same route: all registered platforms, no new endpoint.
+    const credentialCalendar = defaultCredentialCalendarProjection({
+      ibkrRecord: record,
+      evaluatedAt: new Date(now).toISOString(),
+    });
+    return deskResponse("credentials", { items: credentialItems(record), credential_calendar: credentialCalendar }, { now });
   } catch (error) { return deskErrorResponse(error); }
 }
 
