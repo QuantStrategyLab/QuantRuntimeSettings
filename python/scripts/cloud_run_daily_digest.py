@@ -341,6 +341,8 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
                             outcome = 'present'
                         elif all(item.get('reason_code') == 'market_closed' for item in fresh):
                             outcome = 'market_closed'
+                        elif all(item.get('reason_code') == 'paused' for item in fresh):
+                            outcome = 'paused'
                         elif all(item.get('scheduled_idle') is True or item.get('reason_code') == 'not_due'
                                  for item in fresh):
                             outcome = 'scheduled_idle'
@@ -354,7 +356,7 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
             except (ValueError, TypeError, KeyError, AttributeError):
                 outcome = 'invalid'
             remember(binding, 'candidate', outcome, raw)
-            if binding.get('receipt_candidate') and outcome != 'present' and snapshot_outcome == 'snapshot_only':
+            if binding.get('receipt_candidate') and outcome not in {'present', 'paused'} and snapshot_outcome == 'snapshot_only':
                 outcome = 'snapshot_only'
         elif not binding.get('snapshot_only') or binding.get('receipt_candidate'):
             remember(binding, 'candidate', outcome)
@@ -435,7 +437,7 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
             business_day=day, locale=configuration.locale, candidates_path=path,
             include_github=False, config=config, candidate_failures=failures, render_text=False,
         )
-    covered = sum(value in {'present', 'not_run', 'scheduled_idle', 'market_closed', 'snapshot_only'}
+    covered = sum(value in {'present', 'not_run', 'scheduled_idle', 'market_closed', 'snapshot_only', 'paused'}
                   for value in outcomes)
     coverage = 'complete' if covered == len(outcomes) else 'partial' if covered else 'unavailable'
     facts = collect_account_facts([*rows, *(row for row in stale_observations if isinstance(row, dict))],
