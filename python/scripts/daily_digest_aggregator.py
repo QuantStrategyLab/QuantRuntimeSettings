@@ -974,6 +974,8 @@ def build_receipt(
         if receipt["notification_summary"].get("run_count_unknown"):
             receipt["run_count"] = None
     # B11-b: additive dual-write of delivery axes (projection only).
+    # Legacy Actions receipt path only; Cloud Run / Azure digest runtimes call
+    # build_digest_payload(..., render_text=False) and never invoke build_receipt().
     import daily_digest_delivery_axes as delivery_axes
 
     return delivery_axes.attach_delivery_axes(receipt)
