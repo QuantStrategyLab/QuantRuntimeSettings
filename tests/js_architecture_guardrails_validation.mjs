@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -57,6 +57,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 try {
   // 1. Direct frontend -> worker.js and frontend -> console + repo-root node scripts.
   writeFileSync(CANARY_SCRIPT, "export const canaryScript = 1;\n", "utf8");
+  mkdirSync(path.dirname(CANARY_ROOT_SCRIPT), { recursive: true });
   writeFileSync(CANARY_ROOT_SCRIPT, "export const canaryRootScript = 1;\n", "utf8");
   writeFileSync(
     CANARY_DEP,
