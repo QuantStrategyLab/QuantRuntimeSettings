@@ -478,6 +478,7 @@ export async function ribbonProjection(request, env, deps, { date, now, config, 
     && fleetModeSummary.cohort_count > 0
     && fleetModeSummary.observed_count === fleetModeSummary.cohort_count
     && fleetModeSummary.stale_count === 0
+    && fleetModeSummary.conflict_count === 0
     && ["dry_run", "paper", "live"].includes(fleetModeSummary.mode)
     && utcInstant(fleetModeSummary.observed_at) !== null
     ? known(fleetModeSummary.mode, fleetModeSummary.observed_at,

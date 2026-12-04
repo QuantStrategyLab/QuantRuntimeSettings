@@ -524,13 +524,38 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   const actA = { platform: "ibkr", key: "main", target_id: "ibkr/main", runtime_status_target_id: "ibkr-main" };
   const obsCollideFleet = projectFleetExecutionMode({
     accounts: [actA, obsA, obsB],
-    snapshot: { targets: [{ target: { target_id: "ibkr-main", target: { platform: "ibkr" } }, deployment: { execution_mode: "live", observed_at: "2026-08-18T14:55:00.000Z" } }] },
-    now: Date.parse("2026-08-18T15:00:00.000Z"),
+    snapshot: { errors: [], targets: [lifecycleEntry("ibkr-main", "ibkr", "live", "2030-01-08T14:55:00Z")] },
+    now: NOW,
   });
   assert.equal(obsCollideFleet.status, "incomplete");
   assert.equal(obsCollideFleet.mode, null);
+  assert.equal(obsCollideFleet.observed_count, 1, "the active control target is fresh/observed; only the observation collision blocks single_mode");
   assert.ok(obsCollideFleet.conflict_count >= 2);
   assert.ok(obsCollideFleet.reasons.includes("runtime_binding_conflict"));
+
+  // End-to-end deskRibbonResponse: a clean fresh single-mode control target with two colliding
+  // observation-only targets never promotes console_state.mode to known(live).
+  const obsCollideWorld = world({ accounts: [fleetFirst] });
+  obsCollideWorld.deps.options = async () => ({
+    options: {
+      firstrade: [fleetFirst.option],
+      longbridge: [
+        { key: "hk", target_name: "hk", account_scope: "hk", account_selector: "hk", observation_role: "paused", runtime_status_target_id: "shared-obs" },
+        { key: "sg", target_name: "sg", account_scope: "sg", account_selector: "sg", observation_role: "paused", runtime_status_target_id: "shared-obs" },
+      ],
+    },
+    revision: 3,
+  });
+  obsCollideWorld.deps.runtimeLifecycle = async () => ({
+    errors: [],
+    targets: [lifecycleEntry("rt.fake-0", "firstrade", "live", "2030-01-08T14:50:00Z")],
+  });
+  const obsCollideRibbon = await body(await deskRibbonResponse(get("/api/desk/ribbon"), obsCollideWorld.env, obsCollideWorld.deps));
+  conforms("ribbon", obsCollideRibbon);
+  assert.equal(obsCollideRibbon.fleet_mode_summary.observed_count, 1);
+  assert.ok(obsCollideRibbon.fleet_mode_summary.conflict_count >= 2);
+  assert.equal(obsCollideRibbon.console_state.mode.status, "unknown");
+  assert.equal(obsCollideRibbon.console_state.mode.reason, "not_supported");
 
   // All-observation fleet (zero control targets) with colliding runtime bindings stays incomplete.
   const obsOnlyCollideFleet = projectFleetExecutionMode({
