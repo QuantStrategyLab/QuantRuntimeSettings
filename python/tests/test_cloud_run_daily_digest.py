@@ -1109,11 +1109,26 @@ class PausedAccountDigestTests(unittest.TestCase):
         paused_target = {**EXPECTED[0], 'platform_id': 'longbridge', 'candidate_slot': 'lb-paused'}
         paused_row = self._paused_receipt(paused_target, order_count=None, fill_count=None)
         cfg = app.Configuration([paused_target], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        # In unified mode, notification_candidate_adapter.aggregate sets counts_unknown=True
+        # for non-execution rows with unknown order/fill counts, so _report downgrades
+        # coverage to 'partial' while account_daily_digest still renders paused/standby.
         text, coverage = app._report(cfg, [paused_row], ['paused'], ROW['business_day'], config([paused_target]))
         self.assertEqual(coverage, 'partial')
         self.assertIn('⏸️ 已暂停，未运行', text)
         self.assertNotIn('待核实', text)
         self.assertNotIn('提交订单 未知', text)
+
+    def test_paused_outcome_with_unclean_execution_does_not_mask_as_paused(self):
+        paused, _ = self.bindings()
+        blocked_row = {
+            **{key: value for key, value in ROW.items() if key != 'notification_event'},
+            **{key: paused[key] for key in app.IDENTITY},
+            'actually_ran': True, 'status': 'alert', 'execution_status': 'blocked',
+            'order_count': 0, 'fill_count': 0,
+        }
+        cfg = app.Configuration([paused], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        text, _ = app._report(cfg, [blocked_row], ['paused'], ROW['business_day'], config([paused]))
+        self.assertNotIn('⏸️ 已暂停，未运行', text)
 
     def test_multi_binding_account_with_paused_strategy_renders_paused_detail(self):
         b1 = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'slot-1',
