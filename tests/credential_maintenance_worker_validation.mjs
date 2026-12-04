@@ -120,7 +120,41 @@ try {
   assert.equal(midClaim.granted, true);
   assert.equal(midClaim.phase, "14");
   assert.equal((await machine("/ack", { ...midProposal, claim_id: midClaim.claim_id, outcome: "delivered" })).value.delivery, "delivered");
-  const { credentialExpiryProjection, credentialPhase, normalizeExpiryInstant } = await import("../web/strategy-switch-console/credentialMaintenance.js");
+  const { credentialExpiryProjection, credentialMaintenanceCommand, credentialPhase, normalizeExpiryInstant } = await import("../web/strategy-switch-console/credentialMaintenance.js");
+  const { createReadOnlyStorage } = await import("./helpers/read_only_storage.mjs");
+
+  // ADR-0002 B0 step 1: cold-store read-only missing-table & legacy-column safety.
+  const coldMeta = createReadOnlyStorage({
+    sqlRows: () => { throw new Error("no such table: credential_maintenance_metadata: SQLITE_ERROR"); },
+  });
+  const coldRead = credentialMaintenanceCommand(coldMeta.storage.sql, { action: "credential_maintenance_read" });
+  assert.deepEqual(coldRead, {
+    id: "ibkr_flex", metadata_source: "operator_provided", metadata_revision: 0,
+    expires_at: null, phase: "unknown", days_remaining: null, severity: "unknown",
+    last_rotated_at: null, requires_action: true, delivery: "not_reserved",
+  });
+  assert.deepEqual(coldMeta.violations, [], "cold metadata read performs zero writes/DDL");
+  assert.throws(
+    () => credentialMaintenanceCommand(coldMeta.storage.sql, { action: "credential_maintenance_save", body: { metadata_revision: 0, expires_at: null } }),
+    /no such table/,
+    "write actions stay fail-closed on uninitialized tables",
+  );
+  const dueIso = new Date(Date.now() + 10 * 86400000).toISOString();
+  const legacyMeta = createReadOnlyStorage({
+    sqlRows: (query) => {
+      if (query.includes("last_rotated_at")) throw new Error("no such column: last_rotated_at: SQLITE_ERROR");
+      if (query.includes("credential_maintenance_delivery")) throw new Error("no such table: credential_maintenance_delivery: SQLITE_ERROR");
+      return [{ revision: 2, expires_at: dueIso }];
+    },
+  });
+  const legacyRead = credentialMaintenanceCommand(legacyMeta.storage.sql, { action: "credential_maintenance_read" });
+  assert.equal(legacyRead.metadata_revision, 2);
+  assert.equal(legacyRead.expires_at, dueIso);
+  assert.equal(legacyRead.last_rotated_at, null);
+  assert.equal(legacyRead.delivery, "not_reserved");
+  assert.deepEqual(legacyMeta.violations, [], "legacy pre-migration schema read performs zero ALTER/DDL");
+  const ioErr = createReadOnlyStorage({ sqlRows: () => { throw new Error("disk I/O error"); } });
+  assert.throws(() => credentialMaintenanceCommand(ioErr.storage.sql, { action: "credential_maintenance_read" }), /disk I\/O error/);
   const now = Date.parse("2035-01-01T00:00:00Z");
   const at = (days) => new Date(now + days * 86400000).toISOString();
   for (const [days, phase, days_remaining, severity] of [
