@@ -1266,12 +1266,20 @@ export class RuntimeInstances {
     return { ...row, payload };
   }
 
-  readAccountFactsRow(platform, accountKey, context = null) {
-    const row = this.sql.exec(
-      "SELECT payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope FROM account_facts_observation WHERE platform = ? AND account_key = ?",
-      platform,
-      accountKey,
-    ).toArray()[0];
+  readAccountFactsRow(platform, accountKey, context = null, { allowMissingTable = false } = {}) {
+    let row;
+    try {
+      row = this.sql.exec(
+        "SELECT payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope FROM account_facts_observation WHERE platform = ? AND account_key = ?",
+        platform,
+        accountKey,
+      ).toArray()[0];
+    } catch (error) {
+      if (allowMissingTable && /no such table:\s*account_facts_observation\b/i.test(String(error?.message || error))) {
+        return null;
+      }
+      throw error;
+    }
     if (!row) return null;
     let payload;
     try { payload = JSON.parse(row.payload_json); } catch { throw new HttpError("account_facts_stored_invalid", 409); }
@@ -1496,12 +1504,18 @@ export class RuntimeInstances {
         throw new HttpError("invalid_account_facts_identity_query", 400);
       }
       // Deliberately exclude payload_json: identity inspection must not read assets.
-      const rows = this.sql.exec(
-        `SELECT observation_date, observed_finished_at, target_id, source_binding_id, account_scope
-         FROM account_facts_daily WHERE platform = ? AND account_key = ?
-         AND observation_date >= ? AND observation_date <= ? ORDER BY observation_date ASC`,
-        platform, accountKey, dates[0], dates.at(-1),
-      ).toArray();
+      let rows;
+      try {
+        rows = this.sql.exec(
+          `SELECT observation_date, observed_finished_at, target_id, source_binding_id, account_scope
+           FROM account_facts_daily WHERE platform = ? AND account_key = ?
+           AND observation_date >= ? AND observation_date <= ? ORDER BY observation_date ASC`,
+          platform, accountKey, dates[0], dates.at(-1),
+        ).toArray();
+      } catch (error) {
+        if (/no such table:\s*account_facts_daily\b/i.test(String(error?.message || error))) rows = [];
+        else throw error;
+      }
       const same = (value, expected) => typeof value === "string" && value.length > 0 && value.length <= 512
         ? value === expected : null;
       return { ok: true, records: dates.map(date => {
@@ -1521,12 +1535,18 @@ export class RuntimeInstances {
         };
       }) };
     }
-    const rows = this.sql.exec(
-      `SELECT payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope
-       FROM account_facts_daily WHERE platform = ? AND account_key = ? ORDER BY observation_date ASC`,
-      platform,
-      accountKey,
-    ).toArray();
+    let rows;
+    try {
+      rows = this.sql.exec(
+        `SELECT payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope
+         FROM account_facts_daily WHERE platform = ? AND account_key = ? ORDER BY observation_date ASC`,
+        platform,
+        accountKey,
+      ).toArray();
+    } catch (error) {
+      if (/no such table:\s*account_facts_daily\b/i.test(String(error?.message || error))) rows = [];
+      else throw error;
+    }
     const days = [];
     for (const row of rows) {
       // Same-account history may use an explicitly qualified prior source.
@@ -1547,13 +1567,13 @@ export class RuntimeInstances {
       });
     }
     return { ok: true, days,
-      externalFlow: readExternalFlow(this.sql, context, { dateOnly: !this.externalFlowEnabled }),
+      externalFlow: readExternalFlow(this.sql, context, { dateOnly: !this.externalFlowEnabled, allowMissingTable: true }),
     };
   }
 
   readAccountFactsObservation(command) {
     const context = this.accountFactsStorageContext(command);
-    const row = this.readAccountFactsRow(context.platform, context.account_key, context);
+    const row = this.readAccountFactsRow(context.platform, context.account_key, context, { allowMissingTable: true });
     return { ok: true, observation: row };
   }
 
@@ -1564,7 +1584,7 @@ export class RuntimeInstances {
       if (!item || typeof item.platform !== "string" || typeof item.account_key !== "string") continue;
       const context = this.accountFactsStorageContext(item);
       try {
-        const row = this.readAccountFactsRow(context.platform, context.account_key, context);
+        const row = this.readAccountFactsRow(context.platform, context.account_key, context, { allowMissingTable: true });
         if (row) observations.push(row);
       } catch (error) {
         // A trusted binding rotation makes older rows ineligible for display.
