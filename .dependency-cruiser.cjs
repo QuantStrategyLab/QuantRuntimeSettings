@@ -26,7 +26,7 @@ module.exports = {
     {
       name: "frontend-no-worker-server",
       severity: "error",
-      comment: "Browser frontend modules must not import Cloudflare Worker application modules (except the shared read-only bilingual status copy table).",
+      comment: "Browser frontend modules must not import Cloudflare Worker application modules (except the shared read-only bilingual status copy table in docs/account-mapping-authority.md). frontend/scripts/ is build-time Node tooling.",
       from: {
         path: "^web/strategy-switch-console/frontend/src/",
       },
@@ -35,13 +35,34 @@ module.exports = {
         pathNot: "^web/strategy-switch-console/application/runtime_instances/account_management_text\\.js$",
       },
     },
+    {
+      name: "shared-copy-table-leaf-only",
+      severity: "error",
+      comment: "Keep shared account_management_text.js dependency-free so the frontend exemption cannot pull server code transitively.",
+      from: {
+        path: "^web/strategy-switch-console/application/runtime_instances/account_management_text\\.js$",
+      },
+      to: {},
+    },
+    {
+      name: "frontend-no-node-scripts",
+      severity: "error",
+      comment: "Browser frontend source must not import Node-only frontend/scripts utilities.",
+      from: {
+        path: "^web/strategy-switch-console/frontend/src/",
+      },
+      to: {
+        path: "^web/strategy-switch-console/frontend/scripts/",
+      },
+    },
   ],
   options: {
     doNotFollow: {
       path: "node_modules",
     },
     exclude: {
-      path: "(?:node_modules|/dist/|v2_asset_map\\.js$|\\.d\\.ts$)",
+      // Generated bundle asset map, Vite dist output, and ambient TypeScript declaration files.
+      path: "(?:node_modules|/dist/|^web/strategy-switch-console/v2_asset_map\\.js$|\\.d\\.ts$)",
     },
     tsConfig: {
       fileName: path.join(__dirname, "web/strategy-switch-console/frontend/tsconfig.json"),

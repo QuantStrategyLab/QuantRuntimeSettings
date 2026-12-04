@@ -43,3 +43,24 @@ jobs:
       - name: Run knip dead-file check
         working-directory: web/strategy-switch-console
         run: ./frontend/node_modules/.bin/knip --config knip.json --include files --no-progress
+
+      - name: Verify guardrails fail on injected violations (canary)
+        run: |
+          set -euo pipefail
+          canary_dep="web/strategy-switch-console/frontend/src/__canary_boundary_violation.ts"
+          canary_dead="web/strategy-switch-console/frontend/src/__canary_unused_file.ts"
+          trap 'rm -f "$canary_dep" "$canary_dead"' EXIT
+
+          printf '%s\n' 'export { default } from "../../worker.js";' > "$canary_dep"
+          if ./web/strategy-switch-console/frontend/node_modules/.bin/depcruise --config .dependency-cruiser.cjs web/strategy-switch-console >/dev/null 2>&1; then
+            echo "ERROR: dependency-cruiser did not fail on canary frontend->worker import" >&2
+            exit 1
+          fi
+          rm -f "$canary_dep"
+
+          printf '%s\n' 'export const canaryUnused = 1;' > "$canary_dead"
+          if (cd web/strategy-switch-console && ./frontend/node_modules/.bin/knip --config knip.json --include files --no-progress >/dev/null 2>&1); then
+            echo "ERROR: knip did not fail on canary unused file" >&2
+            exit 1
+          fi
+          rm -f "$canary_dead"
