@@ -45,12 +45,13 @@ jobs:
         run: |
           set -euo pipefail
           canary_dep="web/strategy-switch-console/frontend/src/__canary_boundary_violation.ts"
+          canary_app="web/strategy-switch-console/application/__canary_server_module.js"
           canary_script="web/strategy-switch-console/__canary_node_script.mjs"
           canary_dead="web/strategy-switch-console/frontend/src/__canary_unused_file.ts"
           leaf_file="web/strategy-switch-console/application/runtime_instances/account_management_text.js"
           leaf_bak="$(mktemp)"
           cp "$leaf_file" "$leaf_bak"
-          trap 'rm -f "$canary_dep" "$canary_script" "$canary_dead"; mv -f "$leaf_bak" "$leaf_file"' EXIT
+          trap 'rm -f "$canary_dep" "$canary_app" "$canary_script" "$canary_dead"; mv -f "$leaf_bak" "$leaf_file"' EXIT
 
           printf '%s\n' 'export const canaryScript = 1;' > "$canary_script"
           printf '%s\n%s\n' 'export { default } from "../../worker.js";' 'export * from "../../__canary_node_script.mjs";' > "$canary_dep"
@@ -62,6 +63,19 @@ jobs:
           if [ "$dep_rc" -eq 0 ] || ! grep -q "frontend-no-worker-server" <<<"$dep_out" || ! grep -q "frontend-no-node-scripts" <<<"$dep_out"; then
             echo "ERROR: dependency-cruiser did not catch canary frontend-no-worker-server or frontend-no-node-scripts violation" >&2
             printf '%s\n' "$dep_out" >&2
+            exit 1
+          fi
+
+          printf '%s\n' 'export const canaryServerValue = 1;' > "$canary_app"
+          printf '%s\n' 'export * from "../../application/__canary_server_module.js";' > "$canary_dep"
+          set +e
+          dep_app_out="$(./web/strategy-switch-console/frontend/node_modules/.bin/depcruise --config .dependency-cruiser.cjs web/strategy-switch-console 2>&1)"
+          dep_app_rc=$?
+          set -e
+          rm -f "$canary_dep" "$canary_app"
+          if [ "$dep_app_rc" -eq 0 ] || ! grep -q "frontend-no-worker-server" <<<"$dep_app_out"; then
+            echo "ERROR: dependency-cruiser did not catch canary application/ violation for frontend-no-worker-server" >&2
+            printf '%s\n' "$dep_app_out" >&2
             exit 1
           fi
 
