@@ -110,7 +110,9 @@ readbacks, credentials and alert-delivery routes intact.
   adoption land together). `gateways`: v1 Read unknown/not_supported, no probing.
 - Control plane vs observation plane separation:
   - Account options may carry optional `observation_role` (`active`, `paused`,
-    `snapshot_only`, `archived`) and boolean `snapshot_only`. Targets resolved
+    `snapshot_only`, `archived`) and boolean `snapshot_only`. Combining
+    `observation_role: "active"` with `snapshot_only: true` is rejected
+    fail-closed by both schema and normalizer validation. Targets resolved
     as `paused`, `snapshot_only`, or `archived` belong to the observation plane
     and are excluded from scheduled trading control denominators (`tape`,
     `next_run`, and `fleet_mode_summary` `cohort_count`/`observed_count`/

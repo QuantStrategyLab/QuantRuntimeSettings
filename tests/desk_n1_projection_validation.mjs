@@ -525,11 +525,19 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(staleLifecycleRibbon.console_state.mode.status, "unknown", "stale lifecycle evidence never promotes console_state.mode");
   assert.equal(staleLifecycleRibbon.console_state.mode.reason, "not_supported");
 
-  // Non-string observation_role is rejected instead of coerced via String().
+  // Non-string observation_role and contradictory active + snapshot_only:true are rejected fail-closed.
   assert.throws(
     () => cleanAccountOption({ key: "bin", label: "Binance", target_name: "bin", observation_role: ["active"] }, "binance", 0),
     /must be a string/,
     "array observation_role must be rejected instead of coerced via String()",
+  );
+  assert.throws(
+    () => cleanAccountOption({ key: "bin", label: "Binance", target_name: "bin", observation_role: "active", snapshot_only: true }, "binance", 0),
+    /cannot combine observation_role active with snapshot_only true/,
+  );
+  assert.throws(
+    () => validateAccountOptionsSchemaOrThrow({ binance: [{ key: "bin", label: "Binance", target_name: "bin", observation_role: "active", snapshot_only: true }] }),
+    /cannot combine observation_role active with snapshot_only true/,
   );
 
   // Binding conflicts across observation-only targets and missing snapshots fail closed.

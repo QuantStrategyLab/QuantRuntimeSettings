@@ -2,7 +2,7 @@
 
 export const ACCOUNT_OPTION_SCHEMA_VERSION = "qsl.strategy_switch_account_options.v1";
 export const BROKER_ENVIRONMENTS = ["live", "paper"];
-export const OBSERVATION_ROLES = ["active", "paused", "snapshot_only", "archived"];
+export const OBSERVATION_ROLES = Object.freeze(["active", "paused", "snapshot_only", "archived"]);
 
 const PLATFORM_KEY_RE = /^[a-z][a-z0-9_]*$/;
 const OPTION_KEY_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
@@ -28,7 +28,7 @@ function asOptionalBrokerEnvironment(value, field) {
   return text;
 }
 
-function asOptionalObservationRole(value, field) {
+export function normalizeOptionalObservationRole(value, field) {
   if (value === undefined) return undefined;
   if (typeof value !== "string") {
     throw new Error(`${field} must be a string`);
@@ -40,12 +40,18 @@ function asOptionalObservationRole(value, field) {
   return text;
 }
 
-function asOptionalBoolean(value, field) {
+export function normalizeOptionalSnapshotOnly(value, field) {
   if (value === undefined) return undefined;
   if (typeof value !== "boolean") {
     throw new Error(`${field} must be boolean`);
   }
   return value;
+}
+
+export function assertConsistentObservationFields(observationRole, snapshotOnly, fieldPrefix) {
+  if (observationRole === "active" && snapshotOnly === true) {
+    throw new Error(`${fieldPrefix} cannot combine observation_role active with snapshot_only true`);
+  }
 }
 
 function asStringArray(value, field) {
@@ -88,15 +94,16 @@ export function normalizeAccountOption(platform, raw, index = 0) {
     `${platform}[${index}].broker_environment`,
   );
   if (brokerEnvironment !== undefined) option.broker_environment = brokerEnvironment;
-  const observationRole = asOptionalObservationRole(
+  const observationRole = normalizeOptionalObservationRole(
     raw.observation_role,
     `${platform}[${index}].observation_role`,
   );
-  if (observationRole !== undefined) option.observation_role = observationRole;
-  const snapshotOnly = asOptionalBoolean(
+  const snapshotOnly = normalizeOptionalSnapshotOnly(
     raw.snapshot_only,
     `${platform}[${index}].snapshot_only`,
   );
+  assertConsistentObservationFields(observationRole, snapshotOnly, `${platform}[${index}]`);
+  if (observationRole !== undefined) option.observation_role = observationRole;
   if (snapshotOnly !== undefined) option.snapshot_only = snapshotOnly;
   return option;
 }

@@ -1,6 +1,9 @@
 import {
+  assertConsistentObservationFields,
   BROKER_ENVIRONMENTS,
   normalizeAccountOptionsPayload as normalizeAccountOptionsSchemaPayload,
+  normalizeOptionalObservationRole,
+  normalizeOptionalSnapshotOnly,
 } from "../../account_options_schema.js";
 import {
   DCA_SUPPORTED_PLATFORMS,
@@ -26,23 +29,12 @@ import {
   DCA_PROFILE_CONFIG,
   LEGACY_INCOME_LAYER_CONTROL_FIELDS,
   LEGACY_INCOME_LAYER_VARIABLES,
-  OBSERVATION_ROLES,
   OPTION_OVERLAY_CONTROL_FIELDS,
   OPTION_OVERLAY_MODES,
   OPTION_OVERLAY_PROFILE_FIELDS,
   OPTION_OVERLAY_VARIABLES,
   SUPPORTED_PLATFORMS,
 } from "./constants.js";
-
-function cleanObservationRole(value, field) {
-  if (typeof value !== "string") throw new Error(`${field} must be a string`);
-  return cleanChoice(value.trim().toLowerCase(), OBSERVATION_ROLES, field);
-}
-
-function cleanSnapshotOnly(value, field) {
-  if (typeof value !== "boolean") throw new Error(`${field} must be boolean`);
-  return value;
-}
 
 export function validateAccountOptionsSchemaOrThrow(payload, fieldName = "account_options") {
   return normalizeAccountOptionsSchemaPayload(payload, fieldName);
@@ -354,15 +346,14 @@ export function cleanAccountOption(item, platform, index) {
     label,
     target_name: cleanSlug(item.target_name || key, "target_name"),
   };
-  // The control-plane role survives the env/KV round-trip. An explicit role is
-  // allowlisted (fail closed); snapshot_only is a strict boolean when present.
-  if (item.observation_role !== undefined) {
-    option.observation_role = cleanObservationRole(item.observation_role,
-      `account option ${platform}[${index}].observation_role`);
-  }
-  if (item.snapshot_only !== undefined) {
-    option.snapshot_only = cleanSnapshotOnly(item.snapshot_only, `account option ${platform}[${index}].snapshot_only`);
-  }
+  // The control-plane role survives the env/KV round-trip via the shared schema
+  // validators; contradictory active + snapshot_only:true fails closed.
+  const fieldPrefix = `account option ${platform}[${index}]`;
+  const observationRole = normalizeOptionalObservationRole(item.observation_role, `${fieldPrefix}.observation_role`);
+  const snapshotOnly = normalizeOptionalSnapshotOnly(item.snapshot_only, `${fieldPrefix}.snapshot_only`);
+  assertConsistentObservationFields(observationRole, snapshotOnly, fieldPrefix);
+  if (observationRole !== undefined) option.observation_role = observationRole;
+  if (snapshotOnly !== undefined) option.snapshot_only = snapshotOnly;
   addConfigOptional(option, "account_selector", item.account_selector, cleanCsv);
   addConfigOptional(option, "deployment_selector", item.deployment_selector, cleanSlug);
   addConfigOptional(option, "account_scope", item.account_scope, cleanSlug);
