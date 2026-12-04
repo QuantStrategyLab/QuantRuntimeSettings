@@ -49,18 +49,43 @@ jobs:
           set -euo pipefail
           canary_dep="web/strategy-switch-console/frontend/src/__canary_boundary_violation.ts"
           canary_dead="web/strategy-switch-console/frontend/src/__canary_unused_file.ts"
-          trap 'rm -f "$canary_dep" "$canary_dead"' EXIT
+          leaf_file="web/strategy-switch-console/application/runtime_instances/account_management_text.js"
+          leaf_bak="$(mktemp)"
+          cp "$leaf_file" "$leaf_bak"
+          trap 'rm -f "$canary_dep" "$canary_dead"; mv -f "$leaf_bak" "$leaf_file"' EXIT
 
           printf '%s\n' 'export { default } from "../../worker.js";' > "$canary_dep"
-          if ./web/strategy-switch-console/frontend/node_modules/.bin/depcruise --config .dependency-cruiser.cjs web/strategy-switch-console >/dev/null 2>&1; then
-            echo "ERROR: dependency-cruiser did not fail on canary frontend->worker import" >&2
+          set +e
+          dep_out="$(./web/strategy-switch-console/frontend/node_modules/.bin/depcruise --config .dependency-cruiser.cjs web/strategy-switch-console 2>&1)"
+          dep_rc=$?
+          set -e
+          rm -f "$canary_dep"
+          if [ "$dep_rc" -eq 0 ] || ! grep -q "frontend-no-worker-server" <<<"$dep_out"; then
+            echo "ERROR: dependency-cruiser did not catch canary frontend-no-worker-server violation" >&2
+            printf '%s\n' "$dep_out" >&2
             exit 1
           fi
-          rm -f "$canary_dep"
+
+          printf '\n%s\n' 'import "../../worker.js";' >> "$leaf_file"
+          set +e
+          leaf_out="$(./web/strategy-switch-console/frontend/node_modules/.bin/depcruise --config .dependency-cruiser.cjs web/strategy-switch-console 2>&1)"
+          leaf_rc=$?
+          set -e
+          cp "$leaf_bak" "$leaf_file"
+          if [ "$leaf_rc" -eq 0 ] || ! grep -q "shared-copy-table-leaf-only" <<<"$leaf_out"; then
+            echo "ERROR: dependency-cruiser did not catch canary shared-copy-table-leaf-only violation" >&2
+            printf '%s\n' "$leaf_out" >&2
+            exit 1
+          fi
 
           printf '%s\n' 'export const canaryUnused = 1;' > "$canary_dead"
-          if (cd web/strategy-switch-console && ./frontend/node_modules/.bin/knip --config knip.json --include files --no-progress >/dev/null 2>&1); then
-            echo "ERROR: knip did not fail on canary unused file" >&2
+          set +e
+          knip_out="$(cd web/strategy-switch-console && ./frontend/node_modules/.bin/knip --config knip.json --include files --no-progress 2>&1)"
+          knip_rc=$?
+          set -e
+          rm -f "$canary_dead"
+          if [ "$knip_rc" -eq 0 ] || ! grep -q "__canary_unused_file.ts" <<<"$knip_out"; then
+            echo "ERROR: knip did not catch canary unused file" >&2
+            printf '%s\n' "$knip_out" >&2
             exit 1
           fi
-          rm -f "$canary_dead"
