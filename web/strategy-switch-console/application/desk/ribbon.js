@@ -15,7 +15,7 @@ import { runtimeDailyRunIssue, RUNTIME_DAILY_TIMEZONE } from "../../runtime_dail
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { projectSessionClosureLabel, resolveNextTradingDate, resolveSession } from "../market_sessions/xnys_calendar.js";
 import { DeskError } from "./http.js";
-import { readbackTargets } from "./readback.js";
+import { isScheduledControlTarget, readbackTargets } from "./readback.js";
 import {
   coverage, freshness, known, n1Response, n1Route, notSupported, partial, readOnce, stale, timeBasis,
   unknown, utcDay, utcInstant, validDate, zonedDate,
@@ -71,12 +71,15 @@ export function runRowReadIncomplete(row) {
 
 /**
  * Pure tape projection. `days` holds one stored-reader summary per business date
- * (null when that read failed). Coverage counts configured accounts whose every
- * relevant business day was read completely.
+ * (null when that read failed). Coverage counts scheduled control accounts whose
+ * every relevant business day was read completely; observation-only targets may
+ * still contribute their stored runs to the timeline.
  */
 export function ribbonTape({ days, accounts, date, readAt }) {
-  const total = accounts.length;
-  if (total === 0) return { tape: known([], readAt, coverage("verified_empty", 0, 0)), observed: [], stale: false };
+  // Observation-only targets still render their stored runs, but they own no
+  // runtime-daily slot: only active control targets enter the coverage denominator.
+  const scheduled = accounts.filter(account => isScheduledControlTarget({ platform: account.platform, config: account }));
+  const total = scheduled.length;
   if (!days.length) {
     // The UTC day has not reached any NY business day yet: nothing can have run.
     return { tape: known([], readAt, coverage("verified_empty", total, total)), observed: [], stale: false };
@@ -87,7 +90,8 @@ export function ribbonTape({ days, accounts, date, readAt }) {
   let anyFailure = false;
   let anyIncomplete = false;
   let undated = false;
-  const coveredAccounts = new Set(accounts.map(account => account.target_id));
+  const scheduledIds = new Set(scheduled.map(account => account.target_id));
+  const coveredAccounts = new Set(scheduledIds);
   for (const day of days) {
     if (!day.summary) {
       anyFailure = true;
@@ -95,16 +99,20 @@ export function ribbonTape({ days, accounts, date, readAt }) {
       continue;
     }
     for (const account of accounts) {
+      const controls = scheduledIds.has(account.target_id);
       const row = (day.summary.accounts || []).find(item => item.platform === account.platform && item.account_alias === account.key);
-      if (!row) { coveredAccounts.delete(account.target_id); continue; }
+      if (!row) { if (controls) coveredAccounts.delete(account.target_id); continue; }
+      // Any failed or incomplete read leaves stored run counts incomplete, observed targets included.
       if (row.status === "read_failed") anyFailure = true;
-      if (runRowReadIncomplete(row)) anyIncomplete = true;
-      if (!runRowCovered(row)) coveredAccounts.delete(account.target_id);
+      if (runRowReadIncomplete(row) || row.status === "partial") anyIncomplete = true;
+      if (controls && !runRowCovered(row)) coveredAccounts.delete(account.target_id);
+      // A displayed run from a stale source is stale even when the target is only observed.
       if (row.status === "stale") anyStale = true;
       // Every record that was read keeps its own stored observation, stale incomplete ones too.
       if (row.as_of && (runRowCovered(row) || runRowReadIncomplete(row) || row.status === "partial")) observed.push(row.as_of);
       for (const run of Array.isArray(row.runs) ? row.runs : []) {
         const at = utcInstant(run.started_at);
+        // An undated run is not silently dropped: it keeps the read's time basis unavailable.
         if (at === null) { undated = true; continue; }
         if (at.slice(0, 10) !== date) continue;
         const done = utcInstant(run.finished_at) !== null;
@@ -131,12 +139,41 @@ export function ribbonTape({ days, accounts, date, readAt }) {
   const included = coveredAccounts.size;
   const reasons = [];
   if (included < total) reasons.push(anyFailure ? "read_failed" : "coverage_incomplete");
+  else if (anyFailure) reasons.push("read_failed");
+  if (anyIncomplete && !reasons.includes("coverage_incomplete")) reasons.push("coverage_incomplete");
   if (undated) reasons.push("time_basis_unavailable");
   if (truncated && !reasons.includes("coverage_incomplete")) reasons.push("coverage_incomplete");
   // The request time is never an observation: without a stored instant the read has no time basis.
   const observedAt = observed.map(utcInstant).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+  if (total === 0) {
+    // No scheduled control target: the denominator is complete at zero, while any
+    // observation-only rows may still contribute their stored runs to the timeline.
+    if (!value.length) {
+      if (anyFailure) {
+        return { tape: unknown("read_failed", coverage("unavailable", 0, 0, ["read_failed"])), observed: [], stale: anyStale };
+      }
+      if (anyIncomplete) {
+        return { tape: unknown("coverage_incomplete", coverage("unavailable", 0, 0, ["coverage_incomplete"])), observed, stale: anyStale };
+      }
+      if (undated) {
+        // An observation run without a start instant cannot be placed on the UTC day.
+        return { tape: unknown("time_basis_unavailable", coverage("unavailable", 0, 0, ["time_basis_unavailable"])),
+          observed: [], stale: anyStale };
+      }
+      const emptyCover = coverage("verified_empty", 0, 0);
+      const emptyTape = anyStale
+        ? stale([], observedAt, readAt, emptyCover)
+        : known([], observedAt ?? readAt, emptyCover);
+      return { tape: emptyTape, observed, stale: anyStale };
+    }
+    const cover = coverage(truncated || undated || anyFailure || anyIncomplete ? "partial" : "complete", 0, 0, reasons);
+    const tape = truncated || undated || anyFailure || anyIncomplete
+      ? partial(value, observedAt, cover)
+      : anyStale ? stale(value, observedAt, readAt, cover) : known(value, observedAt, cover);
+    return { tape, observed, stale: anyStale };
+  }
   let tape;
-  if (included === total && !undated && !truncated) {
+  if (included === total && !undated && !truncated && !anyFailure && !anyIncomplete) {
     const cover = coverage(value.length ? "complete" : "verified_empty", included, total);
     tape = anyStale ? stale(value, observedAt, readAt, cover) : known(value, observedAt, cover);
   } else if (value.length === 0 && included === 0) {
@@ -153,20 +190,22 @@ const NEXT_RUN_UNVERIFIED = new Set(["schedule_unverified", "target_disabled"]);
  * Next scheduled observation from the stored runtime-daily schedule of the current New
  * York business day (opt-in `schedule` rows). Only a complete, schedule-verified record
  * whose `next_due_at` is still in the future at request time is a candidate. Known (or
- * stale) only when every configured account has one; otherwise the earliest candidate is
+ * stale) only when every scheduled control account has one; otherwise the earliest candidate is
  * a partial read, never the global next run. A null or past `next_due_at` proves no
  * absence of a future run, so no candidates stays unknown. Expected/pending counts are
  * not derived from these instants.
  */
 export function nextScheduledRun({ summary, accounts, businessDate, now }) {
-  const total = accounts.length;
+  // Observation-only targets have no runtime-daily schedule to be due.
+  const scheduled = accounts.filter(account => isScheduledControlTarget({ platform: account.platform, config: account }));
+  const total = scheduled.length;
   // Unknown reads keep a null total, as before this projection existed.
   if (!summary) return unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"]));
   if (total === 0) return unknown("source_unavailable", coverage("unavailable", 0, null, ["source_unavailable"]));
   const candidates = [];
   let anyFailure = false;
   let anyIncomplete = false;
-  for (const account of accounts) {
+  for (const account of scheduled) {
     const rows = (summary.accounts || []).filter(item => item.platform === account.platform && item.account_alias === account.key);
     const row = rows.length === 1 ? rows[0] : null;
     if (row?.status === "read_failed") anyFailure = true;
@@ -257,14 +296,29 @@ export function ribbonSessions(date, now) {
 }
 
 export function projectFleetExecutionMode({ accounts, snapshot, now = Date.now() } = {}) {
-  const list = Array.isArray(accounts) ? accounts : [];
+  // The fleet-mode vote is a control-plane fact: snapshot-only/archived targets
+  // keep their observations but never define the expected execution cohort.
+  const all = Array.isArray(accounts) ? accounts : [];
+  const list = all.filter(account => isScheduledControlTarget({ platform: account.platform, config: account }));
+  const cohortBasis = list.length === all.length ? "all_configured_targets" : "scheduled_control_targets";
   const modes = { dry_run: 0, paper: 0, live: 0 };
   const semantics = { monitoring_only: true, not_trading_or_books: true };
   const snapshotErrors = Array.isArray(snapshot?.errors) ? snapshot.errors.filter(Boolean) : [];
+  // Binding uniqueness spans every configured target (active and observation alike),
+  // independent of snapshot availability or whether conflicting targets vote.
+  const bindingCounts = new Map();
+  for (const account of all) {
+    const id = account?.runtime_status_target_id;
+    if (id) bindingCounts.set(id, (bindingCounts.get(id) || 0) + 1);
+  }
+  const allConflictCount = [...bindingCounts.values()].reduce((sum, count) => sum + (count > 1 ? count : 0), 0);
   if (list.length === 0) {
     const failedCount = !snapshot || snapshotErrors.some(code => code !== "runtime_target_lifecycle_source_stale") ? 1 : 0;
+    const conflictCount = allConflictCount;
+    const reasons = failedCount ? (snapshotErrors.length ? [...new Set(snapshotErrors)] : ["runtime_source_unavailable"]) : [];
+    if (conflictCount) reasons.push("runtime_binding_conflict");
     return {
-      status: failedCount ? "incomplete" : "verified_empty",
+      status: failedCount || conflictCount ? "incomplete" : "verified_empty",
       mode: null,
       observed_at: null,
       cohort_count: 0,
@@ -273,13 +327,17 @@ export function projectFleetExecutionMode({ accounts, snapshot, now = Date.now()
       missing_count: 0,
       stale_count: 0,
       failed_count: failedCount,
-      conflict_count: 0,
-      reasons: failedCount ? (snapshotErrors.length ? [...new Set(snapshotErrors)] : ["runtime_source_unavailable"]) : [],
-      cohort_basis: "all_configured_targets",
+      conflict_count: conflictCount,
+      reasons,
+      cohort_basis: cohortBasis,
       semantics,
     };
   }
   if (!snapshot || !Array.isArray(snapshot.targets)) {
+    const baseReasons = snapshotErrors.length ? [...new Set(snapshotErrors)] : ["runtime_source_unavailable"];
+    if (allConflictCount && !baseReasons.includes("runtime_binding_conflict")) {
+      baseReasons.push("runtime_binding_conflict");
+    }
     return {
       status: "incomplete",
       mode: null,
@@ -290,9 +348,9 @@ export function projectFleetExecutionMode({ accounts, snapshot, now = Date.now()
       missing_count: 0,
       stale_count: 0,
       failed_count: list.length,
-      conflict_count: 0,
-      reasons: snapshotErrors.length ? [...new Set(snapshotErrors)] : ["runtime_source_unavailable"],
-      cohort_basis: "all_configured_targets",
+      conflict_count: allConflictCount,
+      reasons: baseReasons,
+      cohort_basis: cohortBasis,
       semantics,
     };
   }
@@ -316,7 +374,9 @@ export function projectFleetExecutionMode({ accounts, snapshot, now = Date.now()
       if (idx === -1) return true;
       return code.slice(idx + 1) === account.platform;
     });
-    const rt = runtimeReadbackProjection(account, list, { ...snapshot, errors: targetErrors }, now);
+    // Binding uniqueness spans every configured target; only the vote itself is
+    // limited to the active scheduled control cohort.
+    const rt = runtimeReadbackProjection(account, all, { ...snapshot, errors: targetErrors }, now);
     if (rt.reason === "runtime_binding_conflict") {
       conflictCount += 1;
       reasons.add("runtime_binding_conflict");
@@ -339,6 +399,10 @@ export function projectFleetExecutionMode({ accounts, snapshot, now = Date.now()
       missingCount += 1;
       reasons.add(rt.reason || "runtime_observation_missing");
     }
+  }
+  if (allConflictCount > conflictCount) {
+    conflictCount = allConflictCount;
+    reasons.add("runtime_binding_conflict");
   }
   const oldestAt = observedTimes.length ? utcInstant(Math.min(...observedTimes)) : null;
   let status = "incomplete";
@@ -364,7 +428,7 @@ export function projectFleetExecutionMode({ accounts, snapshot, now = Date.now()
     failed_count: failedCount,
     conflict_count: conflictCount,
     reasons: [...reasons],
-    cohort_basis: "all_configured_targets",
+    cohort_basis: cohortBasis,
     semantics,
   };
 }
@@ -391,13 +455,20 @@ export async function ribbonProjection(request, env, deps, { date, now, config, 
   const fleetModeSummary = runtimeLifecycle !== undefined
     ? projectFleetExecutionMode({ accounts, snapshot: runtimeLifecycle, now })
     : undefined;
+  // A complete single-mode fleet is the only trusted global runtime mode source;
+  // incomplete, mixed or absent lifecycle evidence keeps the N1 not_supported default.
+  const fleetMode = fleetModeSummary !== undefined && fleetModeSummary.status === "single_mode"
+    && ["dry_run", "paper", "live"].includes(fleetModeSummary.mode)
+    && utcInstant(fleetModeSummary.observed_at) !== null
+    ? known(fleetModeSummary.mode, fleetModeSummary.observed_at,
+        coverage("complete", fleetModeSummary.observed_count, fleetModeSummary.cohort_count))
+    : notSupported();
   return {
     date,
     date_basis: "utc_day",
     freshness: freshness(result.observed, { now, ttlSeconds: RIBBON_STALE_SECONDS, staleKnown: result.stale }),
     console_state: {
-      // No single trusted global runtime mode source exists (N1 default).
-      mode: notSupported(),
+      mode: fleetMode,
       gateways: { status: "unknown", reason: "not_supported" },
     },
     // No alerts store exists: unknown, never zero.

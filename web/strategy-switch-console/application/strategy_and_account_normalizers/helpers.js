@@ -33,8 +33,39 @@ import {
   SUPPORTED_PLATFORMS,
 } from "./constants.js";
 
+const OBSERVATION_ROLES = ["active", "paused", "snapshot_only", "archived"];
+
+function cleanObservationRole(value, field) {
+  if (typeof value !== "string") throw new Error(`${field} must be a string`);
+  return cleanChoice(value.trim().toLowerCase(), OBSERVATION_ROLES, field);
+}
+
+function cleanSnapshotOnly(value, field) {
+  if (typeof value !== "boolean") throw new Error(`${field} must be boolean`);
+  return value;
+}
+
 export function validateAccountOptionsSchemaOrThrow(payload, fieldName = "account_options") {
-  return normalizeAccountOptionsSchemaPayload(payload, fieldName);
+  const normalized = normalizeAccountOptionsSchemaPayload(payload, fieldName);
+  // The legacy schema projection predates the control-plane role fields. Retain
+  // them here so a config save/load round-trip cannot turn a paused account back
+  // into an active one; the same allowlist and strict boolean apply.
+  for (const [platform, options] of Object.entries(normalized)) {
+    const raw = payload?.[platform];
+    if (!Array.isArray(raw)) continue;
+    for (const [index, option] of options.entries()) {
+      const source = raw[index];
+      if (!source || typeof source !== "object" || Array.isArray(source)) continue;
+      const field = `${fieldName}.${platform}[${index}]`;
+      if (source.observation_role !== undefined) {
+        option.observation_role = cleanObservationRole(source.observation_role, `${field}.observation_role`);
+      }
+      if (source.snapshot_only !== undefined) {
+        option.snapshot_only = cleanSnapshotOnly(source.snapshot_only, `${field}.snapshot_only`);
+      }
+    }
+  }
+  return normalized;
 }
 
 export function cleanCurrentStrategy(value) {
@@ -343,6 +374,15 @@ export function cleanAccountOption(item, platform, index) {
     label,
     target_name: cleanSlug(item.target_name || key, "target_name"),
   };
+  // The control-plane role survives the env/KV round-trip. An explicit role is
+  // allowlisted (fail closed); snapshot_only is a strict boolean when present.
+  if (item.observation_role !== undefined) {
+    option.observation_role = cleanObservationRole(item.observation_role,
+      `account option ${platform}[${index}].observation_role`);
+  }
+  if (item.snapshot_only !== undefined) {
+    option.snapshot_only = cleanSnapshotOnly(item.snapshot_only, `account option ${platform}[${index}].snapshot_only`);
+  }
   addConfigOptional(option, "account_selector", item.account_selector, cleanCsv);
   addConfigOptional(option, "deployment_selector", item.deployment_selector, cleanSlug);
   addConfigOptional(option, "account_scope", item.account_scope, cleanSlug);

@@ -16,7 +16,13 @@ import { bookSparkline, deskOverviewResponse, lastRun, overviewTotals, runsToday
 import {
   deskPerformanceResponse, performanceProjection, performanceQuery, performanceWindow, decimal,
 } from "../web/strategy-switch-console/application/desk/performance.js";
-import { deskRibbonResponse, nextScheduledRun, ribbonBusinessDates, ribbonDate, ribbonTape, tapeOutcome } from "../web/strategy-switch-console/application/desk/ribbon.js";
+import {
+  deskRibbonResponse, nextScheduledRun, projectFleetExecutionMode, ribbonBusinessDates, ribbonDate, ribbonTape, tapeOutcome,
+} from "../web/strategy-switch-console/application/desk/ribbon.js";
+import { isScheduledControlTarget, readbackTargets, targetObservationRole } from "../web/strategy-switch-console/application/desk/readback.js";
+import {
+  cleanAccountOption, normalizeAccountOptionsPayload,
+} from "../web/strategy-switch-console/application/strategy_and_account_normalizers/helpers.js";
 import {
   catalogFingerprint, deskSwitchStrategiesResponse, switchStrategiesTargetId,
 } from "../web/strategy-switch-console/application/desk/switch_strategies.js";
@@ -295,6 +301,291 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   const unreadable = await body(await deskRibbonResponse(get("/api/desk/ribbon"), failedConfig.env, failedConfig.deps));
   conforms("ribbon", unreadable);
   assert.equal(unreadable.tape.status, "unknown");
+}
+
+// ---------------------------------------------------------------- B2. control plane vs observation plane
+{
+  // Explicit roles win; only the recognized vocabulary is accepted. Binance and
+  // snapshot_only targets default out of the scheduled control plane.
+  for (const role of ["active", "paused", "snapshot_only", "archived"]) {
+    assert.equal(targetObservationRole({ platform: "ibkr", config: { observation_role: role } }), role);
+    assert.equal(targetObservationRole({ platform: "ibkr", config: { observation_role: ` ${role.toUpperCase()} ` } }), role);
+  }
+  assert.equal(targetObservationRole({ platform: "binance", config: {} }), "snapshot_only", "V2 Option A Binance is observation-only");
+  assert.equal(targetObservationRole({ platform: "firstrade", config: { snapshot_only: true } }), "snapshot_only");
+  assert.equal(targetObservationRole({ platform: "firstrade", config: { snapshot_only: false } }), "active");
+  assert.equal(targetObservationRole({ platform: "firstrade", config: {} }), "active");
+  assert.equal(targetObservationRole({ platform: "firstrade", config: { observation_role: "unknown" } }), "active",
+    "an unrecognized role never silently leaves the control plane");
+  assert.equal(isScheduledControlTarget({ platform: "binance", config: { observation_role: "active" } }), true,
+    "an explicit active role wins over the platform default");
+  assert.equal(isScheduledControlTarget({ platform: "firstrade", config: { observation_role: "paused" } }), false);
+
+  // Finding 1: the env/KV loader must keep the explicit role instead of defaulting it.
+  const loadedPaused = cleanAccountOption({ key: "paused-ft", target_name: "paused-ft",
+    observation_role: " Paused ", snapshot_only: false }, "firstrade", 0);
+  assert.deepEqual([loadedPaused.observation_role, loadedPaused.snapshot_only], ["paused", false],
+    "an explicit paused role and strict boolean survive cleanAccountOption");
+  const loadedSnapshot = cleanAccountOption({ key: "snap-ft", target_name: "snap-ft", snapshot_only: true }, "firstrade", 0);
+  const loadedActiveBinance = cleanAccountOption({ key: "spot", target_name: "spot", observation_role: "active" }, "binance", 0);
+  const loadedTargets = readbackTargets({ options: normalizeAccountOptionsPayload({
+    firstrade: [loadedPaused, loadedSnapshot], binance: [loadedActiveBinance],
+  }), revision: 3 });
+  const loadedByTarget = new Map(loadedTargets.map(target => [target.id, target]));
+  assert.equal(targetObservationRole(loadedByTarget.get("firstrade/paused-ft")), "paused",
+    "a paused Firstrade stays paused after the env/KV round-trip");
+  assert.equal(targetObservationRole(loadedByTarget.get("firstrade/snap-ft")), "snapshot_only");
+  assert.equal(isScheduledControlTarget(loadedByTarget.get("binance/spot")), true,
+    "an explicit active Binance stays in the control cohort");
+  assert.throws(() => cleanAccountOption({ key: "bad", observation_role: "unknown" }, "firstrade", 0),
+    /observation_role is invalid/, "an unknown role fails closed");
+  assert.throws(() => cleanAccountOption({ key: "bad", snapshot_only: "true" }, "firstrade", 0),
+    /snapshot_only must be boolean/, "a non-boolean snapshot_only is rejected");
+
+  // Tape and next-run denominators: Binance is outside the control cohort, but its
+  // stored run still appears on the timeline.
+  const controlRows = summaryFor([account(0)], "2030-01-08").accounts;
+  const controlAccount = { platform: "firstrade", key: "fake-0", target_id: "firstrade/target0" };
+  const observationAccount = { platform: "binance", key: "spot", target_id: "binance/spot" };
+  const observationRun = { id: "bn-run", started_at: "2030-01-08T14:31:00Z", finished_at: "2030-01-08T14:32:00Z",
+    activity: "no_signal", errors_present: false };
+  const mixedTape = ribbonTape({
+    days: [{ date: "2030-01-08", summary: { accounts: [...controlRows,
+      { platform: "binance", account_alias: "spot", status: "ok", completeness: "complete", as_of: "2030-01-08T14:30:00Z", runs: [observationRun] }] } }],
+    accounts: [controlAccount, observationAccount], date: "2030-01-08", readAt: NOW,
+  });
+  assert.deepEqual([mixedTape.tape.status, mixedTape.tape.coverage.state, mixedTape.tape.coverage.total], ["known", "complete", 1]);
+  assert.ok(mixedTape.tape.value.some(entry => entry.target_id === "binance/spot" && entry.id === "binance/spot#bn-run"),
+    "an observation-only target's stored run is still rendered");
+  const observationOnlyTape = ribbonTape({
+    days: [{ date: "2030-01-08", summary: { accounts: [{ platform: "binance", account_alias: "spot", status: "ok",
+      completeness: "complete", as_of: "2030-01-08T14:30:00Z", runs: [observationRun] }] } }],
+    accounts: [observationAccount], date: "2030-01-08", readAt: NOW,
+  });
+  assert.deepEqual([observationOnlyTape.tape.status, observationOnlyTape.tape.coverage.state, observationOnlyTape.tape.coverage.total],
+    ["known", "complete", 0], "an observation-only-only console keeps a zero control denominator");
+  assert.deepEqual(observationOnlyTape.tape.value.map(entry => entry.id), ["binance/spot#bn-run"],
+    "its stored run survives the zero-denominator tape");
+  const scheduledRow = { platform: "firstrade", account_alias: "fake-0", status: "ok", completeness: "complete",
+    as_of: "2030-01-08T14:30:00Z", read_error_codes: [], runs: [],
+    schedule: { state: "not_due", business_date: "2030-01-08", timezone: "America/New_York", next_due_at: "2030-01-08T20:55:00Z" } };
+  const nextRun = nextScheduledRun({ summary: { accounts: [scheduledRow] }, accounts: [controlAccount, observationAccount],
+    businessDate: "2030-01-08", now: NOW });
+  assert.deepEqual([nextRun.status, nextRun.value.target_id, nextRun.coverage.included, nextRun.coverage.total],
+    ["known", "firstrade/target0", 1, 1], "the observation-only target is not a missing schedule");
+
+  // Finding 3: zero control accounts plus a failed full-day read is unknown, not verified empty.
+  const readFailedTape = ribbonTape({ days: [{ date: "2030-01-08", summary: null }],
+    accounts: [observationAccount], date: "2030-01-08", readAt: NOW });
+  assert.deepEqual([readFailedTape.tape.status, readFailedTape.tape.reason, readFailedTape.tape.observed_at],
+    ["unknown", "read_failed", null], "a failed read never fabricates an observation instant");
+
+  // Finding 4: the zero-control branch honours truncation.
+  const truncatedAccounts = Array.from({ length: 6 }, (_, index) => ({ platform: "binance", key: `spot-${index}`,
+    target_id: `binance/spot-${index}` }));
+  const truncatedRows = truncatedAccounts.map((acct, accountIndex) => ({ platform: "binance", account_alias: acct.key,
+    status: "ok", completeness: "complete", as_of: "2030-01-08T14:30:00Z",
+    runs: Array.from({ length: 20 }, (_, runIndex) => ({ id: `run-${accountIndex}-${runIndex}`,
+      started_at: `2030-01-08T14:${String(runIndex).padStart(2, "0")}:00Z`,
+      finished_at: `2030-01-08T14:${String(runIndex).padStart(2, "0")}:30Z`, activity: "no_signal", errors_present: false })) }));
+  const truncatedTape = ribbonTape({ days: [{ date: "2030-01-08", summary: { accounts: truncatedRows } }],
+    accounts: truncatedAccounts, date: "2030-01-08", readAt: NOW });
+  assert.deepEqual([truncatedTape.tape.status, truncatedTape.tape.coverage.state, truncatedTape.tape.value.length,
+    truncatedTape.tape.coverage.total], ["partial", "partial", 100, 0], "120 runs capped at 100 stay partial");
+  assert.ok(truncatedTape.tape.coverage.reasons.includes("coverage_incomplete"));
+
+  // Finding 5: a stale observation source still marks the displayed tape stale.
+  const staleObservationRow = { platform: "binance", account_alias: "spot", status: "stale", completeness: "complete",
+    as_of: "2030-01-08T14:30:00Z", runs: [observationRun] };
+  const mixedStaleTape = ribbonTape({ days: [{ date: "2030-01-08", summary: { accounts: [...controlRows, staleObservationRow] } }],
+    accounts: [controlAccount, observationAccount], date: "2030-01-08", readAt: NOW });
+  assert.deepEqual([mixedStaleTape.tape.status, mixedStaleTape.stale], ["stale", true]);
+  assert.ok(mixedStaleTape.tape.value.some(entry => entry.id === "binance/spot#bn-run"));
+  const staleObservationOnlyTape = ribbonTape({ days: [{ date: "2030-01-08", summary: { accounts: [staleObservationRow] } }],
+    accounts: [observationAccount], date: "2030-01-08", readAt: NOW });
+  assert.deepEqual([staleObservationOnlyTape.tape.status, staleObservationOnlyTape.stale], ["stale", true]);
+
+  // Finding 6: an observation run without started_at keeps time_basis_unavailable.
+  const undatedObservationRow = { platform: "binance", account_alias: "spot", status: "ok", completeness: "complete",
+    as_of: "2030-01-08T14:30:00Z", runs: [{ ...observationRun, id: "undated-run", started_at: null }] };
+  const undatedObservationTape = ribbonTape({ days: [{ date: "2030-01-08", summary: { accounts: [undatedObservationRow] } }],
+    accounts: [observationAccount], date: "2030-01-08", readAt: NOW });
+  assert.deepEqual([undatedObservationTape.tape.status, undatedObservationTape.tape.reason],
+    ["unknown", "time_basis_unavailable"], "an undated observation run is never a verified empty tape");
+  const emptyControlRow = { platform: "firstrade", account_alias: "fake-0", status: "ok", completeness: "complete",
+    as_of: "2030-01-08T14:30:00Z", runs: [] };
+  const undatedMixedTape = ribbonTape({ days: [{ date: "2030-01-08", summary: { accounts: [emptyControlRow, undatedObservationRow] } }],
+    accounts: [controlAccount, observationAccount], date: "2030-01-08", readAt: NOW });
+  assert.deepEqual([undatedMixedTape.tape.status, undatedMixedTape.tape.coverage.state, undatedMixedTape.tape.coverage.reasons],
+    ["partial", "partial", ["time_basis_unavailable"]],
+    "an empty active day plus an undated observation run is partial, never verified empty");
+
+  // Fleet mode votes over the control cohort only.
+  const fleetAccounts = [
+    { platform: "firstrade", key: "fake-0", target_id: "firstrade/target0", runtime_status_target_id: "rt.fake-0" },
+    { platform: "binance", key: "spot", target_id: "binance/spot", runtime_status_target_id: "rt.spot" },
+  ];
+  const lifecycleEntry = (targetId, platform, mode, observedAt) => ({
+    observed_at: "2030-01-08T14:59:00Z", evidence_valid_for_seconds: 3600,
+    freshness: { data_status: "ready" }, deployment_freshness: { data_status: "ready" },
+    target: { target_id: targetId, target: { platform, configured_state: "enabled", execution_mode: mode },
+      deployment: { observed_at: observedAt, runtime_enabled: true, scheduler_state: "enabled",
+        strategy_profile: "fake_growth", execution_mode: mode } },
+  });
+  const singleFleet = projectFleetExecutionMode({ accounts: fleetAccounts, now: NOW,
+    snapshot: { errors: [], targets: [lifecycleEntry("rt.fake-0", "firstrade", "paper", "2030-01-08T14:50:00Z")] } });
+  assert.deepEqual([singleFleet.status, singleFleet.mode, singleFleet.cohort_count, singleFleet.observed_count, singleFleet.observed_at],
+    ["single_mode", "paper", 1, 1, "2030-01-08T14:50:00Z"]);
+  // Finding 8: cohort_basis names the actual active control cohort.
+  assert.equal(singleFleet.cohort_basis, "scheduled_control_targets", "cohort_basis excludes the observation target");
+
+  // Finding 2: binding uniqueness spans active + observation targets; only the vote is control-only.
+  const collisionActive = { platform: "firstrade", key: "fake-0", target_id: "firstrade/target0", runtime_status_target_id: "rt.shared" };
+  const collisionObservation = { platform: "binance", key: "spot", target_id: "binance/spot", runtime_status_target_id: "rt.shared" };
+  const collisionFleet = projectFleetExecutionMode({ accounts: [collisionActive, collisionObservation], now: NOW,
+    snapshot: { errors: [], targets: [lifecycleEntry("rt.shared", "firstrade", "live", "2030-01-08T14:50:00Z")] } });
+  assert.ok(collisionFleet.conflict_count > 0, "an active+observation target-id collision is a conflict");
+  assert.equal(collisionFleet.status, "incomplete");
+  assert.equal(collisionFleet.cohort_count, 1, "the observation target does not vote");
+  assert.equal(collisionFleet.cohort_basis, "scheduled_control_targets");
+
+  const collisionFirst = account(0);
+  collisionFirst.option.runtime_status_target_id = "rt.shared";
+  const collisionWorld = world({ accounts: [collisionFirst] });
+  collisionWorld.deps.options = async () => ({ options: {
+    firstrade: [collisionFirst.option],
+    binance: [{ key: "spot", target_name: "spot", account_scope: "spot", account_selector: "spot",
+      runtime_status_target_id: "rt.shared" }],
+  }, revision: 3 });
+  collisionWorld.deps.runtimeLifecycle = async () => ({ errors: [], targets: [
+    lifecycleEntry("rt.shared", "firstrade", "live", "2030-01-08T14:50:00Z"),
+  ] });
+  const collisionRibbon = await body(await deskRibbonResponse(get("/api/desk/ribbon"), collisionWorld.env, collisionWorld.deps));
+  conforms("ribbon", collisionRibbon);
+  assert.ok(collisionRibbon.fleet_mode_summary.conflict_count > 0);
+  assert.equal(collisionRibbon.console_state.mode.status, "unknown", "a binding conflict never publishes known(live)");
+  assert.equal(collisionRibbon.console_state.mode.reason, "not_supported");
+
+  // A complete single-mode fleet is a trusted console mode; mixed evidence stays not_supported.
+  const fleetFirst = account(0);
+  fleetFirst.option.runtime_status_target_id = "rt.fake-0";
+  const fleetSecond = account(1);
+  fleetSecond.option.runtime_status_target_id = "rt.fake-1";
+  const fleetWorld = world({ accounts: [fleetFirst, fleetSecond] });
+  fleetWorld.deps.runtimeLifecycle = async () => ({ errors: [], targets: [
+    lifecycleEntry("rt.fake-0", "firstrade", "live", "2030-01-08T14:50:00Z"),
+    lifecycleEntry("rt.fake-1", "firstrade", "live", "2030-01-08T14:52:00Z"),
+  ] });
+  const fleetRibbon = await body(await deskRibbonResponse(get("/api/desk/ribbon"), fleetWorld.env, fleetWorld.deps));
+  conforms("ribbon", fleetRibbon);
+  assert.deepEqual(fleetRibbon.console_state.mode, { status: "known", value: "live", observed_at: "2030-01-08T14:50:00Z",
+    coverage: { state: "complete", included: 2, total: 2, reasons: [] } });
+  assert.equal(fleetRibbon.fleet_mode_summary.cohort_basis, "all_configured_targets",
+    "an all-active fleet keeps the all-configured basis");
+  const mixedWorldForMode = world({ accounts: [fleetFirst, fleetSecond] });
+  mixedWorldForMode.deps.runtimeLifecycle = async () => ({ errors: [], targets: [
+    lifecycleEntry("rt.fake-0", "firstrade", "paper", "2030-01-08T14:50:00Z"),
+    lifecycleEntry("rt.fake-1", "firstrade", "live", "2030-01-08T14:52:00Z"),
+  ] });
+  const mixedRibbon = await body(await deskRibbonResponse(get("/api/desk/ribbon"), mixedWorldForMode.env, mixedWorldForMode.deps));
+  conforms("ribbon", mixedRibbon);
+  assert.equal(mixedRibbon.console_state.mode.reason, "not_supported", "mixed fleet evidence is not a global mode");
+
+  // Performance: observation-only Binance never enters the portfolio curve cohort.
+  const first = account(0);
+  const performanceWorld = world({ accounts: [first], history: { "fake-0": ["1000", "1010"] } });
+  performanceWorld.deps.options = async () => ({ options: {
+    firstrade: [first.option],
+    binance: [{ key: "spot", target_name: "spot", account_scope: "spot", account_selector: "spot" }],
+  }, revision: 3 });
+  const observationOnlyPerformance = await body(await deskPerformanceResponse(get("/api/desk/performance?range=ALL"), performanceWorld.env, performanceWorld.deps));
+  conforms("performance", observationOnlyPerformance);
+  assert.deepEqual(observationOnlyPerformance.return_basis.per_target,
+    { "firstrade/target0": "nav_change_unadjusted", "binance/spot": "unavailable" },
+    "the observation target keeps a per-target basis but no curve seat");
+  assert.equal(observationOnlyPerformance.equity.coverage.total, 1, "the curve cohort does not inherit an observation-only failure");
+
+  // Finding 7: a paused account still gets its own history read for sparkline_30d;
+  // only the portfolio equity cohort excludes it.
+  const pausedFirst = account(0);
+  pausedFirst.option.observation_role = "paused";
+  const pausedWorld = world({ accounts: [pausedFirst], history: { "fake-0": ["1000", "1010"] } });
+  const pausedOverview = await body(await deskOverviewResponse(get("/api/desk/overview"), pausedWorld.env, pausedWorld.deps));
+  conforms("overview", pausedOverview);
+  assert.deepEqual(pausedOverview.book.value[0].sparkline_30d.points, ["1000", "1010"],
+    "a paused account keeps its own stored sparkline");
+  const pausedPerformance = await body(await deskPerformanceResponse(get("/api/desk/performance?range=ALL"), pausedWorld.env, pausedWorld.deps));
+  conforms("performance", pausedPerformance);
+  assert.equal(pausedPerformance.return_basis.per_target["firstrade/target0"], "nav_change_unadjusted",
+    "the observation history is still read for the per-account basis");
+  assert.deepEqual([pausedPerformance.equity.coverage.included, pausedPerformance.equity.coverage.total], [0, 0],
+    "the paused account is excluded from the portfolio curve denominator");
+
+  // Re-review regressions (findings 1, 2, 3, 5):
+  assert.throws(
+    () => cleanAccountOption({ key: "bin", label: "Binance", target_name: "bin", observation_role: ["active"] }, "binance", 0),
+    /must be a string/,
+    "array observation_role must be rejected instead of coerced via String()",
+  );
+
+  // Finding 2: 1 active + 2 colliding observation targets, and active+obs collision with missing snapshot.
+  const obsA = { platform: "longbridge", key: "hk", target_id: "longbridge/hk", runtime_status_target_id: "shared-obs", observation_role: "paused" };
+  const obsB = { platform: "longbridge", key: "sg", target_id: "longbridge/sg", runtime_status_target_id: "shared-obs", observation_role: "paused" };
+  const actA = { platform: "ibkr", key: "main", target_id: "ibkr/main", runtime_status_target_id: "ibkr-main" };
+  const obsCollideFleet = projectFleetExecutionMode({
+    accounts: [actA, obsA, obsB],
+    snapshot: { targets: [{ target: { target_id: "ibkr-main", target: { platform: "ibkr" } }, deployment: { execution_mode: "live", observed_at: "2026-08-18T14:55:00.000Z" } }] },
+    now: Date.parse("2026-08-18T15:00:00.000Z"),
+  });
+  assert.equal(obsCollideFleet.status, "incomplete");
+  assert.equal(obsCollideFleet.mode, null);
+  assert.ok(obsCollideFleet.conflict_count >= 2);
+  assert.ok(obsCollideFleet.reasons.includes("runtime_binding_conflict"));
+
+  const noSnapCollide = projectFleetExecutionMode({
+    accounts: [actA, { ...obsA, runtime_status_target_id: "ibkr-main" }],
+    snapshot: null,
+    now: Date.parse("2026-08-18T15:00:00.000Z"),
+  });
+  assert.ok(noSnapCollide.conflict_count >= 2);
+  assert.ok(noSnapCollide.reasons.includes("runtime_binding_conflict"));
+
+  // Finding 3 & 5: partial/read_failed observation rows and stale empty observation tape.
+  const partialObsTape = ribbonTape({
+    accounts: [obsA],
+    days: [{ date: "2026-08-18", summary: { accounts: [{ platform: "longbridge", account_alias: "hk", status: "partial", completeness: "incomplete", as_of: "2026-08-18T14:30:00.000Z", runs: [] }] } }],
+    date: "2026-08-18",
+    readAt: "2026-08-18T15:00:00.000Z",
+  });
+  assert.equal(partialObsTape.tape.status, "unknown");
+  assert.equal(partialObsTape.tape.reason, "coverage_incomplete");
+
+  const mixedFailedObsTape = ribbonTape({
+    accounts: [actA, obsA],
+    days: [{
+      date: "2026-08-18",
+      summary: {
+        accounts: [
+          { platform: "ibkr", account_alias: "main", status: "ok", completeness: "complete", as_of: "2026-08-18T14:55:00.000Z", runs: [] },
+          { platform: "longbridge", account_alias: "hk", status: "read_failed", as_of: null, runs: [] },
+        ],
+      },
+    }],
+    date: "2026-08-18",
+    readAt: "2026-08-18T15:00:00.000Z",
+  });
+  assert.equal(mixedFailedObsTape.tape.status, "partial");
+  assert.ok(mixedFailedObsTape.tape.coverage.reasons.includes("read_failed"));
+
+  const staleEmptyObsTape = ribbonTape({
+    accounts: [obsA],
+    days: [{ date: "2026-08-18", summary: { accounts: [{ platform: "longbridge", account_alias: "hk", status: "stale", completeness: "complete", as_of: "2026-08-18T14:30:00.000Z", runs: [] }] } }],
+    date: "2026-08-18",
+    readAt: "2026-08-18T15:00:00.000Z",
+  });
+  assert.equal(staleEmptyObsTape.stale, true);
+  assert.equal(staleEmptyObsTape.tape.status, "stale");
+  assert.equal(staleEmptyObsTape.tape.observed_at, "2026-08-18T14:30:00Z");
 }
 
 // ---------------------------------------------------------------- C. accounts

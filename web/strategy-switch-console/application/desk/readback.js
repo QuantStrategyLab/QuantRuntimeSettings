@@ -22,6 +22,29 @@ const prefix = "desk:readbacks:record:";
 // Complete native IBKR account ID, as account facts validate it: U (live) or DU (paper) plus digits.
 const IBKR_ACCOUNT_ID_RE = /^(?:U|DU)[0-9]+$/;
 
+const OBSERVATION_ROLES = new Set(["active", "paused", "snapshot_only", "archived"]);
+
+/**
+ * Control-plane role of one configured target. An explicit, recognized
+ * `config.observation_role` wins; a target without one keeps the V2 Option A
+ * dormant default (`snapshot_only: true` or the Binance snapshot-only platform)
+ * and everything else is an active control target.
+ */
+export function targetObservationRole(target) {
+  const declared = target?.config?.observation_role;
+  if (typeof declared === "string") {
+    const normalized = declared.trim().toLowerCase();
+    if (OBSERVATION_ROLES.has(normalized)) return normalized;
+  }
+  if (target?.config?.snapshot_only === true || target?.platform === "binance") return "snapshot_only";
+  return "active";
+}
+
+/** True only for targets that own a runtime-daily schedule and control-plane slot. */
+export function isScheduledControlTarget(target) {
+  return targetObservationRole(target) === "active";
+}
+
 /** The validated IBKR account ID shown on authenticated surfaces, or null. Presentation only. */
 export function ibkrAccountId(platform, selector) {
   const raw = typeof selector === "string" ? selector.trim() : "";
