@@ -106,7 +106,26 @@ readbacks, credentials and alert-delivery routes intact.
 - Sources: saved account options and stored runtime-daily records through the
   existing read-only `todaySummary` builder.
 - `console_state.mode`: fixed unknown/not_supported (no single trusted global
-  runtime mode source). `gateways`: v1 Read unknown/not_supported, no probing.
+  runtime mode source; promotion to `known` is deferred until UI and contract
+  adoption land together). `gateways`: v1 Read unknown/not_supported, no probing.
+- Control plane vs observation plane separation:
+  - Account options may carry optional `observation_role` (`active`, `paused`,
+    `snapshot_only`, `archived`) and boolean `snapshot_only`. Combining
+    `observation_role: "active"` with `snapshot_only: true` is rejected
+    fail-closed by both schema and normalizer validation. Targets resolved
+    as `paused`, `snapshot_only`, or `archived` belong to the observation plane
+    and are excluded from scheduled trading control denominators (`tape`,
+    `next_run`, and `fleet_mode_summary` `cohort_count`/`observed_count`/
+    `missing_count`/`stale_count`).
+  - `fleet_mode_summary.cohort_basis` reports `"scheduled_control_targets"` when
+    observation-plane targets are excluded (and `"all_configured_targets"` when
+    every configured target is active). `fleet_mode_summary.conflict_count` and
+    `runtime_binding_conflict` reasons continue to scan **all** configured
+    targets across both planes (including zero-control-cohort and missing-snapshot
+    branches) so duplicate runtime bindings fail closed.
+  - When zero scheduled control targets exist and no runtime-daily rows are
+    present, `tape` returns `unknown("time_basis_unavailable")` instead of
+    fabricating request `readAt` as an observation instant.
 - `alert_badge`: fixed unknown/not_supported (no alerts store); the UI shows
   `?`, never 0, and hides it behind the lock.
 - `sessions`: US/HK/CN slots, every state unknown with null times.
