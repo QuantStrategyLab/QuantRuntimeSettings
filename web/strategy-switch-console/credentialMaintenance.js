@@ -53,8 +53,34 @@ export function initializeCredentialMaintenance(sql) {
   sql.exec("CREATE TABLE IF NOT EXISTS credential_maintenance_delivery (delivery_key TEXT PRIMARY KEY, claim_id TEXT NOT NULL UNIQUE, metadata_revision INTEGER NOT NULL, state TEXT NOT NULL)");
 }
 const key = (p) => JSON.stringify([ID, p.expires_at, p.phase]);
-function projection(sql) {
-  const row = sql.exec("SELECT revision, expires_at, last_rotated_at FROM credential_maintenance_metadata WHERE id = ?", ID).toArray()[0];
+const isMissingTableError = (error, table) => new RegExp(`no such table:\\s*${table}\\b`, "i").test(String(error?.message || error));
+const isMissingLastRotatedColumnError = (error) => /no such column:\s*last_rotated_at\b/i.test(String(error?.message || error));
+
+function readMetadataRow(sql, { allowMissingTable = false } = {}) {
+  try {
+    return sql.exec("SELECT revision, expires_at, last_rotated_at FROM credential_maintenance_metadata WHERE id = ?", ID).toArray()[0];
+  } catch (error) {
+    if (!allowMissingTable) throw error;
+    if (isMissingTableError(error, "credential_maintenance_metadata")) return undefined;
+    if (isMissingLastRotatedColumnError(error)) {
+      const legacy = sql.exec("SELECT revision, expires_at FROM credential_maintenance_metadata WHERE id = ?", ID).toArray()[0];
+      return legacy ? { ...legacy, last_rotated_at: null } : undefined;
+    }
+    throw error;
+  }
+}
+
+function readDeliveryState(sql, deliveryKey, { allowMissingTable = false } = {}) {
+  try {
+    return sql.exec("SELECT state FROM credential_maintenance_delivery WHERE delivery_key = ?", deliveryKey).toArray()[0]?.state ?? "not_reserved";
+  } catch (error) {
+    if (allowMissingTable && isMissingTableError(error, "credential_maintenance_delivery")) return "not_reserved";
+    throw error;
+  }
+}
+
+function projection(sql, { allowMissingTable = false } = {}) {
+  const row = readMetadataRow(sql, { allowMissingTable });
   const expiry = credentialExpiryProjection(row?.expires_at ?? null);
   const p = { id: ID, metadata_source: "operator_provided", metadata_revision: row?.revision ?? 0, expires_at: expiry.expires_at,
     phase: expiry.phase, days_remaining: expiry.days_remaining, severity: expiry.severity,
@@ -62,7 +88,7 @@ function projection(sql) {
     // Null means "no completed rotation on file", which is not "never rotated".
     last_rotated_at: row?.last_rotated_at ?? null,
     requires_action: expiry.phase !== "not_due", delivery: "not_reserved" };
-  if (DUE.has(p.phase)) p.delivery = sql.exec("SELECT state FROM credential_maintenance_delivery WHERE delivery_key = ?", key(p)).toArray()[0]?.state ?? "not_reserved";
+  if (DUE.has(p.phase)) p.delivery = readDeliveryState(sql, key(p), { allowMissingTable });
   return p;
 }
 function fields(body, expected) {
@@ -76,8 +102,8 @@ function matchCurrent(body, current) {
 }
 // All commands, including claim's unique insert, run in the owning SQLite transaction.
 export function credentialMaintenanceCommand(sql, command) {
+  if (command.action === "credential_maintenance_read") return projection(sql, { allowMissingTable: true });
   const current = projection(sql);
-  if (command.action === "credential_maintenance_read") return current;
   const body = command.body;
   if (command.action === "credential_maintenance_save") {
     fields(body, ["metadata_revision", "expires_at"]);

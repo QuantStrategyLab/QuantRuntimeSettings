@@ -402,6 +402,43 @@ assert.equal(offlineStored.record_count,1,'v1 remains inspectable while calculat
 assert.doesNotMatch(JSON.stringify(offlineStored),/123\.45|source_ref|transfer_ref|[abc]{64}/);
 assert.equal(coverage({schema_version:'external_flow.v2',windows:[dated]}).read_status,'read_error','wrong platform source is invalid');
 
+// ADR-0002 B0 step 1: cold-store read-only missing-table safety for external_flow & account_facts reads.
+{
+  const { createReadOnlyStorage } = await import("./helpers/read_only_storage.mjs");
+  const { readExternalFlow } = await import("../web/strategy-switch-console/application/account_facts/external_flow.js");
+  const missingFlowTrap = createReadOnlyStorage({
+    sqlRows: () => { throw new Error("no such table: account_external_flow: SQLITE_ERROR"); },
+  });
+  assert.equal(readExternalFlow(missingFlowTrap.storage.sql, context, { allowMissingTable: true }), null);
+  assert.equal(readExternalFlowCoverage(missingFlowTrap.storage.sql, context).read_status, "absent");
+  assert.deepEqual(missingFlowTrap.violations, [], "missing external_flow table read performs zero writes/DDL");
+  assert.throws(
+    () => readExternalFlow(missingFlowTrap.storage.sql, context),
+    /no such table/,
+    "default readExternalFlow (used by putExternalFlow) stays fail-closed",
+  );
+  const ioFlowTrap = createReadOnlyStorage({ sqlRows: () => { throw new Error("disk I/O error"); } });
+  assert.throws(() => readExternalFlow(ioFlowTrap.storage.sql, context, { allowMissingTable: true }), /disk I\/O error/);
+  assert.equal(readExternalFlowCoverage(ioFlowTrap.storage.sql, context).read_status, "read_error");
+
+  const coldFactsTrap = createReadOnlyStorage({
+    sqlRows: (query) => {
+      if (query.includes("account_facts_observation")) throw new Error("no such table: account_facts_observation: SQLITE_ERROR");
+      if (query.includes("account_facts_daily")) throw new Error("no such table: account_facts_daily: SQLITE_ERROR");
+      if (query.includes("account_external_flow")) throw new Error("no such table: account_external_flow: SQLITE_ERROR");
+      return [];
+    },
+  });
+  const coldDo = Object.create(RuntimeInstances.prototype);
+  coldDo.externalFlowEnabled = false;
+  coldDo.sql = coldFactsTrap.storage.sql;
+  assert.deepEqual(coldDo.listAccountFactsObservations({ action: "account_facts_list", accounts: [boundContext] }), { ok: true, observations: [] });
+  assert.deepEqual(coldDo.readAccountFactsObservation({ action: "account_facts_read", ...boundContext }), { ok: true, observation: null });
+  assert.deepEqual(coldDo.readAccountFactsDailyHistory({ action: "account_facts_history_read", ...boundContext }), { ok: true, days: [], externalFlow: null });
+  assert.equal(coldDo.readAccountFactsDailyHistory({ action: "account_facts_history_read", projection: "external-flow-coverage", ...boundContext }).read_status, "absent");
+  assert.deepEqual(coldFactsTrap.violations, [], "cold account_facts reads perform zero writes/DDL");
+}
+
 // Equal UTC instants with different valid fractional spellings must pair.
 const pairStart = "2026-10-26T12:00:00.000Z", pairEnd = "2026-10-27T12:00:00.000Z";
 const pairFlow = (type, amount, effective_at, ref) => normalizeExternalFlow({ schema_version: "external_flow.v1", windows: [{
