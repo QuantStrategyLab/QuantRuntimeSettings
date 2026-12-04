@@ -2,6 +2,7 @@
 
 export const ACCOUNT_OPTION_SCHEMA_VERSION = "qsl.strategy_switch_account_options.v1";
 export const BROKER_ENVIRONMENTS = ["live", "paper"];
+export const OBSERVATION_ROLES = ["active", "paused", "snapshot_only", "archived"];
 
 const PLATFORM_KEY_RE = /^[a-z][a-z0-9_]*$/;
 const OPTION_KEY_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
@@ -25,6 +26,26 @@ function asOptionalBrokerEnvironment(value, field) {
     throw new Error(`${field} must be live or paper`);
   }
   return text;
+}
+
+function asOptionalObservationRole(value, field) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") {
+    throw new Error(`${field} must be a string`);
+  }
+  const text = value.trim().toLowerCase();
+  if (!OBSERVATION_ROLES.includes(text)) {
+    throw new Error(`${field} is invalid`);
+  }
+  return text;
+}
+
+function asOptionalBoolean(value, field) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "boolean") {
+    throw new Error(`${field} must be boolean`);
+  }
+  return value;
 }
 
 function asStringArray(value, field) {
@@ -67,6 +88,16 @@ export function normalizeAccountOption(platform, raw, index = 0) {
     `${platform}[${index}].broker_environment`,
   );
   if (brokerEnvironment !== undefined) option.broker_environment = brokerEnvironment;
+  const observationRole = asOptionalObservationRole(
+    raw.observation_role,
+    `${platform}[${index}].observation_role`,
+  );
+  if (observationRole !== undefined) option.observation_role = observationRole;
+  const snapshotOnly = asOptionalBoolean(
+    raw.snapshot_only,
+    `${platform}[${index}].snapshot_only`,
+  );
+  if (snapshotOnly !== undefined) option.snapshot_only = snapshotOnly;
   return option;
 }
 

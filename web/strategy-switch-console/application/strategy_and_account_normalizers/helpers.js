@@ -45,39 +45,7 @@ function cleanSnapshotOnly(value, field) {
 }
 
 export function validateAccountOptionsSchemaOrThrow(payload, fieldName = "account_options") {
-  const normalized = normalizeAccountOptionsSchemaPayload(payload, fieldName);
-  // The legacy schema projection predates the control-plane role fields. Retain
-  // them here in strict 1-to-1 alignment with the raw array (throwing on any
-  // length or key mismatch) so a save/load round-trip can neither drop nor
-  // misattach observation_role / snapshot_only.
-  for (const [platform, options] of Object.entries(normalized)) {
-    const raw = payload?.[platform];
-    if (!Array.isArray(raw) || raw.length !== options.length) {
-      throw new Error(`${fieldName}.${platform} normalized option count mismatch`);
-    }
-    for (const [index, option] of options.entries()) {
-      const source = raw[index];
-      if (!source || typeof source !== "object" || Array.isArray(source)) {
-        throw new Error(`${fieldName}.${platform}[${index}] must be an object`);
-      }
-      const rawKey = typeof source.key === "string" && source.key.trim()
-        ? source.key.trim()
-        : typeof source.id === "string" && source.id.trim()
-          ? source.id.trim()
-          : null;
-      if (rawKey !== option.key) {
-        throw new Error(`${fieldName}.${platform}[${index}] key alignment mismatch`);
-      }
-      const field = `${fieldName}.${platform}[${index}]`;
-      if (source.observation_role !== undefined) {
-        option.observation_role = cleanObservationRole(source.observation_role, `${field}.observation_role`);
-      }
-      if (source.snapshot_only !== undefined) {
-        option.snapshot_only = cleanSnapshotOnly(source.snapshot_only, `${field}.snapshot_only`);
-      }
-    }
-  }
-  return normalized;
+  return normalizeAccountOptionsSchemaPayload(payload, fieldName);
 }
 
 export function cleanCurrentStrategy(value) {
