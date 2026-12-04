@@ -49,12 +49,13 @@ module.exports = {
     {
       name: "frontend-no-node-scripts",
       severity: "error",
-      comment: "Browser frontend source must not import Node-only scripts (frontend/scripts/ or console-root .mjs/.cjs tooling).",
+      comment: "Browser frontend source must not import Node-only scripts (frontend/scripts/ or any .mjs/.cjs tooling outside frontend/src/).",
       from: {
         path: "^web/strategy-switch-console/frontend/src/",
       },
       to: {
-        path: "^web/strategy-switch-console/(?:frontend/scripts/|[^/]+\\.(?:mjs|cjs)$)",
+        path: "^web/strategy-switch-console/(?:frontend/scripts/|.+\\.(?:mjs|cjs)$)",
+        pathNot: "^web/strategy-switch-console/frontend/src/",
       },
     },
   ],

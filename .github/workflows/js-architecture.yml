@@ -32,10 +32,7 @@ jobs:
       - name: Install frontend dependencies & analysis tools
         env:
           npm_config_update_notifier: "false"
-        run: |
-          set -euo pipefail
-          npm ci --prefix web/strategy-switch-console/frontend --no-audit --no-fund
-          npm --prefix web/strategy-switch-console/frontend install --no-save --ignore-scripts --no-audit --no-fund dependency-cruiser@18.9.0 knip@5.88.1
+        run: npm ci --prefix web/strategy-switch-console/frontend --ignore-scripts --no-audit --no-fund
 
       - name: Run dependency-cruiser boundary check
         run: ./web/strategy-switch-console/frontend/node_modules/.bin/depcruise --config .dependency-cruiser.cjs web/strategy-switch-console
@@ -48,18 +45,20 @@ jobs:
         run: |
           set -euo pipefail
           canary_dep="web/strategy-switch-console/frontend/src/__canary_boundary_violation.ts"
+          canary_script="web/strategy-switch-console/__canary_node_script.mjs"
           canary_dead="web/strategy-switch-console/frontend/src/__canary_unused_file.ts"
           leaf_file="web/strategy-switch-console/application/runtime_instances/account_management_text.js"
           leaf_bak="$(mktemp)"
           cp "$leaf_file" "$leaf_bak"
-          trap 'rm -f "$canary_dep" "$canary_dead"; mv -f "$leaf_bak" "$leaf_file"' EXIT
+          trap 'rm -f "$canary_dep" "$canary_script" "$canary_dead"; mv -f "$leaf_bak" "$leaf_file"' EXIT
 
-          printf '%s\n%s\n' 'export { default } from "../../worker.js";' 'export * from "../../backup_ibkr_primary_binding.mjs";' > "$canary_dep"
+          printf '%s\n' 'export const canaryScript = 1;' > "$canary_script"
+          printf '%s\n%s\n' 'export { default } from "../../worker.js";' 'export * from "../../__canary_node_script.mjs";' > "$canary_dep"
           set +e
           dep_out="$(./web/strategy-switch-console/frontend/node_modules/.bin/depcruise --config .dependency-cruiser.cjs web/strategy-switch-console 2>&1)"
           dep_rc=$?
           set -e
-          rm -f "$canary_dep"
+          rm -f "$canary_dep" "$canary_script"
           if [ "$dep_rc" -eq 0 ] || ! grep -q "frontend-no-worker-server" <<<"$dep_out" || ! grep -q "frontend-no-node-scripts" <<<"$dep_out"; then
             echo "ERROR: dependency-cruiser did not catch canary frontend-no-worker-server or frontend-no-node-scripts violation" >&2
             printf '%s\n' "$dep_out" >&2
