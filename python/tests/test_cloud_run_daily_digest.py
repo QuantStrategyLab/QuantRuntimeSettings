@@ -14,8 +14,20 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import cloud_run_daily_digest as app
+from account_daily_digest import render_account_daily
+from daily_digest_notify import DailyDigestInput
+from project_digest_display_roster import (
+    BINDING_FIELDS,
+    CONFIG_IDENTITY_FIELDS,
+    project_display_roster,
+)
 from test_daily_digest_ux import config
 from test_notification_consolidation import candidate
+
+try:
+    import jsonschema
+except ImportError:  # pragma: no cover - dependency is present in the digest test environment.
+    jsonschema = None
 
 NOW = datetime.fromisoformat('2026-10-16T07:00:00+08:00')
 JOB = 'projects/synthetic/locations/synthetic/jobs/daily-digest'
@@ -914,6 +926,63 @@ class CloudRunDigestTests(unittest.TestCase):
         self.assertIn('⏸️ 休市待机', text)
         self.assertNotIn('无交易', text)
 
+    def test_paused_reason_code_is_covered_and_rendered_as_paused(self):
+        from dataclasses import replace
+
+        binding = {**EXPECTED[0], 'platform_id': 'schwab'}
+        row = {**{key: value for key, value in ROW.items() if key != 'notification_event'},
+               **{key: binding[key] for key in app.IDENTITY},
+               'actually_ran': False, 'status': 'ok', 'execution_status': 'not_run',
+               'reason_code': 'paused'}
+        key = f"schwab/{ROW['business_day']}/{binding['candidate_slot']}.json"
+        self.store, self.sent = MemoryStore({key: {'runs': [row]}}), []
+        status, result = self.run_request(
+            configuration=replace(self.enable(), expected=[binding]), platform_config=config([binding]))
+        text, = self.sent
+        self.assertEqual((status, result['coverage']), (200, 'complete'))
+        self.assertIn('⏸️ 已暂停，未运行', text)
+        self.assertNotIn('全天交易未确认', text)
+        self.assertNotIn('提交订单 未知', text)
+
+    def test_paused_or_archived_digest_mode_without_candidate_renders_paused(self):
+        from dataclasses import replace
+
+        for mode in ('paused', 'archived'):
+            with self.subTest(mode=mode):
+                binding = {**EXPECTED[0], 'platform_id': 'schwab', 'digest_mode': mode}
+                self.store, self.sent = MemoryStore({}), []
+                status, _ = self.run_request(
+                    configuration=replace(self.enable(), expected=[binding]), platform_config=config([binding]))
+                text, = self.sent
+                self.assertEqual(status, 200)
+                self.assertIn('⏸️ 已暂停，未运行', text)
+                self.assertNotIn('报告缺失', text)
+                self.assertNotIn('提交订单 未知', text)
+
+    def test_paused_digest_mode_still_surfaces_unexpected_receipt(self):
+        from dataclasses import replace
+
+        binding = {**EXPECTED[0], 'platform_id': 'schwab', 'digest_mode': 'paused'}
+        active = {**ROW, 'order_count': 1, 'fill_count': 1}
+        active.pop('notification_event')
+        key = f"schwab/{ROW['business_day']}/{binding['candidate_slot']}.json"
+        self.store, self.sent = MemoryStore({key: {'runs': [active]}}), []
+        self.run_request(configuration=replace(self.enable(), expected=[binding]),
+                         platform_config=config([binding]))
+        text, = self.sent
+        self.assertIn('提交订单 1笔｜成交回报 1笔', text)
+        self.assertNotIn('已暂停，未运行', text)
+
+    def test_configuration_rejects_invalid_digest_mode(self):
+        for mode in ('retired', None, True, ['active']):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, 'digest_mode_invalid'):
+                app.Configuration([{**EXPECTED[0], 'digest_mode': mode}], JOB, 'synthetic', '2026-10-16')
+        for mode in ('active', 'paused', 'snapshot_only', 'archived'):
+            with self.subTest(mode=mode):
+                configuration = app.Configuration(
+                    [{**EXPECTED[0], 'digest_mode': mode}], JOB, 'synthetic', '2026-10-16')
+                self.assertEqual(configuration.expected[0]['digest_mode'], mode)
+
     def test_binance_filters_ld_receipts_preserves_ldo_and_compacts_over_six_holdings(self):
         from dataclasses import replace
 
@@ -1019,6 +1088,149 @@ class CloudRunDigestTests(unittest.TestCase):
         self.assertEqual((status, first['delivery']), (200, 'accepted'))
         status, again = self.run_request(configuration=self.enable(), sender=lambda _t: 8)
         self.assertEqual((status, again['delivery']), (200, 'duplicate'))
+
+
+_OMITTED = object()
+
+
+def roster_fixture(digest_mode=_OMITTED):
+    binding = {
+        'platform_id': 'schwab', 'candidate_slot': 'synthetic-slot',
+        'opaque_account_uid': 'uid-synthetic-roster', 'target_id': 'synthetic-roster-target',
+        'strategy_profile': 'synthetic_core', 'account_label': 'original label',
+    }
+    config = {
+        'key': 'synthetic-key', 'label': 'Synthetic account', 'account_selector': 'synthetic-selector',
+        'deployment_selector': 'synthetic-key', 'service_name': 'schwab-synthetic-key',
+        'runtime_status_target_id': 'schwab.synthetic-key',
+    }
+    if digest_mode is not _OMITTED:
+        config['digest_mode'] = digest_mode
+    management = {
+        'initialized': True,
+        'instances': [{'kind': 'existing', 'platform': 'schwab', 'config': config}],
+    }
+    links = [{
+        **{field: binding[field] for field in BINDING_FIELDS},
+        'account_key': config['key'],
+        'config_identity': {field: config[field] for field in CONFIG_IDENTITY_FIELDS},
+    }]
+    return binding, management, links
+
+
+class DigestModeProjectionTests(unittest.TestCase):
+    def test_projects_configured_digest_mode_and_preserves_omission(self):
+        binding, management, links = roster_fixture()
+        projected = project_display_roster([binding], management, links)
+        self.assertNotIn('digest_mode', projected[0])
+        self.assertNotIn('digest_mode', binding)
+
+        binding, management, links = roster_fixture('paused')
+        self.assertEqual(project_display_roster([binding], management, links)[0]['digest_mode'], 'paused')
+        self.assertNotIn('digest_mode', binding)
+
+    def test_preserves_digest_mode_already_on_the_binding(self):
+        binding, management, links = roster_fixture()
+        binding = {**binding, 'digest_mode': 'archived'}
+        self.assertEqual(project_display_roster([binding], management, links)[0]['digest_mode'], 'archived')
+
+    def test_configured_digest_mode_overrides_the_binding(self):
+        binding, management, links = roster_fixture('active')
+        binding = {**binding, 'digest_mode': 'archived'}
+        self.assertEqual(project_display_roster([binding], management, links)[0]['digest_mode'], 'active')
+
+    def test_rejects_invalid_configured_digest_mode(self):
+        for mode in ('retired', None, True, ['active']):
+            with self.subTest(mode=mode):
+                binding, management, links = roster_fixture(mode)
+                with self.assertRaisesRegex(ValueError, 'invalid_digest_mode'):
+                    project_display_roster([binding], management, links)
+
+
+class PausedAccountDigestTests(unittest.TestCase):
+    def bindings(self):
+        paused = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'paused-slot',
+                  'opaque_account_uid': 'paused-uid-1', 'target_id': 'paused-target-1'}
+        missing = {**EXPECTED[0], 'platform_id': 'ibkr', 'candidate_slot': 'missing-slot',
+                   'opaque_account_uid': 'missing-uid-2', 'target_id': 'missing-target-2'}
+        return paused, missing
+
+    def test_single_paused_target_without_receipt_keeps_complete_coverage(self):
+        paused_target = {**EXPECTED[0], 'platform_id': 'schwab', 'digest_mode': 'paused'}
+        cfg = app.Configuration([paused_target], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        text, coverage = app._report(cfg, [], ['paused'], '2026-10-15', config([paused_target]))
+        self.assertEqual(coverage, 'complete')
+        self.assertIn('⏸️ 已暂停，未运行', text)
+
+    def test_snapshot_only_receipt_candidate_preserves_paused_outcome(self):
+        from datetime import timezone
+        from unittest import mock
+
+        binding = {
+            **EXPECTED[0], 'platform_id': 'binance', 'candidate_slot': 'binance-paused',
+            'snapshot_only': True, 'receipt_candidate': True, 'digest_mode': 'paused',
+        }
+        cfg = app.Configuration([binding], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        fake_snapshot = {
+            'schema_version': 'qsl_daily_digest_candidate.v1', 'platform_id': 'binance',
+            'target_id': binding['target_id'], 'opaque_account_uid': binding['opaque_account_uid'],
+            'strategy_profile': binding['strategy_profile'], 'business_day': '2026-10-15',
+            'as_of': '2026-10-16T05:00:00+08:00', 'actually_ran': False, 'status': 'ok',
+            'reason_code': 'snapshot_only',
+        }
+        with mock.patch.object(app, '_binance_snapshot', return_value=(fake_snapshot, None)):
+            store = mock.Mock()
+            store.candidate.return_value = None
+            rows, outcomes, _ = app._sources(
+                cfg, store, ROW['business_day'], datetime(2026, 10, 16, 1, 0, tzinfo=timezone.utc),
+                now=lambda: datetime(2026, 10, 16, 0, 0, tzinfo=timezone.utc),
+                monotonic=lambda: 0.0,
+            )
+            self.assertEqual(outcomes, ['paused'])
+            self.assertEqual(len(rows), 1)
+
+            paused_row = {
+                **{key: value for key, value in ROW.items() if key != 'notification_event'},
+                **{key: binding[key] for key in app.IDENTITY},
+                'actually_ran': False, 'status': 'ok', 'execution_status': 'not_run',
+                'reason_code': 'paused',
+            }
+            store.candidate.return_value = {'runs': [paused_row]}
+            rows2, outcomes2, _ = app._sources(
+                cfg, store, ROW['business_day'], datetime(2026, 10, 16, 1, 0, tzinfo=timezone.utc),
+                now=lambda: datetime(2026, 10, 16, 0, 0, tzinfo=timezone.utc),
+                monotonic=lambda: 0.0,
+            )
+            self.assertEqual(outcomes2, ['paused'])
+            self.assertGreaterEqual(len(rows2), 1)
+
+    def test_paused_accounts_count_as_standby_and_keep_snapshot_facts(self):
+        paused, second = self.bindings()
+        facts = {('schwab', paused['opaque_account_uid']): {'snapshots': [{
+            'as_of': '2026-10-16T05:10:00+08:00', 'equity': 12345.67, 'equity_currency': 'USD',
+            'holdings_scope': 'account', 'holdings_complete': True,
+            'holdings': [{'symbol': 'TQQQ', 'quantity': 3, 'asset_type': 'stock'}],
+        }]}}
+        zh = render_account_daily(DailyDigestInput('2026-10-15', locale='zh'), [paused, second],
+                                  ['paused', 'paused'], facts=facts)
+        self.assertIn('⏸️ 已暂停，未运行', zh)
+        self.assertIn('📋 总览：2 账户｜2 待机', zh)
+        self.assertNotIn('待核实', zh)
+        self.assertNotIn('提交订单 未知', zh)
+        self.assertIn('总资产：USD 12,345.67', zh)
+        self.assertIn('TQQQ 3股', zh)
+
+        en = render_account_daily(DailyDigestInput('2026-10-15', locale='en'), [paused], ['paused'], facts=facts)
+        self.assertIn('⏸️ Paused; not running', en)
+        self.assertIn('Total assets: USD 12,345.67', en)
+        self.assertIn('TQQQ 3 shares', en)
+        self.assertNotIn('Orders submitted:', en)
+
+    def test_paused_does_not_count_as_unconfirmed_while_missing_does(self):
+        paused, missing = self.bindings()
+        text = render_account_daily(DailyDigestInput('2026-10-15', locale='zh'), [paused, missing],
+                                    ['paused', 'missing'])
+        self.assertIn('📋 总览：2 账户｜1 待机｜1 待核实', text)
 
 
 class ControlPlaneAlertTests(unittest.TestCase):

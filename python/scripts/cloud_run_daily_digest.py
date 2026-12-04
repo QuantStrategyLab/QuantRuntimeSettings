@@ -30,6 +30,7 @@ from display_names import broker_account_identity, configured_account_label, saf
 SGT = ZoneInfo('Asia/Singapore')
 IDENTITY = adapter.IDENTITY[:4]
 SLOT = re.compile(r'[a-z0-9][a-z0-9_-]{0,40}')
+DIGEST_MODES = frozenset({'active', 'paused', 'snapshot_only', 'archived'})
 BINANCE_SNAPSHOT_PATH = '/api/internal/binance-account-facts/digest'
 IBKR_TELEGRAM_BINDING = ('candidate_slot', 'opaque_account_uid', 'target_id')
 
@@ -131,6 +132,9 @@ class Configuration:
                 raise ValueError('digest_snapshot_binding_invalid')
             if 'receipt_candidate' in row and row['receipt_candidate'] is not True:
                 raise ValueError('digest_receipt_binding_invalid')
+            if 'digest_mode' in row and (
+                    not isinstance(row['digest_mode'], str) or row['digest_mode'] not in DIGEST_MODES):
+                raise ValueError('digest_mode_invalid')
             if 'expected_runs' in row and (
                     type(row['expected_runs']) is not int or row['expected_runs'] <= 0):
                 raise ValueError('digest_expected_targets_invalid')
@@ -325,7 +329,7 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
                     raise StoreUnavailable()
                 raw = store.candidate(key, timeout)
                 if raw is None:
-                    outcome = 'missing'
+                    outcome = 'paused' if binding.get('digest_mode') in {'paused', 'archived'} else 'missing'
                 else:
                     items = candidate_contract._rows(raw)
                     if any(tuple(item.get(name) for name in IDENTITY) != tuple(binding[name] for name in IDENTITY)
@@ -341,6 +345,8 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
                             outcome = 'present'
                         elif all(item.get('reason_code') == 'market_closed' for item in fresh):
                             outcome = 'market_closed'
+                        elif all(item.get('reason_code') == 'paused' for item in fresh):
+                            outcome = 'paused'
                         elif all(item.get('scheduled_idle') is True or item.get('reason_code') == 'not_due'
                                  for item in fresh):
                             outcome = 'scheduled_idle'
@@ -354,7 +360,7 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
             except (ValueError, TypeError, KeyError, AttributeError):
                 outcome = 'invalid'
             remember(binding, 'candidate', outcome, raw)
-            if binding.get('receipt_candidate') and outcome != 'present' and snapshot_outcome == 'snapshot_only':
+            if binding.get('receipt_candidate') and outcome not in {'present', 'paused'} and snapshot_outcome == 'snapshot_only':
                 outcome = 'snapshot_only'
         elif not binding.get('snapshot_only') or binding.get('receipt_candidate'):
             remember(binding, 'candidate', outcome)
@@ -422,7 +428,17 @@ def _digest_eligible_platforms(config, expected):
 def _report(configuration, rows, outcomes, day, platform_config, *, stale_observations=(),
             include_telegram_account_ids=False):
     config = deepcopy(platform_config or aggregator.load_platform_config())
-    config['notifications']['quant_sentinel']['daily_digest'].setdefault('aggregator', {})['expected_targets'] = configuration.expected
+    # Exclude intentionally paused targets from aggregator expected_targets when at
+    # least one non-paused target exists so expected pause absence does not degrade
+    # counts_unknown. When every target is paused, keep expected_targets non-empty
+    # for aggregator validation and account for expected pause absence below.
+    non_paused_expected = [
+        binding for binding, outcome in zip(configuration.expected, outcomes)
+        if outcome != 'paused'
+    ]
+    config['notifications']['quant_sentinel']['daily_digest'].setdefault('aggregator', {})['expected_targets'] = (
+        non_paused_expected or configuration.expected
+    )
     failure_reasons = {'read_failed': 'candidate_store_read_failed',
                        'invalid': 'candidate_input_unavailable_or_invalid'}
     failures = [{'source_kind': 'candidate_store', 'reason_code': failure_reasons[outcome]}
@@ -435,7 +451,7 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
             business_day=day, locale=configuration.locale, candidates_path=path,
             include_github=False, config=config, candidate_failures=failures, render_text=False,
         )
-    covered = sum(value in {'present', 'not_run', 'scheduled_idle', 'market_closed', 'snapshot_only'}
+    covered = sum(value in {'present', 'not_run', 'scheduled_idle', 'market_closed', 'snapshot_only', 'paused'}
                   for value in outcomes)
     coverage = 'complete' if covered == len(outcomes) else 'partial' if covered else 'unavailable'
     facts = collect_account_facts([*rows, *(row for row in stale_observations if isinstance(row, dict))],
@@ -449,7 +465,10 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
             facts['ibkr', observation.account_uid]['settled_cash'] = {
                 'amount': observation.amount, 'statement_date': observation.statement_date,
             }
-    if coverage == 'complete' and ((payload.notification_summary or {}).get('counts_unknown')
+    counts_unknown = bool((payload.notification_summary or {}).get('counts_unknown'))
+    if counts_unknown and not non_paused_expected and not rows:
+        counts_unknown = False
+    if coverage == 'complete' and (counts_unknown
                                    or any(binding.get('receipt_candidate') for binding in configuration.expected)):
         coverage = 'partial'
     platforms = _digest_eligible_platforms(config, configuration.expected)
