@@ -710,3 +710,309 @@ def render_account_daily_unavailable(day, locale):
     title = ('📊 昨日账户日报｜' if zh else '📊 Daily account report | ') + day
     detail = '交易、资产和持仓无法确认' if zh else 'Trades, assets and holdings could not be confirmed'
     return '\n'.join((title, '🕒 ' + _window_text(day, 'zh' if zh else 'en'), detail))
+
+
+_PORTFOLIO_RISK_TIERS = {
+    'capital_preservation': ('保守档', 'Conservative'),
+    'conservative': ('保守档', 'Conservative'),
+    'balanced_compounding': ('平衡档', 'Balanced'),
+    'balanced': ('平衡档', 'Balanced'),
+    'growth_compounding': ('进取档', 'Growth'),
+    'growth': ('进取档', 'Growth'),
+}
+
+_PORTFOLIO_RISK_STATES = {
+    'normal': ('正常', 'Normal'),
+    'derisking': ('降险', 'De-risking'),
+    'halted': ('熔断停机', 'Halted'),
+}
+
+
+def _portfolio_pct(value, unknown, *, signed=True):
+    if isinstance(value, bool) or not _number(value):
+        return unknown
+    quantized = Decimal(str(value)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    if quantized == 0:
+        return '0.00%'
+    if signed and quantized > 0:
+        return f'+{quantized:.2f}%'
+    return f'{quantized:.2f}%'
+
+
+def _portfolio_risk_line(portfolio_context, zh):
+    raw_tier = portfolio_context.get('risk_tier') if isinstance(portfolio_context, Mapping) else None
+    tier_key = str(raw_tier).strip().lower() if isinstance(raw_tier, str) else ''
+    tier_pair = _PORTFOLIO_RISK_TIERS.get(tier_key)
+    label = '风险等级  ' if zh else 'Risk Tier  '
+    if not tier_pair:
+        return label + ('未启用' if zh else 'Inactive')
+    tier_name = tier_pair[0] if zh else tier_pair[1]
+    parts = []
+    exposure = portfolio_context.get('exposure_pct')
+    if not isinstance(exposure, bool) and _number(exposure) and 0 <= exposure <= 100:
+        exp_val = Decimal(str(exposure)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+        parts.append(f'有效暴露 {exp_val}%' if zh else f'Exposure {exp_val}%')
+    raw_state = portfolio_context.get('risk_state')
+    state_key = str(raw_state).strip().lower() if isinstance(raw_state, str) else ''
+    state_pair = _PORTFOLIO_RISK_STATES.get(state_key)
+    if state_pair:
+        parts.append(state_pair[0] if zh else state_pair[1])
+    if not parts:
+        return label + tier_name
+    joined = ' · '.join(parts)
+    return f'{label}{tier_name}（{joined}）' if zh else f'{label}{tier_name} ({joined})'
+
+
+def _portfolio_equity_summary(groups, facts, portfolio_context, zh):
+    unknown = '未知' if zh else 'Unavailable'
+    ctx = portfolio_context if isinstance(portfolio_context, Mapping) else {}
+    if 'total_equity' in ctx:
+        explicit_equity = ctx.get('total_equity')
+        explicit_ccy = str(ctx.get('currency') or '').strip().upper()
+        covered = ctx.get('covered_accounts')
+        total = ctx.get('total_accounts')
+        missing = max(0, total - covered) if (type(covered) is int and type(total) is int) else 0
+        if (isinstance(explicit_equity, bool) or not _number(explicit_equity) or explicit_equity < 0
+                or not (len(explicit_ccy) == 3 and explicit_ccy.isascii() and explicit_ccy.isalpha())):
+            return unknown, missing
+        formatted = _format_money_amount(explicit_equity, unknown)
+        text = f'{explicit_ccy} {formatted}' if formatted != unknown else unknown
+        if type(covered) is int and type(total) is int and 0 < covered < total:
+            text += f'（覆盖 {covered}/{total}）' if zh else f' ({covered}/{total} covered)'
+        return text, missing
+
+    total_accounts = len(groups)
+    observed = []
+    for (platform, uid), _ in groups:
+        account_fact = facts.get((platform, uid), {})
+        snapshots = account_fact.get('snapshots') or []
+        amount, currency = None, None
+        for snapshot in snapshots:
+            raw_amt = snapshot.get('equity')
+            raw_ccy = str(snapshot.get('equity_currency') or '').strip().upper()
+            if (not isinstance(raw_amt, bool) and _number(raw_amt) and raw_amt >= 0
+                    and len(raw_ccy) == 3 and raw_ccy.isascii() and raw_ccy.isalpha()):
+                amount, currency = Decimal(str(raw_amt)), raw_ccy
+                break
+        if amount is None:
+            wallet = account_fact.get('wallet_valuation')
+            if isinstance(wallet, Mapping):
+                raw_amt = wallet.get('amount')
+                raw_ccy = str(wallet.get('currency') or 'USDT').strip().upper()
+                try:
+                    dec = Decimal(str(raw_amt))
+                    if dec.is_finite() and dec >= 0 and len(raw_ccy) in (3, 4) and raw_ccy.isascii() and raw_ccy.isalpha():
+                        amount, currency = dec, raw_ccy
+                except (InvalidOperation, ValueError):
+                    pass
+        if amount is not None and currency is not None:
+            observed.append((amount, currency))
+
+    covered = len(observed)
+    missing = max(0, total_accounts - covered)
+    if not observed:
+        return unknown, missing
+    currencies = {ccy for _, ccy in observed}
+    if len(currencies) == 1:
+        only_ccy = next(iter(currencies))
+        total_amount = sum((amt for amt, _ in observed), Decimal('0'))
+        formatted = _format_money_amount(total_amount, unknown)
+        text = f'{only_ccy} {formatted}' if formatted != unknown else unknown
+    else:
+        base_ccy = str(ctx.get('base_currency') or 'USD').strip().upper()
+        if not (len(base_ccy) == 3 and base_ccy.isascii() and base_ccy.isalpha()):
+            return unknown, missing
+        raw_fx = ctx.get('fx_to_base')
+        fx_map = raw_fx if isinstance(raw_fx, Mapping) else {}
+        converted = Decimal('0')
+        for amt, ccy in observed:
+            if ccy == base_ccy:
+                rate = Decimal('1')
+            else:
+                raw_rate = fx_map.get(ccy)
+                if isinstance(raw_rate, bool) or not _number(raw_rate) or raw_rate <= 0:
+                    return unknown, missing
+                rate = Decimal(str(raw_rate))
+            converted += amt * rate
+        formatted = _format_money_amount(converted, unknown)
+        text = f'≈ {base_ccy} {formatted}' if formatted != unknown else unknown
+    if text != unknown and covered < total_accounts:
+        text += f'（覆盖 {covered}/{total_accounts}）' if zh else f' ({covered}/{total_accounts} covered)'
+    return text, missing
+
+
+def _portfolio_return_line(portfolio_context, zh):
+    ctx = portfolio_context if isinstance(portfolio_context, Mapping) else {}
+    unknown = '未知' if zh else 'N/A'
+    r1d = _portfolio_pct(ctx.get('return_1d_pct'), unknown, signed=True)
+    r30d = _portfolio_pct(ctx.get('return_30d_pct'), unknown, signed=True)
+    dd = _portfolio_pct(ctx.get('drawdown_pct'), unknown, signed=False)
+    if zh:
+        parts = [f'日 {r1d}', f'30日 {r30d}']
+        if dd != unknown:
+            parts.append(f'回撤 {dd}')
+        return '收益率    ' + '｜'.join(parts)
+    parts = [f'1D {r1d}', f'30D {r30d}']
+    if dd != unknown:
+        parts.append(f'Drawdown {dd}')
+    return 'Return     ' + ' | '.join(parts)
+
+
+def _portfolio_trading_summary(groups, payload, facts, zh):
+    runs_by_key = {}
+    for row in payload.runs:
+        if (row.execution_mode or '').lower() in SIMULATION_MODES:
+            continue
+        runs_by_key.setdefault((row.platform_id, row.opaque_account_uid, row.target_id, row.strategy_profile), []).append(row)
+    any_filled = False
+    total_fills = 0
+    fill_count_exact = True
+    any_pending = False
+    blocked_count = 0
+    unconfirmed_count = 0
+    for (platform, uid), bindings in groups:
+        account_fact = facts.get((platform, uid), {})
+        rows = [
+            row for binding, _ in bindings
+            for row in runs_by_key.get((platform, uid, binding['target_id'], binding['strategy_profile']), ())
+        ]
+        orders = account_fact.get('orders') or []
+        fills = account_fact.get('fills') or []
+        row_fills = [row.fill_count for row in rows if _known_count(row, 'fill') and row.fill_count > 0]
+        if fills:
+            any_filled = True
+            total_fills += len(fills)
+        elif row_fills:
+            any_filled = True
+            total_fills += sum(row_fills)
+        elif any(getattr(row, 'fill_count', None) is None and getattr(row, 'order_count', 0) for row in rows):
+            fill_count_exact = False
+        active_orders = [
+            o for o in orders
+            if _order_status(o) not in {'cancelled', 'canceled', 'rejected', 'expired', 'filled'}
+        ]
+        if active_orders or (not orders and any(_known_count(row, 'order') and row.order_count > 0 for row in rows)):
+            any_pending = True
+        group_blocked = any(_execution_blocked(row) for row in rows)
+        if group_blocked:
+            blocked_count += 1
+        all_non_trading_standby = all(
+            binding.get('snapshot_only') is True or outcome in {'snapshot_only', 'scheduled_idle', 'market_closed'}
+            for binding, outcome in bindings
+        )
+        group_unconfirmed = False
+        if not all_non_trading_standby:
+            for binding, outcome in bindings:
+                if binding.get('snapshot_only') is True or outcome in {'snapshot_only', 'scheduled_idle', 'market_closed'}:
+                    continue
+                matched = runs_by_key.get((platform, uid, binding['target_id'], binding['strategy_profile']), ())
+                if outcome in {'missing', 'read_failed', 'invalid'} or not matched:
+                    group_unconfirmed = True
+                    break
+                if any(_execution_unconfirmed(row) or not _known_count(row, 'fill') for row in matched):
+                    group_unconfirmed = True
+                    break
+        if group_unconfirmed and not group_blocked:
+            unconfirmed_count += 1
+
+    if any_filled:
+        if fill_count_exact and total_fills > 0:
+            text = f'有交易（{total_fills} 笔）' if zh else f'Trades recorded ({total_fills} fills)'
+        else:
+            text = '有交易' if zh else 'Trades recorded'
+    elif any_pending:
+        text = '委托待确认' if zh else 'Orders pending confirmation'
+    elif blocked_count or unconfirmed_count:
+        text = '交易状态待核实' if zh else 'Trading status unconfirmed'
+    else:
+        text = '无交易' if zh else 'No trades'
+    return text, blocked_count, unconfirmed_count
+
+
+def _portfolio_attention_items(missing_snapshots, blocked_count, unconfirmed_count, portfolio_context, zh):
+    items = []
+    if blocked_count > 0:
+        items.append(
+            f'{blocked_count} 项策略触发风控拦截' if zh else f'{blocked_count} run(s) blocked by risk controls'
+        )
+    if unconfirmed_count > 0:
+        items.append(
+            f'{unconfirmed_count} 项执行状态未确认' if zh else f'{unconfirmed_count} execution status(es) unconfirmed'
+        )
+    if missing_snapshots > 0:
+        items.append(
+            f'{missing_snapshots} 项资产快照未更新' if zh else f'{missing_snapshots} account snapshot(s) missing'
+        )
+    ctx = portfolio_context if isinstance(portfolio_context, Mapping) else {}
+    raw_items = ctx.get('attention_items')
+    if isinstance(raw_items, list):
+        for entry in raw_items:
+            if not isinstance(entry, Mapping):
+                continue
+            if entry.get('kind') == 'credential_expiry':
+                days = entry.get('days_remaining')
+                if type(days) is int and days >= 0:
+                    if days == 0:
+                        items.append('1 项凭据已到期，请及时更新' if zh else '1 credential expired; renewal required')
+                    else:
+                        items.append(f'1 项凭据剩余 {days} 天到期' if zh else f'1 credential expires in {days} days')
+                continue
+            localized = entry.get('zh' if zh else 'en')
+            if isinstance(localized, str):
+                cleaned = localized.strip()
+                if cleaned and len(cleaned) <= 120 and cleaned.isprintable() and safe_display_text(cleaned):
+                    items.append(cleaned)
+    return items
+
+
+def render_portfolio_daily(payload, expected, outcomes, *, facts=None, portfolio_context=None, max_units=4096):
+    """Render the final-state bilingual portfolio summary (no account IDs, no holdings)."""
+    locale = normalize_locale(payload.locale)
+    zh = locale == 'zh'
+    facts = facts if isinstance(facts, Mapping) else {}
+    groups = []
+    seen = {}
+    for binding, outcome in zip(expected, outcomes):
+        key = (binding['platform_id'], binding['opaque_account_uid'])
+        if key not in seen:
+            seen[key] = []
+            groups.append((key, seen[key]))
+        seen[key].append((binding, outcome))
+
+    title = (f'每日日报 · {payload.business_day}（UTC+8）' if zh
+             else f'Daily Report · {payload.business_day} (UTC+8)')
+    risk_line = _portfolio_risk_line(portfolio_context, zh)
+    equity_text, missing_snapshots = _portfolio_equity_summary(groups, facts, portfolio_context, zh)
+    equity_line = ('总资产    ' if zh else 'Equity     ') + equity_text
+    return_line = _portfolio_return_line(portfolio_context, zh)
+    trading_text, blocked_count, unconfirmed_count = _portfolio_trading_summary(groups, payload, facts, zh)
+    trading_line = ('今日交易  ' if zh else 'Trading    ') + trading_text
+
+    lines = [title, risk_line, equity_line, return_line, trading_line]
+    attention = _portfolio_attention_items(
+        missing_snapshots, blocked_count, unconfirmed_count, portfolio_context, zh
+    )
+    if attention:
+        header = '【需要关注】' if zh else '[Attention]'
+        lines.extend(('', header))
+        omitted = 0
+        for index, item in enumerate(attention):
+            bullet = '• ' + item
+            remaining = len(attention) - index - 1
+            suffix = (f'另有 {remaining + 1} 项关注省略' if zh else f'{remaining + 1} more attention item(s) omitted')
+            if _units('\n'.join([*lines, bullet, suffix])) <= max_units:
+                lines.append(bullet)
+            else:
+                omitted = len(attention) - index
+                break
+        if omitted:
+            lines.append(f'另有 {omitted} 项关注省略' if zh else f'{omitted} more attention item(s) omitted')
+    return '\n'.join(lines)
+
+
+def render_portfolio_daily_unavailable(day, locale):
+    zh = normalize_locale(locale) == 'zh'
+    title = f'每日日报 · {day}（UTC+8）' if zh else f'Daily Report · {day} (UTC+8)'
+    detail = ('状态暂不可用，请以即时告警或控制台为准' if zh
+              else 'Report unavailable; check real-time alerts or the console')
+    return '\n'.join((title, detail))
