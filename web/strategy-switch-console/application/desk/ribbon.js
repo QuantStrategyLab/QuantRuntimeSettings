@@ -457,24 +457,14 @@ export async function ribbonProjection(request, env, deps, { date, now, config, 
   const fleetModeSummary = runtimeLifecycle !== undefined
     ? projectFleetExecutionMode({ accounts, snapshot: runtimeLifecycle, now })
     : undefined;
-  // A complete single-mode fleet is the only trusted global runtime mode source;
-  // incomplete, mixed or absent lifecycle evidence keeps the N1 not_supported default.
-  const fleetMode = fleetModeSummary !== undefined && fleetModeSummary.status === "single_mode"
-    && fleetModeSummary.cohort_count > 0
-    && fleetModeSummary.observed_count === fleetModeSummary.cohort_count
-    && fleetModeSummary.stale_count === 0
-    && fleetModeSummary.conflict_count === 0
-    && ["dry_run", "paper", "live"].includes(fleetModeSummary.mode)
-    && utcInstant(fleetModeSummary.observed_at) !== null
-    ? known(fleetModeSummary.mode, fleetModeSummary.observed_at,
-        coverage("complete", fleetModeSummary.observed_count, fleetModeSummary.cohort_count))
-    : notSupported();
   return {
     date,
     date_basis: "utc_day",
     freshness: freshness(result.observed, { now, ttlSeconds: RIBBON_STALE_SECONDS, staleKnown: result.stale }),
     console_state: {
-      mode: fleetMode,
+      // Keep console_state.mode as not_supported in this plane-split PR; promoting it
+      // alongside frontend rendering and contract docs lands in Wave 2 capability-UI.
+      mode: notSupported(),
       gateways: { status: "unknown", reason: "not_supported" },
     },
     // No alerts store exists: unknown, never zero.

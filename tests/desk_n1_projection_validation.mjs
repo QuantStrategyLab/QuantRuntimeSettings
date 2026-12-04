@@ -474,7 +474,8 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(collisionRibbon.console_state.mode.status, "unknown", "a binding conflict never publishes known(live)");
   assert.equal(collisionRibbon.console_state.mode.reason, "not_supported");
 
-  // A complete fresh single-mode fleet promotes console_state.mode; mixed or stale stays not_supported.
+  // A complete fresh single-mode fleet reports single_mode in fleet_mode_summary while
+  // console_state.mode stays not_supported until UI + contract docs adopt promotion together.
   const fleetFirst = account(0);
   fleetFirst.option.runtime_status_target_id = "rt.fake-0";
   const fleetSecond = account(1);
@@ -486,8 +487,11 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   ] });
   const fleetRibbon = await body(await deskRibbonResponse(get("/api/desk/ribbon"), fleetWorld.env, fleetWorld.deps));
   conforms("ribbon", fleetRibbon);
-  assert.deepEqual(fleetRibbon.console_state.mode, { status: "known", value: "live", observed_at: "2030-01-08T14:50:00Z",
-    coverage: { state: "complete", included: 2, total: 2, reasons: [] } });
+  assert.equal(fleetRibbon.fleet_mode_summary.status, "single_mode");
+  assert.equal(fleetRibbon.fleet_mode_summary.mode, "live");
+  assert.equal(fleetRibbon.fleet_mode_summary.observed_at, "2030-01-08T14:50:00Z");
+  assert.equal(fleetRibbon.console_state.mode.status, "unknown");
+  assert.equal(fleetRibbon.console_state.mode.reason, "not_supported");
   assert.equal(fleetRibbon.fleet_mode_summary.cohort_basis, "all_configured_targets",
     "an all-active fleet keeps the all-configured basis");
   const mixedWorldForMode = world({ accounts: [fleetFirst, fleetSecond] });
@@ -702,8 +706,10 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.deepEqual([mixedRoleRibbon.next_run.status, mixedRoleRibbon.next_run.coverage.included, mixedRoleRibbon.next_run.coverage.total], ["known", 1, 1]);
   assert.equal(mixedRoleRibbon.fleet_mode_summary.cohort_count, 1);
   assert.equal(mixedRoleRibbon.fleet_mode_summary.cohort_basis, "scheduled_control_targets");
-  assert.equal(mixedRoleRibbon.console_state.mode.status, "known");
-  assert.equal(mixedRoleRibbon.console_state.mode.value, "live");
+  assert.equal(mixedRoleRibbon.fleet_mode_summary.status, "single_mode");
+  assert.equal(mixedRoleRibbon.fleet_mode_summary.mode, "live");
+  assert.equal(mixedRoleRibbon.console_state.mode.status, "unknown");
+  assert.equal(mixedRoleRibbon.console_state.mode.reason, "not_supported");
 }
 
 // ---------------------------------------------------------------- C. accounts
