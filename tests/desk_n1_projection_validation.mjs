@@ -501,6 +501,10 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   ] });
   const mixedRibbon = await body(await deskRibbonResponse(get("/api/desk/ribbon"), mixedWorldForMode.env, mixedWorldForMode.deps));
   conforms("ribbon", mixedRibbon);
+  assert.equal(mixedRibbon.fleet_mode_summary.status, "mixed", "mixed fleet evidence reports mixed status");
+  assert.equal(mixedRibbon.fleet_mode_summary.mode, null);
+  assert.equal(mixedRibbon.fleet_mode_summary.observed_count, 2);
+  assert.equal(mixedRibbon.fleet_mode_summary.cohort_count, 2);
   assert.equal(mixedRibbon.console_state.mode.reason, "not_supported", "mixed fleet evidence is not a global mode");
 
   const staleLifecycleWorld = world({ accounts: [fleetFirst] });
@@ -514,6 +518,10 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   });
   const staleLifecycleRibbon = await body(await deskRibbonResponse(get("/api/desk/ribbon"), staleLifecycleWorld.env, staleLifecycleWorld.deps));
   conforms("ribbon", staleLifecycleRibbon);
+  assert.equal(staleLifecycleRibbon.fleet_mode_summary.status, "incomplete", "stale lifecycle evidence degrades fleet_mode_summary");
+  assert.equal(staleLifecycleRibbon.fleet_mode_summary.mode, null);
+  assert.equal(staleLifecycleRibbon.fleet_mode_summary.stale_count, 1);
+  assert.equal(staleLifecycleRibbon.fleet_mode_summary.observed_count, 0);
   assert.equal(staleLifecycleRibbon.console_state.mode.status, "unknown", "stale lifecycle evidence never promotes console_state.mode");
   assert.equal(staleLifecycleRibbon.console_state.mode.reason, "not_supported");
 
