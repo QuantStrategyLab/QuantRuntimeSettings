@@ -54,14 +54,14 @@ jobs:
           cp "$leaf_file" "$leaf_bak"
           trap 'rm -f "$canary_dep" "$canary_dead"; mv -f "$leaf_bak" "$leaf_file"' EXIT
 
-          printf '%s\n' 'export { default } from "../../worker.js";' > "$canary_dep"
+          printf '%s\n%s\n' 'export { default } from "../../worker.js";' 'export * from "../../backup_ibkr_primary_binding.mjs";' > "$canary_dep"
           set +e
           dep_out="$(./web/strategy-switch-console/frontend/node_modules/.bin/depcruise --config .dependency-cruiser.cjs web/strategy-switch-console 2>&1)"
           dep_rc=$?
           set -e
           rm -f "$canary_dep"
-          if [ "$dep_rc" -eq 0 ] || ! grep -q "frontend-no-worker-server" <<<"$dep_out"; then
-            echo "ERROR: dependency-cruiser did not catch canary frontend-no-worker-server violation" >&2
+          if [ "$dep_rc" -eq 0 ] || ! grep -q "frontend-no-worker-server" <<<"$dep_out" || ! grep -q "frontend-no-node-scripts" <<<"$dep_out"; then
+            echo "ERROR: dependency-cruiser did not catch canary frontend-no-worker-server or frontend-no-node-scripts violation" >&2
             printf '%s\n' "$dep_out" >&2
             exit 1
           fi
@@ -72,8 +72,8 @@ jobs:
           leaf_rc=$?
           set -e
           cp "$leaf_bak" "$leaf_file"
-          if [ "$leaf_rc" -eq 0 ] || ! grep -q "shared-copy-table-leaf-only" <<<"$leaf_out"; then
-            echo "ERROR: dependency-cruiser did not catch canary shared-copy-table-leaf-only violation" >&2
+          if [ "$leaf_rc" -eq 0 ] || ! grep -q "shared-copy-table-leaf-only" <<<"$leaf_out" || ! grep -q "application-no-worker-entrypoint" <<<"$leaf_out"; then
+            echo "ERROR: dependency-cruiser did not catch canary shared-copy-table-leaf-only or application-no-worker-entrypoint violation" >&2
             printf '%s\n' "$leaf_out" >&2
             exit 1
           fi

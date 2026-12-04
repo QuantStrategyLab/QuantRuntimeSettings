@@ -42,17 +42,19 @@ module.exports = {
       from: {
         path: "^web/strategy-switch-console/application/runtime_instances/account_management_text\\.js$",
       },
-      to: {},
+      to: {
+        path: ".+",
+      },
     },
     {
       name: "frontend-no-node-scripts",
       severity: "error",
-      comment: "Browser frontend source must not import Node-only frontend/scripts utilities.",
+      comment: "Browser frontend source must not import Node-only scripts (frontend/scripts/ or console-root .mjs/.cjs tooling).",
       from: {
         path: "^web/strategy-switch-console/frontend/src/",
       },
       to: {
-        path: "^web/strategy-switch-console/frontend/scripts/",
+        path: "^web/strategy-switch-console/(?:frontend/scripts/|[^/]+\\.(?:mjs|cjs)$)",
       },
     },
   ],
