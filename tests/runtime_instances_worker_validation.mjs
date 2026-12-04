@@ -4,8 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import worker, { __test, RuntimeInstances } from "../web/strategy-switch-console/worker.js";
-import { createReadOnlyStorage } from "./helpers/read_only_storage.mjs";
+import worker, { __test } from "../web/strategy-switch-console/worker.js";
 
 const require = createRequire(new URL("../web/strategy-switch-console/package.json", import.meta.url));
 const { Miniflare } = require(process.env.QRT_MINIFLARE_MODULE || "miniflare");
@@ -167,33 +166,6 @@ try {
   assert.equal(rolledBack.history.length, 1);
   assert.equal(rolledBack.history[0].action, "initialize");
   assert.equal(outbound, 0, "instance management may not dispatch workflows or broker requests");
-  // ADR-0002 B0 step 2: cold-table read-only safety for instance_state / instance_history.
-  const coldTrap = createReadOnlyStorage({
-    sqlRows(query) {
-      if (/FROM instance_state\b/i.test(query)) throw new Error("SQLITE_ERROR: no such table: instance_state");
-      if (/FROM instance_history\b/i.test(query)) throw new Error("SQLITE_ERROR: no such table: instance_history");
-      return [];
-    },
-  });
-  const coldInstance = new RuntimeInstances({ storage: coldTrap.storage }, {});
-  coldInstance.sql = coldTrap.storage.sql;
-  const coldState = coldInstance.read({ allowMissingTable: true });
-  assert.deepEqual(coldState, { revision: 0, instances: [], initialized: false });
-  const coldResponse = coldInstance.response(coldState, { allowMissingTable: true });
-  assert.equal(coldResponse.ok, true);
-  assert.equal(coldResponse.initialized, false);
-  assert.deepEqual(coldResponse.history, []);
-  assert.deepEqual(coldTrap.violations, []);
-  assert.throws(() => coldInstance.read(), /no such table: instance_state/);
-  assert.throws(() => coldInstance.response(coldState), /no such table: instance_history/);
-  const brokenTrap = createReadOnlyStorage({
-    sqlRows() { throw new Error("SQLITE_IOERR: disk read failure"); },
-  });
-  const brokenInstance = new RuntimeInstances({ storage: brokenTrap.storage }, {});
-  brokenInstance.sql = brokenTrap.storage.sql;
-  assert.throws(() => brokenInstance.read({ allowMissingTable: true }), /SQLITE_IOERR/);
-  assert.throws(() => brokenInstance.response(coldState, { allowMissingTable: true }), /SQLITE_IOERR/);
-  assert.deepEqual(brokenTrap.violations, []);
   console.log("runtime instance validation: PASS (workerd SQLite, concurrent writers, persistent state, authorization, legacy bypass, no activation)");
 } finally {
   await mf.dispose();

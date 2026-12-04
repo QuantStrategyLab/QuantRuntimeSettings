@@ -278,6 +278,13 @@ assert.equal(
   assert.throws(() => coldDo.humanDecisionCommand({
     action: "owner_decide", actor: "admin", subject_id: "subj-1", material_key: "a".repeat(64), action_name: "keep_parked", request_key: "rk-1",
   }), /no such table: human_decision_material/);
+  assert.throws(() => coldDo.humanDecisionCommand({
+    action: "owner_sync_materials", actor: "sync", source_id: "src-1", updated_at: "2026-12-05T00:00:00Z",
+    materials: [{ subject_id: "subj-1", material_key: "a".repeat(64), summary_json: "{}", eligible: true }],
+  }), /no such table: human_decision_record/);
+  assert.throws(() => coldDo.applicationCommand({
+    action: "application_create", actor: "admin", ticket_id: "rpt_1",
+  }), /no such table: human_decision_material/);
   assert.deepEqual(missingTablesTrap.violations, []);
 
   // Partial cold schema: material exists, terminal record table is still missing.

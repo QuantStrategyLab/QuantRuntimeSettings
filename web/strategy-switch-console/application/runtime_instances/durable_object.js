@@ -109,6 +109,10 @@ import {
   CYCLE_HEALTH_SUMMARY_SCHEMA_VERSION,
 } from '../worker/runtime_support.js';
 
+function isMissingSqlTableError(error, table) {
+  return new RegExp(`no such table:\\s*${table}\\b`, "i").test(String(error?.message || error));
+}
+
 export class RuntimeInstances {
   // The constructor records references and builds side-effect-free adapters
   // only. Storage initialization runs on the ordinary fetch and alarm paths,
@@ -1275,7 +1279,7 @@ export class RuntimeInstances {
         accountKey,
       ).toArray()[0];
     } catch (error) {
-      if (allowMissingTable && /no such table:\s*account_facts_observation\b/i.test(String(error?.message || error))) {
+      if (allowMissingTable && isMissingSqlTableError(error, "account_facts_observation")) {
         return null;
       }
       throw error;
@@ -1513,7 +1517,7 @@ export class RuntimeInstances {
           platform, accountKey, dates[0], dates.at(-1),
         ).toArray();
       } catch (error) {
-        if (/no such table:\s*account_facts_daily\b/i.test(String(error?.message || error))) rows = [];
+        if (isMissingSqlTableError(error, "account_facts_daily")) rows = [];
         else throw error;
       }
       const same = (value, expected) => typeof value === "string" && value.length > 0 && value.length <= 512
@@ -1544,7 +1548,7 @@ export class RuntimeInstances {
         accountKey,
       ).toArray();
     } catch (error) {
-      if (/no such table:\s*account_facts_daily\b/i.test(String(error?.message || error))) rows = [];
+      if (isMissingSqlTableError(error, "account_facts_daily")) rows = [];
       else throw error;
     }
     const days = [];
@@ -2392,16 +2396,8 @@ export class RuntimeInstances {
     return { ok: true, replayed: false, record: stored };
   }
 
-  read({ allowMissingTable = false } = {}) {
-    let row;
-    try {
-      row = this.sql.exec("SELECT revision, payload FROM instance_state WHERE id = 1").toArray()[0];
-    } catch (error) {
-      if (allowMissingTable && /no such table:\s*instance_state\b/i.test(String(error?.message || error))) {
-        return { revision: 0, instances: [], initialized: false };
-      }
-      throw error;
-    }
+  read() {
+    const row = this.sql.exec("SELECT revision, payload FROM instance_state WHERE id = 1").toArray()[0];
     return row ? { revision: row.revision, instances: JSON.parse(row.payload), initialized: true } : { revision: 0, instances: [], initialized: false };
   }
 
@@ -2415,20 +2411,10 @@ export class RuntimeInstances {
     return projectAccountManagement({ state: this.read(), inventory, policy, collection, effective, links });
   }
 
-  response(state, { allowMissingTable = false } = {}) {
-    let history;
-    try {
-      history = this.sql.exec("SELECT entry FROM instance_history ORDER BY revision DESC LIMIT 50").toArray().map((row) => JSON.parse(row.entry));
-    } catch (error) {
-      if (allowMissingTable && /no such table:\s*instance_history\b/i.test(String(error?.message || error))) {
-        history = [];
-      } else {
-        throw error;
-      }
-    }
+  response(state) {
     return {
       ok: true, ...state, account_options: runtimeInstanceAccountOptions(state.instances),
-      history,
+      history: this.sql.exec("SELECT entry FROM instance_history ORDER BY revision DESC LIMIT 50").toArray().map((row) => JSON.parse(row.entry)),
       no_order: true, execution_authority_granted: false,
     };
   }
@@ -2862,7 +2848,7 @@ export class RuntimeInstances {
         kind, subjectId,
       ).toArray()[0] || null;
     } catch (error) {
-      if (allowMissingTable && /no such table:\s*human_decision_material\b/i.test(String(error?.message || error))) {
+      if (allowMissingTable && isMissingSqlTableError(error, "human_decision_material")) {
         return null;
       }
       throw error;
@@ -2876,7 +2862,7 @@ export class RuntimeInstances {
         kind, subjectId, materialKey,
       ).toArray()[0] || null;
     } catch (error) {
-      if (allowMissingTable && /no such table:\s*human_decision_record\b/i.test(String(error?.message || error))) {
+      if (allowMissingTable && isMissingSqlTableError(error, "human_decision_record")) {
         return null;
       }
       throw error;
