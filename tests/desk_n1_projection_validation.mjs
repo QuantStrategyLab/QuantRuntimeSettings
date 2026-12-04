@@ -626,17 +626,21 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(nullAsOfEmptyObsTape.tape.reason, "time_basis_unavailable");
   assert.equal(nullAsOfEmptyObsTape.tape.observed_at, null);
 
-  // Round-trip validation directly through validateAccountOptionsSchemaOrThrow.
+  // Round-trip validation directly through validateAccountOptionsSchemaOrThrow (including id-only entries).
   const schemaRoundTrip = validateAccountOptionsSchemaOrThrow({
     firstrade: [
       { key: "paused-ft", label: "Paused FT", target_name: "paused-ft", observation_role: " Paused ", snapshot_only: false },
       { key: "paused-ft", label: "Active FT", target_name: "paused-ft", observation_role: "active", snapshot_only: false },
+      { id: "id-only-ft", label: "ID Only FT", observation_role: "archived", snapshot_only: true },
     ],
     binance: [{ key: "spot", label: "Binance", target_name: "spot", snapshot_only: true }],
   });
   assert.equal(schemaRoundTrip.firstrade[0].observation_role, "paused");
   assert.equal(schemaRoundTrip.firstrade[0].snapshot_only, false);
   assert.equal(schemaRoundTrip.firstrade[1].observation_role, "active");
+  assert.equal(schemaRoundTrip.firstrade[2].key, "id-only-ft");
+  assert.equal(schemaRoundTrip.firstrade[2].observation_role, "archived");
+  assert.equal(schemaRoundTrip.firstrade[2].snapshot_only, true);
   assert.equal(schemaRoundTrip.binance[0].snapshot_only, true);
   assert.throws(
     () => validateAccountOptionsSchemaOrThrow({ firstrade: [{ key: "bad", target_name: "bad", observation_role: "invalid" }] }),
