@@ -1,0 +1,27 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "worker.js",
+    "*.mjs",
+    "frontend/src/main.tsx",
+    "frontend/scripts/*.mjs",
+    "application/read_contracts.js",
+    "application/sizing_unit/corporate_actions.js",
+    "application/sizing_unit/deployable_capital.js",
+    "catalog_release.js",
+    "frontend/src/accountStatus.ts",
+    "frontend/src/charts/returns.ts",
+    "frontend/src/locales.ts",
+    "frontend/src/marketBenchmark.ts",
+    "frontend/src/performanceData.ts",
+    "frontend/src/performanceMath.ts",
+    "frontend/src/platformAdapters.ts",
+    "frontend/src/runtimeHistory.ts",
+    "frontend/src/theme.js"
+  ],
+  "project": [
+    "application/**/*.js",
+    "frontend/src/**/*.{ts,tsx,js,jsx}",
+    "*.{js,mjs}"
+  ]
+}
