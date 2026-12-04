@@ -466,7 +466,7 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
                 'amount': observation.amount, 'statement_date': observation.statement_date,
             }
     counts_unknown = bool((payload.notification_summary or {}).get('counts_unknown'))
-    if counts_unknown and not non_paused_expected and not rows:
+    if counts_unknown and not non_paused_expected and not any(row.get('actually_ran') for row in rows):
         counts_unknown = False
     if coverage == 'complete' and (counts_unknown
                                    or any(binding.get('receipt_candidate') for binding in configuration.expected)):

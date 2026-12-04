@@ -13,7 +13,6 @@ from display_names import broker_account_identity, safe_display_text
 # private enrollment link against the actual digest binding before using it.
 BINDING_FIELDS = ('platform_id', 'candidate_slot', 'opaque_account_uid', 'target_id')
 CONFIG_IDENTITY_FIELDS = ('account_selector', 'deployment_selector', 'service_name', 'runtime_status_target_id')
-DIGEST_MODES = frozenset({'active', 'paused', 'snapshot_only', 'archived'})
 
 
 def _binding_key(row):
@@ -44,9 +43,6 @@ def _project(roster, management, enrollment_links):
         if instance.get('kind') != 'existing':
             continue
         config = instance['config']
-        if 'digest_mode' in config and (
-                not isinstance(config['digest_mode'], str) or config['digest_mode'] not in DIGEST_MODES):
-            raise ValueError('invalid_digest_mode')
         platform = instance['platform']
         platform_order.setdefault(platform, len(platform_order))
         key = platform, config['key']
@@ -74,8 +70,6 @@ def _project(roster, management, enrollment_links):
         if owners.setdefault(key, account_uid) != account_uid:
             raise ValueError('digest_configured_account_link_ambiguous')
         projected = dict(binding)
-        if 'digest_mode' in config:
-            projected['digest_mode'] = config['digest_mode']
         if platform == 'ibkr':
             account = broker_account_identity(platform, config['account_selector'])
             if not account:
