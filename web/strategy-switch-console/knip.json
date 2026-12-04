@@ -40,6 +40,7 @@
     "../../scripts/**/*.mjs"
   ],
   "ignore": [
-    "frontend/src/**/*.d.ts"
+    "frontend/src/**/*.d.ts",
+    "v2_asset_map.js"
   ]
 }

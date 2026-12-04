@@ -36,6 +36,19 @@ module.exports = {
       },
     },
     {
+      name: "frontend-no-worker-server-transitive",
+      severity: "error",
+      comment: "Browser frontend modules must not reach Cloudflare Worker or server application modules transitively; only the seven explicit pure shared helpers are allowlisted.",
+      from: {
+        path: "^web/strategy-switch-console/frontend/src/",
+      },
+      to: {
+        path: "^web/strategy-switch-console/(?:worker\\.js|application/)",
+        pathNot: "^web/strategy-switch-console/application/(?:runtime_instances/account_management_text|account_mapping/management_cohort|account_mapping/policy|market_sessions/data|market_sessions/xnys_calendar|sizing_unit/freshness|sizing_unit/nav)\\.js$",
+        reachable: true,
+      },
+    },
+    {
       name: "shared-copy-table-leaf-only",
       severity: "error",
       comment: "Keep shared account_management_text.js dependency-free so the frontend exemption cannot pull server code transitively.",
