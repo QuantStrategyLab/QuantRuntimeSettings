@@ -33,7 +33,6 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import daily_digest_notify as digest  # noqa: E402
-import daily_digest_delivery_axes as delivery_axes  # noqa: E402
 import merge_digest_candidates as candidate_contract  # noqa: E402
 from notification_mode import consolidation_enabled, routine_mode  # noqa: E402
 
@@ -975,6 +974,8 @@ def build_receipt(
         if receipt["notification_summary"].get("run_count_unknown"):
             receipt["run_count"] = None
     # B11-b: additive dual-write of delivery axes (projection only).
+    import daily_digest_delivery_axes as delivery_axes
+
     return delivery_axes.attach_delivery_axes(receipt)
 
 

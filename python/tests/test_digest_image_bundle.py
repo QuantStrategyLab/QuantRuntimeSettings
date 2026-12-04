@@ -36,10 +36,16 @@ import cloud_run_daily_digest as app
 expected = [{'platform_id':'ibkr', 'opaque_account_uid':'synthetic-account',
              'target_id':'synthetic-target', 'strategy_profile':'synthetic-strategy',
              'candidate_slot':'synthetic-slot'}]
-configuration = app.Configuration(expected, 'projects/demo/locations/demo/jobs/digest',
-                                  'synthetic', '2026-10-16')
-text, coverage = app._report(configuration, [], ['missing'], '2026-10-15', None)
-assert coverage == 'unavailable' and 'unknown' in text
+for template_version in ('account', 'portfolio'):
+    configuration = app.Configuration(expected, 'projects/demo/locations/demo/jobs/digest',
+                                      'synthetic', '2026-10-16',
+                                      template_version=template_version)
+    text, coverage = app._report(configuration, [], ['missing'], '2026-10-15', None)
+    assert coverage == 'unavailable'
+    if template_version == 'account':
+        assert 'unknown' in text
+    else:
+        assert 'Daily Report' in text
 print('bundle_render_verified')
 '''
             result = subprocess.run([sys.executable, '-I', '-c', script, str(bundle / 'app/python/scripts')],
@@ -47,7 +53,8 @@ print('bundle_render_verified')
                                     text=True, capture_output=True, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), 'bundle_render_verified')
-            for obsolete in ('send_daily_digest_telegram.py', 'daily_digest_resend_guard.py'):
+            for obsolete in ('send_daily_digest_telegram.py', 'daily_digest_resend_guard.py',
+                             'daily_digest_deadline.py', 'daily_digest_delivery_axes.py'):
                 self.assertFalse((bundle / 'app/python/scripts' / obsolete).exists())
 
 
