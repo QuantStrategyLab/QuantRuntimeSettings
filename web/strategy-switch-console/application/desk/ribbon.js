@@ -161,13 +161,20 @@ export function ribbonTape({ days, accounts, date, readAt }) {
           observed: [], stale: anyStale };
       }
       const emptyCover = coverage("verified_empty", 0, 0);
+      if (anyStale && observedAt === null) {
+        return { tape: unknown("time_basis_unavailable", coverage("unavailable", 0, 0, ["time_basis_unavailable"])),
+          observed: [], stale: anyStale };
+      }
       const emptyTape = anyStale
         ? stale([], observedAt, readAt, emptyCover)
         : known([], observedAt ?? readAt, emptyCover);
       return { tape: emptyTape, observed, stale: anyStale };
     }
-    const cover = coverage(truncated || undated || anyFailure || anyIncomplete ? "partial" : "complete", 0, 0, reasons);
-    const tape = truncated || undated || anyFailure || anyIncomplete
+    const missingObserved = observedAt === null;
+    if (missingObserved && !reasons.includes("time_basis_unavailable")) reasons.push("time_basis_unavailable");
+    const incomplete = truncated || undated || anyFailure || anyIncomplete || missingObserved;
+    const cover = coverage(incomplete ? "partial" : "complete", 0, 0, reasons);
+    const tape = incomplete
       ? partial(value, observedAt, cover)
       : anyStale ? stale(value, observedAt, readAt, cover) : known(value, observedAt, cover);
     return { tape, observed, stale: anyStale };
@@ -458,6 +465,8 @@ export async function ribbonProjection(request, env, deps, { date, now, config, 
   // A complete single-mode fleet is the only trusted global runtime mode source;
   // incomplete, mixed or absent lifecycle evidence keeps the N1 not_supported default.
   const fleetMode = fleetModeSummary !== undefined && fleetModeSummary.status === "single_mode"
+    && fleetModeSummary.cohort_count > 0
+    && fleetModeSummary.observed_count === fleetModeSummary.cohort_count
     && ["dry_run", "paper", "live"].includes(fleetModeSummary.mode)
     && utcInstant(fleetModeSummary.observed_at) !== null
     ? known(fleetModeSummary.mode, fleetModeSummary.observed_at,

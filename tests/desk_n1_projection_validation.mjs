@@ -21,7 +21,7 @@ import {
 } from "../web/strategy-switch-console/application/desk/ribbon.js";
 import { isScheduledControlTarget, readbackTargets, targetObservationRole } from "../web/strategy-switch-console/application/desk/readback.js";
 import {
-  cleanAccountOption, normalizeAccountOptionsPayload,
+  cleanAccountOption, normalizeAccountOptionsPayload, validateAccountOptionsSchemaOrThrow,
 } from "../web/strategy-switch-console/application/strategy_and_account_normalizers/helpers.js";
 import {
   catalogFingerprint, deskSwitchStrategiesResponse, switchStrategiesTargetId,
@@ -586,6 +586,63 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(staleEmptyObsTape.stale, true);
   assert.equal(staleEmptyObsTape.tape.status, "stale");
   assert.equal(staleEmptyObsTape.tape.observed_at, "2026-08-18T14:30:00Z");
+
+  // Round-trip validation directly through validateAccountOptionsSchemaOrThrow.
+  const schemaRoundTrip = validateAccountOptionsSchemaOrThrow({
+    firstrade: [{ key: "paused-ft", label: "Paused FT", target_name: "paused-ft", observation_role: " Paused ", snapshot_only: false }],
+    binance: [{ key: "spot", label: "Binance", target_name: "spot", snapshot_only: true }],
+  });
+  assert.equal(schemaRoundTrip.firstrade[0].observation_role, "paused");
+  assert.equal(schemaRoundTrip.firstrade[0].snapshot_only, false);
+  assert.equal(schemaRoundTrip.binance[0].snapshot_only, true);
+  assert.throws(
+    () => validateAccountOptionsSchemaOrThrow({ firstrade: [{ key: "bad", target_name: "bad", observation_role: "invalid" }] }),
+    /observation_role is invalid/,
+  );
+
+  // Zero-control runs-present row missing as_of degrades to unknown(time_basis_unavailable).
+  const nullObservedObsTape = ribbonTape({
+    accounts: [obsA],
+    days: [{ date: "2030-01-08", summary: { accounts: [{ platform: "longbridge", account_alias: "hk", status: "ok", completeness: "complete", as_of: null, runs: [observationRun] }] } }],
+    date: "2030-01-08",
+    readAt: NOW,
+  });
+  assert.equal(nullObservedObsTape.tape.status, "unknown");
+  assert.equal(nullObservedObsTape.tape.reason, "time_basis_unavailable");
+  assert.equal(nullObservedObsTape.tape.observed_at, null);
+
+  // End-to-end deskRibbonResponse with a non-Binance paused Firstrade target alongside an active target.
+  const activeFt = account(0);
+  activeFt.option.runtime_status_target_id = "rt.active-ft";
+  const pausedFt = account(1);
+  pausedFt.option.observation_role = "paused";
+  pausedFt.option.runtime_status_target_id = "rt.paused-ft";
+  const mixedRoleWorld = world({
+    accounts: [activeFt, pausedFt],
+    summaries: {
+      "2030-01-07": summaryFor([activeFt], "2030-01-07"),
+      "2030-01-08": {
+        date: "2030-01-08",
+        accounts: [{
+          platform: "firstrade", account_alias: activeFt.key, status: "ok", completeness: "complete",
+          as_of: "2030-01-08T14:30:00Z", read_error_codes: [], runs: summaryFor([activeFt], "2030-01-08").accounts[0].runs,
+          schedule: { state: "not_due", business_date: "2030-01-08", timezone: "America/New_York", next_due_at: "2030-01-08T20:55:00Z" },
+        }],
+      },
+    },
+  });
+  mixedRoleWorld.deps.runtimeLifecycle = async () => ({
+    errors: [],
+    targets: [lifecycleEntry("rt.active-ft", "firstrade", "live", "2030-01-08T14:50:00Z")],
+  });
+  const mixedRoleRibbon = await body(await deskRibbonResponse(get("/api/desk/ribbon"), mixedRoleWorld.env, mixedRoleWorld.deps));
+  conforms("ribbon", mixedRoleRibbon);
+  assert.deepEqual([mixedRoleRibbon.tape.status, mixedRoleRibbon.tape.coverage.included, mixedRoleRibbon.tape.coverage.total], ["known", 1, 1]);
+  assert.deepEqual([mixedRoleRibbon.next_run.status, mixedRoleRibbon.next_run.coverage.included, mixedRoleRibbon.next_run.coverage.total], ["known", 1, 1]);
+  assert.equal(mixedRoleRibbon.fleet_mode_summary.cohort_count, 1);
+  assert.equal(mixedRoleRibbon.fleet_mode_summary.cohort_basis, "scheduled_control_targets");
+  assert.equal(mixedRoleRibbon.console_state.mode.status, "known");
+  assert.equal(mixedRoleRibbon.console_state.mode.value, "live");
 }
 
 // ---------------------------------------------------------------- C. accounts

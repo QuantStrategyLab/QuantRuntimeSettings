@@ -22,7 +22,8 @@ const prefix = "desk:readbacks:record:";
 // Complete native IBKR account ID, as account facts validate it: U (live) or DU (paper) plus digits.
 const IBKR_ACCOUNT_ID_RE = /^(?:U|DU)[0-9]+$/;
 
-const OBSERVATION_ROLES = new Set(["active", "paused", "snapshot_only", "archived"]);
+export const OBSERVATION_ROLES = Object.freeze(["active", "paused", "snapshot_only", "archived"]);
+const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
 
 /**
  * Control-plane role of one configured target. An explicit, recognized
@@ -34,7 +35,7 @@ export function targetObservationRole(target) {
   const declared = target?.config?.observation_role;
   if (typeof declared === "string") {
     const normalized = declared.trim().toLowerCase();
-    if (OBSERVATION_ROLES.has(normalized)) return normalized;
+    if (OBSERVATION_ROLE_SET.has(normalized)) return normalized;
   }
   if (target?.config?.snapshot_only === true || target?.platform === "binance") return "snapshot_only";
   return "active";

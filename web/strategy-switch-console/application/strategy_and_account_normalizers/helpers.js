@@ -33,7 +33,7 @@ import {
   SUPPORTED_PLATFORMS,
 } from "./constants.js";
 
-const OBSERVATION_ROLES = ["active", "paused", "snapshot_only", "archived"];
+import { OBSERVATION_ROLES } from "../desk/readback.js";
 
 function cleanObservationRole(value, field) {
   if (typeof value !== "string") throw new Error(`${field} must be a string`);
@@ -53,6 +53,9 @@ export function validateAccountOptionsSchemaOrThrow(payload, fieldName = "accoun
   for (const [platform, options] of Object.entries(normalized)) {
     const raw = payload?.[platform];
     if (!Array.isArray(raw)) continue;
+    if (options.length !== raw.length) {
+      throw new Error(`${fieldName}.${platform} normalized option count mismatch`);
+    }
     for (const [index, option] of options.entries()) {
       const source = raw[index];
       if (!source || typeof source !== "object" || Array.isArray(source)) continue;
