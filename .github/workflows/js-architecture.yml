@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: js-architecture-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   js-architecture:
     name: dependency-cruiser & knip
