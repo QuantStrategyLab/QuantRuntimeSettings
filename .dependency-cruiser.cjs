@@ -1,3 +1,5 @@
+const path = require("node:path");
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
   forbidden: [
@@ -24,12 +26,13 @@ module.exports = {
     {
       name: "frontend-no-worker-server",
       severity: "error",
-      comment: "Browser frontend modules must not import Cloudflare Worker application modules.",
+      comment: "Browser frontend modules must not import Cloudflare Worker application modules (except the shared read-only bilingual status copy table).",
       from: {
         path: "^web/strategy-switch-console/frontend/src/",
       },
       to: {
         path: "^web/strategy-switch-console/(?:worker\\.js|application/)",
+        pathNot: "^web/strategy-switch-console/application/runtime_instances/account_management_text\\.js$",
       },
     },
   ],
@@ -41,7 +44,7 @@ module.exports = {
       path: "(?:node_modules|/dist/|v2_asset_map\\.js$|\\.d\\.ts$)",
     },
     tsConfig: {
-      fileName: "web/strategy-switch-console/frontend/tsconfig.json",
+      fileName: path.join(__dirname, "web/strategy-switch-console/frontend/tsconfig.json"),
     },
     enhancedResolveOptions: {
       exportsFields: ["exports"],
