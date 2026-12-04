@@ -22,7 +22,13 @@ from zoneinfo import ZoneInfo
 import daily_digest_aggregator as aggregator
 import merge_digest_candidates as candidate_contract
 import notification_candidate_adapter as adapter
-from account_daily_digest import render_account_daily, render_account_daily_unavailable, valid_crypto_symbol
+from account_daily_digest import (
+    render_account_daily,
+    render_account_daily_unavailable,
+    render_portfolio_daily,
+    render_portfolio_daily_unavailable,
+    valid_crypto_symbol,
+)
 from account_daily_facts import collect_account_facts
 from daily_digest_delivery_store import GCSDeliveryStore, StoreUnavailable, location
 from display_names import broker_account_identity, configured_account_label, safe_display_text as _safe_display_text
@@ -89,6 +95,8 @@ class Configuration:
     binance_snapshot_token: str = field(default='', repr=False)
     telegram_ibkr_accounts: dict = field(default_factory=dict, repr=False)
     deadline_alert_enabled: bool = False
+    template_version: str = 'account'
+    portfolio_context: dict = field(default_factory=dict)
 
     def __post_init__(self):
         adapter.validate_expected(self.expected)
@@ -143,6 +151,10 @@ class Configuration:
                 r'(?:zh|en)(?:[-_][a-z0-9]{1,8})*', self.locale.strip().lower()):
             raise ValueError('digest_locale_invalid')
         object.__setattr__(self, 'locale', re.split('[-_]', self.locale.strip().lower())[0])
+        if self.template_version not in {'account', 'portfolio'}:
+            raise ValueError('digest_template_version_invalid')
+        if not isinstance(self.portfolio_context, dict):
+            raise ValueError('digest_portfolio_context_invalid')
 
     @classmethod
     def from_environment(cls):
@@ -158,6 +170,13 @@ class Configuration:
             candidate_uris = json.loads(os.environ.get('DIGEST_CANDIDATES_BY_PLATFORM_JSON', '{}'))
         except ValueError:
             raise ValueError('digest_candidate_sources_invalid') from None
+        template_version = os.environ.get('DIGEST_TEMPLATE_VERSION', 'account')
+        try:
+            portfolio_context = json.loads(os.environ.get('DIGEST_PORTFOLIO_CONTEXT_JSON', '{}'))
+        except ValueError:
+            raise ValueError('digest_portfolio_context_invalid') from None
+        if not isinstance(portfolio_context, dict):
+            raise ValueError('digest_portfolio_context_invalid')
         expected = json.loads(os.environ['DIGEST_EXPECTED_TARGETS_JSON'])
         return cls(expected,
                    os.environ['DIGEST_SCHEDULER_JOB_NAME'], os.environ['DIGEST_RECIPIENT_SCOPE'],
@@ -167,7 +186,9 @@ class Configuration:
                    os.environ.get('DIGEST_BINANCE_SNAPSHOT_TOKEN', ''),
                    _ibkr_telegram_accounts(expected, os.environ.get('DIGEST_TELEGRAM_IBKR_ACCOUNT_IDS_JSON'),
                                            os.environ.get('QSL_GLOBAL_TELEGRAM_CHAT_ID')),
-                   deadline_alert_enabled=(deadline_flag == 'true'))
+                   deadline_alert_enabled=(deadline_flag == 'true'),
+                   template_version=template_version,
+                   portfolio_context=portfolio_context)
 
 
 def utc_now():
@@ -455,9 +476,15 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
                                    or any(binding.get('receipt_candidate') for binding in configuration.expected)):
         coverage = 'partial'
     platforms = _digest_eligible_platforms(config, configuration.expected)
-    text = render_account_daily(payload, configuration.expected, outcomes, facts=facts, known_platforms=platforms,
-                                telegram_ibkr_accounts=(configuration.telegram_ibkr_accounts
-                                                        if include_telegram_account_ids else None))
+    if configuration.template_version == 'portfolio':
+        text = render_portfolio_daily(
+            payload, configuration.expected, outcomes, facts=facts,
+            portfolio_context=configuration.portfolio_context,
+        )
+    else:
+        text = render_account_daily(payload, configuration.expected, outcomes, facts=facts, known_platforms=platforms,
+                                    telegram_ibkr_accounts=(configuration.telegram_ibkr_accounts
+                                                            if include_telegram_account_ids else None))
     return text, coverage
 
 
@@ -582,7 +609,11 @@ def execute_slot(report_date, day, check, schedule_record, configuration, store,
     # Recheck after intake/rendering: wall-clock expiry cannot be extended by retries.
     late = late or now() + timedelta(seconds=30) >= deadline_at
     if late and not preview:
-        text = render_account_daily_unavailable(day, configuration.locale)
+        text = (
+            render_portfolio_daily_unavailable(day, configuration.locale)
+            if configuration.template_version == 'portfolio'
+            else render_account_daily_unavailable(day, configuration.locale)
+        )
     safe.update(coverage=coverage, late=late)
     if preview:
         return 200, {**safe, 'delivery': 'preview'}
