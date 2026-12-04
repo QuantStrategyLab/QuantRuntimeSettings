@@ -1,6 +1,6 @@
 import type { DeskPage } from "../router";
 
-const PATHS: Record<DeskPage | "sun" | "moon", string> = {
+const PATHS: Record<DeskPage | "sun" | "moon" | "settings" | "eye" | "eyeOff", string> = {
   overview: "M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z",
   accounts: "M6.5 5h11a3 3 0 013 3v8a3 3 0 01-3 3h-11a3 3 0 01-3-3V8a3 3 0 013-3zM3.5 10h17M7.5 15h4",
   switch: "M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7",
@@ -9,6 +9,9 @@ const PATHS: Record<DeskPage | "sun" | "moon", string> = {
   logs: "M5 5h14M5 10h14M5 15h9M5 20h6",
   sun: "M12 8a4 4 0 110 8 4 4 0 010-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
   moon: "M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z",
+  settings: "M12 15.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1",
+  eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z",
+  eyeOff: "M3 3l18 18M10.6 10.6A3 3 0 0012 15a3 3 0 002.4-1.2M9.9 5.2A10.6 10.6 0 0112 5c6.5 0 10 7 10 7a17.6 17.6 0 01-3.2 4.1M6.3 6.4C3.5 8.2 2 12 2 12s3.5 7 10 7a10.5 10.5 0 004.2-.9",
 };
 
 /** Line icons drawn with currentColor; decorative, the label carries the meaning. */

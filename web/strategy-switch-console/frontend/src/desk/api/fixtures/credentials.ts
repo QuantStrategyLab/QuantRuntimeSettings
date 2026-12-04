@@ -20,6 +20,7 @@ export const ok = {
       rotation: { supported: true, route: "/?page=health#credential-rotation" },
       runbook: "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.zh-CN.md",
       last_rotated_at: "2026-09-09T17:30:00Z",
+      links: { broker_portal: "https://portal.interactivebrokers.com/" },
     }),
     item({
       id: "cred_schwab_oauth",
@@ -46,6 +47,7 @@ export const ok = {
       rotation: { supported: false, route: null },
       runbook: null,
       last_rotated_at: "2026-11-02T00:00:00Z",
+      links: { broker_portal: "https://open.longportapp.com/" },
     }),
     item({
       id: "cred_firstrade_password",

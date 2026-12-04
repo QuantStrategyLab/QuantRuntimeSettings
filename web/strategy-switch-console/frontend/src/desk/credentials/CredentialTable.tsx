@@ -46,12 +46,12 @@ const gridArea: Record<CredentialColumn, CSSProperties> = {
   rotated: { gridArea: "r" },
   action: { gridArea: "a" },
 };
-const cellLabel = (zh: boolean): CSSProperties => ({
+const cellLabel = (_zh: boolean): CSSProperties => ({
   display: "block",
   color: "var(--mrd-ink-3)",
-  font: "500 10px var(--font-sans)",
-  letterSpacing: zh ? "0.04em" : "0.08em",
-  textTransform: "uppercase",
+  font: "500 13px var(--font-sans)",
+  letterSpacing: 0,
+  textTransform: "none",
 });
 
 export function CredentialSummaryChips({ summary, t }: { summary: CredentialSummary; t: DeskTranslate }) {
@@ -89,14 +89,11 @@ function Action({ item, t }: { item: CredentialItem; t: DeskTranslate }) {
       </div>
     );
   }
-  // The reason is a field code, not copy: it is shown exactly as the contract spells it.
-  const reason = action.reason === "nothing_to_rotate" ? "expiry.status=none" : "rotation.supported=false";
   return (
     <div style={P.column}>
-      <button type="button" className="mrd-chip" disabled title={reason} data-credential-action={action.reason}>
+      <button type="button" className="mrd-chip" disabled title={t("credentials.action.blocked_hint")} data-credential-action={action.reason}>
         {t(action.reason === "nothing_to_rotate" ? "credentials.action.nothing" : "credentials.action.no_route")}
       </button>
-      <span className="mrd-why">{reason}</span>
     </div>
   );
 }

@@ -194,33 +194,27 @@ for (const language of ["zh", "en"]) {
   const data = { ok: true, schema_version: "qsl.desk.credentials.v1", generated_at: READ_AT, items: ITEMS };
   const html = render(h(CredentialsBody, { data, mock: false, t, language, reload: () => {} }));
 
-  // Title and summary: the count is stated, not implied by a colour.
-  assert.match(html, /<h1 class="mrd-serif"/);
-  assert.match(html, /<em>[^<]*3[^<]*<\/em>/, "the headline states the due count");
-  assert.deepEqual(values(html, "data-summary"), ["due", "known", "none", "unknown"]);
-  for (const [key, count] of [["due", 3], ["known", 4], ["none", 1], ["unknown", 1]]) {
-    assert.match(html, new RegExp(`data-summary="${key}"[^>]*>[^<]*${esc(copy(language, `credentials.chip.${key}`, { count }))}`));
-  }
-  assert.match(html, new RegExp(esc(copy(language, "credentials.summary.meta", { brokers: 2, total: 6 }))));
+  // One plain title and one short line; the old three-line summary and legend are gone.
+  assert.match(html, /<h1 class="mrd-cred-title"/);
+  assert.ok(html.includes(copy(language, "credentials.page.title")), "the page says Login tokens");
+  assert.ok(html.includes(copy(language, "credentials.page.due", { due: 3 })), "the line states the due count");
+  assert.equal(html.includes(copy(language, "credentials.summary.meta", { brokers: 2, total: 6 })), false, "no metadata eyebrow");
+  assert.equal(html.includes("data-summary"), false, "no summary chip row");
+  assert.equal(html.includes("data-legend-state"), false, "no expiry legend");
+  assert.equal(html.includes(copy(language, "credentials.legend.unknown.body")), false, "the legend body is gone");
+  assert.equal(html.includes(copy(language, "credentials.reminder.note")), false, "the explanatory reminder line is gone");
+  assert.deepEqual(values(html, "data-phase"), ["not_due", "30", "7", "1", "expired", "unknown"], "phase counts stay as one compact row");
 
-  // The table itself: sorted rows, urgency carried as data, the legend explaining all three states.
+  // The cards themselves: sorted rows and urgency carried as data.
   assert.deepEqual(values(html, "data-credential-id"), [
-    "cred_fake_expired", "cred_fake_tomorrow", "cred_fake_flex", "cred_fake_far", "cred_fake_unreadable", "cred_fake_never",
-  ], "rendered rows follow urgency order in both languages");
-  assert.deepEqual(values(html, "data-urgency"), ["expired", "due", "due", "calm", "unknown", "calm"]);
-  assert.deepEqual(values(html, "data-legend-state"), ["known", "none", "unknown"]);
-  assert.ok(html.includes(copy(language, "credentials.legend.unknown.body")), "the unknown legend is rendered");
-  assert.match(html, new RegExp(`class="mrd-why">${esc("rotation.supported=false")}</span>`));
-  assert.match(html, new RegExp(`class="mrd-why">${esc("expiry.status=none")}</span>`));
-  assert.deepEqual(values(html, "data-credential-action"), ["rotate", "rotate", "rotate", "rotate", "no_route", "nothing_to_rotate"]);
-  const cells = [...html.matchAll(/<t[dh][^>]*data-credential-action[^>]*>/g)];
-  assert.equal(cells.length, 0, "the action marker sits on the control itself");
-  const blocked = [...html.matchAll(/<button[^>]*data-credential-action="(no_route|nothing_to_rotate)"[^>]*>/g)].map(match => match[0]);
-  assert.equal(blocked.length, 2);
-  for (const tag of blocked) {
-    assert.match(tag, / disabled=""/, "a blocked action is genuinely disabled, not styled only");
-    assert.match(tag, /title="(rotation\.supported=false|expiry\.status=none)"/, "and names the field behind it");
-  }
+    "cred_fake_expired", "cred_fake_tomorrow", "cred_fake_far", "cred_fake_unreadable", "cred_fake_never", "cred_fake_flex",
+  ], "rendered cards are grouped by broker, urgent first inside each broker");
+  assert.deepEqual(values(html, "data-urgency"), ["expired", "due", "calm", "unknown", "calm", "due"]);
+  assert.equal(html.includes("rotation.supported=false"), false, "no internal field codes in the visible UI");
+  assert.equal(html.includes("expiry.status=none"), false, "no internal field codes in the visible UI");
+  assert.deepEqual(values(html, "data-credential-action"), ["rotate", "rotate", "rotate", "rotate"]);
+  assert.equal(html.includes("no_route"), false, "no No-rotation-route chip");
+  assert.equal(html.includes("nothing_to_rotate"), false, "no Nothing-to-rotate chip");
   assert.equal((html.match(/data-credential-action="rotate"/g) || []).length, 4);
   // The unreadable row shows ? and its reason: never 0 days, never "stopped".
   const unknownRow = html.slice(html.indexOf('data-credential-id="cred_fake_unreadable"'), html.indexOf('data-credential-id="cred_fake_never"'));
@@ -229,9 +223,9 @@ for (const language of ["zh", "en"]) {
 
   // Rotation sits beside the table, not under it.
   const split = region(html, 'class="mrd-split"');
-  assert.ok(split.includes('class="mrd-table"'), "the table is inside the split");
+  assert.ok(split.includes('data-credential-list="broker"'), "the broker-grouped cards are inside the split");
   assert.ok(split.includes('data-flex-credential="cred_fake_flex"'), "the rotation card is inside the same split");
-  assert.ok(split.indexOf('class="mrd-table"') < split.indexOf("data-flex-credential"), "the panel is the second column");
+  assert.ok(split.indexOf('data-credential-list="broker"') < split.indexOf("data-flex-credential"), "the panel is the second column");
   const css = src("styles/desk.css");
   assert.match(css, /\.mrd-split \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 420px;/, "two real columns");
   assert.match(css, /\.mrd-split \{ grid-template-columns: minmax\(0, 1fr\); \}/, "which stack on narrow screens");
@@ -341,7 +335,9 @@ for (const language of ["zh", "en"]) {
   const open = render(h(TopBar, base));
   assert.ok(open.includes(copy(language, "gateway.all_reachable")), "the unlocked bar does carry gateway data");
   assert.match(open, /data-freshness="ready"/);
-  assert.match(open, /class="mrd-chip mrd-clock"/);
+  assert.match(open, /mrd-clock/);
+  assert.ok(open.includes(copy(language, "status.all_good")), "the status dot carries a short label");
+  assert.match(open, /class="mrd-status-pop"/, "freshness, next run, gateways and the clock live in the popover");
 
   for (const [kind, lock] of [
     ["login", { crumb: "access.title", chip: "access.chip.login" }],
@@ -357,9 +353,9 @@ for (const language of ["zh", "en"]) {
     assert.equal(locked.includes("mrd-clock"), false, `${kind}: no clock data`);
     assert.equal(locked.includes("mrd-chip-mock"), false, `${kind}: no mock badge`);
     assert.equal(locked.match(/role="status"/g).length, 1, `${kind}: exactly one status, and it is the lock`);
-    // The shell still works: language and theme stay available.
+    // The shell still works: language and theme stay available in settings.
     assert.match(locked, /class="mrd-seg"/);
-    assert.match(locked, /class="mrd-chip mrd-icon-button"/);
+    assert.match(locked, /class="mrd-icon-button"/);
   }
 
   const dock = render(h(Dock, { page: "overview", t, alertCount: 7, onNavigate: () => {} }));
@@ -397,8 +393,8 @@ assert.match(shell, /data-access=\{lock \? "locked" : "open"\}/);
 
 // Everything the acceptance screens added is present in both languages.
 for (const key of [
-  "credentials.summary.meta", "credentials.headline.due", "credentials.chip.unknown", "credentials.table.title",
-  "credentials.legend.unknown.body", "credentials.action.no_route", "credentials.action.nothing", "credentials.foot",
+  "credentials.page.title", "credentials.page.due", "credentials.page.clear", "credentials.table.title",
+  "credentials.action.no_route", "credentials.action.nothing", "credentials.foot",
   "credentials.panel.absent", "credentials.panel.unreadable", "credentials.panel.embed",
   "strategies.banner.title", "strategies.banner.body", "strategies.target.switch", "strategies.s5.reapply",
   "strategies.s5.adopt", "strategies.flow.open", "strategies.catalog.pick_target", "strategies.summary.meta",

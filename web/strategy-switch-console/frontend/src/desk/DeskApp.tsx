@@ -70,6 +70,7 @@ export default function DeskApp() {
   const scenario = useMemo(() => resolveMockScenario(window.location.search, stored(MOCK_STORAGE_KEY)), []);
   const api = useMemo(() => createDeskApi({ forcedScenario: scenario }), [scenario]);
 
+  const [masked, setMasked] = useState(false);
   const [language, setLanguageState] = useState<Language>(() => overrides.language ?? resolveDeskLanguage(stored(LANGUAGE_KEY), browserLanguages()));
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => overrides.theme ?? loadPreferences().theme);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
@@ -180,13 +181,15 @@ export default function DeskApp() {
   const navigate = useCallback((next: DeskPage) => {
     window.location.hash = deskHash(next);
   }, []);
+  const toggleMask = useCallback(() => setMasked(prev => !prev), []);
 
   const gateway: GatewayChip = ribbon.state === "ready" ? { kind: "read", read: ribbon.result.data.console_state.gateways } : { kind: ribbon.state };
   // N1: no alerts store yet, so the badge read is unknown and the dock shows "?", never 0.
   const badge = ribbon.state === "ready" ? ribbon.result.data.alert_badge : null;
   const alertCount = badge && badge.status === "known" ? badge.value.open_count : null;
   const alertUnknown = badge !== null && badge.status !== "known";
-  const modeUnknown = ribbon.state === "ready" && ribbon.result.data.console_state.mode.status !== "known";
+  const modeRead = ribbon.state === "ready" ? ribbon.result.data.console_state.mode : null;
+  const modeUnknown = modeRead !== null && modeRead.status !== "known";
   const nextRun = ribbon.state === "ready" ? ribbon.result.data.next_run : null;
   // A page may mix live reads and fixtures. Derive the chip from every endpoint
   // that page renders, so a newly live endpoint cannot make fixtures look real.
@@ -219,7 +222,7 @@ export default function DeskApp() {
   );
 
   const pageContent = page === "performance" ? <PerformancePage api={api} t={t} language={language} />
-    : page === "overview" ? <OverviewPage api={api} t={t} language={language} sharedRibbon={overviewRibbon} />
+    : page === "overview" ? <OverviewPage api={api} t={t} language={language} sharedRibbon={overviewRibbon} masked={masked} onToggleMask={toggleMask} />
     : page === "accounts" ? <AccountsPage api={api} t={t} language={language} initialTab={params.get("tab") === "credentials" ? "credentials" : "brokers"} />
     : page === "alerts" ? <AlertsPage api={api} t={t} language={language} />
     : page === "logs" ? <LogsPage api={api} t={t} language={language} />
@@ -248,6 +251,7 @@ export default function DeskApp() {
       gateway={gateway}
       alertCount={alertCount}
       alertUnknown={alertUnknown}
+      mode={modeRead}
       modeUnknown={modeUnknown}
       nextRun={lock ? null : nextRun}
       nowIso={nowIso}
@@ -257,6 +261,8 @@ export default function DeskApp() {
       freshness={lock ? null : freshness}
       lock={lock}
       userLogin={access === "open" && session.state === "ready" ? (session.result.data.login ?? null) : null}
+      masked={masked}
+      onToggleMask={toggleMask}
       onSignOut={access === "open" ? signOut : undefined}
       onNavigate={navigate}
       onLanguage={setLanguage}

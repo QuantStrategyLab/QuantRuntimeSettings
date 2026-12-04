@@ -12,6 +12,7 @@ import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
 import { formatAge } from "../format.ts";
 import { formatSignedPercent } from "../overview/model.ts";
 import { convertOverviewAmount, formatDisplayMoney, type DisplayCurrency } from "../overview/fx.ts";
+import { bookGroup } from "../overview/BookGrid.tsx";
 
 export interface AccountDetailDrawerProps {
   row: N1BookRow | null;
@@ -91,6 +92,15 @@ export function AccountDetailDrawer({
   const ddLimit = row ? formatSignedPercent(row.drawdown.limit_ratio, 0) : null;
   const strategy = row && row.strategy.status === "known" ? row.strategy.value.label : t("read.unknown");
   const navAge = row && row.nav.status === "stale" ? formatAge(row.nav.age_seconds, language) : null;
+  const observedAt = navKnown?.observed_at ?? null;
+  const snapshotTag = observedAt ? t("overview.drawer.snapshot", { time: observedAt.slice(11, 16) }) : t("overview.drawer.snapshot_unknown");
+  const observeOnly = row ? bookGroup(row) === "observe" : false;
+  const scheduler = String(row?.scheduler_state ?? "").toLowerCase();
+  const receiptTag = scheduler === "paused" ? t("overview.drawer.receipt_paused")
+    : scheduler && scheduler !== "enabled" ? t("overview.drawer.receipt_snapshot") : null;
+  const pausedTag = scheduler === "paused" ? t("overview.book.tag.paused") : t("overview.book.tag.observe");
+  const modeText = row?.mode.status === "known" ? t(`mode.${row.mode.value}` as DeskKey) : t("read.unknown");
+  const fxRate = displayCurrency === "USD" ? "1.00" : usdRates[displayCurrency];
 
   return (
     <dialog ref={ref} className="mrd-drawer" aria-labelledby={titleId} {...dialogAttrs}>
@@ -100,8 +110,13 @@ export function AccountDetailDrawer({
             <div>
               <h2 id={titleId} className="mrd-drawer-title">{row.platform_label}</h2>
               <p className="mrd-drawer-sub">{row.account_ref} · {row.target_id}</p>
+              <div className="mrd-drawer-tags">
+                {observeOnly || receiptTag ? <span className="mrd-drawer-state" data-tone="observe" data-drawer-state={scheduler === "paused" ? "paused" : "snapshot_only"}>{pausedTag}</span> : null}
+                <span className="mrd-drawer-state" data-tone="neutral" data-drawer-snapshot>{snapshotTag}</span>
+                {receiptTag ? <span className="mrd-drawer-state" data-tone="neutral">{receiptTag}</span> : null}
+              </div>
             </div>
-            <button type="button" className="mrd-chip" onClick={() => ref.current?.close()}>
+            <button type="button" className="mrd-chip mrd-drawer-close" onClick={() => ref.current?.close()}>
               {t("overview.drawer.close")}
             </button>
           </header>
@@ -114,7 +129,7 @@ export function AccountDetailDrawer({
             {navAge ? <span className="mrd-drawer-stale">{t("overview.book.nav_stale", { age: navAge })}</span> : null}
           </div>
 
-          <dl className="mrd-drawer-list">
+          <dl className="mrd-drawer-list mrd-drawer-table" data-drawer-table="aligned">
             <div>
               <dt>{t("overview.drawer.strategy")}</dt>
               <dd>{strategy}</dd>
@@ -130,6 +145,18 @@ export function AccountDetailDrawer({
             <div>
               <dt>{t("overview.drawer.config")}</dt>
               <dd>{t(`config.${row.config.state}` as DeskKey, { count: row.config.drift_count.status === "known" ? row.config.drift_count.value : t("read.unknown_mark") })}</dd>
+            </div>
+            <div>
+              <dt>{t("overview.drawer.mode")}</dt>
+              <dd>{modeText}</dd>
+            </div>
+            <div>
+              <dt>{t("overview.drawer.fx")}</dt>
+              <dd>{fxRate ? `${displayCurrency} ${fxRate}` : t("overview.currency.unavailable", { currency: displayCurrency })}</dd>
+            </div>
+            <div>
+              <dt>{t("overview.drawer.snapshot_label")}</dt>
+              <dd>{observedAt ? `${observedAt.slice(0, 10)} ${observedAt.slice(11, 16)} UTC` : t("read.unknown")}</dd>
             </div>
           </dl>
 

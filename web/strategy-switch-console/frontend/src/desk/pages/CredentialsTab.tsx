@@ -3,7 +3,7 @@ import type { DeskResult } from "../api/endpoints.ts";
 import type { Credentials } from "../contract/types";
 import { formatUtcHms } from "../format.ts";
 import { credentialSummary } from "../credentials/table.ts";
-import { CredentialLegend, CredentialSummaryChips, CredentialTable } from "../credentials/CredentialTable.tsx";
+import { CredentialCards } from "../credentials/CredentialCard.tsx";
 import type { DeskTranslate } from "../i18n/index.ts";
 import { CredentialsReminder } from "../components/CredentialsReminderStrip.tsx";
 import { FlexRotationCard } from "../components/FlexRotationCard.tsx";
@@ -41,31 +41,20 @@ export function CredentialsBody({ data, mock, t, language, reload }: {
   return (
     <div style={P.page} data-credentials-count={data.items.length}>
       <div className="mrd-card" style={P.hero}>
-        <span className="mrd-label">{t("credentials.summary.meta", { brokers: summary.brokers, total: summary.total })}</span>
         <div style={P.rowBetween}>
-          <h1 className="mrd-serif" style={P.title(narrow, language === "zh")}>
-            {summary.due > 0 ? (
-              <>
-                {t("credentials.headline.pre", { total: summary.total })}
-                <em>{t("credentials.headline.due", { due: summary.due })}</em>
-                {t("credentials.headline.post")}
-              </>
-            ) : t("credentials.headline.clear", { total: summary.total })}
-          </h1>
+          <h1 className="mrd-cred-title" style={P.title(narrow, language === "zh")}>{t("credentials.page.title")}</h1>
           <button type="button" className="mrd-chip" onClick={reload}>{t("credentials.reread")}</button>
         </div>
-        <p style={P.lead}>{t("credentials.body")}</p>
+        <p className="mrd-cred-lead" style={P.lead}>
+          {summary.due > 0 ? t("credentials.page.due", { due: summary.due }) : t("credentials.page.clear")}
+        </p>
+        <CredentialsReminder items={data.items} t={t} />
       </div>
 
       <div className="mrd-split">
         <section className="mrd-card" style={P.column} aria-labelledby="mrd-credential-table">
-          <div style={P.rowBetween}>
-            <span className="mrd-label" id="mrd-credential-table">{t("credentials.table.title")}</span>
-            <CredentialSummaryChips summary={summary} t={t} />
-          </div>
-          <CredentialTable items={data.items} generatedAt={data.generated_at} t={t} language={language} />
-          <CredentialsReminder items={data.items} t={t} />
-          <CredentialLegend t={t} />
+          <span className="mrd-label" id="mrd-credential-table">{t("credentials.table.title")}</span>
+          <CredentialCards items={data.items} readAt={data.generated_at} t={t} language={language} />
           <p style={P.muted}>{t("credentials.foot", { time: formatUtcHms(data.generated_at) ?? "—" })}</p>
         </section>
 

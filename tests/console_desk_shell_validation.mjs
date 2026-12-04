@@ -162,7 +162,8 @@ try {
       assert.ok(!text.includes(deskTranslate(language, `gateway.${value}`)), "old values never assert current health");
     }
     const current = statusText(render(language, { kind: "read", read: { status: "known", value: "all_reachable", observed_at: "2026-11-03T00:00:00Z" } }));
-    assert.equal(current, deskTranslate(language, "gateway.all_reachable"));
+    assert.ok(current.startsWith(deskTranslate(language, "status.all_good")), "the dot uses the short all-good label");
+    assert.ok(current.includes(deskTranslate(language, "gateway.all_reachable")), "the readable detail keeps the gateway fact");
     for (const gateway of [{ kind: "failed" }, { kind: "loading" }, { kind: "read", read: { status: "unknown", reason: "read_failed", observed_at: null } }]) {
       const text = statusText(render(language, gateway));
       assert.ok(!text.includes(deskTranslate(language, "gateway.all_reachable")));
@@ -204,8 +205,10 @@ for (const language of ["en", "zh"]) {
     assert.match(stale, language === "en" ? /stale|unknown/i : /过期|未知/);
     assert.doesNotMatch(stale, /Gateways reachable|网关可达/);
   }
-  assert.equal(gatewayStatus({ kind: "read", read: { status: "known", value: "all_reachable",
-    observed_at: "2026-11-02T14:00:00Z" } }, language), deskTranslate(language, "gateway.all_reachable"));
+  const currentStatus = gatewayStatus({ kind: "read", read: { status: "known", value: "all_reachable",
+    observed_at: "2026-11-02T14:00:00Z" } }, language);
+  assert.ok(currentStatus.startsWith(deskTranslate(language, "status.all_good")));
+  assert.ok(currentStatus.includes(deskTranslate(language, "gateway.all_reachable")));
   for (const gateway of [{ kind: "failed" }, { kind: "loading" }, { kind: "read", read: { status: "unknown", reason: "read_failed" } }]) {
     assert.doesNotMatch(gatewayStatus(gateway, language), /Gateways reachable|网关可达/);
   }

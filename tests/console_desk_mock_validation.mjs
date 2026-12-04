@@ -162,11 +162,15 @@ const allFixtures = { session, ribbon, overview, accounts, credentials, switchTa
 // The offered runbook is public product documentation, never account data.
 // Exempt only this exact URL and only in the runbook field; keep all other host checks.
 const publicRunbook = "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.zh-CN.md";
-const fixtureText = fixtures => JSON.stringify(fixtures, (key, value) => key === "runbook" && value === publicRunbook ? "repository-runbook" : value);
+// Broker portals are public official product pages, never account or cloud-console URLs.
+const publicBrokerPortals = new Set(["https://portal.interactivebrokers.com/", "https://open.longportapp.com/"]);
+const fixtureText = fixtures => JSON.stringify(fixtures, (key, value) => key === "runbook" && value === publicRunbook ? "repository-runbook"
+  : key === "broker_portal" && publicBrokerPortals.has(value) ? "public-broker-portal" : value);
 const text = fixtureText(allFixtures);
 for (const fixtures of [
   { runbook: "https://private.example.invalid/runbook" },
   { runbook: `${publicRunbook}?account=fake-account` },
+  { links: { broker_portal: "https://private.example.invalid/portal" } },
   { credential_host: publicRunbook },
   { login: "fake@example.invalid" },
 ]) assert.match(fixtureText(fixtures), /@|https?:\/\/(?!example)/, "all non-runbook hosts and emails remain rejected");

@@ -205,6 +205,12 @@ export interface BookRow {
   config: ConfigSummary;
   last_run: { at: IsoTime; outcome: RunOutcome | null } | null;
   return_basis: ReturnBasis;
+  /** N1 v2 availability projection; absent (not null) when the source did not project it. */
+  execution_mode?: Mode | null;
+  runtime_enabled?: boolean | null;
+  scheduler_state?: string | null;
+  deployment_observed_at?: IsoTime | null;
+  ttl_seconds?: number | null;
 }
 
 export interface NeedsYouItem {
@@ -739,6 +745,8 @@ export interface CredentialItem {
   rotation: { supported: boolean; route: string | null };
   runbook: string | null;
   last_rotated_at: IsoTime | null;
+  /** Optional external destinations: the broker's public portal and the cloud secret version page. */
+  links?: { broker_portal?: string | null; secret_version?: string | null };
 }
 
 export interface Credentials extends DeskEnvelope<"qsl.desk.credentials.v1"> {

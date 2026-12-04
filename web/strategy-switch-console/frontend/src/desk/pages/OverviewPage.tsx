@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Language } from "../../lib/prefs";
 import type { DeskApi, DeskResult } from "../api/endpoints.ts";
-import type { N1BookRow, N1Overview, N1Read, N1Ribbon } from "../contract/n1";
+import type { N1Overview, N1Read, N1Ribbon } from "../contract/n1";
 import { coverageText, n1ReasonKey, readValue } from "../api/n1.ts";
 import { formatAge } from "../format.ts";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
@@ -31,6 +31,8 @@ import {
 } from "../overview/model.ts";
 import type { Tone } from "../overview/model.ts";
 import { bookReturnSummary, portfolioReturnSummary } from "../overview/returns.ts";
+import { BookGrid, brokerBadge, scopeAccountLabel } from "../overview/BookGrid.tsx";
+import { CapabilityStrip, CoverageBadge } from "../overview/HeroBadges.tsx";
 
 const UNKNOWN = "—";
 const METER_CELLS = 10;
@@ -73,157 +75,23 @@ function Meter({ filled, tone, label }: { filled: number | null; tone: Tone; lab
   );
 }
 
-/** Config line: a drift count is shown only when its read is known; otherwise "?". */
-function configText(config: N1BookRow["config"], t: DeskTranslate): string {
-  const count = config.drift_count.status === "known" ? config.drift_count.value : t("read.unknown_mark");
-  return t(`config.${config.state}` as DeskKey, { count });
-}
-
 /** "?" plus the reason for an unknown read, so an unread value is never shown as empty or zero. */
 function unknownText(read: N1Read<unknown>, t: DeskTranslate): string {
   return read.status === "unknown" ? `${t("read.unknown_mark")} · ${t(n1ReasonKey(read.reason))}` : "";
 }
 
-function scopeAccountLabel(row: Pick<N1BookRow, "platform_label" | "account_ref">): string {
-  const ref = row.account_ref.trim();
-  const plat = row.platform_label.trim();
-  if (!ref || ref.toLowerCase() === plat.toLowerCase()) return plat;
-  if (ref.toLowerCase().startsWith(plat.toLowerCase())) return ref;
-  return `${plat} · ${ref}`;
-}
-
-export function brokerBadge(platform: string | null | undefined): { code: string; tone: string } {
-  const trimmed = String(platform ?? "").trim();
-  const p = trimmed.toLowerCase();
-  if (p.includes("schwab")) return { code: "SC", tone: "schwab" };
-  if (p.includes("ibkr") || p.includes("interactive brokers")) return { code: "IB", tone: "ibkr" };
-  if (p.includes("firstrade")) return { code: "FT", tone: "firstrade" };
-  if (p.includes("longbridge")) return { code: "LB", tone: "longbridge" };
-  if (p.includes("binance")) return { code: "BN", tone: "binance" };
-  const chars = Array.from(trimmed).slice(0, 2).join("").toUpperCase();
-  return { code: chars || "AC", tone: "other" };
-}
-
-function BookCard({
-  row,
-  displayCurrency,
-  usdRates,
-  hideAmounts,
-  selected,
-  t,
-  language,
-  onOpenDetail,
-}: {
-  row: N1BookRow;
-  displayCurrency: DisplayCurrency;
-  usdRates: Readonly<Record<string, string>>;
-  hideAmounts: boolean;
-  selected: boolean;
-  t: DeskTranslate;
-  language: Language;
-  onOpenDetail: (row: N1BookRow) => void;
-}) {
-  const navKnown = row.nav.status === "unknown" ? null : row.nav;
-  const converted = navKnown
-    ? convertOverviewAmount(navKnown.amount, navKnown.currency, navKnown.usd, displayCurrency, usdRates)
-    : null;
-  const convertedAvailable = converted !== null && converted.value !== null;
-  const cardFxUnavailable = navKnown !== null && converted?.status === "unavailable";
-  // Mask only known converted values; unknown or FX-unavailable figures stay explicit.
-  const nav = !convertedAvailable
-    ? null
-    : hideAmounts
-      ? "••••••"
-      : formatDisplayMoney(converted.value, displayCurrency, language, 0);
-  const nativeFallback = cardFxUnavailable && navKnown
-    ? t("overview.drawer.native", { amount: hideAmounts ? "••••••" : `${navKnown.currency} ${navKnown.amount}` })
-    : null;
-  // A stale NAV keeps its qualification and age; it is never shown as a current figure.
-  const navStale = row.nav.status === "stale"
-    ? t("overview.book.nav_stale", { age: formatAge(row.nav.age_seconds, language) ?? "\u2014" }) : null;
-  const day = row.day_change ? formatSignedPercent(row.day_change.ratio) : null;
-  const drawdown = formatSignedPercent(row.drawdown.ratio);
-  const limit = formatSignedPercent(row.drawdown.limit_ratio, 0);
-  const cells = meter(row.drawdown.ratio, row.drawdown.limit_ratio, METER_CELLS);
-  const paths = sparkPaths(
-    row.sparkline_30d.points, row.sparkline_30d.gap_dates, row.sparkline_30d.dates_from, row.sparkline_30d.dates_to, 120, 32,
-  );
-  // Only a fully read record may say "no run"; an unknown read names its reason. A partial
-  // read (incomplete stored record) says it is a verified subset; a stale read shows its age.
-  const runRead = row.last_run;
-  const lastRun = readValue(runRead);
-  let run: string;
-  if (runRead.status === "unknown") {
-    run = t("overview.book.run_unknown", { reason: t(n1ReasonKey(runRead.reason)) });
-  } else if (runRead.status === "partial") {
-    const subset = t("n1.partial", { coverage: coverageText(runRead.coverage) });
-    run = lastRun
-      ? `${t("overview.book.last_run", { time: lastRun.at.slice(11, 16), state: t(tapeStateKey({ state: "done", outcome: lastRun.outcome }) as DeskKey) })} · ${subset}`
-      : `${t("read.unknown_mark")} · ${subset}`;
-  } else {
-    run = lastRun
-      ? t("overview.book.last_run", { time: lastRun.at.slice(11, 16), state: t(tapeStateKey({ state: "done", outcome: lastRun.outcome }) as DeskKey) })
-      : t("overview.book.no_run");
-    if (runRead.status === "stale") run = `${t("read.stale", { age: formatAge(runRead.age_seconds, language) ?? "\u2014" })} · ${run}`;
-  }
-
-  const badge = brokerBadge(row.platform_label);
-  return (
-    <article
-      className="mrd-ov-book"
-      data-config={row.config.state}
-      data-drawdown={row.drawdown.state}
-      data-selected={selected ? "true" : "false"}
-    >
-      <header>
-        <div className="mrd-ov-book-id">
-          <span className="mrd-ov-monogram" data-broker={badge.tone} aria-hidden="true">{badge.code}</span>
-          <div className="mrd-ov-book-title">
-            <span className="mrd-ov-platform">{row.platform_label}</span>
-            <span className="mrd-ov-account">{row.account_ref}</span>
-          </div>
-        </div>
-        <button
-          type="button"
-          className="mrd-ov-detail-btn"
-          aria-label={`${row.platform_label} ${row.account_ref} ${t("overview.book.open_detail")}`}
-          onClick={() => onOpenDetail(row)}
-        >
-          {t("overview.book.open_detail")}
-        </button>
-      </header>
-      <div className="mrd-ov-book-figures">
-        <span className="mrd-ov-book-nav" data-read={row.nav.status}>{nav ?? UNKNOWN}</span>
-        <span className="mrd-ov-book-day" data-sign={day === null ? "unknown" : hideAmounts ? "flat" : signOfPercent(day)}>
-          {day === null ? UNKNOWN : hideAmounts ? "•••" : day}
-        </span>
-      </div>
-      {nativeFallback ? <p className="mrd-ov-book-meta" role="status">{nativeFallback}</p> : null}
-      {navStale && navKnown ? <p className="mrd-ov-book-meta" data-read="stale" role="status">{navStale}</p> : null}
-      {paths.length > 0 ? (
-        <svg className="mrd-ov-spark" viewBox="0 0 120 32" preserveAspectRatio="none" role="img"
-          aria-label={t("overview.book.spark", { target: row.target_id })}>
-          {paths.map((path, index) => <path key={index} d={path} />)}
-        </svg>
-      ) : <p className="mrd-ov-spark-empty">{t("overview.book.spark_empty")}</p>}
-      <div className="mrd-ov-book-risk">
-        <span className="mrd-ov-book-label">{t("overview.risk.drawdown")}</span>
-        <Meter filled={cells.filled} tone={cells.tone} label={t("overview.risk.meter", { value: drawdown ?? UNKNOWN, limit: limit ?? UNKNOWN })} />
-        <span className="mrd-ov-book-value" data-tone={cells.tone}>{drawdown ?? UNKNOWN}</span>
-      </div>
-      <p className="mrd-ov-book-meta" data-state={row.config.state}>{configText(row.config, t)}</p>
-      <p className="mrd-ov-book-meta" data-read={row.last_run.status}>{run}</p>
-    </article>
-  );
-}
-
 type RibbonState = { state: "loading" } | { state: "failed" } | { state: "ready"; data: N1Ribbon };
 
-export function OverviewPage({ api, t, language, sharedRibbon }: {
+export { brokerBadge };
+
+export function OverviewPage({ api, t, language, sharedRibbon, masked, onToggleMask }: {
   api: DeskApi;
   t: DeskTranslate;
   language: Language;
   sharedRibbon?: RibbonState;
+  /** Global privacy mask from the top bar; omitted on pages that keep it local. */
+  masked?: boolean;
+  onToggleMask?: () => void;
 }) {
   const overview = useDeskLoad<DeskResult<N1Overview>>(() => api.overview(), [api]);
   const narrow = useNarrow();
@@ -270,6 +138,8 @@ export function OverviewPage({ api, t, language, sharedRibbon }: {
       language={language}
       narrow={narrow}
       usdRates={usdRates}
+      masked={masked}
+      onToggleMask={onToggleMask}
       onRequestFxRefresh={() => setFxRetryTick(n => n + 1)}
     />
   );
@@ -287,6 +157,8 @@ export function OverviewView({
   usdRates = {},
   initialScopeTargetId = null,
   initialDisplayCurrency = "USD",
+  masked,
+  onToggleMask,
   onRequestFxRefresh,
 }: {
   data: N1Overview;
@@ -298,10 +170,14 @@ export function OverviewView({
   usdRates?: Readonly<Record<string, string>>;
   initialScopeTargetId?: string | null;
   initialDisplayCurrency?: DisplayCurrency;
+  masked?: boolean;
+  onToggleMask?: () => void;
   onRequestFxRefresh?: () => void;
 }) {
   const [displayCurrency, setDisplayCurrency] = useState<DisplayCurrency>(initialDisplayCurrency);
-  const [hideAmounts, setHideAmounts] = useState(false);
+  const [localMask, setLocalMask] = useState(false);
+  const hideAmounts = masked ?? localMask;
+  const toggleMask = onToggleMask ?? (() => setLocalMask(prev => !prev));
   const [scopeTargetId, setScopeTargetId] = useState<string | null>(initialScopeTargetId);
   const [drawerTargetId, setDrawerTargetId] = useState<string | null>(null);
 
@@ -423,6 +299,9 @@ export function OverviewView({
     { id: "ytd", label: t("overview.returns.ytd"), value: formatSignedPercent(returns.ytd) },
     { id: "annualized", label: t("overview.returns.annualized"), value: formatSignedPercent(returns.annualized) },
   ];
+  // Supported values stay as tiles; unsupported or unread periods fold into one compact note.
+  const visibleReturns = returnItems.filter(item => item.value !== null);
+  const unsupportedReturns = returnItems.filter(item => item.value === null);
 
   return (
     <section className="mrd-ov-page" aria-labelledby="mrd-page-title" data-page="overview">
@@ -458,7 +337,7 @@ export function OverviewView({
               type="button"
               className="mrd-chip mrd-ov-privacy-btn"
               aria-pressed={hideAmounts}
-              onClick={() => setHideAmounts(prev => !prev)}
+              onClick={toggleMask}
             >
               {hideAmounts ? t("overview.privacy.show") : t("overview.privacy.hide")}
             </button>
@@ -499,6 +378,7 @@ export function OverviewView({
                 ? scopeAccountLabel(selectedBook)
                 : t("overview.nav.label", { accounts: coverageIncluded, total: coverageTotal })}
             </span>
+            {!selectedBook ? <CoverageBadge included={coverageIncluded} total={coverageTotal} t={t} /> : null}
             <div className="mrd-ov-navrow">
               <NavFigure text={heroNavText} masked={hideAmounts} />
               <span className="mrd-ov-range">{selectedBook ? "30D" : (equity?.range ?? t("read.unknown_mark"))}</span>
@@ -539,7 +419,7 @@ export function OverviewView({
               <InfoTip label={t("overview.returns.tip_label")} text={t("overview.returns.tip")} />
             </div>
             <div className="mrd-ov-returns-grid">
-              {returnItems.map(item => (
+              {visibleReturns.map(item => (
                 <div key={item.id} className="mrd-ov-return-cell">
                   <span className="mrd-ov-return-label">{item.label}</span>
                   <strong className="mrd-ov-return-val" data-sign={item.value === null ? "unknown" : hideAmounts ? "flat" : signOfPercent(item.value)}>
@@ -548,6 +428,7 @@ export function OverviewView({
                 </div>
               ))}
             </div>
+            <CapabilityStrip periods={unsupportedReturns.map(item => item.label)} t={t} />
           </div>
         </div>
 
@@ -661,21 +542,16 @@ export function OverviewView({
         {data.book.status === "unknown" ? (
           <p className="mrd-ov-note" role="status" data-read="unknown">{t("overview.book.unknown", { reason: t(n1ReasonKey(data.book.reason)) })}</p>
         ) : book.length === 0 ? <p className="mrd-ov-note">{t("overview.book.empty")}</p> : (
-          <div className="mrd-ov-book-grid">
-            {book.map(row => (
-              <BookCard
-                key={row.target_id}
-                row={row}
-                displayCurrency={displayCurrency}
-                usdRates={usdRates}
-                hideAmounts={hideAmounts}
-                selected={selectedBook?.target_id === row.target_id}
-                t={t}
-                language={language}
-                onOpenDetail={item => setDrawerTargetId(item.target_id)}
-              />
-            ))}
-          </div>
+          <BookGrid
+            book={book}
+            displayCurrency={displayCurrency}
+            usdRates={usdRates}
+            hideAmounts={hideAmounts}
+            selectedTargetId={selectedBook?.target_id ?? null}
+            t={t}
+            language={language}
+            onOpenDetail={item => setDrawerTargetId(item.target_id)}
+          />
         )}
         {data.book.status === "partial" ? <p className="mrd-ov-note" role="status">{t("n1.partial", { coverage: coverageText(data.book.coverage) })}</p> : null}
       </section>
