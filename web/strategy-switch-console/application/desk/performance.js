@@ -15,7 +15,7 @@ import {
 import { aggregateEquity, chainReturns, cleanPoints, dateMs, isAggregateAssetAccount, rangeStart } from "../../performance_math.js";
 import { factsRowFor, readConfig, readFactsModel } from "./accounts.js";
 import { DeskError } from "./http.js";
-import { readbackTargets } from "./readback.js";
+import { readbackTargets, targetObservationRole } from "./readback.js";
 import {
   coverage, known, n1Response, n1Route, notSupported, partial, readOnce, stale, timeBasis, unknown, utcInstant, zonedDate,
 } from "./n1.js";
@@ -73,9 +73,12 @@ export function historyCommand(binding) {
 }
 
 /**
- * Cohort members and their stored daily series. Binance wallet history and
- * unbound/unreadable accounts are not covered by this read path; they make the
- * cohort incomplete instead of silently shrinking it.
+ * Cohort members and their stored daily series. Observation-plane targets whose
+ * history read is unsupported (such as default V2 Option A snapshot-only Binance)
+ * remain visible in `return_basis.per_target` as `"unavailable"` without
+ * poisoning the active cohort curve; explicitly active unsupported targets and
+ * unbound/unreadable accounts still make the cohort incomplete instead of
+ * silently shrinking it.
  */
 export async function readCohortHistories(env, deps, { config, facts }) {
   const targets = readbackTargets(config.value);
@@ -83,7 +86,15 @@ export async function readCohortHistories(env, deps, { config, facts }) {
   for (const target of targets) {
     const row = facts.ok ? factsRowFor(facts.model, target) : null;
     if (!isAggregateAssetAccount({ brokerEnvironment: target.config?.broker_environment ?? null, facts: row })) continue;
-    const member = { target_id: target.id, platform: target.platform, key: target.key, series: [], failure: null, truncated: false };
+    const member = {
+      target_id: target.id,
+      platform: target.platform,
+      key: target.key,
+      observation_role: targetObservationRole(target),
+      series: [],
+      failure: null,
+      truncated: false,
+    };
     members.push(member);
     if (target.platform === "binance") { member.failure = "not_supported"; continue; }
     if (!facts.ok) { member.failure = "read_failed"; continue; }
@@ -121,16 +132,24 @@ function businessAge(lastDate, end) {
   return Math.round((dateMs(end) - dateMs(lastDate)) / DAY_MS);
 }
 
+function isExcludedObservationMember(member) {
+  if (member.failure !== "not_supported") return false;
+  if (typeof member.observation_role === "string") return member.observation_role !== "active";
+  return member.platform === "binance";
+}
+
 /**
  * Pure performance projection over cohort member series. `members` entries carry
  * `{target_id, failure, truncated, series:[{currency, points:[{date,value,externalFlow}]}]}`.
  */
 export function performanceProjection({ members, range, end, now, readable = true }) {
   const unknownAll = (reason) => unknown(reason, coverage("unavailable", 0, null, [reason]));
-  const allPoints = members.flatMap(member => member.series.flatMap(series => series.points));
+  const excludedUnsupported = members.filter(isExcludedObservationMember);
+  const curveMembers = members.filter(member => !isExcludedObservationMember(member));
+  const allPoints = curveMembers.flatMap(member => member.series.flatMap(series => series.points));
   const firstDate = cleanPoints(allPoints.map(point => ({ date: point.date, value: 0 })))[0]?.date ?? null;
   const window = performanceWindow(range, end, firstDate);
-  const anyTruncated = members.some(member => member.truncated);
+  const anyTruncated = curveMembers.some(member => member.truncated);
   const truncatedBy = firstDate && window.start && window.start < firstDate ? (anyTruncated ? "retention" : "inception") : null;
   const history = {
     first_date: firstDate,
@@ -146,16 +165,18 @@ export function performanceProjection({ members, range, end, now, readable = tru
   const bases = [...new Set(Object.values(perTarget))];
   const returnBasis = { kind: bases.length === 1 ? bases[0] : bases.length ? "mixed" : "unavailable", per_target: perTarget };
 
-  const total = members.length;
-  const failed = members.filter(member => member.failure);
+  const total = curveMembers.length;
+  const failed = curveMembers.filter(member => member.failure);
   const included = total - failed.length;
-  const currencies = [...new Set(members.flatMap(member => member.series.filter(series => series.points.length).map(series => series.currency)))];
+  const currencies = [...new Set(curveMembers.flatMap(member => member.series.filter(series => series.points.length).map(series => series.currency)))];
   const failureReasons = [...new Set(failed.map(member => member.failure))];
   const cohortCover = (reasons) => coverage(included > 0 ? "partial" : "unavailable", included, total, reasons);
   let equity;
   let qualified = null;
   if (!readable) equity = unknownAll("read_failed");
-  else if (total === 0) equity = unknown("insufficient_history", coverage("unavailable", 0, 0, ["insufficient_history"]));
+  else if (total === 0 && excludedUnsupported.length > 0) {
+    equity = unknown("not_supported", coverage("unavailable", 0, 0, ["not_supported"]));
+  } else if (total === 0) equity = unknown("insufficient_history", coverage("unavailable", 0, 0, ["insufficient_history"]));
   else if (failed.length) {
     equity = unknown(failureReasons.length === 1 && failureReasons[0] !== "not_supported" ? failureReasons[0] : "coverage_incomplete",
       cohortCover(["coverage_incomplete", ...failureReasons]));
@@ -164,7 +185,7 @@ export function performanceProjection({ members, range, end, now, readable = tru
     equity = unknown("mixed_currency", coverage("unavailable", 0, total, ["mixed_currency"]));
   } else {
     // The curve sees exactly the arithmetic fields; the stored text is for the overview sparkline only.
-    const combined = aggregateEquity(members.flatMap(member => member.series.map(series => ({ id: `${member.target_id}:${series.currency}`,
+    const combined = aggregateEquity(curveMembers.flatMap(member => member.series.map(series => ({ id: `${member.target_id}:${series.currency}`,
       points: series.points.map(point => ({ date: point.date, value: point.value, externalFlow: point.externalFlow, observed_at: point.observed_at })) }))));
     const points = combined.points.filter(point => (!window.start || point.date >= window.start) && point.date <= window.end);
     const chained = chainReturns(points);

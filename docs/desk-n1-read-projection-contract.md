@@ -188,8 +188,22 @@ readbacks, credentials and alert-delivery routes intact.
 - Brokers keep platform and masked target references only; a configuration
   key is never presented as an account number.
 - `connectivity`, `heartbeat`, `last_order`: unknown/not_supported.
-- `config.state` unknown and `drift_count` unknown/not_supported: no stored,
-  identity-bound readback comparison is read on this path, so no "synced/0".
+- `config`: when verified current-revision, identity-bound stored readbacks
+  (`readback_9a`) are available on the read path:
+  - `readback_9a.status === "match"` across every broker target projects
+    `state: "synced"`, `drift_count: known(0, checked_at, complete)` and
+    `checked_at: readback_9a.observed_at`.
+  - `readback_9a.status === "drift"` projects `state: "drift"`,
+    `checked_at: readback_9a.observed_at`, and `drift_count` as `known` when
+    every target in the broker has a definitive current comparison, or
+    `partial` (`coverage_incomplete`) when one or more sibling targets remain
+    uncompared/incomplete.
+  - When `readback_9a` is absent, `config.state` stays `"unknown"` and
+    `drift_count` stays `unknown("not_supported")`; when present snapshots
+    predate the current revision/identity or lack complete coverage, `state`
+    stays `"unknown"` (`source_unavailable` / `coverage_incomplete`, or
+    `time_basis_unavailable` if an observation instant is missing) with
+    `checked_at: null`.
 - `data_freshness`: oldest bound stored observation; any missing one makes it
   unavailable.
 
@@ -222,7 +236,14 @@ readbacks, credentials and alert-delivery routes intact.
   cash flows. The stored snapshots carry no qualified cash-flow source, so
   asset change is never presented as a return series: the curve and its
   derived risk ratios stay unknown in that case. Mixed currencies are
-  `mixed_currency`.
+  `mixed_currency`. Observation-plane targets whose history source is
+  unsupported (`observation_role !== "active"` with `failure: "not_supported"`,
+  such as default V2 Option A `snapshot_only` Binance) stay visible in
+  `return_basis.per_target` as `"unavailable"` without poisoning the active
+  cohort curve to `coverage_incomplete`; if only unsupported observation-plane
+  targets exist, `equity` stays `unknown("not_supported")`. Explicitly active
+  unsupported targets (`observation_role: "active"`) and any read or identity
+  failure still fail closed.
 - `sharpe`, `sortino`, `volatility_ann_ratio`, `time_under_water_days`,
   `vs_benchmark_pts`, `scorecard`, `contribution`, `monthly`: unknown/not_supported.
   The UI has no computed fallback; CAGR has no N1 source.
@@ -252,10 +273,15 @@ readbacks, credentials and alert-delivery routes intact.
   diagnostics). An accepted record whose outer read is incomplete is never a
   known-null `last_run` or a covered zero.
 - `runs_today`: partial at most (`expected`/`pending` null without a verified
-  schedule source). With no covered record it is unknown `read_failed` when any
-  read failed, `coverage_incomplete` when a record was read but is incomplete,
-  and `source_unavailable` otherwise; `config_drift`: unknown/not_supported; a known count read
-  may not hide a `null` member.
+  schedule source). `done` and the denominator count scheduled control targets
+  (`observation_role === "active"`); absent rows for observation-plane targets
+  (`paused`/`snapshot_only`/`archived`) do not degrade coverage, while present
+  failed or incomplete observation rows still surface `read_failed` or
+  `coverage_incomplete`. With zero scheduled control targets (or no covered
+  scheduled record) it is unknown `read_failed` when any read failed,
+  `coverage_incomplete` when a record was read but is incomplete, and
+  `source_unavailable` otherwise; `config_drift`: unknown/not_supported; a
+  known count read may not hide a `null` member.
 - `book`: per-target masked rows; strategy/mode/runtime are not inferred from
   configuration; NAV only from a bound stored snapshot. `last_run` is an N1
   Read: known `null` only when the stored daily record was read completely and
