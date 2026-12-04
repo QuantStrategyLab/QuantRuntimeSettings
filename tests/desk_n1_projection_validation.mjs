@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
 import { coverage, freshness, known, partial, unknown, utcInstant } from "../web/strategy-switch-console/application/desk/n1.js";
-import { IBKR_ACCOUNT_ID_UNAVAILABLE, deskAccountsResponse } from "../web/strategy-switch-console/application/desk/accounts.js";
+import { IBKR_ACCOUNT_ID_UNAVAILABLE, accountsProjection, deskAccountsResponse } from "../web/strategy-switch-console/application/desk/accounts.js";
 import { bookSparkline, deskOverviewResponse, lastRun, overviewTotals, runsToday } from "../web/strategy-switch-console/application/desk/overview.js";
 import {
   deskPerformanceResponse, performanceProjection, performanceQuery, performanceWindow, decimal,
@@ -824,6 +824,114 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   }, "IBKR refs are native IDs or explicitly unavailable even with safe scope; non-IBKR safe scopes match overviewAccountRef while raw or unrecognized scopes stay masked");
   assert.equal(IBKR_ACCOUNT_ID_UNAVAILABLE, refs["ibkr/unbound"]);
   assert.equal(JSON.stringify(ibkrOptions), optionsBefore, "the configured options are not rewritten");
+
+  // Wave 2 backfill: verified current-revision readback_9a populates accounts[].config
+  // (synced / drift / partial drift) while absent, stale-revision, or incomplete snapshots stay unknown.
+  const rbTarget0 = { key: "fake-0", target_name: "target0", broker_environment: "live", account_selector: "U00001001" };
+  const rbTarget1 = { key: "fake-1", target_name: "target1", broker_environment: "live", account_selector: "U00001002" };
+  const rbConfig = { ok: true, value: { revision: 3, options: { ibkr: [rbTarget0, rbTarget1] } } };
+  const makeRb = (targetId, suffix, { status = "match", observedAt = "2030-01-08T14:55:00Z", revision = 3, depStatus = "ready", ttl = 3600 } = {}) => ({
+    target_id: targetId,
+    read_at: observedAt,
+    saved_revision: revision,
+    overall: status,
+    identity: { broker_environment: "live", account_suffix: suffix },
+    fields: [{ key: "strategy_profile", saved: { status: "known" }, platform: { status: "known" }, state: status }],
+    observed_deployment: { data_status: depStatus, observed_at: observedAt, ttl_seconds: ttl },
+    comparisons: {
+      saved_vs_platform: { status, compared_fields: ["strategy_profile"], mismatched_fields: status === "drift" ? ["strategy_profile"] : [], skipped_non_mutual_fields: [] },
+      platform_vs_observed: { status, compared_fields: ["strategy_profile"], mismatched_fields: status === "drift" ? ["strategy_profile"] : [], skipped_non_mutual_fields: [] },
+      saved_vs_observed: { status, compared_fields: ["strategy_profile"], mismatched_fields: status === "drift" ? ["strategy_profile"] : [], skipped_non_mutual_fields: [] },
+    },
+  });
+  const syncedAccts = accountsProjection({
+    config: rbConfig, facts: { ok: false }, credential: { ok: false }, now: NOW,
+    readbacks9a: {
+      "ibkr/target0": makeRb("ibkr/target0", "1001", { status: "match", observedAt: "2030-01-08T14:50:00Z" }),
+      "ibkr/target1": makeRb("ibkr/target1", "1002", { status: "match", observedAt: "2030-01-08T14:55:00Z" }),
+    },
+  });
+  assert.deepEqual(syncedAccts.brokers.value[0].config, {
+    state: "synced",
+    drift_count: known(0, "2030-01-08T14:50:00Z", coverage("complete", 2, 2)),
+    checked_at: "2030-01-08T14:50:00Z",
+  });
+  const fullDriftAccts = accountsProjection({
+    config: rbConfig, facts: { ok: false }, credential: { ok: false }, now: NOW,
+    readbacks9a: {
+      "ibkr/target0": makeRb("ibkr/target0", "1001", { status: "drift", observedAt: "2030-01-08T14:52:00Z" }),
+      "ibkr/target1": makeRb("ibkr/target1", "1002", { status: "match", observedAt: "2030-01-08T14:55:00Z" }),
+    },
+  });
+  assert.deepEqual(fullDriftAccts.brokers.value[0].config, {
+    state: "drift",
+    drift_count: known(1, "2030-01-08T14:52:00Z", coverage("complete", 2, 2)),
+    checked_at: "2030-01-08T14:52:00Z",
+  });
+  const partialDriftAccts = accountsProjection({
+    config: rbConfig, facts: { ok: false }, credential: { ok: false }, now: NOW,
+    readbacks9a: {
+      "ibkr/target0": makeRb("ibkr/target0", "1001", { status: "drift", observedAt: "2030-01-08T14:52:00Z" }),
+    },
+  });
+  assert.deepEqual(partialDriftAccts.brokers.value[0].config, {
+    state: "drift",
+    drift_count: partial(1, "2030-01-08T14:52:00Z", coverage("partial", 1, 2, ["coverage_incomplete"])),
+    checked_at: "2030-01-08T14:52:00Z",
+  });
+  const incompleteMatchAccts = accountsProjection({
+    config: rbConfig, facts: { ok: false }, credential: { ok: false }, now: NOW,
+    readbacks9a: {
+      "ibkr/target0": makeRb("ibkr/target0", "1001", { status: "match", observedAt: "2030-01-08T14:52:00Z" }),
+    },
+  });
+  assert.deepEqual(incompleteMatchAccts.brokers.value[0].config, {
+    state: "unknown",
+    drift_count: unknown("coverage_incomplete", coverage("unavailable", 0, 2, ["coverage_incomplete"])),
+    checked_at: null,
+  });
+  const staleRevAccts = accountsProjection({
+    config: rbConfig, facts: { ok: false }, credential: { ok: false }, now: NOW,
+    readbacks9a: {
+      "ibkr/target0": makeRb("ibkr/target0", "1001", { status: "match", revision: 2 }),
+    },
+  });
+  assert.deepEqual(staleRevAccts.brokers.value[0].config, {
+    state: "unknown",
+    drift_count: unknown("source_unavailable", coverage("unavailable", 0, 2, ["source_unavailable"])),
+    checked_at: null,
+  });
+  const expiredTimeAccts = accountsProjection({
+    config: { ok: true, value: { revision: 3, options: { ibkr: [rbTarget0] } } },
+    facts: { ok: false }, credential: { ok: false }, now: NOW,
+    readbacks9a: {
+      "ibkr/target0": makeRb("ibkr/target0", "1001", { status: "match", observedAt: null }),
+    },
+  });
+  assert.equal(expiredTimeAccts.brokers.value[0].config.state, "unknown");
+  assert.equal(expiredTimeAccts.brokers.value[0].config.drift_count.reason, "coverage_incomplete");
+  const missingTimeDriftAccts = accountsProjection({
+    config: { ok: true, value: { revision: 3, options: { ibkr: [rbTarget0] } } },
+    facts: { ok: false }, credential: { ok: false }, now: NOW,
+    readbacks9a: {
+      "ibkr/target0": makeRb("ibkr/target0", "1001", { status: "drift", observedAt: null, depStatus: "unavailable" }),
+    },
+  });
+  assert.equal(missingTimeDriftAccts.brokers.value[0].config.state, "unknown");
+  assert.equal(missingTimeDriftAccts.brokers.value[0].config.drift_count.reason, "time_basis_unavailable");
+  // End-to-end schema check via deskAccountsResponse with readbacks9a.
+  const rbWorld = world({ accounts: [account(0)] });
+  rbWorld.deps.options = async () => rbConfig.value;
+  rbWorld.deps.readbacks9a = async () => ({
+    "ibkr/target0": makeRb("ibkr/target0", "1001", { status: "drift", observedAt: "2030-01-08T14:52:00Z" }),
+    "ibkr/target1": makeRb("ibkr/target1", "1002", { status: "match", observedAt: "2030-01-08T14:55:00Z" }),
+  });
+  const rbResponse = await body(await deskAccountsResponse(get("/api/desk/accounts"), rbWorld.env, rbWorld.deps));
+  conforms("accounts", rbResponse);
+  assert.equal(rbResponse.brokers.value[0].config.state, "drift");
+  assert.equal(rbResponse.brokers.value[0].config.drift_count.status, "known");
+  assert.equal(rbResponse.brokers.value[0].config.drift_count.value, 1);
+  assert.equal(rbResponse.brokers.value[0].config.checked_at, "2030-01-08T14:52:00Z");
 }
 
 // ---------------------------------------------------------------- D. performance
@@ -970,6 +1078,42 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.deepEqual(nullFlow.return_basis, qualifiedLast.return_basis, "return basis does not depend on the observation pick");
   assert.deepEqual(nullFlow.history, { first_date: "2030-01-01", requested_from: "2030-01-01", truncated_by: null, retention_days: qualifiedLast.history.retention_days });
   assert.deepEqual(nullFlow.return_basis, { kind: "nav_change_unadjusted", per_target: { "firstrade/target0": "nav_change_unadjusted", "firstrade/target1": "nav_change_unadjusted" } });
+
+  // Wave 2 backfill: default observation-plane Binance (snapshot_only / not_supported) stays
+  // visible in return_basis.per_target as unavailable without poisoning the active cohort curve.
+  const obsBinance = { target_id: "binance/spot", platform: "binance", observation_role: "snapshot_only", failure: "not_supported", truncated: false, series: [] };
+  const withObsBinance = performanceProjection({ members: [member, obsBinance], range: "ALL", end: "2030-01-05", now: NOW });
+  assert.equal(withObsBinance.equity.status, "known", "snapshot-only Binance does not poison qualified equity curve");
+  assert.deepEqual([withObsBinance.equity.coverage.included, withObsBinance.equity.coverage.total], [1, 1]);
+  assert.deepEqual(withObsBinance.return_basis, {
+    kind: "mixed",
+    per_target: { "firstrade/target0": "nav_change_unadjusted", "binance/spot": "unavailable" },
+  });
+  // An explicitly active Binance target still fails closed on unsupported history.
+  const activeBinance = { ...obsBinance, observation_role: "active" };
+  const withActiveBinance = performanceProjection({ members: [member, activeBinance], range: "ALL", end: "2030-01-05", now: NOW });
+  assert.equal(withActiveBinance.equity.status, "unknown");
+  assert.equal(withActiveBinance.equity.reason, "coverage_incomplete");
+  assert.deepEqual([withActiveBinance.equity.coverage.included, withActiveBinance.equity.coverage.total], [1, 2]);
+  // Only unsupported observation-plane targets: unknown(not_supported), never insufficient_history.
+  const onlyObsBinance = performanceProjection({ members: [obsBinance], range: "ALL", end: "2030-01-05", now: NOW });
+  assert.deepEqual([onlyObsBinance.equity.status, onlyObsBinance.equity.reason, onlyObsBinance.equity.coverage.total],
+    ["unknown", "not_supported", 0]);
+  // End-to-end deskPerformanceResponse with active Firstrade + default Binance snapshot-only target.
+  const bnPerfWorld = world({ accounts: [account(0)], history: { "fake-0": ["1000", "1010", "1005", "1020"] } });
+  const baseOpt = account(0).option;
+  bnPerfWorld.deps.options = async () => ({
+    options: {
+      firstrade: [baseOpt],
+      binance: [{ key: "spot", target_name: "spot", account_scope: "spot", account_selector: "spot", broker_environment: "live" }],
+    },
+    revision: 3,
+  });
+  const bnPerf = await body(await deskPerformanceResponse(get("/api/desk/performance"), bnPerfWorld.env, bnPerfWorld.deps));
+  conforms("performance", bnPerf);
+  assert.equal(bnPerf.equity.reason, "source_unavailable", "null cash flow reason surfaces instead of Binance coverage_incomplete");
+  assert.deepEqual([bnPerf.equity.coverage.included, bnPerf.equity.coverage.total], [0, 1]);
+  assert.deepEqual(bnPerf.return_basis.per_target, { "firstrade/target0": "nav_change_unadjusted", "binance/spot": "unavailable" });
 }
 
 // ---------------------------------------------------------------- E. overview
@@ -1020,6 +1164,35 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   const t = overviewTotals({ targets: [{ id: "firstrade/target0", platform: "firstrade", key: "fake-0", config: {} }], facts: { ok: false }, now: NOW });
   assert.equal(t.totals.status, "unavailable");
   assert.equal(runsToday({ targets: [{ platform: "firstrade", key: "fake-0" }], summary: null, businessDate: "2030-01-08", now: NOW }).status, "unknown");
+
+  // Wave 2 backfill: runsToday separates scheduled control targets from observation-plane targets.
+  const activeTarget = { id: "firstrade/target0", platform: "firstrade", key: "fake-0", config: {} };
+  const pausedTarget = { id: "longbridge/hk", platform: "longbridge", key: "hk", config: { observation_role: "paused" } };
+  const binanceTarget = { id: "binance/spot", platform: "binance", key: "spot", config: {} };
+  const activeSummaryRow = summaryFor([account(0)], "2030-01-08").accounts[0];
+  const obsExcludedRuns = runsToday({
+    targets: [activeTarget, pausedTarget, binanceTarget],
+    summary: { accounts: [activeSummaryRow] },
+    businessDate: "2030-01-08",
+    now: NOW,
+  });
+  assert.equal(obsExcludedRuns.status, "partial");
+  assert.deepEqual([obsExcludedRuns.value.done, obsExcludedRuns.coverage.included, obsExcludedRuns.coverage.total], [1, 1, 1]);
+  assert.deepEqual(obsExcludedRuns.coverage.reasons, ["not_supported"], "absent observation rows do not add coverage_incomplete");
+  const obsFailedRuns = runsToday({
+    targets: [activeTarget, pausedTarget],
+    summary: { accounts: [activeSummaryRow, { platform: "longbridge", account_alias: "hk", status: "read_failed", as_of: null, runs: [] }] },
+    businessDate: "2030-01-08",
+    now: NOW,
+  });
+  assert.ok(obsFailedRuns.coverage.reasons.includes("read_failed"), "present failed observation row still surfaces read_failed");
+  const obsOnlyRuns = runsToday({
+    targets: [pausedTarget, binanceTarget],
+    summary: { accounts: [] },
+    businessDate: "2030-01-08",
+    now: NOW,
+  });
+  assert.deepEqual([obsOnlyRuns.status, obsOnlyRuns.reason, obsOnlyRuns.coverage.total], ["unknown", "source_unavailable", 0]);
 }
 
 // ---------------------------------------------------------------- E2. overview: stored data already read is projected
