@@ -2448,7 +2448,7 @@ export class RuntimeInstances {
         const result = await this.directory.command(await request.json());
         return json(result, result.ok ? 200 : 503);
       }
-      if (request.method === "GET") return json(this.response(this.read({ allowMissingTable: true }), { allowMissingTable: true }));
+      if (request.method === "GET") return json(this.response(this.read()));
       if (request.method !== "POST") throw new HttpError("method_not_allowed", 405);
       let command;
       try { command = await request.json(); } catch { throw new HttpError("invalid_runtime_instance_request", 400); }
