@@ -47,26 +47,28 @@ function cleanSnapshotOnly(value, field) {
 export function validateAccountOptionsSchemaOrThrow(payload, fieldName = "account_options") {
   const normalized = normalizeAccountOptionsSchemaPayload(payload, fieldName);
   // The legacy schema projection predates the control-plane role fields. Retain
-  // them here matched by cleaned option identity (falling back to unique index
-  // only when keys match) so a config save/load round-trip cannot turn a paused
-  // account back into an active one or misattach roles on reordering.
+  // them here in strict 1-to-1 alignment with the raw array (throwing on any
+  // length or key mismatch) so a save/load round-trip can neither drop nor
+  // misattach observation_role / snapshot_only.
   for (const [platform, options] of Object.entries(normalized)) {
     const raw = payload?.[platform];
-    if (!Array.isArray(raw)) continue;
-    const rawByIdentity = new Map();
-    for (const [index, item] of raw.entries()) {
-      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-      const rawKey = typeof item.key === "string" && item.key.trim() ? item.key.trim() : null;
-      const rawTarget = typeof item.target_name === "string" && item.target_name.trim() ? item.target_name.trim() : null;
-      const identity = rawKey || rawTarget || `${platform}-${index}`;
-      if (!rawByIdentity.has(identity)) rawByIdentity.set(identity, { item, index });
+    if (!Array.isArray(raw) || raw.length !== options.length) {
+      throw new Error(`${fieldName}.${platform} normalized option count mismatch`);
     }
     for (const [index, option] of options.entries()) {
-      const lookupKey = option.key || option.target_name || `${platform}-${index}`;
-      const match = rawByIdentity.get(lookupKey) || (options.length === raw.length ? { item: raw[index], index } : null);
-      const source = match?.item;
-      if (!source || typeof source !== "object" || Array.isArray(source)) continue;
-      const field = `${fieldName}.${platform}[${match.index}]`;
+      const source = raw[index];
+      if (!source || typeof source !== "object" || Array.isArray(source)) {
+        throw new Error(`${fieldName}.${platform}[${index}] must be an object`);
+      }
+      const rawKey = typeof source.key === "string" && source.key.trim()
+        ? source.key.trim()
+        : typeof source.id === "string" && source.id.trim()
+          ? source.id.trim()
+          : null;
+      if (rawKey !== option.key) {
+        throw new Error(`${fieldName}.${platform}[${index}] key alignment mismatch`);
+      }
+      const field = `${fieldName}.${platform}[${index}]`;
       if (source.observation_role !== undefined) {
         option.observation_role = cleanObservationRole(source.observation_role, `${field}.observation_role`);
       }

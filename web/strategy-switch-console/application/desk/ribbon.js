@@ -76,6 +76,7 @@ export function runRowReadIncomplete(row) {
  * still contribute their stored runs to the timeline.
  */
 export function ribbonTape({ days, accounts, date, readAt }) {
+  if (accounts.length === 0) return { tape: known([], readAt, coverage("verified_empty", 0, 0)), observed: [], stale: false };
   // Observation-only targets still render their stored runs, but they own no
   // runtime-daily slot: only active control targets enter the coverage denominator.
   const scheduled = accounts.filter(account => isScheduledControlTarget({ platform: account.platform, config: account }));
@@ -153,48 +154,32 @@ export function ribbonTape({ days, accounts, date, readAt }) {
   if (truncated && !reasons.includes("coverage_incomplete")) reasons.push("coverage_incomplete");
   // The request time is never an observation: without a stored instant the read has no time basis.
   const observedAt = observed.map(utcInstant).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
-  if (total === 0) {
-    // No scheduled control target: the denominator is complete at zero, while any
-    // observation-only rows may still contribute their stored runs to the timeline.
-    if (!value.length) {
-      if (anyFailure) {
-        return { tape: unknown("read_failed", coverage("unavailable", 0, 0, reasons)), observed, stale: anyStale };
-      }
-      if (anyIncomplete) {
-        return { tape: unknown("coverage_incomplete", coverage("unavailable", 0, 0, reasons)), observed, stale: anyStale };
-      }
-      if (undated || missingAsOf) {
-        // An undated run or a read row missing as_of has no valid observation instant.
-        return { tape: unknown("time_basis_unavailable", coverage("unavailable", 0, 0, reasons)),
-          observed, stale: anyStale };
-      }
-      const emptyCover = coverage("verified_empty", 0, 0);
-      if (anyStale && observedAt === null) {
-        return { tape: unknown("time_basis_unavailable", coverage("unavailable", 0, 0, ["time_basis_unavailable"])),
-          observed, stale: anyStale };
-      }
-      const emptyTape = anyStale
-        ? stale([], observedAt, readAt, emptyCover)
-        : known([], observedAt ?? readAt, emptyCover);
-      return { tape: emptyTape, observed, stale: anyStale };
-    }
-    if (observedAt === null) {
-      const timeReasons = reasons.includes("time_basis_unavailable") ? reasons : [...reasons, "time_basis_unavailable"];
-      return { tape: unknown("time_basis_unavailable", coverage("unavailable", 0, 0, timeReasons)), observed, stale: anyStale };
-    }
-    const incomplete = truncated || undated || anyFailure || anyIncomplete || missingAsOf;
-    const cover = coverage(incomplete ? "partial" : "complete", 0, 0, reasons);
-    const tape = incomplete
-      ? partial(value, observedAt, cover)
-      : anyStale ? stale(value, observedAt, readAt, cover) : known(value, observedAt, cover);
-    return { tape, observed, stale: anyStale };
-  }
+  const incomplete = included < total || undated || missingAsOf || truncated || anyFailure || anyIncomplete;
   let tape;
-  if (included === total && !undated && !missingAsOf && !truncated && !anyFailure && !anyIncomplete) {
+  if (!incomplete && observedAt !== null) {
     const cover = coverage(value.length ? "complete" : "verified_empty", included, total);
     tape = anyStale ? stale(value, observedAt, readAt, cover) : known(value, observedAt, cover);
+  } else if (observedAt === null && (value.length === 0 || total === 0)) {
+    const reason = anyFailure
+      ? "read_failed"
+      : anyIncomplete
+        ? "coverage_incomplete"
+        : (undated || missingAsOf || total === 0)
+          ? "time_basis_unavailable"
+          : "source_unavailable";
+    const outReasons = reason === "time_basis_unavailable" && !reasons.includes("time_basis_unavailable")
+      ? [...reasons, "time_basis_unavailable"]
+      : reasons.length ? reasons : [reason];
+    tape = unknown(reason, coverage("unavailable", 0, total, outReasons));
   } else if (value.length === 0 && included === 0) {
-    tape = unknown(anyFailure ? "read_failed" : anyIncomplete ? "coverage_incomplete" : "source_unavailable", coverage("unavailable", 0, total, reasons));
+    const reason = anyFailure
+      ? "read_failed"
+      : anyIncomplete
+        ? "coverage_incomplete"
+        : (undated || missingAsOf)
+          ? "time_basis_unavailable"
+          : "source_unavailable";
+    tape = unknown(reason, coverage("unavailable", 0, total, reasons.length ? reasons : [reason]));
   } else {
     tape = partial(value, observedAt, coverage("partial", included, total, reasons));
   }

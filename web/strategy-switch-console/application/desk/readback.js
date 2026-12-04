@@ -33,9 +33,14 @@ const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
  */
 export function targetObservationRole(target) {
   const declared = target?.config?.observation_role;
-  if (typeof declared === "string") {
-    const normalized = declared.trim().toLowerCase();
-    if (OBSERVATION_ROLE_SET.has(normalized)) return normalized;
+  if (declared !== undefined && declared !== null && String(declared).trim() !== "") {
+    if (typeof declared === "string") {
+      const normalized = declared.trim().toLowerCase();
+      if (OBSERVATION_ROLE_SET.has(normalized)) return normalized;
+    }
+    // An unrecognized declared role fails safe into the control plane across all
+    // platforms (including Binance) so a typo cannot silently shrink coverage.
+    return "active";
   }
   if (target?.config?.snapshot_only === true || target?.platform === "binance") return "snapshot_only";
   return "active";

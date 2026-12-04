@@ -317,6 +317,8 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(targetObservationRole({ platform: "firstrade", config: {} }), "active");
   assert.equal(targetObservationRole({ platform: "firstrade", config: { observation_role: "unknown" } }), "active",
     "an unrecognized role never silently leaves the control plane");
+  assert.equal(targetObservationRole({ platform: "binance", config: { observation_role: "unknown" } }), "active",
+    "an unrecognized role fails safe into the control plane for Binance too");
   assert.equal(isScheduledControlTarget({ platform: "binance", config: { observation_role: "active" } }), true,
     "an explicit active role wins over the platform default");
   assert.equal(isScheduledControlTarget({ platform: "firstrade", config: { observation_role: "paused" } }), false);
@@ -626,16 +628,34 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
 
   // Round-trip validation directly through validateAccountOptionsSchemaOrThrow.
   const schemaRoundTrip = validateAccountOptionsSchemaOrThrow({
-    firstrade: [{ key: "paused-ft", label: "Paused FT", target_name: "paused-ft", observation_role: " Paused ", snapshot_only: false }],
+    firstrade: [
+      { key: "paused-ft", label: "Paused FT", target_name: "paused-ft", observation_role: " Paused ", snapshot_only: false },
+      { key: "paused-ft", label: "Active FT", target_name: "paused-ft", observation_role: "active", snapshot_only: false },
+    ],
     binance: [{ key: "spot", label: "Binance", target_name: "spot", snapshot_only: true }],
   });
   assert.equal(schemaRoundTrip.firstrade[0].observation_role, "paused");
   assert.equal(schemaRoundTrip.firstrade[0].snapshot_only, false);
+  assert.equal(schemaRoundTrip.firstrade[1].observation_role, "active");
   assert.equal(schemaRoundTrip.binance[0].snapshot_only, true);
   assert.throws(
     () => validateAccountOptionsSchemaOrThrow({ firstrade: [{ key: "bad", target_name: "bad", observation_role: "invalid" }] }),
     /observation_role is invalid/,
   );
+
+  // Zero-control console with absent rows never fabricates observed_at from readAt.
+  const absentObsOnlyTape = ribbonTape({
+    accounts: [obsA],
+    days: [{ date: "2030-01-08", summary: { accounts: [] } }],
+    date: "2030-01-08",
+    readAt: NOW,
+  });
+  assert.deepEqual([absentObsOnlyTape.tape.status, absentObsOnlyTape.tape.reason, absentObsOnlyTape.tape.observed_at],
+    ["unknown", "time_basis_unavailable", null]);
+  const obsOnlyNextRun = nextScheduledRun({
+    summary: { accounts: [] }, accounts: [obsA], businessDate: "2030-01-08", now: NOW,
+  });
+  assert.deepEqual([obsOnlyNextRun.status, obsOnlyNextRun.reason], ["unknown", "source_unavailable"]);
 
   // Zero-control runs-present row missing as_of degrades explicitly to unknown(time_basis_unavailable).
   const nullObservedObsTape = ribbonTape({
