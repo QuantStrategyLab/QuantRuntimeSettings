@@ -67,8 +67,21 @@ module.exports = {
         path: "^web/strategy-switch-console/frontend/src/",
       },
       to: {
-        path: "^web/strategy-switch-console/(?:frontend/scripts/|.+\\.(?:mjs|cjs)$)",
+        path: "(?:^web/strategy-switch-console/frontend/scripts/|\\.(?:mjs|cjs)$)",
         pathNot: "^web/strategy-switch-console/frontend/src/",
+      },
+    },
+    {
+      name: "frontend-no-node-scripts-transitive",
+      severity: "error",
+      comment: "Browser frontend source must not reach Node-only scripts transitively through shared JS helpers.",
+      from: {
+        path: "^web/strategy-switch-console/frontend/src/",
+      },
+      to: {
+        path: "(?:^web/strategy-switch-console/frontend/scripts/|\\.(?:mjs|cjs)$)",
+        pathNot: "^web/strategy-switch-console/frontend/src/",
+        reachable: true,
       },
     },
   ],
