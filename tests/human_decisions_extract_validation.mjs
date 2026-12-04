@@ -29,6 +29,8 @@ import {
   promotionTicketWithAuthority,
 } from "../web/strategy-switch-console/application/human_decisions/materials.js";
 import { HttpError } from "../web/strategy-switch-console/application/http_error.js";
+import { RuntimeInstances } from "../web/strategy-switch-console/application/runtime_instances/durable_object.js";
+import { createReadOnlyStorage } from "./helpers/read_only_storage.mjs";
 import {
   loadWorkerSurface,
   stripComments,
@@ -253,5 +255,58 @@ assert.equal(
   false,
   "human_decisions extract must leave owner-decision normalize/hash ownership in runtime_support",
 );
+
+// ADR-0002 B0 step 2: cold-table read-only safety for human_decision_material / human_decision_record.
+{
+  const missingTablesTrap = createReadOnlyStorage({
+    sqlRows(query) {
+      if (/FROM human_decision_material\b/i.test(query)) throw new Error("SQLITE_ERROR: no such table: human_decision_material");
+      if (/FROM human_decision_record\b/i.test(query)) throw new Error("SQLITE_ERROR: no such table: human_decision_record");
+      return [];
+    },
+  });
+  const coldDo = new RuntimeInstances({ storage: missingTablesTrap.storage }, {});
+  coldDo.sql = missingTablesTrap.storage.sql;
+  for (const action of ["owner_read", "recovery_read", "promotion_read"]) {
+    const res = coldDo.humanDecisionCommand({ action, actor: "reader", subject_id: "subj-1" });
+    assert.deepEqual(res, {
+      ok: true, migrated: false, blocked: false, eligible: false, expired: false, expires_at: null, material_key: null, decision: null,
+    });
+    const exact = coldDo.humanDecisionCommand({ action, actor: "reader", subject_id: "subj-1", exact_material_key: "a".repeat(64) });
+    assert.deepEqual(exact, { ok: true, exact_material_key: "a".repeat(64), decision: null, current_material: null });
+  }
+  assert.throws(() => coldDo.humanDecisionCommand({
+    action: "owner_decide", actor: "admin", subject_id: "subj-1", material_key: "a".repeat(64), action_name: "keep_parked", request_key: "rk-1",
+  }), /no such table: human_decision_material/);
+  assert.deepEqual(missingTablesTrap.violations, []);
+
+  // Partial cold schema: material exists, terminal record table is still missing.
+  const partialTrap = createReadOnlyStorage({
+    sqlRows(query) {
+      if (/FROM human_decision_material\b/i.test(query)) {
+        return [{ kind: "owner", subject_id: "subj-2", material_key: "b".repeat(64), eligible: 1, expires_at_ms: null, legacy_state: "none", summary_json: "{}" }];
+      }
+      if (/FROM human_decision_record\b/i.test(query)) throw new Error("SQLITE_ERROR: no such table: human_decision_record");
+      return [];
+    },
+  });
+  const partialDo = new RuntimeInstances({ storage: partialTrap.storage }, {});
+  partialDo.sql = partialTrap.storage.sql;
+  const partialRes = partialDo.humanDecisionCommand({ action: "owner_read", actor: "reader", subject_id: "subj-2" });
+  assert.equal(partialRes.ok, true);
+  assert.equal(partialRes.migrated, true);
+  assert.equal(partialRes.eligible, true);
+  assert.equal(partialRes.decision, null);
+  assert.deepEqual(partialTrap.violations, []);
+
+  // Non-missing-table SQL failures remain fail-closed.
+  const ioErrTrap = createReadOnlyStorage({
+    sqlRows() { throw new Error("SQLITE_IOERR: disk read failure"); },
+  });
+  const ioErrDo = new RuntimeInstances({ storage: ioErrTrap.storage }, {});
+  ioErrDo.sql = ioErrTrap.storage.sql;
+  assert.throws(() => ioErrDo.humanDecisionCommand({ action: "owner_read", actor: "reader", subject_id: "subj-1" }), /SQLITE_IOERR/);
+  assert.deepEqual(ioErrTrap.violations, []);
+}
 
 console.log("human_decisions_extract_validation: ok");

@@ -2392,8 +2392,16 @@ export class RuntimeInstances {
     return { ok: true, replayed: false, record: stored };
   }
 
-  read() {
-    const row = this.sql.exec("SELECT revision, payload FROM instance_state WHERE id = 1").toArray()[0];
+  read({ allowMissingTable = false } = {}) {
+    let row;
+    try {
+      row = this.sql.exec("SELECT revision, payload FROM instance_state WHERE id = 1").toArray()[0];
+    } catch (error) {
+      if (allowMissingTable && /no such table:\s*instance_state\b/i.test(String(error?.message || error))) {
+        return { revision: 0, instances: [], initialized: false };
+      }
+      throw error;
+    }
     return row ? { revision: row.revision, instances: JSON.parse(row.payload), initialized: true } : { revision: 0, instances: [], initialized: false };
   }
 
@@ -2407,10 +2415,20 @@ export class RuntimeInstances {
     return projectAccountManagement({ state: this.read(), inventory, policy, collection, effective, links });
   }
 
-  response(state) {
+  response(state, { allowMissingTable = false } = {}) {
+    let history;
+    try {
+      history = this.sql.exec("SELECT entry FROM instance_history ORDER BY revision DESC LIMIT 50").toArray().map((row) => JSON.parse(row.entry));
+    } catch (error) {
+      if (allowMissingTable && /no such table:\s*instance_history\b/i.test(String(error?.message || error))) {
+        history = [];
+      } else {
+        throw error;
+      }
+    }
     return {
       ok: true, ...state, account_options: runtimeInstanceAccountOptions(state.instances),
-      history: this.sql.exec("SELECT entry FROM instance_history ORDER BY revision DESC LIMIT 50").toArray().map((row) => JSON.parse(row.entry)),
+      history,
       no_order: true, execution_authority_granted: false,
     };
   }
@@ -2430,7 +2448,7 @@ export class RuntimeInstances {
         const result = await this.directory.command(await request.json());
         return json(result, result.ok ? 200 : 503);
       }
-      if (request.method === "GET") return json(this.response(this.read()));
+      if (request.method === "GET") return json(this.response(this.read({ allowMissingTable: true }), { allowMissingTable: true }));
       if (request.method !== "POST") throw new HttpError("method_not_allowed", 405);
       let command;
       try { command = await request.json(); } catch { throw new HttpError("invalid_runtime_instance_request", 400); }
@@ -2837,18 +2855,32 @@ export class RuntimeInstances {
     });
   }
 
-  humanDecisionMaterialRow(kind, subjectId) {
-    return this.sql.exec(
-      "SELECT * FROM human_decision_material WHERE kind = ? AND subject_id = ?",
-      kind, subjectId,
-    ).toArray()[0] || null;
+  humanDecisionMaterialRow(kind, subjectId, { allowMissingTable = false } = {}) {
+    try {
+      return this.sql.exec(
+        "SELECT * FROM human_decision_material WHERE kind = ? AND subject_id = ?",
+        kind, subjectId,
+      ).toArray()[0] || null;
+    } catch (error) {
+      if (allowMissingTable && /no such table:\s*human_decision_material\b/i.test(String(error?.message || error))) {
+        return null;
+      }
+      throw error;
+    }
   }
 
-  humanDecisionTerminalRow(kind, subjectId, materialKey) {
-    return this.sql.exec(
-      "SELECT * FROM human_decision_record WHERE kind = ? AND subject_id = ? AND material_key = ? ORDER BY decided_at ASC LIMIT 1",
-      kind, subjectId, materialKey,
-    ).toArray()[0] || null;
+  humanDecisionTerminalRow(kind, subjectId, materialKey, { allowMissingTable = false } = {}) {
+    try {
+      return this.sql.exec(
+        "SELECT * FROM human_decision_record WHERE kind = ? AND subject_id = ? AND material_key = ? ORDER BY decided_at ASC LIMIT 1",
+        kind, subjectId, materialKey,
+      ).toArray()[0] || null;
+    } catch (error) {
+      if (allowMissingTable && /no such table:\s*human_decision_record\b/i.test(String(error?.message || error))) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   humanDecisionRecordPayload(row) {
@@ -3132,7 +3164,7 @@ export class RuntimeInstances {
   readHumanDecision(command, kind) {
     const subjectId = String(command.subject_id || "");
     const now = Number.isFinite(Number(command.now_ms)) ? Number(command.now_ms) : Date.now();
-    const row = this.humanDecisionMaterialRow(kind, subjectId);
+    const row = this.humanDecisionMaterialRow(kind, subjectId, { allowMissingTable: true });
     const expiry = (material) => material.expires_at_ms == null ? null : new Date(Number(material.expires_at_ms)).toISOString();
     const expired = (material) => material.expires_at_ms != null && now >= Number(material.expires_at_ms);
     // Historical receipt lookup deliberately does not substitute the current material.
@@ -3142,7 +3174,7 @@ export class RuntimeInstances {
       if (!/^[0-9a-f]{64}$/.test(materialKey) || !subjectId || subjectId.length > 256) {
         throw new HttpError("human_decision_lookup_invalid", 400);
       }
-      const terminal = this.humanDecisionTerminalRow(kind, subjectId, materialKey);
+      const terminal = this.humanDecisionTerminalRow(kind, subjectId, materialKey, { allowMissingTable: true });
       return {
         ok: true,
         exact_material_key: materialKey,
@@ -3158,7 +3190,7 @@ export class RuntimeInstances {
       };
     }
     if (!row) return { ok: true, migrated: false, blocked: false, eligible: false, expired: false, expires_at: null, material_key: null, decision: null };
-    const terminal = this.humanDecisionTerminalRow(kind, subjectId, row.material_key);
+    const terminal = this.humanDecisionTerminalRow(kind, subjectId, row.material_key, { allowMissingTable: true });
     return {
       ok: true,
       migrated: true,
