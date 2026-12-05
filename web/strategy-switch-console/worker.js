@@ -8,6 +8,7 @@ import { deskAccountsResponse, accountsCredentialCalendarProjection } from "./ap
 import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.js";
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
+import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
 import { deskSwitchStrategiesResponse } from "./application/desk/switch_strategies.js";
 import { todaySummary } from "./application/console_api/operations.js";
@@ -629,6 +630,9 @@ export default {
       if (url.pathname === "/api/internal/binance-account-facts/digest" && request.method === "GET") {
         return await binanceDigestSnapshotResponse(request, env, url);
       }
+      if (url.pathname === "/api/internal/digest-portfolio-context" && request.method === "GET") {
+        return await digestPortfolioContextResponse(request, env, url, digestPortfolioContextDeps());
+      }
       if (url.pathname === "/api/internal/binance-account-facts" && request.method === "GET") {
         return await binanceAccountFactsReadinessResponse(request, env);
       }
@@ -849,8 +853,59 @@ function deskN1Deps() {
   };
 }
 
+// Digest portfolio context is read-only over the cold-safe Desk read path
+// (DESK_READ_DO_PATH, before storage initialization). Every source is optional:
+// a missing or malformed value omits its fields rather than failing the route.
+const DIGEST_CONTEXT_DAY_MS = 86400000;
+
+function digestEnvObject(env, name) {
+  const raw = env?.[name];
+  if (typeof raw !== "string" || !raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function digestExpiryDays(value, now) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return undefined;
+  const instant = Date.parse(value);
+  if (!Number.isFinite(instant)) return undefined;
+  return Math.max(0, Math.ceil((instant - now) / DIGEST_CONTEXT_DAY_MS));
+}
+
+async function digestCredentialExpiryDays(env) {
+  try {
+    const record = await runtimeInstanceDeskRead(env, { action: "credential_maintenance_read" });
+    const entries = Array.isArray(record) ? record : [record];
+    const now = Date.now();
+    return entries.flatMap((entry) => entry && typeof entry === "object"
+      ? ["expires_at", "token_expires_at"].flatMap((field) => {
+          const days = digestExpiryDays(entry[field], now);
+          return days === undefined ? [] : [days];
+        })
+      : []);
+  } catch {
+    return [];
+  }
+}
+
+function digestPortfolioContextDeps() {
+  return {
+    readRiskSummary: (env) => digestEnvObject(env, "DIGEST_PORTFOLIO_RISK_JSON"),
+    // No cold-safe stored performance projection is reachable without widening
+    // the Desk N1 read set, so this source stays absent and omits its fields.
+    readPerformanceSummary: () => undefined,
+    readFxToBase: (env) => digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON"),
+    readCredentialExpiryDays: digestCredentialExpiryDays,
+  };
+}
+
 export const __test = {
   deskN1Deps, deskN1ReadCommand, deskStrategyEligibility, DESK_N1_READ_COMMANDS,
+  digestPortfolioContextDeps, digestCredentialExpiryDays,
   splitSelectorValues,
   deskAuth,
   credentialRotationResponse, runtimeInstanceCommand,

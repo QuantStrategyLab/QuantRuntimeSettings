@@ -446,6 +446,7 @@
         "route:/api/binance-private-scope#GET",
         "route:/api/internal/binance-account-facts/archive#GET",
         "route:/api/internal/binance-account-facts/digest#GET",
+        "route:/api/internal/digest-portfolio-context#GET",
         "route:/api/internal/binance-account-facts#GET",
         "route:/api/binance-account-facts#GET",
         "route:/api/binance-account-facts/history#GET",
