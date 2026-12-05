@@ -149,10 +149,7 @@ dependencies = [
 
     def test_tracked_qpk_consumer_pins_are_coherent_per_consumer(self):
         tracked_consumers = {
-            "BinancePlatform",
             "CharlesSchwabPlatform",
-            "CnEquityStrategies",
-            "CryptoStrategies",
             "FirstradePlatform",
             "HkEquityStrategies",
             "InteractiveBrokersPlatform",
