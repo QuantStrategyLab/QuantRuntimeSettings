@@ -1,6 +1,7 @@
 import { normalizeExpiryInstant, finalizeCredentialMaintenance } from './credentialMaintenance.js';
 import { RotationError, rotationId, rotationConfig, keyedDigest, factorCandidates } from './secretRotationStepUp.js';
 import { createRotationProxy, proxyConfiguration } from './secretRotationGcp.js';
+import { isReadonlyVerifyMutation, READONLY_VERIFY_MUTATION_ERROR } from './application/auth/session.js';
 const TERMINAL = new Set(['finalized', 'canceled', 'failed']);
 const UNKNOWN = { stage: 'add_unknown', finalize: 'finalize_unknown', cancel: 'cancel_unknown' };
 const PENDING = { stage: 'adding_version', finalize: 'finalizing', cancel: 'canceling' };
@@ -131,6 +132,7 @@ export async function credentialRotationResponse(request, env, { session, comman
   try {
     const who = await session(request, env);
     if (!who?.allowed) return respond({ ok: false, error: 'login required' }, 401);
+    if (isReadonlyVerifyMutation(request, who)) return respond({ ok: false, error: READONLY_VERIFY_MUTATION_ERROR }, 403);
     const url = new URL(request.url), match = /^\/api\/credential-rotation\/ibkr_flex(?:\/(stage)|\/operations\/([A-Za-z0-9_-]+)(?:\/(finalize|cancel))?)?$/.exec(url.pathname);
     if (!match || url.search) invalid();
     const action = match[1] || match[3], operationId = match[2];

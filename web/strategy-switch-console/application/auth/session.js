@@ -1,6 +1,8 @@
 import { HttpError } from "../http_error.js";
 import {
   SESSION_COOKIE,
+  READONLY_VERIFY_COOKIE,
+  READONLY_VERIFY_MAX_TTL_SECONDS,
   SESSION_TTL_SECONDS,
   AUTH_CONFIG_KEY,
 } from "./constants.js";
@@ -28,7 +30,7 @@ function timingSafeEqualStrings(candidate, expected) {
   return diff === 0;
 }
 
-export async function readSession(request, env) {
+export async function readPrimarySession(request, env) {
   if (!env.SESSION_SECRET) return null;
   const cookies = parseCookies(request.headers.get("Cookie") || "");
   const token = cookies[SESSION_COOKIE];
@@ -48,7 +50,55 @@ export async function readSession(request, env) {
   const orgs = normalizeOrgList(session.orgs || [], "session.orgs");
   const authConfig = await loadAuthConfig(env);
   const admin = isAdminPrincipal(login, orgs, authConfig);
-  return { login, orgs, allowed: isAllowedPrincipal(login, orgs, authConfig), admin };
+  return { login, orgs, allowed: isAllowedPrincipal(login, orgs, authConfig), admin, readonlyVerify: false };
+}
+
+export async function readReadonlyVerifySession(request, env) {
+  const secret = String(env?.VERIFY_SESSION_SECRET || "").trim();
+  if (secret.length < 16) return null;
+  const cookies = parseCookies(request.headers.get("Cookie") || "");
+  const token = cookies[READONLY_VERIFY_COOKIE];
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payloadPart, signature] = parts;
+  if (!payloadPart || !signature) return null;
+  const expected = await hmac(payloadPart, secret);
+  if (!timingSafeEqualStrings(signature, expected)) return null;
+  let payload;
+  try {
+    payload = JSON.parse(base64UrlDecode(payloadPart));
+  } catch {
+    return null;
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  if (payload.iss !== "cloud-deploy-kit" || payload.role !== "readonly_verify") return null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const iatSec = payload.iat;
+  const expSec = payload.exp;
+  if (!Number.isSafeInteger(iatSec) || !Number.isSafeInteger(expSec)) return null;
+  if (expSec <= nowSec || iatSec > nowSec + 60 || expSec - iatSec <= 0 || expSec - iatSec > READONLY_VERIFY_MAX_TTL_SECONDS) {
+    return null;
+  }
+  const tokenAud = String(payload.aud || "").trim().replace(/\/+$/, "");
+  if (!tokenAud) return null;
+  const requestOrigin = new URL(request.url).origin.replace(/\/+$/, "");
+  if (tokenAud !== requestOrigin) {
+    return null;
+  }
+  return { login: "readonly-verify", orgs: [], allowed: true, admin: false, readonlyVerify: true };
+}
+
+export const READONLY_VERIFY_MUTATION_ERROR = "readonly verify session cannot mutate state";
+
+export function isReadonlyVerifyMutation(request, session) {
+  return Boolean(session?.readonlyVerify) && request.method !== "GET" && request.method !== "HEAD";
+}
+
+export async function readSession(request, env) {
+  const primary = await readPrimarySession(request, env);
+  if (primary) return primary;
+  return await readReadonlyVerifySession(request, env);
 }
 export async function hmac(value, secret) {
   const key = await crypto.subtle.importKey(

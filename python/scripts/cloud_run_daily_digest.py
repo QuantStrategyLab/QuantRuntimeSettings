@@ -22,7 +22,13 @@ from zoneinfo import ZoneInfo
 import daily_digest_aggregator as aggregator
 import merge_digest_candidates as candidate_contract
 import notification_candidate_adapter as adapter
-from account_daily_digest import render_account_daily, render_account_daily_unavailable, valid_crypto_symbol
+from account_daily_digest import (
+    render_account_daily,
+    render_account_daily_unavailable,
+    render_portfolio_daily,
+    render_portfolio_daily_unavailable,
+    valid_crypto_symbol,
+)
 from account_daily_facts import collect_account_facts
 from daily_digest_delivery_store import GCSDeliveryStore, StoreUnavailable, location
 from display_names import broker_account_identity, configured_account_label, safe_display_text as _safe_display_text
@@ -31,6 +37,7 @@ SGT = ZoneInfo('Asia/Singapore')
 IDENTITY = adapter.IDENTITY[:4]
 SLOT = re.compile(r'[a-z0-9][a-z0-9_-]{0,40}')
 BINANCE_SNAPSHOT_PATH = '/api/internal/binance-account-facts/digest'
+PORTFOLIO_CONTEXT_PATH = '/api/internal/digest-portfolio-context'
 IBKR_TELEGRAM_BINDING = ('candidate_slot', 'opaque_account_uid', 'target_id')
 
 
@@ -89,6 +96,10 @@ class Configuration:
     binance_snapshot_token: str = field(default='', repr=False)
     telegram_ibkr_accounts: dict = field(default_factory=dict, repr=False)
     deadline_alert_enabled: bool = False
+    template_version: str = 'account'
+    portfolio_context: dict = field(default_factory=dict)
+    portfolio_context_endpoint: str = ''
+    portfolio_context_token: str = field(default='', repr=False)
 
     def __post_init__(self):
         adapter.validate_expected(self.expected)
@@ -143,6 +154,10 @@ class Configuration:
                 r'(?:zh|en)(?:[-_][a-z0-9]{1,8})*', self.locale.strip().lower()):
             raise ValueError('digest_locale_invalid')
         object.__setattr__(self, 'locale', re.split('[-_]', self.locale.strip().lower())[0])
+        if self.template_version not in {'account', 'portfolio'}:
+            raise ValueError('digest_template_version_invalid')
+        if not isinstance(self.portfolio_context, dict):
+            raise ValueError('digest_portfolio_context_invalid')
 
     @classmethod
     def from_environment(cls):
@@ -158,6 +173,13 @@ class Configuration:
             candidate_uris = json.loads(os.environ.get('DIGEST_CANDIDATES_BY_PLATFORM_JSON', '{}'))
         except ValueError:
             raise ValueError('digest_candidate_sources_invalid') from None
+        template_version = os.environ.get('DIGEST_TEMPLATE_VERSION', 'account')
+        try:
+            portfolio_context = json.loads(os.environ.get('DIGEST_PORTFOLIO_CONTEXT_JSON', '{}'))
+        except ValueError:
+            raise ValueError('digest_portfolio_context_invalid') from None
+        if not isinstance(portfolio_context, dict):
+            raise ValueError('digest_portfolio_context_invalid')
         expected = json.loads(os.environ['DIGEST_EXPECTED_TARGETS_JSON'])
         return cls(expected,
                    os.environ['DIGEST_SCHEDULER_JOB_NAME'], os.environ['DIGEST_RECIPIENT_SCOPE'],
@@ -167,7 +189,11 @@ class Configuration:
                    os.environ.get('DIGEST_BINANCE_SNAPSHOT_TOKEN', ''),
                    _ibkr_telegram_accounts(expected, os.environ.get('DIGEST_TELEGRAM_IBKR_ACCOUNT_IDS_JSON'),
                                            os.environ.get('QSL_GLOBAL_TELEGRAM_CHAT_ID')),
-                   deadline_alert_enabled=(deadline_flag == 'true'))
+                   deadline_alert_enabled=(deadline_flag == 'true'),
+                   template_version=template_version,
+                   portfolio_context=portfolio_context,
+                   portfolio_context_endpoint=os.environ.get('DIGEST_PORTFOLIO_CONTEXT_ENDPOINT', '').strip(),
+                   portfolio_context_token=os.environ.get('DIGEST_PORTFOLIO_CONTEXT_TOKEN', '').strip())
 
 
 def utc_now():
@@ -277,6 +303,49 @@ def _binance_snapshot(configuration, binding, day, timeout):
             if priced.tzinfo is not None and start <= priced <= observed:
                 wallet = _BinanceWalletObservation(binding['opaque_account_uid'], valuation['amount'], priced.isoformat())
     return snapshot, wallet
+
+
+def _reject_json_constant(value):
+    raise ValueError(f'invalid_json_constant:{value}')
+
+
+def _fetch_portfolio_context(configuration, day, timeout, *, opener=None):
+    """Read live portfolio context; every failure is closed and sanitized."""
+    raw_endpoint = configuration.portfolio_context_endpoint
+    if '?' in raw_endpoint or '#' in raw_endpoint:
+        return None, 'invalid_config'
+    try:
+        endpoint = urllib.parse.urlsplit(raw_endpoint)
+    except ValueError:
+        return None, 'invalid_config'
+    if (endpoint.scheme != 'https' or not endpoint.hostname or endpoint.netloc != endpoint.hostname
+            or endpoint.path != PORTFOLIO_CONTEXT_PATH or endpoint.query or endpoint.fragment
+            or not re.fullmatch(r'[A-Za-z0-9_-]{32,256}', configuration.portfolio_context_token)):
+        return None, 'invalid_config'
+    query = urllib.parse.urlencode({'business_day': day})
+    request = urllib.request.Request(raw_endpoint + '?' + query,
+                                     headers={'Authorization': 'Bearer ' + configuration.portfolio_context_token,
+                                              'Accept': 'application/json',
+                                              'User-Agent': 'QSL-Daily-Digest/1.0'})
+    try:
+        with (opener or urllib.request.build_opener(_NoRedirect())).open(
+                request, timeout=max(1, min(15, timeout))) as response:
+            body = response.read(128 * 1024 + 1)
+    except (HTTPError, HTTPException, OSError):
+        return None, 'read_failed'
+    if len(body) > 128 * 1024:
+        return None, 'invalid'
+    try:
+        data = json.loads(body, parse_constant=_reject_json_constant)
+    except (TypeError, ValueError):
+        return None, 'invalid'
+    if (not isinstance(data, dict)
+            or not set(data) <= {'ok', 'business_day', 'portfolio_context', 'as_of', 'schema_version'}
+            or data.get('ok') is not True
+            or data.get('business_day') != day
+            or not isinstance(data.get('portfolio_context'), dict)):
+        return None, 'invalid'
+    return data['portfolio_context'], 'present'
 
 
 def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
@@ -422,7 +491,9 @@ def _digest_eligible_platforms(config, expected):
 
 
 def _report(configuration, rows, outcomes, day, platform_config, *, stale_observations=(),
-            include_telegram_account_ids=False):
+            include_telegram_account_ids=False, portfolio_context=None):
+    if portfolio_context is None and not configuration.portfolio_context_endpoint:
+        portfolio_context = configuration.portfolio_context
     config = deepcopy(platform_config or aggregator.load_platform_config())
     config['notifications']['quant_sentinel']['daily_digest'].setdefault('aggregator', {})['expected_targets'] = configuration.expected
     failure_reasons = {'read_failed': 'candidate_store_read_failed',
@@ -455,9 +526,15 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
                                    or any(binding.get('receipt_candidate') for binding in configuration.expected)):
         coverage = 'partial'
     platforms = _digest_eligible_platforms(config, configuration.expected)
-    text = render_account_daily(payload, configuration.expected, outcomes, facts=facts, known_platforms=platforms,
-                                telegram_ibkr_accounts=(configuration.telegram_ibkr_accounts
-                                                        if include_telegram_account_ids else None))
+    if configuration.template_version == 'portfolio':
+        text = render_portfolio_daily(
+            payload, configuration.expected, outcomes, facts=facts,
+            portfolio_context=portfolio_context,
+        )
+    else:
+        text = render_account_daily(payload, configuration.expected, outcomes, facts=facts, known_platforms=platforms,
+                                    telegram_ibkr_accounts=(configuration.telegram_ibkr_accounts
+                                                            if include_telegram_account_ids else None))
     return text, coverage
 
 
@@ -576,13 +653,28 @@ def execute_slot(report_date, day, check, schedule_record, configuration, store,
         read_end = now() + timedelta(seconds=120) if preview else stop
         rows, outcomes, stale = _sources(
             configuration, store, day, read_end, now=now, monotonic=monotonic, evidence=evidence)
+        fetched_context = None
+        if configuration.template_version == 'portfolio' and configuration.portfolio_context_endpoint:
+            timeout = min(15, max(0, (read_end - now()).total_seconds()))
+            if timeout <= 0:
+                if evidence is not None:
+                    evidence.append({'source': 'portfolio_context', 'status': 'read_failed'})
+            else:
+                fetched_context, ctx_status = _fetch_portfolio_context(configuration, day, timeout)
+                if evidence is not None:
+                    evidence.append({'source': 'portfolio_context', 'status': ctx_status})
         text, coverage = _report(configuration, rows, outcomes, day, platform_config, stale_observations=stale,
+                                 portfolio_context=fetched_context,
                                  include_telegram_account_ids=(
                                      not preview and schedule_record.get('trigger_provenance') == 'azure_logic_sliding_window'))
     # Recheck after intake/rendering: wall-clock expiry cannot be extended by retries.
     late = late or now() + timedelta(seconds=30) >= deadline_at
     if late and not preview:
-        text = render_account_daily_unavailable(day, configuration.locale)
+        text = (
+            render_portfolio_daily_unavailable(day, configuration.locale)
+            if configuration.template_version == 'portfolio'
+            else render_account_daily_unavailable(day, configuration.locale)
+        )
     safe.update(coverage=coverage, late=late)
     if preview:
         return 200, {**safe, 'delivery': 'preview'}

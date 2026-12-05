@@ -342,6 +342,7 @@ import {
 import {
   hasRuntimeInstanceStore,
   runtimeInstanceCommand,
+  runtimeInstanceDeskRead,
   runtimeInstanceAccountOptions,
   runtimeInstanceConflict,
   runtimeInstanceFields,
@@ -615,7 +616,7 @@ import {
   readCurrentM0ResearchLedgerRecord,
 } from "../m0_research/http.js";
 import { startLogin, finishLogin } from "../auth/login.js";
-import { readSession, makeSession } from "../auth/session.js";
+import { readSession, makeSession, isReadonlyVerifyMutation, READONLY_VERIFY_MUTATION_ERROR } from "../auth/session.js";
 import {
   AUTH_CONFIG_KEY,
   OAUTH_STATE_COOKIE,
@@ -2573,6 +2574,7 @@ export async function dispatchSwitch(request, env) {
   requireSameOrigin(request, { requireOrigin: true });
   const session = await readSession(request, env);
   if (!session?.allowed) return json({ ok: false, error: "login required" }, 401);
+  if (isReadonlyVerifyMutation(request, session)) return json({ ok: false, error: READONLY_VERIFY_MUTATION_ERROR }, 403);
 
   const rawInput = await request.json();
   const inputs = normalizeSwitchInputs(rawInput);
@@ -4084,7 +4086,7 @@ export async function loadStoredAccountFactsMap(env, accountOptions, bindings) {
       });
     }
   }
-  const listed = await runtimeInstanceCommand(env, {
+  const listed = await runtimeInstanceDeskRead(env, {
     action: "account_facts_list",
     accounts,
   });
@@ -6770,7 +6772,7 @@ export async function fetchGithubOrgLogins(token, timeoutMs = GITHUB_API_TIMEOUT
 
 export async function loadAccountOptionsConfig(env) {
   if (hasRuntimeInstanceStore(env)) {
-    const state = await runtimeInstanceCommand(env);
+    const state = await runtimeInstanceDeskRead(env);
     if (state.initialized) return { options: state.account_options, source: "durable_object", revision: state.revision };
     // Existing execution can read the frozen legacy configuration during import;
     // every instance writer rejects this uninitialized state.
