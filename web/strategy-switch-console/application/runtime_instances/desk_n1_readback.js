@@ -407,7 +407,7 @@ export function readHumanDecision(sql, command, kind) {
 
 // --- Promotion applications -------------------------------------------------
 
-export function readApplicationLatest(sql, command) {
+export function readApplicationLatest(sql, command, { allowMissingTable = false } = {}) {
   let row;
   try {
     row = sql.exec(
@@ -415,10 +415,10 @@ export function readApplicationLatest(sql, command) {
       command.ticket_id,
     ).toArray()[0];
   } catch (error) {
-    if (isMissingSqlTableError(error, "research_promotion_applications")) return { ok: true, application: null };
+    if (allowMissingTable && isMissingSqlTableError(error, "research_promotion_applications")) return { ok: true, application: null };
     throw error;
   }
-  return { ok: true, application: row ? researchPromotionApplicationFromRow(row) : null };
+  return { ok: true, application: researchPromotionApplicationFromRow(row) };
 }
 
 // --- Dispatch ---------------------------------------------------------------
@@ -448,7 +448,9 @@ export async function deskReadResponse(request, cap) {
     if (command.action === "account_facts_history_read") return respond(readAccountFactsHistory(cap.sql, command, cap.externalFlowEnabled));
     if (command.action === "credential_maintenance_read") return respond(credentialMaintenanceCommand(cap.sql, command));
     if (command.action === "desk_readback_latest") {
-      if (!command.owner || !command.actor) return respond({ ok: false, error: "login_required" }, 401);
+      if (typeof command.owner !== "string" || !command.owner || typeof command.actor !== "string" || !command.actor) {
+        return respond({ ok: false, error: "login_required" }, 401);
+      }
       return respond(await latestDeskReadbacks(cap, command));
     }
     if (command.action === "owner_read" || command.action === "recovery_read" || command.action === "promotion_read") {
@@ -458,7 +460,7 @@ export async function deskReadResponse(request, cap) {
     }
     if (command.action === "application_latest") {
       requireActor(command);
-      return respond(readApplicationLatest(cap.sql, command));
+      return respond(readApplicationLatest(cap.sql, command, { allowMissingTable: true }));
     }
     if (command.action === "read") {
       if (!indexedKey(command.prefix)) throw Error("kv_directory_invalid_request");
