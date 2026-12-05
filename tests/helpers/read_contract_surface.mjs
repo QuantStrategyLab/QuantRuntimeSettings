@@ -284,6 +284,8 @@ export const REVIEWED = {
       "researchPromotionApplicationInternalResponse", "readRuntimeStop"].map(target => [`${target}(request, env, url)`, 1]),
     ...["deskRibbonResponse", "deskOverviewResponse", "deskAccountsResponse", "deskPerformanceResponse", "deskSwitchStrategiesResponse"]
       .map(target => [`${target}(request, env, deskN1Deps())`, 1]),
+    // Cold-safe digest portfolio context: env-only risk/FX inputs plus one Desk read.
+    ["digestPortfolioContextResponse(request, env, url, digestPortfolioContextDeps())", 1],
     ["requireSameOrigin(request, { requireOrigin: true })", 1],
     ["overviewFxResponse(request)", 1],
     ["logout(request)", 1],
@@ -324,7 +326,7 @@ export const REVIEWED = {
   // namespace destructuring, or a local declaration. A same-named local
   // replacement of a reviewed import is a different binding.
   workerForwardTargets: {
-    "local": ["deskN1Deps"],
+    "local": ["deskN1Deps", "digestPortfolioContextDeps"],
     "namespace:./application/worker/runtime_support.js": [
       "DEFAULT_REPOSITORY", "acceptHkStopResult", "accountDiagnosisInternalResponse", "accountDiagnosisResponse",
       "accountFactsHistoryResponse", "accountFactsResponse", "accountSettingsResponse", "adaptiveSelectionResponse", "adminConfigResponse",
@@ -367,6 +369,7 @@ export const REVIEWED = {
     "import:./application/desk/ribbon.js": ["deskRibbonResponse"],
     "import:./application/desk/switch_strategies.js": ["deskSwitchStrategiesResponse"],
     "import:./application/desk/switch_targets.js": ["deskSwitchTargetsResponse"],
+    "import:./application/digest_portfolio_context/http.js": ["digestPortfolioContextResponse"],
     "import:./application/runtime_instances/command.js": ["runtimeInstanceCommand"],
     "import:./application/ux1/research.js": [
       "ux1DraftGet", "ux1DraftPost", "ux1IntentPost", "ux1JobClaimPost", "ux1JobResultPost", "ux1PreviewPost",
@@ -399,12 +402,14 @@ export const REVIEWED = {
   doPreamble: [
     "if (new URL(request.url).pathname === INVENTORY_DO_PATH) return inventoryResponse(request, this.inventory);",
     "if (new URL(request.url).pathname === MANAGEMENT_READ_DO_PATH) return managementReadResponse(request, this.managementRead);",
+    "if (new URL(request.url).pathname === DESK_READ_DO_PATH) return deskReadResponse(request, this.deskRead);",
     "this.initializeStorage();",
   ],
   doPreambleTargets: {
     "import:../account_identity_inventory/constants.js": ["INVENTORY_DO_PATH"],
     "import:../account_identity_inventory/http.js": ["inventoryResponse"],
     "import:./account_management_readback.js": ["MANAGEMENT_READ_DO_PATH", "managementReadResponse"],
+    "import:./desk_n1_readback.js": ["DESK_READ_DO_PATH", "deskReadResponse"],
   },
   // `inventoryResponse(request, cap)`: its response helper, then one try
   // statement with this catch clause. The try block holds these statements,
@@ -1488,6 +1493,8 @@ function extractDurable(ts, file, reviewed, ctx) {
     }
     // The fixed management read path: one observation, no sections.
     add("action:account_management_read", "management read path");
+    // The fixed Desk N1 read path: one observation, no sections.
+    add("action:desk_n1_read", "desk read path");
   }
   const body = [dispatch];
   const level = templates("RuntimeInstances.fetch", reviewed.doFetch);

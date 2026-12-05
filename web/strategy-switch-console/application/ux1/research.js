@@ -23,7 +23,7 @@ import { HttpError } from "../http_error.js";
 import { json } from "../http_response.js";
 import { requireSameOrigin } from "../http_request.js";
 import { githubHeaders } from "../auth/github.js";
-import { readSession } from "../auth/session.js";
+import { readSession, isReadonlyVerifyMutation, READONLY_VERIFY_MUTATION_ERROR } from "../auth/session.js";
 import { hasRuntimeInstanceStore, runtimeInstanceCommand } from "../runtime_instances/command.js";
 import {
   UX1_CALCULATOR_DEADLINE_MS,
@@ -129,6 +129,9 @@ export async function requireUx1Session(request, env) {
   const session = await readSession(request, env);
   if (!session) throw new HttpError("login required", 401);
   if (!session.allowed) throw new HttpError("allowlist required", 403);
+  if (isReadonlyVerifyMutation(request, session)) {
+    throw new HttpError(READONLY_VERIFY_MUTATION_ERROR, 403);
+  }
   return session;
 }
 
