@@ -220,10 +220,13 @@ for (const language of ["en", "zh"]) {
 const mockChip = (language, mock, mockPartial) => renderToStaticMarkup(React.createElement(component.exports.TopBar, {
   page: "overview", t: (key, values) => deskTranslate(language, key, values), language,
   theme: "light", gateway: { kind: "loading" }, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
+  freshness: { kind: "read", data_status: "ready", age_seconds: 60 },
+  mode: { status: "known", value: "dry_run" },
   mock, mockPartial, onLanguage() {}, onTheme() {},
 }));
 for (const language of ["en", "zh"]) {
   assert.doesNotMatch(mockChip(language, null, false), /mrd-chip-mock/, `${language} has no old fixture chip in the top bar`);
+  assert.doesNotMatch(mockChip(language, "ok", true), /mrd-chip-mock/, `${language} has no fixture chip in the top bar even with fixtures shown`);
 }
 // The single small sample-data line lives on the page, not in the bar.
 assert.match(src("desk/home/HomePage.tsx"), /示例数据 \/ Sample data/, "fixtures are labelled in one small line");

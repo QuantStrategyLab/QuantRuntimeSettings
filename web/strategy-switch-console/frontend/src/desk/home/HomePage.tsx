@@ -10,7 +10,7 @@ import { deskText, type DeskTranslate } from "../i18n/index.ts";
 import { useDeskLoad } from "../components/useDeskLoad.ts";
 import { effectiveCredentialItems } from "./calendar.ts";
 import { CaseLoading } from "./Loading";
-import { parseBenchmarks, PORTFOLIO_COLOR } from "./benchmarks.ts";
+import { benchmarkReadAllowed, parseBenchmarks, PORTFOLIO_COLOR } from "./benchmarks.ts";
 import { Hero, BENCHMARKS } from "./Hero";
 import { AccountsList } from "./AccountsList";
 import { RiskCard, TokensCard } from "./SideCards";
@@ -43,7 +43,7 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   onCloseDrawer: () => void;
   onTheme: (theme: "light" | "dark") => void;
   onLanguage: (language: Language) => void;
-  onApprovals: (count: number) => void;
+  onApprovals: (count: number | null) => void;
 }) {
   const zh = language === "zh";
   const overview = useDeskLoad<DeskResult<N1Overview>>(() => api.overview(), [api]);
@@ -79,7 +79,8 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   const book: N1BookRow[] = overviewData ? (readValue(overviewData.book) ?? []) : [];
   const mock = overview.load.state === "ready" && overview.load.result.source === "mock";
   const items = credentialsData ? effectiveCredentialItems(credentialsData) : [];
-  const approvalCount = overviewData ? (readValue(overviewData.needs_you) ?? []).length : 0;
+  const needsRead = overviewData ? readValue(overviewData.needs_you) : null;
+  const approvalCount: number | null = needsRead === null || needsRead === undefined ? null : needsRead.length;
   useEffect(() => { onApprovals(approvalCount); }, [approvalCount, onApprovals]);
 
   // Benchmarks are read only where the N1 policy allows it (the synthetic fixture path).
@@ -87,7 +88,7 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
     const equity = performanceData ? readValue(performanceData.equity) : null;
     const source = performance.load.state === "ready" ? performance.load.result.source : null;
     const scenario = performance.load.state === "ready" ? performance.load.result.scenario : null;
-    if (!equity || equity.dates.length < 2 || source !== "mock") { setBenchmarkModel(null); return; }
+    if (!equity || equity.dates.length < 2 || !benchmarkReadAllowed(source)) { setBenchmarkModel(null); return; }
     let alive = true;
     api.benchmarks({ start: equity.dates[0], end: equity.dates[equity.dates.length - 1] }, source, scenario).then(raw => {
       if (alive) setBenchmarkModel(parseBenchmarks(raw, { start: equity.dates[0], end: equity.dates[equity.dates.length - 1] }));
@@ -261,7 +262,7 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
         </div>
       </div>
 
-      <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} language={language} timeZone={timeZone}
+      <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} language={language} timeZone={timeZone}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} language={language} timeZone={timeZone} onClose={onCloseDrawer} />
       <ApprovalsDrawer open={drawer === "appr"} needs={approvalNeeds} language={language}
@@ -274,7 +275,6 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
         onLanguage={onLanguage} onTheme={onTheme} onClose={onCloseDrawer} />
       <RiskChangeDrawer open={drawer === "risk"} targetName={drawerTarget ? (() => { const target = book.find(row => row.target_id === drawerTarget); return target ? accountName(target, language) : drawerTarget; })() : (zh ? "全部账户" : "All accounts")}
         from={drawerTarget ? risk.saved[drawerTarget] ?? null : commonTier} to={pending?.tier ?? null} language={language}
-        initialConfirm={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("final") === "risk"}
         busy={saving} error={risk.error} onClose={() => { setPending(null); onCloseDrawer(); }} onConfirm={saveTier} />
       {risk.loading ? <p className="mrd-v5sr" role="status">{zh ? "正在读取风险等级" : "Reading risk levels"}</p> : null}
     </div>

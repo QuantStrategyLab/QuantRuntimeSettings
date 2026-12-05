@@ -96,4 +96,57 @@ assert.doesNotMatch(app, /AlertsPage/, "alerts are a drawer, not a page");
 assert.doesNotMatch(app, /LogsPage/, "logs feed the run drawer, not a page");
 assert.doesNotMatch(app, /PageStub/, "there is no page stub any more");
 
+
+// 8. Rendering rules on the drawers that replaced the pages: log text is text, nothing writes,
+// unknown counts never print as zero, and the run drawer keeps the next-run clock in the console zone.
+const drawers = source("home/Drawers.tsx");
+assert.doesNotMatch(drawers, /dangerouslySetInnerHTML/, "log text is never injected as HTML");
+assert.match(drawers, /\{item\.text\}/, "the activity text is rendered as text");
+assert.doesNotMatch(drawers, /postJson|fetch\(|XMLHttpRequest/, "the drawers never write");
+assert.doesNotMatch(drawers, /\?\? 0/, "no zero default for an unknown count");
+{
+  const { createRequire } = await import("node:module");
+  const { join } = await import("node:path");
+  const frontend = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
+  const require = createRequire(join(frontend, "package.json"));
+  const h = require("react").createElement;
+  const render = element => require("react-dom/server").renderToStaticMarkup(element);
+  const compiled = require("esbuild").buildSync({
+    stdin: { resolveDir: join(frontend, "src"), loader: "tsx", contents: `export { RunDrawer } from "./desk/home/Drawers";` },
+    bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent", loader: { ".css": "empty" },
+    external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"], write: false,
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  new Function("require", "module", "exports", compiled)(require, mod, mod.exports);
+  const { RunDrawer } = mod.exports;
+  const ribbonGolden = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-ribbon.ok.json", import.meta.url), "utf8"));
+  const cover = (state, included, total, reasons = []) => ({ state, included, total, reasons });
+  const read = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ status, value: { target_id: "firstrade/target1", kind: "scheduled_run", due_at },
+    observed_at: "2030-01-08T14:30:00Z", coverage: status === "partial" ? cover("partial", 1, 2, ["coverage_incomplete"]) : cover("complete", 2, 2), ...extra });
+  const view = (next_run, language, timeZone, extra = {}) => render(h(RunDrawer, {
+    open: true, ribbon: { ...structuredClone(ribbonGolden), next_run }, totals: null, accounts: [], alerts: null, logs: null,
+    language, timeZone, onClose() {}, ...extra,
+  }));
+  for (const language of ["zh", "en"]) {
+    const unknown = language === "zh" ? "未知" : "Unknown";
+    const ny = view(read("known"), language, "America/New_York");
+    assert.ok(ny.includes("14:30"), `${language}: next run is shown in the console zone (19:30Z is 14:30 in New York)`);
+    assert.equal(ny.includes("19:30"), false, `${language}: no UTC clock when a zone is set`);
+    const utc = view(read("known"), language, "UTC");
+    assert.ok(utc.includes("19:30"), `${language}: UTC zone shows the UTC clock`);
+    assert.ok(view(read("stale", "2030-01-08T19:30:00Z", { age_seconds: 7200 }), language, "America/New_York").includes("14:30"), `${language}: a stale next run keeps its time`);
+    // A partial candidate is never presented as the next run; a null value never proves that no run is due.
+    const partial = view(read("partial"), language, "America/New_York");
+    assert.equal(partial.includes("14:30"), false, `${language}: a partial candidate is not the next run`);
+    assert.ok(partial.includes(unknown), `${language}: partial next run reads as unknown`);
+    assert.ok(view({ status: "unknown", reason: "coverage_incomplete", observed_at: null, coverage: cover("unavailable", 0, null, ["coverage_incomplete"]) }, language, "UTC").includes(unknown));
+    // Across midnight the date is part of the label (zone-local date).
+    const dated = view(read("known", "2030-01-09T03:30:00Z"), language, "America/New_York");
+    assert.ok(dated.includes(language === "zh" ? "1月8日 22:30" : "Jan 8, 22:30"), `${language}: the zone-local date is shown`);
+    // An unknown drift count is unknown, never "none".
+    const totals = { config_drift: { status: "known", value: { count: null, target_ids: null }, observed_at: "2030-01-08T14:30:00Z", coverage: cover("complete", 1, 1) }, runs_today: { status: "unknown" } };
+    assert.equal(view(read("known"), language, "UTC", { totals }).includes(language === "zh" ? "无<" : "None<"), false, `${language}: unknown drift count is not "none"`);
+  }
+}
+
 console.log("console_desk_phase8_validation: PASS (alerts + logs guards, models, routes; synthetic only)");

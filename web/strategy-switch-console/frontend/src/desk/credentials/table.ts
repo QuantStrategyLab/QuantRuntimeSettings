@@ -50,7 +50,7 @@ export interface CredentialSummary {
   unknown: number;
 }
 
-/** Signed whole days between the read instant and expiry: 0 or negative is expired, never null. */
+/** Signed whole days between the read instant and expiry: 0 or negative is expired; null when either instant cannot be parsed. */
 export function signedDaysLeft(at: string, readAt: string): number | null {
   const expiry = Date.parse(at);
   const read = Date.parse(readAt);

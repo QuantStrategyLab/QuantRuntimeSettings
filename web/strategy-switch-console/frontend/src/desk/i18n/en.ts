@@ -658,9 +658,9 @@ export const en: Record<DeskKey, string> = {
   "perf.meta.basis": "Return basis: {basis}",
   "perf.meta.basis_target": "{target}: {basis}",
   "perf.bench.contained": "Benchmark comparison is not read: it is outside the approved sources for this page.",
-  "next_run.known": "Next run {time} UTC · {target}",
-  "next_run.stale": "Next run {time} UTC · {target} · stale {age}",
-  "next_run.partial": "Earliest observed run {time} UTC · {target} · {coverage} accounts; not the overall next run",
+  "next_run.known": "Next run {time} {zone} · {target}",
+  "next_run.stale": "Next run {time} {zone} · {target} · stale {age}",
+  "next_run.partial": "Earliest observed run {time} {zone} · {target} · {coverage} accounts; not the overall next run",
   "next_run.unknown": "Next run ?",
   "next_run.title": "From stored runtime-daily schedules only. A missing time does not mean no run is due.",
 

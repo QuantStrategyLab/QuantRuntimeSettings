@@ -2,6 +2,7 @@ import type { Language } from "../../lib/prefs";
 import type { N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
+import { signedDaysLeft } from "../credentials/table.ts";
 import { accountName, accountShort, attentionCredentials, isTrading } from "./model";
 
 interface AccountsListProps {
@@ -24,13 +25,6 @@ function relative(iso: string | null | undefined, zh: boolean): string | null {
   return zh ? `${Math.round(hours / 24)} 天前` : `${Math.round(hours / 24)} d ago`;
 }
 
-function daysLeft(iso: string, readAt: string): number | null {
-  const at = Date.parse(iso);
-  const read = Date.parse(readAt);
-  if (!Number.isFinite(at) || !Number.isFinite(read)) return null;
-  return Math.floor((at - read) / 86_400_000);
-}
-
 export function AccountsList({ book, credentials, credentialsReadAt, hideAmounts, language, onOpen }: AccountsListProps) {
   const zh = language === "zh";
   const urgent = attentionCredentials(credentials, credentialsReadAt);
@@ -47,7 +41,7 @@ export function AccountsList({ book, credentials, credentialsReadAt, hideAmounts
           const paused = String(row.scheduler_state ?? "").toLowerCase() === "paused" ? (zh ? "已暂停" : "Paused") : null;
           const base = trading ? (zh ? "可下单" : "Trading") : (zh ? "只看不下单" : "View only");
           const credential = credentialByPlatform.get(row.platform);
-          const credDays = credential && credential.expiry.status === "known" ? daysLeft(credential.expiry.at, credentialsReadAt) : null;
+          const credDays = credential && credential.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, credentialsReadAt) : null;
           const stale = row.nav.status === "stale";
           const drift = row.config.state === "drift" && row.config.drift_count.status === "known" && row.config.drift_count.value > 0;
           return (

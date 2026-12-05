@@ -214,7 +214,7 @@ function zonedParts(iso: unknown, timeZone: unknown, language: Language): { year
   const date = utcDate(iso);
   if (!date) return null;
   const parts = new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en-US", {
-    timeZone: resolveTimeZone(timeZone), year: "numeric", month: "short", day: "numeric",
+    timeZone: resolveTimeZone(timeZone), year: "numeric", month: language === "zh" ? "numeric" : "short", day: "numeric",
     hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   }).formatToParts(date);
   const read = (type: string) => parts.find(part => part.type === type)?.value ?? "";

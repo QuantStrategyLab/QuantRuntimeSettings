@@ -58,7 +58,7 @@ export default function DeskApp() {
   const [offsetMs, setOffsetMs] = useState<number | null>(null);
   const [clientNow, setClientNow] = useState(() => Date.now());
   const [sessionEpoch, setSessionEpoch] = useState(0);
-  const [approvals, setApprovals] = useState(0);
+  const [approvals, setApprovals] = useState<number | null>(null);
   const t = useMemo(() => deskTranslator(language), [language]);
   const access = deskAccess(session);
   const lock: ShellLock | null = access === "login" ? { crumb: "access.title", chip: "access.chip.login" }
@@ -154,7 +154,7 @@ export default function DeskApp() {
       try { window.history.replaceState(null, "", "#/desk"); } catch { /* same-document only */ }
     }
   }, []);
-  const onApprovals = useCallback((count: number) => setApprovals(count), []);
+  const onApprovals = useCallback((count: number | null) => setApprovals(count), []);
 
   const retry = () => setSessionEpoch(value => value + 1);
   const signOut = useCallback(async () => {
@@ -191,6 +191,7 @@ export default function DeskApp() {
       mode={modeRead}
       nextRun={lock ? null : nextRun}
       nowIso={nowIso}
+      timeZone={timeZone}
       serverClock={serverClock}
       mock={mock}
       mockPartial={mockPartial}

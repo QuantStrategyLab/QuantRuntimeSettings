@@ -666,9 +666,9 @@ export const zh = {
   "perf.meta.basis": "收益口径：{basis}",
   "perf.meta.basis_target": "{target} 的收益口径：{basis}",
   "perf.bench.contained": "未读取基准对比：它不在本页已批准的数据来源内。",
-  "next_run.known": "下次运行 {time} UTC · {target}",
-  "next_run.stale": "下次运行 {time} UTC · {target} · 已过期 {age}",
-  "next_run.partial": "已观测到的最早运行 {time} UTC · {target} · 覆盖 {coverage} 个账户；不是全局下次运行",
+  "next_run.known": "下次运行 {time} {zone} · {target}",
+  "next_run.stale": "下次运行 {time} {zone} · {target} · 已过期 {age}",
+  "next_run.partial": "已观测到的最早运行 {time} {zone} · {target} · 覆盖 {coverage} 个账户；不是全局下次运行",
   "next_run.unknown": "下次运行 ?",
   "next_run.title": "仅来自已存的每日运行计划。没有时间不代表没有待运行任务。",
 

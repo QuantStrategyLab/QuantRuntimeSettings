@@ -117,7 +117,7 @@ export function Hero(props: HeroProps) {
             {!row && freshness.data_status === "stale" ? <span className="mrd-v5warn">{zh ? "数据不是最新的" : "Data is not current"}</span> : null}
           </p>
           <p className="mrd-v5chg">
-            <span>{zh ? "今天" : "Today"} <b className={day && Number(day.ratio) >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{day ? `${dayAmount ?? "—"} (${signedRatio(day.ratio)})` : "—"}</b></span>
+            <span>{zh ? "今天" : "Today"} <b className={day && Number(day.ratio) >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{day ? `${hideAmounts ? "••••" : dayAmount ?? "—"} (${signedRatio(day.ratio)})` : "—"}</b></span>
             <span>{zh ? "今年" : "This year"} <b className={yearPct !== null && yearPct >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{signedPercent(yearPct)}</b></span>
           </p>
           <p className="mrd-v5caps">

@@ -213,8 +213,15 @@ const isCredentialItem = (value: unknown): boolean => {
 
 export function isCredentials(value: unknown): value is Credentials {
   // `credential_calendar` is additive: a malformed optional block must never
-  // fail the whole credentials read. The desk drops it and keeps `items`.
+  // fail the whole credentials read. `withValidCalendar` drops it and keeps `items`.
   return envelope(value, "qsl.desk.credentials.v1") && Array.isArray(value.items) && value.items.every(isCredentialItem);
+}
+
+/** The credentials read without a malformed `credential_calendar`; a valid block and `items` are kept. */
+export function withValidCalendar(value: Credentials): Credentials {
+  if (value.credential_calendar === undefined || isCredentialCalendar(value.credential_calendar)) return value;
+  const { credential_calendar: _dropped, ...rest } = value;
+  return rest;
 }
 
 // ---------------------------------------------------------------- switch targets / catalog

@@ -199,4 +199,376 @@ assert.equal(singleRet.month30d, null, "raw NAV sparkline never invents 30D retu
 assert.equal(singleRet.ytd, null, "single-account 30d sparkline never invents YTD");
 assert.equal(singleRet.annualized, null, "single-account 30d sparkline never invents CAGR");
 
-console.log("console_v2_overview_fx_and_ui_validation: PASS (fx conversion and honest return windows)");
+// 3. SSR rendering on the single page: the book card (display currency, privacy mask, stale NAV,
+// broker badge) and the hero. The Overview page, InfoTip and AccountDetailDrawer were deleted
+// with the page layout; their popover/dialog and observed-live Hero fallback assertions are not restored.
+const frontend = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
+const require = createRequire(join(frontend, "package.json"));
+const h = require("react").createElement;
+const render = element => require("react-dom/server").renderToStaticMarkup(element);
+const compiled = require("esbuild").buildSync({
+  stdin: {
+    resolveDir: join(frontend, "src"),
+    loader: "tsx",
+    contents: `
+      export { BookCard, brokerBadge } from "./desk/overview/BookGrid";
+      export { Hero } from "./desk/home/Hero";
+    `,
+  },
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  jsx: "automatic",
+  logLevel: "silent",
+  loader: { ".css": "empty" },
+  external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"],
+  write: false,
+}).outputFiles[0].text;
+const mod = { exports: {} };
+new Function("require", "module", "exports", compiled)(require, mod, mod.exports);
+const { BookCard, brokerBadge, Hero } = mod.exports;
+const tr = language => (key, params) => deskTranslate(language, key, params);
+const card = (row, over = {}) => render(h(BookCard, {
+  row, displayCurrency: "USD", usdRates: rates, hideAmounts: false, selected: false,
+  t: tr("en"), language: "en", onOpenDetail() {}, ...over,
+}));
+
+// Stale NAV keeps its stale qualification and age on the card.
+const staleRow = structuredClone(overview.book.value[0]);
+staleRow.nav = { status: "stale", amount: "50000.00", currency: "USD", usd: "50000.00", observed_at: "2030-07-01T10:00:00Z", age_seconds: 18000 };
+assert.ok(card(staleRow).includes('data-read="stale"'), "stale per-account NAV keeps the stale marker");
+
+// A non-native display currency renders the converted amount; missing rates fall back to the native amount.
+const knownRow = structuredClone(overview.book.value[0]);
+knownRow.nav = { status: "known", amount: "1000.00", currency: "USD", usd: "1000.00", observed_at: "2030-07-01T10:00:00Z" };
+assert.ok(card(knownRow, { displayCurrency: "HKD" }).includes("HK$"), "card renders the converted HK$ figure");
+const noFxCard = card(knownRow, { displayCurrency: "HKD", usdRates: {} });
+assert.ok(noFxCard.includes("USD 1000.00"), "FX-unavailable card shows the native currency explicitly");
+assert.equal(noFxCard.includes("HK$"), false, "FX-unavailable card never shows a converted figure");
+
+// Privacy mode masks known figures.
+const maskedCard = card(knownRow, { hideAmounts: true });
+assert.ok(maskedCard.includes("••••••"), "privacy mode masks the known NAV");
+assert.ok(maskedCard.includes("•••"), "privacy mode masks the known percentage");
+assert.equal(maskedCard.includes("1,000"), false, "masked card never prints the amount");
+
+// Broker monogram badge covers all 5 supported brokers, alias, unknown fallback, and null/empty safety.
+assert.deepEqual(brokerBadge("Charles Schwab"), { code: "SC", tone: "schwab" });
+assert.deepEqual(brokerBadge("IBKR"), { code: "IB", tone: "ibkr" });
+assert.deepEqual(brokerBadge("Interactive Brokers"), { code: "IB", tone: "ibkr" });
+assert.deepEqual(brokerBadge("Firstrade"), { code: "FT", tone: "firstrade" });
+assert.deepEqual(brokerBadge("LongBridge"), { code: "LB", tone: "longbridge" });
+assert.deepEqual(brokerBadge("Binance"), { code: "BN", tone: "binance" });
+assert.deepEqual(brokerBadge("  Vanguard  "), { code: "VA", tone: "other" });
+assert.deepEqual(brokerBadge(null), { code: "AC", tone: "other" });
+assert.deepEqual(brokerBadge(""), { code: "AC", tone: "other" });
+assert.ok(card(knownRow).includes('class="mrd-ov-monogram"'), "book card renders the broker monogram badge");
+
+// Hero: privacy mode masks the NAV, the Today amount and every account amount; the percentage stays.
+const heroProps = (over = {}) => ({
+  book: fullCurveOverview.book.value, selected: null, onSelect() {}, totals: fullCurveOverview.totals,
+  reportingCurrency: fullCurveOverview.reporting_currency, freshness: { data_status: "fresh", age_seconds: 60 },
+  range: "1Y", onRange() {}, selectedBenchmarks: [], onToggleBenchmark() {}, lines: [], yearPct: null, historyNote: null,
+  hideAmounts: false, language: "en", menuOpen: true, ...over,
+});
+const heroOpen = render(h(Hero, heroProps()));
+assert.ok(heroOpen.includes("+$1,200"), "unmasked hero shows the Today amount");
+const heroMasked = render(h(Hero, heroProps({ hideAmounts: true })));
+assert.equal(heroMasked.includes("1,200"), false, "masked hero hides the Today amount");
+assert.ok(heroMasked.includes("••••"), "masked hero shows the mask");
+assert.ok(heroMasked.includes("1.20%"), "masked hero keeps the Today percentage");
+// Unknown stays unknown; a stale total is disclosed.
+assert.ok(render(h(Hero, heroProps({ freshness: { data_status: "stale", age_seconds: 9000 } }))).includes("Data is not current"), "stale total is disclosed in the hero");
+const zeroDay = structuredClone(fullCurveOverview.totals);
+zeroDay.day_change = { amount: "0", ratio: "0" };
+assert.ok(render(h(Hero, heroProps({ totals: zeroDay }))).includes("0.00%"), "known zero day change renders 0.00%, never unknown");
+
+// createDeskApi().overviewFx() integration test: mock mode, fail-closed on non-2xx / HTML / wrong base / network error, and valid payload.
+const endpointsCompiled = require("esbuild").buildSync({
+  entryPoints: [join(frontend, "src/desk/api/endpoints.ts")],
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  logLevel: "silent",
+  write: false,
+}).outputFiles[0].text;
+const endpointsMod = { exports: {} };
+new Function("require", "module", "exports", endpointsCompiled)(require, endpointsMod, endpointsMod.exports);
+const { createDeskApi } = endpointsMod.exports;
+
+const failApi = createDeskApi({ forcedScenario: "fail" });
+assert.deepEqual(await failApi.overviewFx(), {}, "forcedScenario=fail returns empty FX map");
+
+const mockApi = createDeskApi({ forcedScenario: "ok" });
+const mockRates = await mockApi.overviewFx();
+assert.ok(Number(mockRates.HKD) > 0 && Number(mockRates.SGD) > 0, "mock mode serves synthetic FX rates without live fetch");
+
+const prevFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async () => { throw new Error("network_down"); };
+  assert.deepEqual(await createDeskApi({ forcedScenario: null }).overviewFx(), {}, "rejected /api/overview-fx fetch fails closed");
+
+  globalThis.fetch = async () => new Response("Internal Error", { status: 500, headers: { "content-type": "text/plain" } });
+  assert.deepEqual(await createDeskApi({ forcedScenario: null }).overviewFx(), {}, "HTTP 500 fails closed");
+
+  globalThis.fetch = async () => new Response("<html>error</html>", { status: 200, headers: { "content-type": "text/html" } });
+  assert.deepEqual(await createDeskApi({ forcedScenario: null }).overviewFx(), {}, "non-JSON HTML body fails closed");
+
+  globalThis.fetch = async url => {
+    assert.equal(String(url), "/api/overview-fx");
+    return new Response(JSON.stringify({ base: "USD", rates: { HKD: 7.8, SGD: 1.34 } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const loadedRates = await createDeskApi({ forcedScenario: null }).overviewFx();
+  assert.ok(Math.abs(Number(loadedRates.HKD) - 1 / 7.8) < 1e-6, `expected 1/7.8 HKD multiplier, got ${loadedRates.HKD}`);
+  assert.ok(Math.abs(Number(loadedRates.SGD) - 1 / 1.34) < 1e-6, `expected 1/1.34 SGD multiplier, got ${loadedRates.SGD}`);
+
+  // Fresh module instance to verify non-USD base payload fails closed without hitting cache.
+  const endpointsMod2 = { exports: {} };
+  new Function("require", "module", "exports", endpointsCompiled)(require, endpointsMod2, endpointsMod2.exports);
+  globalThis.fetch = async () => new Response(JSON.stringify({ base: "EUR", rates: { HKD: 8.5 } }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+  assert.deepEqual(await endpointsMod2.exports.createDeskApi({ forcedScenario: null }).overviewFx(), {}, "non-USD base payload fails closed");
+} finally {
+  globalThis.fetch = prevFetch;
+}
+
+
+// Unmasked clear account refs on authenticated Overview (no •••• masking or free-form/numeric leaks).
+assert.equal(overviewAccountRef("ibkr", { account_selector: "U00001234" }, "tqqq", "IBKR").account_ref, "U00001234");
+assert.equal(overviewAccountRef("longbridge", { account_scope: "SG" }, "sg", "LongBridge").account_ref, "SG");
+assert.equal(overviewAccountRef("longbridge", { label: "LB 88776655", account_scope: "HK" }, "hk", "LongBridge").account_ref, "HK", "free-form label with numbers is never leaked");
+assert.equal(overviewAccountRef("longbridge", { label: "Custom Sim", account_scope: "paper" }, "sim", "LongBridge").account_ref, "paper", "paper scope is never shadowed by free-form label");
+assert.equal(overviewAccountRef("schwab", { account_scope: "live" }, "live", "Schwab").account_ref, "live");
+assert.equal(overviewAccountRef("schwab", { broker_environment: "paper", account_scope: "live" }, "sim", "Schwab").account_ref, "paper", "broker_environment=paper overrides non-paper scope");
+assert.equal(overviewAccountRef("ibkr", { broker_environment: "paper", account_selector: "U00001234" }, "sim", "IBKR").account_ref, "paper", "IBKR broker_environment=paper with non-DU selector maps to paper");
+assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "main", "Schwab").account_ref, "main", "arbitrary non-IBKR numeric selector is not leaked unmasked");
+assert.equal(overviewAccountRef("firstrade", { label: "Private 99887766", account_selector: "99887766" }, "custom-slot", "Firstrade").account_ref, "Firstrade ••••7766", "unlisted scope/key with selector falls back to maskedAccount");
+assert.equal(overviewAccountRef("binance", { account_selector: "" }, "custom-slot", "Binance").account_ref, "Binance", "empty suffix falls back to clean platform label without trailing dots");
+assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
+
+// End-to-end: application-layer overviewTotals projects observed_live from authoritative
+// non-paper bound rows and suppresses it on unverified identity or duplicate mappings.
+const nowInstant = new Date("2030-07-01T12:05:00Z");
+const cohortTargets = [
+  { id: "longbridge/paper", platform: "longbridge", key: "paper", config: { broker_environment: "paper", account_scope: "paper" } },
+  { id: "ibkr/a1", platform: "ibkr", key: "a1", config: { account_selector: "U00000001" } },
+  { id: "schwab/live", platform: "schwab", key: "live", config: { account_scope: "live" } },
+  { id: "ibkr/a2", platform: "ibkr", key: "a2", config: { account_selector: "U00000002" } },
+];
+const makeFacts = (aggregateReason) => ({
+  ok: true,
+  model: {
+    totals: { status: "unavailable", reason: aggregateReason, by_currency: [] },
+    accounts: [
+      {
+        platform: "longbridge", account_key: "paper", account_scope: "paper", broker_environment: "paper",
+        binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+        balances: [{ currency: "USD", net_assets: "99999.00" }],
+      },
+      {
+        platform: "ibkr", account_key: "a1", account_scope: "live",
+        binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+        balances: [{ currency: "USD", net_assets: "30.00" }],
+      },
+      {
+        platform: "schwab", account_key: "live", account_scope: "live",
+        binding_status: "bound", data_status: "stale", observed_finished_at: "2030-07-01T10:00:00Z",
+        balances: [{ currency: "USD", net_assets: "50.00" }],
+      },
+      {
+        platform: "ibkr", account_key: "a2", account_scope: "live",
+        binding_status: "unbound", data_status: "unavailable",
+        balances: [],
+      },
+    ],
+  },
+});
+
+const projectedPartial = overviewTotals({ targets: cohortTargets, facts: makeFacts("coverage_incomplete"), now: nowInstant });
+assert.deepEqual(projectedPartial.totals.observed_live, {
+  by_currency: [{ currency: "USD", amount: "80.00" }],
+  included: 2,
+  eligible: 3,
+  has_stale: true,
+});
+
+for (const unsafeReason of ["physical_identity_unverified", "duplicate_account_mapping"]) {
+  const blocked = overviewTotals({ targets: cohortTargets, facts: makeFacts(unsafeReason), now: nowInstant });
+  assert.equal(blocked.totals.observed_live, undefined, `${unsafeReason} must suppress totals.observed_live`);
+}
+
+// management_status_unknown keeps strict totals.nav null while surfacing observed_live
+// for bound live rows (excluding disabled/not_under_management/paper rows and failing closed on conflict/unverified).
+const mgmtUnknownFacts = makeFacts("management_status_unknown");
+mgmtUnknownFacts.model.asset_coverage = { management_scope: "known_managed" };
+mgmtUnknownFacts.model.accounts[1].management_disposition = "unknown";
+mgmtUnknownFacts.model.accounts[1].aggregation_status = "included";
+mgmtUnknownFacts.model.accounts[2].management_disposition = "managed";
+mgmtUnknownFacts.model.accounts[2].aggregation_status = "included";
+const mgmtTargets = [
+  ...cohortTargets,
+  { id: "ibkr/disabled", platform: "ibkr", key: "disabled", config: { account_selector: "U00000008" } },
+  { id: "ibkr/not-managed", platform: "ibkr", key: "not-managed", config: { account_selector: "U00000009" } },
+  { id: "ibkr/dup-row", platform: "ibkr", key: "dup-row", config: { account_selector: "U00000010" } },
+];
+mgmtUnknownFacts.model.accounts.push(
+  {
+    platform: "ibkr", account_key: "disabled", account_scope: "live",
+    management_disposition: "disabled", management_status: "management_disabled", aggregation_status: "included",
+    binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+    balances: [{ currency: "USD", net_assets: "400.00" }],
+  },
+  {
+    platform: "ibkr", account_key: "not-managed", account_scope: "live",
+    management_disposition: "not_under_management", management_status: "not_under_management", aggregation_status: "included",
+    binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+    balances: [{ currency: "USD", net_assets: "500.00" }],
+  },
+  {
+    platform: "ibkr", account_key: "dup-row", account_scope: "live",
+    management_disposition: "managed", aggregation_status: "duplicate",
+    binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T11:00:00Z",
+    balances: [{ currency: "USD", net_assets: "30.00" }],
+  },
+);
+const mgmtProjected = overviewTotals({ targets: mgmtTargets, facts: mgmtUnknownFacts, now: nowInstant });
+assert.equal(mgmtProjected.totals.nav, null, "management_status_unknown keeps strict totals.nav null");
+assert.deepEqual(mgmtProjected.totals.observed_live, {
+  by_currency: [{ currency: "USD", amount: "80.00" }],
+  included: 2,
+  eligible: 3,
+  has_stale: true,
+}, "management_status_unknown surfaces observed_live while excluding disabled/not_under_management/duplicate rows");
+
+// Row-level conflict or unverified identity fails closed even under management_status_unknown.
+const conflictFacts = structuredClone(mgmtUnknownFacts);
+conflictFacts.model.accounts[1].aggregation_status = "conflict";
+assert.equal(
+  overviewTotals({ targets: mgmtTargets, facts: conflictFacts, now: nowInstant }).totals.observed_live,
+  undefined,
+  "row aggregation_status=conflict suppresses totals.observed_live",
+);
+const unverifiedRowFacts = structuredClone(mgmtUnknownFacts);
+unverifiedRowFacts.model.accounts[1].aggregation_status = "unverified";
+assert.equal(
+  overviewTotals({ targets: mgmtTargets, facts: unverifiedRowFacts, now: nowInstant }).totals.observed_live,
+  undefined,
+  "row aggregation_status=unverified suppresses totals.observed_live",
+);
+
+// Physical-ID dedup: two targets bound to the same physical IBKR ID count once (known > stale),
+// and an IBKR DU\d+ paper selector is excluded even without broker_environment="paper".
+const dupTargets = [
+  ...cohortTargets,
+  { id: "ibkr/a1-dup", platform: "ibkr", key: "a1-dup", config: { account_selector: "U00000001" } },
+  { id: "ibkr/du-demo", platform: "ibkr", key: "du-demo", config: { account_selector: "DU1234567" } },
+];
+const dupFacts = makeFacts("coverage_incomplete");
+dupFacts.model.accounts[1].account_ids = ["U00000001"];
+dupFacts.model.accounts.push({
+  platform: "ibkr", account_key: "a1-dup", account_scope: "live", account_ids: ["U00000001"],
+  binding_status: "bound", data_status: "stale", observed_finished_at: "2030-07-01T08:00:00Z",
+  balances: [{ currency: "USD", net_assets: "99.00" }],
+});
+dupFacts.model.accounts.push({
+  platform: "ibkr", account_key: "du-demo", account_scope: "live", account_ids: ["DU1234567"],
+  binding_status: "bound", data_status: "fresh", observed_finished_at: "2030-07-01T12:00:00Z",
+  balances: [{ currency: "USD", net_assets: "88888.00" }],
+});
+const dedupedProjected = overviewTotals({ targets: dupTargets, facts: dupFacts, now: nowInstant });
+assert.deepEqual(dedupedProjected.totals.observed_live, {
+  by_currency: [{ currency: "USD", amount: "80.00" }],
+  included: 2,
+  eligible: 3,
+  has_stale: true,
+}, "duplicate physical account prefers fresh over stale and IBKR DU paper selector is excluded");
+
+// Mixed-currency aggregate with an unsafe reason stays fail-closed (no bypass).
+const mixedUnsafe = makeFacts("physical_identity_unverified");
+mixedUnsafe.model.totals = {
+  status: "by_currency",
+  reason: "physical_identity_unverified",
+  by_currency: [{ currency: "USD", net_assets: "30.00" }, { currency: "HKD", net_assets: "100.00" }],
+};
+assert.equal(
+  overviewTotals({ targets: cohortTargets, facts: mixedUnsafe, now: nowInstant }).totals.observed_live,
+  undefined,
+  "by_currency never bypasses an unsafe aggregate reason",
+);
+
+// Malformed NAV amount fails closed (never silently dropped); negative margin NAV is summed accurately;
+// identical physical_account_key across different platforms stays distinct.
+const malformedFacts = makeFacts("coverage_incomplete");
+malformedFacts.model.accounts[1].balances[0].net_assets = "NaN";
+assert.equal(
+  overviewTotals({ targets: cohortTargets, facts: malformedFacts, now: nowInstant }).totals.observed_live,
+  undefined,
+  "malformed NAV amount fails closed instead of understating total",
+);
+
+const negFacts = makeFacts("coverage_incomplete");
+negFacts.model.accounts[1].balances[0].net_assets = "-10.50";
+negFacts.model.accounts[1].physical_account_key = "shared-key";
+negFacts.model.accounts[2].physical_account_key = "shared-key";
+const negProjected = overviewTotals({ targets: cohortTargets, facts: negFacts, now: nowInstant });
+assert.deepEqual(negProjected.totals.observed_live, {
+  by_currency: [{ currency: "USD", amount: "39.50" }],
+  included: 2,
+  eligible: 3,
+  has_stale: true,
+}, "negative margin NAV sums accurately and cross-platform keys do not collide");
+
+// FX converter for totals.observed_live handles USDT buckets and fails closed on missing rates.
+assert.deepEqual(convertObservedLiveTotals({
+  by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "USDT", amount: "20.00" }],
+  included: 2,
+  eligible: 2,
+  has_stale: false,
+}, "USD", rates), {
+  total: "100.00",
+  included: 2,
+  eligible: 2,
+  fxUnavailableCount: 0,
+  hasStale: false,
+});
+
+// FX converter for totals.observed_live fails closed when any currency bucket lacks a rate.
+assert.deepEqual(convertObservedLiveTotals(projectedPartial.totals.observed_live, "USD", rates), {
+  total: "80.00",
+  included: 2,
+  eligible: 3,
+  fxUnavailableCount: 0,
+  hasStale: true,
+});
+assert.deepEqual(convertObservedLiveTotals({
+  by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "JPY", amount: "1000.00" }],
+  included: 2,
+  eligible: 3,
+  has_stale: false,
+}, "USD", rates), {
+  total: null,
+  included: 2,
+  eligible: 3,
+  fxUnavailableCount: 1,
+  hasStale: false,
+});
+
+// Hero surfaces server-projected totals.observed_live + partial coverage count when totals.nav is null.
+const partialOverview = structuredClone(fullCurveOverview);
+partialOverview.totals.status = projectedPartial.totals.status;
+partialOverview.totals.nav = null;
+partialOverview.totals.excluded_reasons = projectedPartial.totals.excluded_reasons;
+partialOverview.totals.coverage = projectedPartial.totals.coverage;
+partialOverview.totals.observed_live = projectedPartial.totals.observed_live;
+assert.ok(isN1Overview(partialOverview), "isN1Overview accepts totals.observed_live");
+const unverifiedOverview = structuredClone(partialOverview);
+delete unverifiedOverview.totals.observed_live;
+unverifiedOverview.totals.excluded_reasons = ["physical_identity_unverified"];
+assert.ok(isN1Overview(unverifiedOverview), "isN1Overview accepts omitted totals.observed_live");
+
+console.log("console_v2_overview_fx_and_ui_validation: PASS (fx conversion, honest return windows, fail-closed overview totals and overviewFx, card/hero privacy and stale)");

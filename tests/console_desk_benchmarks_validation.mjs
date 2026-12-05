@@ -160,7 +160,7 @@ for (const token of ["--mrd-p", ...B.BENCH_KEYS.map(k => B.BENCH_META[k].token)]
 }
 assert.equal(new Set(B.BENCH_KEYS.map(k => B.BENCH_META[k].token)).size, 7, "distinct token per series");
 assert.equal(new Set(B.BENCH_KEYS.map(k => B.BENCH_META[k].dash)).size, 7, "distinct dash per series");
-for (const file of ["desk/styles/desk.css"]) {
+for (const file of ["desk/styles/desk.css", "desk/home/home.css"]) {
   assert.equal((src(file).match(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/g) || []).length, 0, `no raw colours in ${file}`);
 }
 

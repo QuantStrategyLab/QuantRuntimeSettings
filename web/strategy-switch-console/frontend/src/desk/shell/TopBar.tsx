@@ -5,7 +5,7 @@ import type { N1Ribbon } from "../contract/n1";
 import type { MockScenario } from "../api/mock.ts";
 import { freshnessView, type FreshnessChipState } from "../components/stateModel.ts";
 import { coverageText } from "../api/n1.ts";
-import { formatAge, formatUtcDayLabel, formatUtcHm } from "../format.ts";
+import { formatAge, formatUtcDayLabel, formatUtcHm, formatZonedDay, formatZonedHm, zoneLabel } from "../format.ts";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
 import { Icon } from "./icons";
 
@@ -28,6 +28,8 @@ interface TopBarProps {
   theme?: "light" | "dark";
   gateway?: GatewayChip;
   nowIso?: string;
+  /** Resolved console zone for absolute times; absent means UTC. */
+  timeZone?: string;
   serverClock?: boolean;
   mock?: MockScenario | null;
   mockPartial?: boolean;
@@ -84,7 +86,14 @@ const STATUS_LABEL: Record<string, DeskKey> = {
 };
 
 /** A stored UTC instant as "HH:MM", with its UTC date label in front on another day. */
-export function utcWhen(iso: string, nowIso: string, language: Language): string | null {
+export function utcWhen(iso: string, nowIso: string, language: Language, timeZone?: string): string | null {
+  if (timeZone !== undefined) {
+    const zoned = formatZonedHm(iso, timeZone);
+    if (zoned === null) return null;
+    const sameDay = formatZonedDay(iso, language, timeZone) === formatZonedDay(nowIso, language, timeZone);
+    const label = sameDay ? null : formatZonedDay(iso, language, timeZone);
+    return label ? `${label} ${zoned}` : zoned;
+  }
   const time = formatUtcHm(iso);
   if (time === null) return null;
   const day = iso.slice(0, 10) === nowIso.slice(0, 10) ? null : formatUtcDayLabel(iso, language);
@@ -92,10 +101,10 @@ export function utcWhen(iso: string, nowIso: string, language: Language): string
 }
 
 /** Next scheduled run chip; a past or null value is unknown, never "no run". */
-export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate, language: Language): { text: string; tone: string; state: string } {
+export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate, language: Language, timeZone?: string): { text: string; tone: string; state: string } {
   const value = read.status === "unknown" ? null : read.value;
   if (!value || !(Date.parse(value.due_at) > Date.parse(nowIso))) return { text: t("next_run.unknown"), tone: "unknown", state: "unknown" };
-  const params = { time: utcWhen(value.due_at, nowIso, language) ?? "--:--", target: value.target_id };
+  const params = { time: utcWhen(value.due_at, nowIso, language, timeZone) ?? "--:--", zone: timeZone === undefined ? "UTC" : zoneLabel(timeZone, language), target: value.target_id };
   if (read.status === "partial") return { text: t("next_run.partial", { ...params, coverage: coverageText(read.coverage) }), tone: "unknown", state: "partial" };
   if (read.status === "stale") return { text: t("next_run.stale", { ...params, age: formatAge(read.age_seconds, language) ?? "—" }), tone: "unknown", state: "stale" };
   return { text: t("next_run.known", params), tone: "muted", state: "known" };
@@ -106,11 +115,11 @@ export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate,
  * There is no page navigation; every control opens a drawer or toggles amounts only.
  */
 export function TopBar({
-  t, gateway, nowIso = "", language = "zh", mode = null, nextRun = null,
+  t, gateway, nowIso = "", timeZone, language = "zh", mode = null, nextRun = null,
   masked = false, approvals = null, lock, mock, freshness = null, userLogin = null, onSignOut, onToggleMask, onOpenApprovals, onOpenRun, onOpenSettings,
 }: TopBarProps) {
   const chip = gatewayView(gateway);
-  const next = nextRun ? nextRunView(nextRun, nowIso, t, language) : null;
+  const next = nextRun ? nextRunView(nextRun, nowIso, t, language, timeZone) : null;
   const modeKnown = mode !== null && mode.status === "known" ? mode.value : null;
   // Derive the unknown flag from the single mode read; a second prop can drift.
   const modeUnknown = modeKnown === null;
@@ -122,8 +131,7 @@ export function TopBar({
   ]);
   const shortLabel = t(STATUS_LABEL[tone]);
   const detail = t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" });
-  const approvalCount = approvals ?? 0;
-  void mock;
+    void mock;
 
   return (
     <header className="mrd-top mrd-v5bar" data-page="home">
@@ -145,7 +153,7 @@ export function TopBar({
           <div className="mrd-tools-primary mrd-v5primary">
           <button type="button" className="mrd-v5pill" onClick={onOpenApprovals} data-top="approvals" aria-label={t("home.approvals")}>
             <span className="mrd-v5label">{t("home.approvals")}</span>
-            {approvalCount > 0 ? <b className="mrd-v5count">{approvalCount}</b> : null}
+            {approvals === null ? <b className="mrd-v5count" data-unknown="true">—</b> : approvals > 0 ? <b className="mrd-v5count">{approvals}</b> : null}
           </button>
           <span className="mrd-v5pill mrd-v5mode" data-mode={modeKnown ?? "unknown"} title={t("mode.pill_title")}>
             {modeKnown ? t(`mode.${modeKnown}` as DeskKey) : t("mode.unknown_chip")}

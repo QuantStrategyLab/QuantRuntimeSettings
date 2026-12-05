@@ -8,6 +8,17 @@ import { formatMoney, formatRatio, formatZonedHm, formatZonedTime, resolveTimeZo
 import { accountName, isTrading, strategyDisplayName, RISK_TIERS, tierById, type RiskTierId } from "./model";
 import { Drawer, ConfirmDialog } from "./Drawer";
 import { calendarState, renewalLine } from "./calendar";
+import { signedDaysLeft } from "../credentials/table.ts";
+
+/** Only an https: URL becomes an external button; anything else (javascript:, data:, http:) renders none. */
+export function safeHttpsUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    return new URL(value).protocol === "https:" ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 const PLATFORM_LABEL: Record<string, { zh: string; en: string }> = {
   ibkr: { zh: "IBKR", en: "IBKR" },
@@ -51,10 +62,12 @@ function zoneSubtitle(language: Language, timeZone: string | undefined): string 
   return language === "zh" ? `时间为${zoneLabel(zone, "zh")}` : `Times in ${zoneLabel(zone, "en")}`;
 }
 
-export function AccountDrawer({ open, row, credentials, language, timeZone, onClose, onOpenCred }: {
+export function AccountDrawer({ open, row, credentials, readAt, language, timeZone, onClose, onOpenCred }: {
   open: boolean;
   row: N1BookRow | null;
   credentials: readonly CredentialItem[];
+  /** The credentials read instant; day counts are measured from it, not from the device clock. */
+  readAt: string;
   language: Language;
   timeZone?: string;
   onClose: () => void;
@@ -68,9 +81,7 @@ export function AccountDrawer({ open, row, credentials, language, timeZone, onCl
   const when = (iso: string | null | undefined) => formatZonedTime(iso, language, zone) ?? "—";
   const ratio = percentText(row.drawdown?.ratio ?? null);
   const limit = percentText(row.drawdown?.limit_ratio ?? null);
-  const credentialLeft = credential?.expiry.status === "known"
-    ? Math.floor((Date.parse(credential.expiry.at) - Date.now()) / 86_400_000)
-    : null;
+  const credentialLeft = credential?.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, readAt) : null;
   const facts: [string, string][] = [
     [zh ? "账户号" : "Account number", row.account_suffix || (row.account_ref.includes("•") ? (zh ? "未提供" : "Not provided") : row.account_ref)],
     [zh ? "策略" : "Strategy", row.strategy.status === "known" ? strategyDisplayName(row.strategy.value.profile, row.strategy.value.label, language) : (zh ? "未知" : "Unknown")],
@@ -82,7 +93,7 @@ export function AccountDrawer({ open, row, credentials, language, timeZone, onCl
     [zh ? "数据时间" : "As of", when(row.nav.status === "unknown" ? null : row.nav.observed_at)],
   ];
   return (
-    <Drawer open={open} title={accountName(row, language)}
+    <Drawer open={open} language={language} title={accountName(row, language)}
       subtitle={`${isTrading(row) ? (zh ? "可下单" : "Trading") : (zh ? "只看不下单" : "View only")}${paused ? ` · ${zh ? "已暂停" : "Paused"}` : ""} · ${zoneSubtitle(language, zone)}`}
       onClose={onClose}
       footer={<><button type="button" className="mrd-v5pill" onClick={onOpenCred}>{zh ? "登录令牌" : "Login tokens"}</button><button type="button" className="mrd-v5pill mrd-v5solid" onClick={onClose}>{zh ? "关闭" : "Close"}</button></>}>
@@ -117,19 +128,17 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, onC
   const kindLabel = (kind: string) => zh
     ? ({ flex_token: "年度令牌", oauth_refresh: "交易授权", access_token: "访问令牌", api_key: "只读密钥", password: "登录密码", session: "登录会话", other: "其他" } as Record<string, string>)[kind] ?? "登录令牌"
     : ({ flex_token: "Annual token", oauth_refresh: "Trading authorisation", access_token: "Access token", api_key: "Read-only key", password: "Password", session: "Session", other: "Token" } as Record<string, string>)[kind] ?? "Login token";
-  const days = (iso: string) => {
-    const at = Date.parse(iso); const read = Date.parse(readAt);
-    return Number.isFinite(at) && Number.isFinite(read) ? Math.floor((at - read) / 86_400_000) : null;
-  };
   return (
-    <Drawer open={open} title={zh ? "登录令牌" : "Login tokens"} subtitle={`${zh ? "令牌本身不会在这里显示" : "Tokens themselves are never shown here"} · ${zoneSubtitle(language, zone)}`} onClose={onClose}>
+    <Drawer open={open} language={language} title={zh ? "登录令牌" : "Login tokens"} subtitle={`${zh ? "令牌本身不会在这里显示" : "Tokens themselves are never shown here"} · ${zoneSubtitle(language, zone)}`} onClose={onClose}>
       {items.length === 0 ? <p className="mrd-v5note">{zh ? "没有可显示的登录令牌。" : "No login tokens to show."}</p> : null}
       {groups.map(platform => (
         <section key={platform}>
           <h3 className="mrd-v5drawer-sec">{platformName(platform)}</h3>
           <div className="mrd-v5creds">
             {items.filter(item => item.platform === platform).map(item => {
-              const left = item.expiry.status === "known" ? days(item.expiry.at) : null;
+              const left = item.expiry.status === "known" ? signedDaysLeft(item.expiry.at, readAt) : null;
+              const brokerUrl = safeHttpsUrl(item.links?.broker_portal);
+              const secretUrl = safeHttpsUrl(item.links?.secret_version);
               const expired = left !== null && left <= 0;
               const tone = expired || item.phase === "expired" ? "blk" : left !== null && left <= 30 ? "attn" : "";
               const state = calendarState(item, t, language);
@@ -145,8 +154,8 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, onC
                   </div>
                   {state?.note ? <p className="mrd-v5note">{state.note}</p> : null}
                   {renewal ? <p className={renewal.tone === "error" ? "mrd-v5note mrd-v5dn" : "mrd-v5note"}>{renewal.text}</p> : null}
-                  {item.links?.broker_portal && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={item.links.broker_portal} target="_blank" rel="noopener noreferrer">{zh ? "去券商后台重置" : "Reset at broker"}</a> : null}
-                  {item.links?.secret_version && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={item.links.secret_version} target="_blank" rel="noopener noreferrer">{zh ? "去云端粘贴新版本" : "Add new version in cloud"}</a> : null}
+                  {brokerUrl && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={brokerUrl} target="_blank" rel="noopener noreferrer">{zh ? "去券商后台重置" : "Reset at broker"}</a> : null}
+                  {secretUrl && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={secretUrl} target="_blank" rel="noopener noreferrer">{zh ? "去云端粘贴新版本" : "Add new version in cloud"}</a> : null}
                 </article>
               );
             })}
@@ -167,12 +176,13 @@ export function ApprovalsDrawer({ open, needs, language, onClose, onOpenCred }: 
   const zh = language === "zh";
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
   const items = (needs ?? []).filter(item => !done.has(item.id));
+  // Confirm and Decline both go to the existing decision flow, which asks for its own confirmation.
   const decide = (item: { id: string; action: { route: string } }) => {
     if (item.action.route.includes("credential")) onOpenCred();
     else window.location.assign(`/?page=decisions&decision=${encodeURIComponent(item.id)}`);
   };
   return (
-    <Drawer open={open} title={zh ? "审批" : "Approvals"} subtitle={zh ? "需要你决定的事都在这里" : "Everything that needs your decision"} onClose={onClose}>
+    <Drawer open={open} language={language} title={zh ? "审批" : "Approvals"} subtitle={zh ? "需要你决定的事都在这里" : "Everything that needs your decision"} onClose={onClose}>
       {items.length === 0 ? <p className="mrd-v5note">{zh ? "现在没有等你决定的事。" : "Nothing is waiting for your decision."}</p> : null}
       {items.map(item => {
         const canDecline = !item.action.route.includes("credential") && item.kind !== "data_stale";
@@ -182,8 +192,9 @@ export function ApprovalsDrawer({ open, needs, language, onClose, onOpenCred }: 
             <p>{deskText(language, item.detail)}</p>
             <div className="mrd-v5decision-actions">
               <button type="button" className="mrd-v5pill mrd-v5decline" disabled={!canDecline} title={!canDecline ? (zh ? "这项没有可用的拒绝操作。" : "No decline action is wired for this item.") : undefined}
-                onClick={() => setDone(prev => new Set(prev).add(item.id))}>{zh ? "拒绝" : "Decline"}</button>
-              <button type="button" className="mrd-v5pill" onClick={() => setDone(prev => new Set(prev).add(item.id))}>{zh ? "暂缓" : "Defer"}</button>
+                onClick={() => decide(item)}>{zh ? "拒绝" : "Decline"}</button>
+              <button type="button" className="mrd-v5pill" title={zh ? "只在本页暂时隐藏，重新加载后会再次出现。" : "Hidden on this page only; it reappears after a reload."}
+                onClick={() => setDone(prev => new Set(prev).add(item.id))}>{zh ? "暂时隐藏" : "Hide for now"}</button>
               <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => decide(item)}>{zh ? "确认" : "Confirm"}</button>
             </div>
           </article>
@@ -215,12 +226,12 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, langua
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
   const nextWho = next ? accounts.find(item => item.target_id === next.target_id) : null;
   return (
-    <Drawer open={open} title={zh ? "运行情况" : "How it is running"} subtitle={zoneSubtitle(language, zone)} onClose={onClose}>
+    <Drawer open={open} language={language} title={zh ? "运行情况" : "How it is running"} subtitle={zoneSubtitle(language, zone)} onClose={onClose}>
       <dl className="mrd-v5kv">
         <div><dt>{zh ? "实盘 / 模拟盘" : "Live / paper"}</dt><dd>{mode ? (zh ? { dry_run: "关 / 关", paper: "关 / 开", live: "开 / 关" }[mode] : mode) : (zh ? "未知" : "Unknown")}</dd></div>
         <div><dt>{zh ? "下次运行" : "Next run"}</dt><dd>{next ? `${formatZonedTime(next.due_at, language, zone) ?? "—"}${nextWho ? ` · ${accountName(nextWho, language)}` : ""}` : (zh ? "未知" : "Unknown")}</dd></div>
         <div><dt>{zh ? "今天已运行" : "Runs today"}</dt><dd>{totals?.runs_today.status === "known" && totals.runs_today.value ? `${totals.runs_today.value.done ?? "?"} / ${totals.runs_today.value.expected ?? "?"}` : "—"}</dd></div>
-        <div><dt>{zh ? "设置与券商不一致" : "Settings differ from broker"}</dt><dd>{drift?.status === "known" ? (drift.value.count ?? 0) > 0 ? `${drift.value.count}` : (zh ? "无" : "None") : (zh ? "未知" : "Unknown")}</dd></div>
+        <div><dt>{zh ? "设置与券商不一致" : "Settings differ from broker"}</dt><dd>{drift?.status === "known" && drift.value.count !== null ? drift.value.count > 0 ? `${drift.value.count}` : (zh ? "无" : "None") : (zh ? "未知" : "Unknown")}</dd></div>
         <div><dt>{zh ? "账户" : "Accounts"}</dt><dd>{accounts.length}</dd></div>
       </dl>
       <h3 className="mrd-v5drawer-sec">{zh ? "最近动态" : "Recent"}</h3>
@@ -246,6 +257,8 @@ export const ADVANCED_ROWS: readonly AdvancedRow[] = [
 
 export const ADVANCED_CAUTION_ZH = "以下设置直接影响交易执行。一般情况下，调整风险等级即可满足需求。修改将在下次运行时生效，生效前可在“审批”中撤回。";
 export const ADVANCED_CAUTION_EN = "These settings directly affect trade execution. In most cases, adjusting the risk level is sufficient. Changes take effect at the next run and can be withdrawn under Approvals before then.";
+export const NOT_CONNECTED_ZH = "未接入";
+export const NOT_CONNECTED_EN = "Not connected";
 export const READ_ONLY_TIP_ZH = "接口接入后可改";
 export const READ_ONLY_TIP_EN = "Available once connected";
 
@@ -259,7 +272,7 @@ export function SettingsDrawer({ open, language, theme, onLanguage, onTheme, onC
 }) {
   const zh = language === "zh";
   return (
-    <Drawer open={open} title={zh ? "设置" : "Settings"} onClose={onClose}>
+    <Drawer open={open} language={language} title={zh ? "设置" : "Settings"} onClose={onClose}>
       <h3 className="mrd-v5drawer-sec">{zh ? "外观" : "Appearance"}</h3>
       <div className="mrd-v5setting">
         <span>{zh ? "语言" : "Language"}</span>
@@ -281,7 +294,8 @@ export function SettingsDrawer({ open, language, theme, onLanguage, onTheme, onC
         <div key={row.id} className="mrd-v5adv" data-readonly="true"
           title={`${zh ? row.tipZh : row.tipEn} · ${zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN}`}>
           <span className="mrd-v5adv-name">{zh ? row.zh : row.en}</span>
-          <span className="mrd-v5adv-value">{zh ? row.valueZh : row.valueEn}</span>
+          {/* No value here is read from the API yet, so none is shown as live configuration. */}
+          <span className="mrd-v5adv-value mrd-v5unk">{zh ? NOT_CONNECTED_ZH : NOT_CONNECTED_EN}</span>
           <span className="mrd-v5adv-flag">{zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN}</span>
         </div>
       ))}
@@ -289,7 +303,7 @@ export function SettingsDrawer({ open, language, theme, onLanguage, onTheme, onC
   );
 }
 
-export function RiskChangeDrawer({ open, targetName, from, to, language, busy, error, initialConfirm = false, onClose, onConfirm }: {
+export function RiskChangeDrawer({ open, targetName, from, to, language, busy, error, onClose, onConfirm }: {
   open: boolean;
   targetName: string;
   from: string | null;
@@ -297,7 +311,6 @@ export function RiskChangeDrawer({ open, targetName, from, to, language, busy, e
   language: Language;
   busy: boolean;
   error: string | null;
-  initialConfirm?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -305,20 +318,17 @@ export function RiskChangeDrawer({ open, targetName, from, to, language, busy, e
   const [checked, setChecked] = useState(false);
   const [confirm, setConfirm] = useState(false);
   useEffect(() => {
-    if (open && initialConfirm) {
-      setChecked(true);
-      setConfirm(true);
-    }
+    // The acknowledgement always starts unchecked, including on the deep link.
     if (!open) {
       setChecked(false);
       setConfirm(false);
     }
-  }, [open, initialConfirm]);
+  }, [open]);
   const fromTier = tierById(from);
   const toTier = tierById(to);
   return (
     <>
-      <Drawer open={open} title={toTier ? (zh ? `改为${toTier.zh}` : `Switch to ${toTier.en}`) : (zh ? "风险等级" : "Risk level")}
+      <Drawer open={open} language={language} title={toTier ? (zh ? `改为${toTier.zh}` : `Switch to ${toTier.en}`) : (zh ? "风险等级" : "Risk level")}
         subtitle={`${targetName} · ${zh ? "提交后在下次运行时生效" : "Takes effect at the next run"}`} onClose={onClose}
         footer={<><button type="button" className="mrd-v5pill" onClick={onClose}>{zh ? "取消" : "Cancel"}</button><button type="button" className="mrd-v5pill mrd-v5solid" disabled={!checked || busy} onClick={() => setConfirm(true)}>{zh ? "下一步" : "Next"}</button></>}>
         <p className="mrd-v5steps"><span className="mrd-v5step-on"><i>1</i>{zh ? "看清变化" : "Review"}</span><span><i>2</i>{zh ? "最后确认" : "Confirm"}</span></p>
@@ -335,7 +345,7 @@ export function RiskChangeDrawer({ open, targetName, from, to, language, busy, e
       <ConfirmDialog open={confirm} title={toTier ? (zh ? `确定改为${toTier.zh}？` : `Switch to ${toTier.en}?`) : ""}
         body={zh ? "提交后在下次运行时生效。生效前可以在“审批”里撤回。" : "Applies at the next run. You can withdraw it under Approvals before then."}
         confirmLabel={zh ? "确认更改" : "Confirm change"} cancelLabel={zh ? "返回" : "Back"}
-        onConfirm={() => { setConfirm(false); onConfirm(); }} onCancel={() => setConfirm(false)} />
+        onConfirm={() => { setConfirm(false); onConfirm(); }} onCancel={() => setConfirm(false)} confirmDisabled={!checked || busy} />
     </>
   );
 }

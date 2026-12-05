@@ -75,6 +75,9 @@ assert.deepEqual(sortCredentials(ITEMS).map(item => item.id), [
 ], "most urgent first, and never fixture order");
 assert.equal(sortCredentials(ITEMS).length, ITEMS.length, "ordering never hides a credential");
 assert.deepEqual(urgentKey(ITEMS), "cred_fake_expired");
+assert.deepEqual(ITEMS.map(item => item.id)[0], "cred_fake_far", "the input array is not mutated");
+// Equal instants keep the backend's order.
+assert.deepEqual(sortCredentials([credential("a", { phase: "30" }), credential("b", { phase: "30" })]).map(item => item.id), ["a", "b"]);
 function urgentKey(items) { return sortCredentials(items)[0].id; }
 assert.deepEqual(urgencyKey(credential("x", { expiry: { status: "known", at: "not-a-time", source: "platform" } })),
   { group: "unreadable", at: null }, "a known expiry with no usable instant is unreadable, not distant");
@@ -82,24 +85,43 @@ assert.deepEqual(urgencyKey(credential("x", { expiry: { status: "none" } })), { 
 assert.deepEqual(urgencyKey(credential("x", { expiry: { status: "unknown", reason: "never_read" } })), { group: "unreadable", at: null });
 assert.deepEqual(urgencyKey(FLEX), { group: "known", at: Date.parse(at(5)) });
 assert.deepEqual(credentialSummary(ITEMS), { brokers: 2, total: 6, due: 3, known: 4, none: 1, unknown: 1 });
+assert.deepEqual(credentialSummary([]), { brokers: 0, total: 0, due: 0, known: 0, none: 0, unknown: 0 });
+assert.equal(credentialSummary([credential("a", { phase: "30" }), UNREADABLE, credential("b", { phase: "not_due" })]).due, 0,
+  "30 days, unknown and not-due are not due");
+assert.equal(credentialSummary([credential("a", { phase: "14" })]).due, 0, "the legacy 14 bucket is not a reminder");
 assert.deepEqual(credentialAction(FLEX), { kind: "rotate", label: "credentials.action.rotate" });
 assert.deepEqual(credentialAction(credential("x", { rotation: { supported: true, route: null } })), { kind: "blocked", reason: "no_route" });
+assert.deepEqual(credentialAction(credential("x", { rotation: { supported: false, route: "#/desk/health" } })), { kind: "blocked", reason: "no_route" });
 assert.deepEqual(credentialAction(NEVER), { kind: "blocked", reason: "nothing_to_rotate" });
 assert.equal(flexCredential(ITEMS).id, FLEX.id);
+assert.equal(flexCredential([credential("x")]), null);
 
 // ------------------------------------------------------------------ retained rotation model
 assert.equal(maintenancePhase("1"), "7", "the panel has no 1-day bucket");
 for (const phase of ["not_due", "30", "7", "expired", "unknown"]) assert.equal(maintenancePhase(phase), phase);
 assert.deepEqual(flexPanelRead([credential("x")], READ_AT), { kind: "absent" });
+assert.deepEqual(flexPanelRead([], READ_AT), { kind: "absent" });
 const unreadableRead = flexPanelRead([UNREADABLE, UNREADABLE_FLEX], READ_AT);
 assert.equal(unreadableRead.kind, "unreadable");
+assert.equal(unreadableRead.item.kind, "flex_token", "the Flex credential is the one reported unreadable");
+assert.equal("maintenance" in unreadableRead, false);
 assert.equal("envelope" in unreadableRead, false, "an unreadable credential gets no fabricated envelope");
 const ready = flexPanelRead(ITEMS, READ_AT);
 assert.equal(ready.kind, "ready");
+assert.equal(ready.envelope.metadata.name, FLEX.id);
 assert.equal(ready.envelope.metadata.last_rotated_at, FLEX.last_rotated_at);
+assert.equal(ready.envelope.metadata.expires_at, FLEX.expiry.at);
+assert.equal(ready.maintenance.id, FLEX.id);
+assert.equal(ready.maintenance.expires_at, FLEX.expiry.at);
+assert.equal(ready.maintenance.phase, "7", "the desk phase reaches the panel unchanged");
+assert.equal(ready.maintenance.requires_action, FLEX.requires_action);
 assert.equal(ready.envelope.server_time, READ_AT, "the panel clock is the read's own instant");
 assert.equal(ready.envelope.operation, null, "the desk offers no rotation write");
 assert.deepEqual(ready.envelope.allowed_actions, []);
+// Fail-before: the panel used to carry its own invented 30-day state.
+assert.equal(flexPanelRead([credential("cred_fake_flex", { kind: "flex_token", phase: "not_due" })], READ_AT).maintenance.phase, "not_due");
+assert.equal(flexPanelRead([credential("cred_fake_flex", { kind: "flex_token", expiry: { status: "none" } })], READ_AT).envelope.metadata.expires_at, null,
+  "an explicit no-expiry stays a fact, not an unknown");
 assert.equal(ready.maintenance.delivery, "unknown", "the credentials read has no delivery dimension");
 
 // ------------------------------------------------------------------ calendar merge
@@ -209,6 +231,24 @@ for (const broken of [
   assert.deepEqual(effectiveCredentialItems(broken), [legacyIbkr], "malformed calendar falls back to legacy items");
 }
 
+// An empty but well-formed calendar must not blank the drawer: the legacy items still show.
+{
+  const emptyCalendar = { ...payload, credential_calendar: { ...CALENDAR, records: [] } };
+  assert.deepEqual(effectiveCredentialItems(emptyCalendar), [legacyIbkr], "an empty calendar falls back to the legacy items");
+  assert.deepEqual(effectiveCredentialItems({ ...payload, credential_calendar: { records: [] } }), [legacyIbkr], "a bare empty records block falls back too");
+}
+
+// Dropping a malformed calendar keeps `items` and a valid block (the guard, then the endpoint step).
+{
+  const guards = await import("../web/strategy-switch-console/frontend/src/desk/api/guards.ts");
+  const good = structuredClone(payload);
+  const bad = { ...structuredClone(payload), credential_calendar: { records: "not-an-array" } };
+  assert.ok(guards.isCredentials(good) && guards.isCredentials(bad), "a malformed additive block never fails the read");
+  assert.equal("credential_calendar" in guards.withValidCalendar(bad), false, "the malformed calendar is dropped from the value");
+  assert.deepEqual(guards.withValidCalendar(bad).items, bad.items, "items are kept");
+  assert.equal(guards.withValidCalendar(good), good, "a valid calendar is kept as is");
+}
+
 // ------------------------------------------------------------------ bundle the components once
 const frontend = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
 const require = createRequire(join(frontend, "package.json"));
@@ -219,7 +259,8 @@ const compiled = require("esbuild").buildSync({
     resolveDir: join(frontend, "src"),
     loader: "tsx",
     contents: `
-      export { CredentialsDrawer } from "./desk/home/Drawers";
+      export { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
+      export { Drawer } from "./desk/home/Drawer";
       export { TopBar } from "./desk/shell/TopBar";
       export { AuthPage } from "./desk/pages/AuthPage";
     `,
@@ -231,7 +272,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { CredentialsDrawer, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, SettingsDrawer, safeHttpsUrl, Drawer, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 
 for (const language of ["zh", "en"]) {
@@ -250,6 +291,88 @@ for (const language of ["zh", "en"]) {
   assert.equal(html.includes("token refresh failed"), false, `${language}: no raw renewal error`);
   assert.ok(html.includes("https://portal.interactivebrokers.com/"), `${language}: failed renewal keeps the broker link`);
 }
+
+// Day counts come from the read instant, never from the machine clock; one helper serves every view.
+{
+  const { signedDaysLeft } = await import("../web/strategy-switch-console/frontend/src/desk/credentials/table.ts");
+  assert.equal(signedDaysLeft(at(2), READ_AT), 2);
+  assert.equal(signedDaysLeft(at(-1), READ_AT), -1, "an expired credential has a negative count");
+  assert.equal(signedDaysLeft(at(0.5), READ_AT), 0, "a part day rounds down");
+  assert.equal(signedDaysLeft("not-a-time", READ_AT), null);
+  assert.equal(signedDaysLeft(at(3), "not-a-time"), null);
+  const home = ["home/AccountsList.tsx", "home/Drawers.tsx"].map(src).join("\n");
+  assert.equal((home.match(/Date\.now\(\)/g) ?? []).length, 1, "only the relative 'minutes ago' label reads the device clock");
+  assert.match(src("home/AccountsList.tsx"), /signedDaysLeft\(/);
+  assert.doesNotMatch(src("home/AccountsList.tsx"), /function daysLeft/, "no second day-difference helper");
+  assert.doesNotMatch(src("home/Drawers.tsx"), /86_400_000/, "no inline day arithmetic in the drawers");
+}
+
+// External links render only for https: URLs; javascript: and data: never become a button.
+assert.equal(safeHttpsUrl("https://portal.example.test/reset"), "https://portal.example.test/reset");
+for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://portal.example.test/", "//portal.example.test/", "not a url", "", null, undefined, 7]) {
+  assert.equal(safeHttpsUrl(bad), null, `${String(bad)} is not a safe link`);
+}
+for (const language of ["zh", "en"]) {
+  for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>"]) {
+    const unsafe = [{ ...legacyIbkr, links: { broker_portal: bad, secret_version: bad } }];
+    const html = render(h(CredentialsDrawer, { open: true, items: unsafe, readAt: READ_AT, language, onClose: () => {} }));
+    assert.equal(html.includes("<a "), false, `${language}: ${bad.slice(0, 10)} renders no external button`);
+    assert.equal(html.includes(bad), false, `${language}: the URL is not printed anywhere`);
+  }
+  const safe = [{ ...legacyIbkr, renewal: undefined, links: { broker_portal: "https://portal.example.test/reset", secret_version: "https://cloud.example.test/v1" } }];
+  const safeHtml = render(h(CredentialsDrawer, { open: true, items: safe, readAt: READ_AT, language, onClose: () => {} }));
+  assert.ok(safeHtml.includes('href="https://portal.example.test/reset"') && safeHtml.includes('href="https://cloud.example.test/v1"'), `${language}: https links render`);
+}
+
+// Account drawer: the day count follows the credentials read instant and never prints NaN.
+{
+  const row = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).book.value[0];
+  const cred = (expiryAt, platform = row.platform) => ({ ...legacyIbkr, platform, phase: "7", expiry: { status: "known", at: expiryAt, source: "platform" } });
+  const drawer = (credentials, readAt, language = "en") => render(h(AccountDrawer, { open: true, row, credentials, readAt, language, timeZone: "UTC", onClose: () => {}, onOpenCred: () => {} }));
+  assert.ok(drawer([cred(at(5))], READ_AT).includes("5 d"), "days are counted from the read instant");
+  assert.equal(drawer([cred("not-a-time")], READ_AT).includes("NaN"), false, "an unparseable expiry never renders NaN");
+  assert.equal(drawer([cred(at(5))], "not-a-time").includes("NaN"), false, "an unparseable read instant never renders NaN");
+}
+
+// Approvals: Decline goes through the decision flow; Defer is a labelled local hide.
+for (const language of ["zh", "en"]) {
+  const needs = [{ id: "need-1", kind: "decision", severity: "open", target_id: null, title: "Item", detail: "Detail", action: { label: "Go", route: "#/decision" } }];
+  const html = render(h(ApprovalsDrawer, { open: true, needs, language, onClose: () => {}, onOpenCred: () => {} }));
+  assert.ok(html.includes(language === "zh" ? "暂时隐藏" : "Hide for now"), `${language}: Defer is labelled as a local hide`);
+  assert.ok(html.includes(language === "zh" ? "重新加载后会再次出现" : "reappears after a reload"), `${language}: the tooltip says it comes back`);
+  assert.equal(html.includes(language === "zh" ? "暂缓" : ">Defer<"), false);
+}
+{
+  const drawers = src("home/Drawers.tsx");
+  assert.match(drawers, /onClick=\{\(\) => decide\(item\)\}>\{zh \? "拒绝" : "Decline"\}/, "Decline is routed like Confirm");
+  assert.doesNotMatch(drawers, /setDone\(prev => new Set\(prev\)\.add\(item\.id\)\)\}>\{zh \? "拒绝"/, "Decline no longer only hides the row");
+}
+
+// Settings: no hard-coded value looks like live configuration.
+for (const language of ["zh", "en"]) {
+  const html = render(h(SettingsDrawer, { open: true, language, theme: "light", onLanguage: () => {}, onTheme: () => {}, onClose: () => {} }));
+  assert.ok(html.includes(language === "zh" ? "未接入" : "Not connected"), `${language}: unconnected rows say so`);
+  for (const literal of ["± 2.0%", ">5%<", "All off", "全部关闭"]) assert.equal(html.includes(literal), false, `${language}: no invented value ${literal}`);
+}
+
+// Risk change: the acknowledgement starts unchecked and gates the next step; the confirm dialog gates on it too.
+for (const language of ["zh", "en"]) {
+  const html = render(h(RiskChangeDrawer, { open: true, targetName: "Fake", from: null, to: "BALANCED_COMPOUNDING", language, busy: false, error: null, onClose: () => {}, onConfirm: () => {} }));
+  assert.doesNotMatch(html, /<input type="checkbox"[^>]*checked/, `${language}: the acknowledgement starts unchecked`);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>[^<]*(下一步|Next)/, `${language}: the next step is disabled until ticked`);
+}
+{
+  const drawers = src("home/Drawers.tsx");
+  assert.doesNotMatch(drawers, /setChecked\(true\)/, "no path pre-ticks the acknowledgement");
+  assert.doesNotMatch(drawers, /initialConfirm/, "the deep link no longer skips the acknowledgement");
+  assert.match(src("home/Drawer.tsx"), /confirmDisabled/, "the final confirm can be gated");
+}
+
+// The drawer close label follows the app language, not the document attribute.
+assert.ok(render(h(Drawer, { open: true, title: "T", language: "zh", onClose: () => {} }, "x")).includes('aria-label="关闭"'));
+assert.ok(render(h(Drawer, { open: true, title: "T", language: "en", onClose: () => {} }, "x")).includes('aria-label="Close"'));
+assert.doesNotMatch(src("home/Drawer.tsx"), /documentElement/, "no document language lookup");
+assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "function"/g)?.length, 2, "both dialogs guard showModal");
 
 // An expired credential is never presented as healthy, even when it renews automatically.
 {
@@ -298,6 +421,9 @@ for (const [kind, lock] of [
   assert.ok(locked.includes(copy("en", lock.crumb)), `${kind}: the crumb names the state`);
   assert.equal(locked.includes(copy("en", "gateway.all_reachable")), false, `${kind}: no gateway claim`);
   assert.equal(locked.includes("data-freshness"), false, `${kind}: no freshness claim`);
+  assert.equal(locked.includes("mrd-clock"), false, `${kind}: no clock data`);
+  assert.equal(locked.includes("mrd-chip-mock"), false, `${kind}: no mock badge`);
+  assert.equal(locked.includes("mrd-v5count"), false, `${kind}: no approvals count`);
   assert.equal(locked.match(/role="status"/g).length, 1, `${kind}: exactly one status`);
 }
 

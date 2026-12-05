@@ -128,6 +128,23 @@ const deskApp = source("DeskApp.tsx");
 assert.match(deskApp, /access === "open" \? \(/);
 assert.match(deskApp, /access === "loading" \?/);
 assert.match(deskApp, /<HomePage api=\{api\}/, "the home page is the only page");
+// Nesting-aware: the text between a branch's opening "(" and its matching ")".
+const region = (text, opener) => {
+  const start = text.indexOf(opener);
+  assert.ok(start >= 0, `${opener} present`);
+  let depth = 0;
+  for (let index = start + opener.length - 1; index < text.length; index += 1) {
+    if (text[index] === "(") depth += 1;
+    if (text[index] === ")" && --depth === 0) return { start, body: text.slice(start, index + 1) };
+  }
+  assert.fail(`${opener} is never closed`);
+};
+const openBranch = region(deskApp, 'access === "open" ? (');
+assert.ok(openBranch.body.includes("<HomePage"), "HomePage renders inside the access === open branch");
+assert.equal(deskApp.slice(0, openBranch.start).includes("<HomePage"), false, "no HomePage before the open gate");
+assert.equal(deskApp.slice(openBranch.start + openBranch.body.length).includes("<HomePage"), false, "no HomePage after the open gate (the loading and access-card branches never mount it)");
+assert.equal((deskApp.match(/<HomePage\b/g) ?? []).length, 1, "HomePage is mounted exactly once");
+assert.doesNotMatch(deskApp, /access !== "loading" \? \(\s*<HomePage/, "no inverse gate");
 
 
 // ---------------------------------------------------- credential needs-you rules

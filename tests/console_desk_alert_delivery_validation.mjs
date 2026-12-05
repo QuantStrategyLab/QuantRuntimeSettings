@@ -259,4 +259,15 @@ for (const key of keys) {
 }
 assert.doesNotMatch(en["alerts.delivery.sender.delivered"], /receiv|deliver(?:ed)? to/i, "sender copy never claims receipt");
 
+// ---------------------------------------------------------------- drawer source rules
+// The Alerts and Logs pages were replaced by the run, approvals and credentials drawers (and the
+// shared Drawer frame); those components keep the read-only rules the pages had.
+// The page-only delivery-panel assertions (mock.badge_partial, delivery source diagnostic) have no
+// surviving subject: the delivery panel is not rendered on the single page.
+for (const file of ["home/Drawers.tsx", "home/Drawer.tsx"]) {
+  const drawer = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${file}`, import.meta.url), "utf8");
+  assert.doesNotMatch(drawer, /postJson|fetch\(|XMLHttpRequest|dangerouslySetInnerHTML/, `${file}: drawers never write or inject HTML`);
+  assert.doesNotMatch(drawer, /recipients \?\? 0|targets \?\? 0|runs \?\? 0|count \?\? 0|\?\? 0\)/, `${file}: no zero-count defaults for unknown counts`);
+}
+
 console.log("console_desk_alert_delivery_validation: PASS (live client→router→adapter→guard chain, 401, partial/no_data/not_connected/read_failed/unknown/stale, source read_error_code allowlist + unknown fallback, fail-closed source guard, schema parity, fixture labels, zh-CN/en copy; synthetic only)");

@@ -18,6 +18,7 @@ export interface DeskShellProps {
   mode?: N1Read<Mode> | null;
   nextRun?: NextRunRead | null;
   nowIso: string;
+  timeZone?: string;
   serverClock: boolean;
   mock: MockScenario | null;
   mockPartial?: boolean;

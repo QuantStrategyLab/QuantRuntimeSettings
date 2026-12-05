@@ -306,4 +306,23 @@ DESK_SOURCES.overview = "mock";
 assert.equal(fixtureExposure("overview", null), "partial", "overview fixture with a live ribbon");
 Object.assign(DESK_SOURCES, originalSources);
 
+// The single page names its fixtures in one small line, and the dictionaries keep the fixture copy.
+// The per-page labels (LogsPage, AlertsPage, StrategiesPage) were deleted with those pages.
+{
+  const home = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/HomePage.tsx", import.meta.url), "utf8");
+  assert.match(home, /示例数据 \/ Sample data/, "HomePage keeps an explicit fixture label");
+  for (const file of ["zh-CN.ts", "en.ts"]) {
+    const messages = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/i18n/${file}`, import.meta.url), "utf8");
+    for (const key of ["mock.badge_partial", "mock.title_partial", "strategies.catalog_mock_note"]) {
+      assert.ok(messages.includes(`"${key}"`), `${file} has ${key}`);
+    }
+  }
+}
+// Rendered credential links are https only; the fixtures obey the same rule as the schema.
+for (const scenario of ["ok", "degraded"]) {
+  for (const item of credentials[scenario].items) {
+    for (const url of Object.values(item.links ?? {})) assert.ok(url === null || /^https:\/\//.test(url), `credentials.${scenario}: link is https`);
+  }
+}
+
 console.log("console_desk_mock_validation: PASS (session/ribbon/overview/accounts/credentials/switch fixtures vs schemas/desk, guards, totals, gaps, mock switch, per-page fixture exposure; synthetic only)");
