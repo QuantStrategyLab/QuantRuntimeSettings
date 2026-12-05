@@ -1,15 +1,32 @@
 import { HttpError } from "../http_error.js";
+import { DESK_READ_DO_PATH } from "../../kv_directory.js";
 
 export function hasRuntimeInstanceStore(env) {
   return env.STRATEGY_SWITCH_RUNTIME_INSTANCES !== undefined && env.STRATEGY_SWITCH_RUNTIME_INSTANCES !== null;
 }
 
-export async function runtimeInstanceCommand(env, command) {
-  const namespace = env.STRATEGY_SWITCH_RUNTIME_INSTANCES;
-  if (!namespace?.idFromName || !namespace?.get) throw new HttpError("runtime_instances_not_bound", 503);
+function runtimeInstanceError(error) {
+  if (error instanceof HttpError) return error;
+  if (error && typeof error.status === "number") {
+    return new HttpError(error.message || "runtime_instances_unavailable", error.status);
+  }
+  return new HttpError("runtime_instances_unavailable", 503);
+}
+
+function runtimeInstanceStub(env) {
   try {
+    const namespace = env.STRATEGY_SWITCH_RUNTIME_INSTANCES;
+    if (!namespace?.idFromName || !namespace?.get) throw new HttpError("runtime_instances_not_bound", 503);
     const stub = namespace.get(namespace.idFromName("runtime-instances"));
-    const response = await stub.fetch("https://runtime-instances/", command ? {
+    return stub;
+  } catch (error) {
+    throw runtimeInstanceError(error);
+  }
+}
+
+async function runtimeInstanceRequest(env, url, command) {
+  try {
+    const response = await runtimeInstanceStub(env).fetch(url, command ? {
       method: "POST", body: JSON.stringify(command),
     } : {});
     let result;
@@ -21,12 +38,16 @@ export async function runtimeInstanceCommand(env, command) {
     if (!response.ok) throw new HttpError(result.error || "runtime_instances_unavailable", response.status);
     return result;
   } catch (error) {
-    if (error instanceof HttpError) throw error;
-    if (error && typeof error.status === "number") {
-      throw new HttpError(error.message || "runtime_instances_unavailable", error.status);
-    }
-    throw new HttpError("runtime_instances_unavailable", 503);
+    throw runtimeInstanceError(error);
   }
+}
+
+export async function runtimeInstanceCommand(env, command) {
+  return runtimeInstanceRequest(env, "https://runtime-instances/", command);
+}
+
+export async function runtimeInstanceDeskRead(env, command) {
+  return runtimeInstanceRequest(env, `https://runtime-instances${DESK_READ_DO_PATH}`, command);
 }
 
 export function runtimeInstanceAccountOptions(instances) {

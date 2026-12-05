@@ -1,6 +1,7 @@
 // One existing Durable Object owns the discovery manifest. KV remains the
 // record store; the manifest contains names only and grants no authority.
 export const DIRECTORY_PATH = "/kv-directory";
+export const DESK_READ_DO_PATH = "/internal/desk-read";
 const CACHE_WRITE_KEY = "console-current-strategies-write-v1";
 const CACHE_BUMP_MS = 3_600_000;
 const STATE_KEY = "console-kv-directory-v1";
@@ -245,12 +246,12 @@ export async function directoryStatus(env) {
   }
 }
 
-export async function directoryCommand(env, command) {
-  if (testAdapters.has(env)) return testAdapters.get(env)(command);
+export async function directoryCommand(env, command, { path = DIRECTORY_PATH } = {}) {
+  if (testAdapters.has(env)) return testAdapters.get(env)(command, { path });
   const namespace = env.STRATEGY_SWITCH_RUNTIME_INSTANCES;
   if (!namespace?.idFromName || !namespace?.get) throw Error("kv_directory_unavailable");
   const stub = namespace.get(namespace.idFromName("console-kv-directory-v1"));
-  const response = await stub.fetch(`https://runtime-instances${DIRECTORY_PATH}`, {
+  const response = await stub.fetch(`https://runtime-instances${path}`, {
     method: "POST", body: JSON.stringify(command),
   });
   const result = await response.json();
@@ -266,7 +267,7 @@ export async function directoryCommand(env, command) {
 }
 
 export async function directoryList(env, prefix, limit) {
-  try { return await directoryCommand(env, { action: "read", prefix, limit }); }
+  try { return await directoryCommand(env, { action: "read", prefix, limit }, { path: DESK_READ_DO_PATH }); }
   catch (error) {
     if (error.message !== "kv_directory_legacy_receiver"
       && !(error.message === "kv_directory_unavailable" && !env.STRATEGY_SWITCH_RUNTIME_INSTANCES)) throw error;
