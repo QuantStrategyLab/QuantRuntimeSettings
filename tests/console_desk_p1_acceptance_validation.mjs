@@ -10,7 +10,7 @@ import {
 } from "../web/strategy-switch-console/frontend/src/desk/credentials/table.ts";
 import { flexPanelRead, maintenancePhase } from "../web/strategy-switch-console/frontend/src/desk/credentials/rotation.ts";
 import {
-  calendarState, credentialItemsFromCalendar, effectiveCredentialItems, renewalLine,
+  calendarState, credentialItemsFromCalendar, effectiveCredentialItems, renewalLine, renewalHidesControls,
 } from "../web/strategy-switch-console/frontend/src/desk/home/calendar.ts";
 import { DESK_MESSAGES, deskTranslate, deskTranslator } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
@@ -249,6 +249,15 @@ for (const language of ["zh", "en"]) {
   assert.ok(html.includes(localT("credentials.renewal.failed")), `${language}: failed renewal is plain copy`);
   assert.equal(html.includes("token refresh failed"), false, `${language}: no raw renewal error`);
   assert.ok(html.includes("https://portal.interactivebrokers.com/"), `${language}: failed renewal keeps the broker link`);
+}
+
+// An expired credential is never presented as healthy, even when it renews automatically.
+{
+  const auto = { renewal: { mode: "auto", last_success_at: null, last_error: null } };
+  const now = Date.parse("2026-11-03T12:00:00Z");
+  assert.equal(renewalHidesControls({ ...auto, phase: "not_due", expiry: { status: "known", at: "2026-12-01T00:00:00Z" } }, now), true, "healthy auto renewal hides controls");
+  assert.equal(renewalHidesControls({ ...auto, phase: "not_due", expiry: { status: "known", at: "2026-11-01T00:00:00Z" } }, now), false, "past expiry keeps controls");
+  assert.equal(renewalHidesControls({ ...auto, phase: "expired", expiry: { status: "unknown", reason: "never_read" } }, now), false, "expired phase keeps controls");
 }
 
 // ------------------------------------------------------------------ aggregate status + locked shell

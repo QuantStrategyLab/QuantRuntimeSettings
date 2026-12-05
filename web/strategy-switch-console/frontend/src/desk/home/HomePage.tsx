@@ -25,7 +25,8 @@ type RiskState = {
   loading: boolean;
   gate: boolean;
   saved: Record<string, string>;
-  identity: Record<string, unknown> | null;
+  /** Per-account identity and revision: a save must send the target's own pair. */
+  identity: Record<string, Record<string, unknown>>;
   revision: Record<string, number>;
   error: string | null;
 };
@@ -56,11 +57,13 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   const [range, setRange] = useState<RangeId>("1Y");
   const [benchmarks, setBenchmarks] = useState<string[]>([...DEFAULT_BENCHMARKS]);
   const [benchmarkModel, setBenchmarkModel] = useState<ReturnType<typeof parseBenchmarks>>(null);
-  const [risk, setRisk] = useState<RiskState>({ loading: false, gate: false, saved: {}, identity: null, revision: {}, error: null });
+  const [risk, setRisk] = useState<RiskState>({ loading: false, gate: false, saved: {}, identity: {}, revision: {}, error: null });
   const [pending, setPending] = useState<{ tier: RiskTierId; target: string | null } | null>(() => {
     if (typeof window === "undefined") return null;
     const query = new URLSearchParams(window.location.search);
-    const index = Number(query.get("tier"));
+    // Only an explicit ?tier=N opens the risk drawer; an absent parameter is not tier 0.
+    const raw = query.get("tier");
+    const index = raw !== null && /^\d+$/.test(raw) ? Number(raw) : NaN;
     if (Number.isInteger(index) && RISK_TIERS[index]) return { tier: RISK_TIERS[index].id, target: null };
     if (query.get("final") === "risk") return { tier: RISK_TIERS[0].id, target: null };
     return null;
@@ -96,7 +99,7 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   useEffect(() => {
     if (!book.length) return;
     if (mock) {
-      setRisk({ loading: false, gate: true, saved: Object.fromEntries(book.map(row => [row.target_id, "BALANCED_COMPOUNDING"])), identity: null, revision: {}, error: null });
+      setRisk({ loading: false, gate: true, saved: Object.fromEntries(book.map(row => [row.target_id, "BALANCED_COMPOUNDING"])), identity: {}, revision: {}, error: null });
       return;
     }
     let alive = true;
@@ -114,13 +117,13 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
       const saved: Record<string, string> = {};
       const revision: Record<string, number> = {};
       let gate = false;
-      let identity: Record<string, unknown> | null = null;
+      const identity: Record<string, Record<string, unknown>> = {};
       for (const [target, settings] of results) {
         if (!settings) continue;
         if (settings.operations?.save_risk_preference === true) gate = true;
         if (typeof settings.risk?.preference === "string") saved[target] = settings.risk.preference;
         if (Number.isSafeInteger(settings.risk?.revision)) revision[target] = settings.risk.revision;
-        if (settings.identity && typeof settings.identity === "object") identity = settings.identity;
+        if (settings.identity && typeof settings.identity === "object") identity[target] = settings.identity;
       }
       setRisk({ loading: false, gate, saved, identity, revision, error: null });
     });
@@ -183,15 +186,31 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   };
 
   const saveTier = async () => {
-    if (!pending || !pending.target) return;
-    const [platform, key] = pending.target.split("/");
+    if (!pending) return;
+    if (!pending.target) {
+      setRisk(prev => ({ ...prev, error: zh ? "请先在上方选择一个账户。" : "Choose an account above first." }));
+      return;
+    }
+    const target = pending.target;
+    const [platform, key] = target.split("/");
+    if (!risk.identity[target] || risk.revision[target] === undefined) {
+      setRisk(prev => ({ ...prev, error: zh ? "这个账户的设置还没读到，暂时不能修改。" : "This account's settings have not loaded yet." }));
+      return;
+    }
     setSaving(true);
     setRisk(prev => ({ ...prev, error: null }));
     try {
       await postJson("/api/account-settings", {
-        platform, key, identity: risk.identity, expected_risk_revision: risk.revision[pending.target], risk_preference: pending.tier,
+        platform, key, identity: risk.identity[target], expected_risk_revision: risk.revision[target], risk_preference: pending.tier,
       });
-      setRisk(prev => ({ ...prev, saved: { ...prev.saved, [pending.target as string]: pending.tier } }));
+      // Re-read the account so the next save carries the new revision.
+      const fresh = await loadAccountSettings(platform, key).catch(() => null) as Record<string, any> | null;
+      setRisk(prev => ({
+        ...prev,
+        saved: { ...prev.saved, [target]: typeof fresh?.risk?.preference === "string" ? fresh.risk.preference : pending.tier },
+        revision: Number.isSafeInteger(fresh?.risk?.revision) ? { ...prev.revision, [target]: fresh!.risk.revision } : prev.revision,
+        identity: fresh?.identity && typeof fresh.identity === "object" ? { ...prev.identity, [target]: fresh.identity } : prev.identity,
+      }));
       setPending(null);
       onCloseDrawer();
     } catch {

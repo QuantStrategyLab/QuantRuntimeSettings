@@ -1,3 +1,4 @@
+import { accountName as configuredAccountName } from "../../lib/displayNames";
 /** Pure helpers for the single-page desk: names, ranges, curve slicing and tier mapping. */
 import type { Language } from "../../lib/prefs";
 import type { N1BookRow, N1EquitySeries } from "../contract/n1";
@@ -24,19 +25,6 @@ export function tierById(id: string | null | undefined) {
   return RISK_TIERS.find(tier => tier.id === id) ?? null;
 }
 
-/**
- * Display-only account names from the existing display-name configuration. The
- * configured name is a display label; grouping, selection and routing keep using
- * target_id/account_suffix. A missing name falls back to platform plus suffix.
- */
-const CONFIGURED_ACCOUNT_NAMES: Record<string, { zh: string; en: string }> = {
-  "schwab/core": { zh: "Schwab 个人账户", en: "Schwab Individual" },
-  "ibkr/tqqq": { zh: "IBKR 主账户", en: "IBKR Main" },
-  "ibkr/soxl": { zh: "IBKR 交易账户", en: "IBKR Trading" },
-  "firstrade/income": { zh: "Firstrade 个人账户", en: "Firstrade Individual" },
-  "longbridge/hk": { zh: "LongBridge 香港", en: "LongBridge HK" },
-  "binance/spot": { zh: "Binance 现货", en: "Binance Spot" },
-};
 
 /**
  * Full account name: the configured display name, else the display-name map, else
@@ -45,9 +33,10 @@ const CONFIGURED_ACCOUNT_NAMES: Record<string, { zh: string; en: string }> = {
  */
 export function accountName(row: Pick<N1BookRow, "platform" | "target_id" | "platform_label" | "account_suffix" | "account_ref">, language: Language = "en"): string {
   const zh = language === "zh";
-  const configured = CONFIGURED_ACCOUNT_NAMES[String(row.target_id)]
-    ?? CONFIGURED_ACCOUNT_NAMES[`${row.platform}/${row.account_suffix}`];
-  if (configured) return zh ? configured.zh : configured.en;
+  // Names come from the generated display-name projection (display-names.config.json).
+  const alias = String(row.target_id ?? "").split("/")[1] ?? "";
+  const configured = alias ? configuredAccountName(alias, row.platform, zh ? "zh-CN" : "en", "") : "";
+  if (configured) return configured.toLowerCase().startsWith(String(row.platform_label).toLowerCase()) ? configured : `${row.platform_label} ${configured}`;
   const suffix = String(row.account_suffix ?? "").trim();
   if (suffix) return `${row.platform_label} ${suffix}`;
   const ref = String(row.account_ref ?? "").trim();

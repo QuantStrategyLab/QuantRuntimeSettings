@@ -208,8 +208,10 @@ export function renewalLine(item: CredentialItem, t: DeskTranslate, language: La
 }
 
 /** True when the card must not offer a bar or any action. */
-export function renewalHidesControls(item: CredentialItem): boolean {
-  return item.renewal?.mode === "auto" && !item.renewal.last_error;
+export function renewalHidesControls(item: CredentialItem, nowMs: number = Date.now()): boolean {
+  const expired = item.phase === "expired"
+    || (item.expiry.status === "known" && Date.parse(item.expiry.at) <= nowMs);
+  return item.renewal?.mode === "auto" && !item.renewal.last_error && !expired;
 }
 
 /** Convenience for components that only hold a language. */

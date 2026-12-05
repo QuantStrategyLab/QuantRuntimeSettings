@@ -134,7 +134,8 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, onC
               const tone = expired || item.phase === "expired" ? "blk" : left !== null && left <= 30 ? "attn" : "";
               const state = calendarState(item, t, language);
               const renewal = renewalLine(item, t, language, fmt);
-              const autoOk = renewal?.tone === "ok";
+              // An expired credential is never shown as OK, even if it is set to renew automatically.
+              const autoOk = renewal?.tone === "ok" && !expired && item.phase !== "expired";
               const badge = state ? state.label : autoOk ? (zh ? "正常" : "OK") : item.expiry.status === "none" ? (zh ? "不会过期" : "Does not expire") : item.expiry.status === "unknown" ? (zh ? "未知" : "Unknown") : expired || item.phase === "expired" ? (zh ? "已过期" : "Expired") : left !== null ? (zh ? `${left} 天` : `${left} days`) : (zh ? "未知" : "Unknown");
               return (
                 <article key={item.id} className="mrd-v5cred" data-credential-id={item.id}>
