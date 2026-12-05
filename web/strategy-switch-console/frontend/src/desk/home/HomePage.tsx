@@ -15,27 +15,19 @@ import { Hero, BENCHMARKS } from "./Hero";
 import { AccountsList } from "./AccountsList";
 import { RiskCard, TokensCard } from "./SideCards";
 import { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer } from "./Drawers";
-import { accountName, historyStartText, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
+import { accountName, historyStartText, pendingApprovals, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
 import type { ChartSeries } from "./Chart";
 import type { HomeDrawer } from "../router";
+import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTier, type RiskState } from "./risk";
 
 const DEFAULT_BENCHMARKS = ["spx", "ndx"];
 
-type RiskState = {
-  loading: boolean;
-  gate: boolean;
-  saved: Record<string, string>;
-  /** Per-account identity and revision: a save must send the target's own pair. */
-  identity: Record<string, Record<string, unknown>>;
-  revision: Record<string, number>;
-  error: string | null;
-};
-
-export function HomePage({ api, t, language, masked, drawer, drawerAccount, timeZone, nowIso, onDrawer, onCloseDrawer, onTheme, onLanguage, onApprovals }: {
+export function HomePage({ api, t, language, masked, theme, drawer, drawerAccount, timeZone, nowIso, onDrawer, onCloseDrawer, onTheme, onLanguage, onApprovals }: {
   api: DeskApi;
   t: DeskTranslate;
   language: Language;
   masked: boolean;
+  theme: "light" | "dark";
   drawer: HomeDrawer;
   drawerAccount: string | null;
   timeZone?: string;
@@ -58,7 +50,7 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   const [range, setRange] = useState<RangeId>("1Y");
   const [benchmarks, setBenchmarks] = useState<string[]>([...DEFAULT_BENCHMARKS]);
   const [benchmarkModel, setBenchmarkModel] = useState<ReturnType<typeof parseBenchmarks>>(null);
-  const [risk, setRisk] = useState<RiskState>({ loading: false, gate: false, saved: {}, identity: {}, revision: {}, error: null });
+  const [risk, setRisk] = useState<RiskState>(EMPTY_RISK);
   const [pending, setPending] = useState<{ tier: RiskTierId; target: string | null } | null>(() => {
     if (typeof window === "undefined") return null;
     const query = new URLSearchParams(window.location.search);
@@ -81,7 +73,8 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   const mock = overview.load.state === "ready" && overview.load.result.source === "mock";
   const items = credentialsData ? effectiveCredentialItems(credentialsData) : [];
   const needsRead = overviewData ? readValue(overviewData.needs_you) : null;
-  const approvalCount: number | null = needsRead === null || needsRead === undefined ? null : needsRead.length;
+  // The badge counts what the drawer still lists: items hidden for now are not pending on this page.
+  const approvalCount = pendingApprovals(needsRead, dismissedNeeds);
   useEffect(() => { onApprovals(approvalCount); }, [approvalCount, onApprovals]);
 
   // Benchmarks are read only where the N1 policy allows it (the synthetic fixture path).
@@ -99,35 +92,9 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   // Risk preference: read each account's saved value, never inferred from the page.
   useEffect(() => {
     if (!book.length) return;
-    if (mock) {
-      setRisk({ loading: false, gate: true, saved: Object.fromEntries(book.map(row => [row.target_id, "BALANCED_COMPOUNDING"])), identity: {}, revision: {}, error: null });
-      return;
-    }
     let alive = true;
-    setRisk(prev => ({ ...prev, loading: true, error: null }));
-    Promise.all(book.map(async row => {
-      const [platform, key] = row.target_id.split("/");
-      try {
-        const settings = await loadAccountSettings(platform, key) as Record<string, any>;
-        return [row.target_id, settings] as const;
-      } catch {
-        return [row.target_id, null] as const;
-      }
-    })).then(results => {
-      if (!alive) return;
-      const saved: Record<string, string> = {};
-      const revision: Record<string, number> = {};
-      let gate = false;
-      const identity: Record<string, Record<string, unknown>> = {};
-      for (const [target, settings] of results) {
-        if (!settings) continue;
-        if (settings.operations?.save_risk_preference === true) gate = true;
-        if (typeof settings.risk?.preference === "string") saved[target] = settings.risk.preference;
-        if (Number.isSafeInteger(settings.risk?.revision)) revision[target] = settings.risk.revision;
-        if (settings.identity && typeof settings.identity === "object") identity[target] = settings.identity;
-      }
-      setRisk({ loading: false, gate, saved, identity, revision, error: null });
-    });
+    if (!mock) setRisk(prev => ({ ...prev, loading: true, error: null }));
+    loadRiskState(book.map(row => row.target_id), mock, loadAccountSettings).then(next => { if (alive) setRisk(next); });
     return () => { alive = false; };
   }, [book.length, mock, book.map(row => row.target_id).join(",")]);
 
@@ -174,6 +141,7 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
     : selectedRow ?? (drawer === "acct" ? book[0] ?? null : null);
   const approvalNeeds = readValue(overviewData.needs_you) ?? [];
   const visibleNeeds = approvalNeeds.filter(item => !dismissedNeeds.has(item.id));
+  const blockedReason = riskBlockedReason({ mock, target: selected, allowed: risk.allowed, loading: risk.loading, zh });
   const drawerTarget = pending?.target ?? drawerAccount ?? selected;
   const commonTier = (() => {
     const values = book.map(row => risk.saved[row.target_id]).filter(Boolean);
@@ -181,41 +149,21 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   })();
 
   const pickTier = (tier: RiskTierId, target: string | null) => {
-    if (!risk.gate) return;
+    if (target ? !risk.allowed[target] : !Object.values(risk.allowed).some(Boolean)) return;
     setPending({ tier, target });
     onDrawer("risk", target);
   };
 
   const saveTier = async () => {
     if (!pending) return;
-    if (!pending.target) {
-      setRisk(prev => ({ ...prev, error: zh ? "请先在上方选择一个账户。" : "Choose an account above first." }));
-      return;
-    }
-    const target = pending.target;
-    const [platform, key] = target.split("/");
-    if (!risk.identity[target] || risk.revision[target] === undefined) {
-      setRisk(prev => ({ ...prev, error: zh ? "这个账户的设置还没读到，暂时不能修改。" : "This account's settings have not loaded yet." }));
-      return;
-    }
     setSaving(true);
-    setRisk(prev => ({ ...prev, error: null }));
     try {
-      await postJson("/api/account-settings", {
-        platform, key, identity: risk.identity[target], expected_risk_revision: risk.revision[target], risk_preference: pending.tier,
-      });
-      // Re-read the account so the next save carries the new revision.
-      const fresh = await loadAccountSettings(platform, key).catch(() => null) as Record<string, any> | null;
-      setRisk(prev => ({
-        ...prev,
-        saved: { ...prev.saved, [target]: typeof fresh?.risk?.preference === "string" ? fresh.risk.preference : pending.tier },
-        revision: Number.isSafeInteger(fresh?.risk?.revision) ? { ...prev.revision, [target]: fresh!.risk.revision } : prev.revision,
-        identity: fresh?.identity && typeof fresh.identity === "object" ? { ...prev.identity, [target]: fresh.identity } : prev.identity,
-      }));
-      setPending(null);
-      onCloseDrawer();
-    } catch {
-      setRisk(prev => ({ ...prev, error: zh ? "没有保存成功，请再试一次。" : "The change was not saved; try again." }));
+      const result = await saveRiskTier({ target: pending.target, tier: pending.tier, risk, mock, zh, post: postJson, loadSettings: loadAccountSettings });
+      setRisk(result.risk);
+      if (result.ok) {
+        setPending(null);
+        onCloseDrawer();
+      }
     } finally {
       setSaving(false);
     }
@@ -225,7 +173,6 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
 
   return (
     <div className="mrd-v5page">
-      {mock ? <p className="mrd-v5sample">{zh ? "示例数据 / Sample data" : "Sample data"}</p> : null}
       {visibleNeeds.length > 0 ? (
         <section className="mrd-v5approvals" aria-labelledby="mrd-home-approvals">
           <h3 id="mrd-home-approvals">{zh ? `${visibleNeeds.length} 件事等你决定` : `${visibleNeeds.length} things need your decision`}</h3>
@@ -256,7 +203,7 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
         <AccountsList book={book} credentials={items} credentialsReadAt={readAt} hideAmounts={masked} language={language} onOpen={target => onDrawer("acct", target)} />
         <div className="mrd-v5side">
           <h2 className="mrd-v5sec mrd-v5side-sec">{zh ? "风险与设置" : "Risk and settings"}</h2>
-          <RiskCard book={book} selected={selected} tiers={risk.saved} gateOpen={risk.gate && !risk.loading}
+          <RiskCard book={book} selected={selected} tiers={risk.saved} gateOpen={Object.values(risk.allowed).some(Boolean) && !risk.loading && !mock} blockedReason={blockedReason}
             totals={overviewData.totals} language={language} onPick={pickTier} />
           <TokensCard items={items} readAt={readAt} language={language} timeZone={timeZone} onOpen={() => onDrawer("cred")} />
         </div>
@@ -265,7 +212,7 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
       <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} language={language} timeZone={timeZone} hideAmounts={masked}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} language={language} timeZone={timeZone} onClose={onCloseDrawer} />
-      <ApprovalsDrawer open={drawer === "appr"} needs={approvalNeeds} sample={mock} language={language}
+      <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} language={language}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <RunDrawer open={drawer === "run"} ribbon={ribbonData} totals={overviewData.totals} accounts={book}
         alerts={alerts.load.state === "ready" ? alerts.load.result.data : null}
@@ -274,11 +221,12 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
         logsMock={logs.load.state === "ready" && logs.load.result.source === "mock"}
         nowIso={nowIso}
         language={language} timeZone={timeZone} onClose={onCloseDrawer} />
-      <SettingsDrawer open={drawer === "pref"} language={language} theme={document.documentElement.dataset.theme === "dark" ? "dark" : "light"}
+      <SettingsDrawer open={drawer === "pref"} language={language} theme={theme}
         onLanguage={onLanguage} onTheme={onTheme} onClose={onCloseDrawer} />
       <RiskChangeDrawer open={drawer === "risk"} targetName={drawerTarget ? (() => { const target = book.find(row => row.target_id === drawerTarget); return target ? accountName(target, language) : drawerTarget; })() : (zh ? "全部账户" : "All accounts")}
         from={drawerTarget ? risk.saved[drawerTarget] ?? null : commonTier} to={pending?.tier ?? null} language={language}
-        busy={saving} error={risk.error} onClose={() => { setPending(null); onCloseDrawer(); }} onConfirm={saveTier} />
+        busy={saving} error={risk.error}
+        blockedReason={riskBlockedReason({ mock, target: drawerTarget, allowed: risk.allowed, loading: risk.loading, zh })} onClose={() => { setPending(null); onCloseDrawer(); }} onConfirm={saveTier} />
       {risk.loading ? <p className="mrd-v5sr" role="status">{zh ? "正在读取风险等级" : "Reading risk levels"}</p> : null}
     </div>
   );

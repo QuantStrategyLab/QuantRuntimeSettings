@@ -1,7 +1,6 @@
 import type { Language } from "../../lib/prefs";
 import type { GatewayState, Mode, Read } from "../contract/types";
-import type { N1Read } from "../contract/n1";
-import type { N1Ribbon } from "../contract/n1";
+import type { N1Read, N1Ribbon } from "../contract/n1";
 import type { MockScenario } from "../api/mock.ts";
 import { freshnessView, upcomingRun, type FreshnessChipState } from "../components/stateModel.ts";
 import { coverageText } from "../api/n1.ts";
@@ -22,15 +21,12 @@ export interface ShellLock {
 }
 
 interface TopBarProps {
-  page?: string;
   t: DeskTranslate;
   language?: Language;
-  theme?: "light" | "dark";
   gateway?: GatewayChip;
   nowIso?: string;
   /** Resolved console zone for absolute times; absent means UTC. */
   timeZone?: string;
-  serverClock?: boolean;
   mock?: MockScenario | null;
   mockPartial?: boolean;
   freshness?: FreshnessChipState | null;
@@ -100,6 +96,11 @@ export function utcWhen(iso: string, nowIso: string, language: Language, timeZon
   return day ? `${day} ${time}` : time;
 }
 
+/** The screen-reader clock: console zone when set, otherwise UTC HH:mm. */
+function clockText(nowIso: string, language: Language, timeZone: string | undefined): string {
+  return (timeZone === undefined ? formatUtcHm(nowIso) : formatZonedTime(nowIso, language, timeZone)) ?? "";
+}
+
 /** Next scheduled run chip; a past or null value is unknown, never "no run". */
 export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate, language: Language, timeZone?: string): { text: string; tone: string; state: string } {
   const value = upcomingRun(read, nowIso);
@@ -115,7 +116,7 @@ export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate,
  * There is no page navigation; every control opens a drawer or toggles amounts only.
  */
 export function TopBar({
-  t, gateway, nowIso = "", timeZone, language = "zh", mode = null, nextRun = null,
+  t, gateway, nowIso = "", timeZone, language = "zh", mode = null, nextRun = null, mockPartial = false,
   masked = false, approvals = null, lock, mock, freshness = null, userLogin = null, onSignOut, onToggleMask, onOpenApprovals, onOpenRun, onOpenSettings,
 }: TopBarProps) {
   const chip = gatewayView(gateway);
@@ -131,10 +132,9 @@ export function TopBar({
   ]);
   const shortLabel = t(STATUS_LABEL[tone]);
   const detail = t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" });
-    void mock;
 
   return (
-    <header className="mrd-top mrd-v5bar" data-page="home">
+    <header className="mrd-top mrd-v5bar">
       <a className="mrd-v5brand" href="#/desk" aria-label={t("shell.brand")}>
         <svg className="mrd-v5logo" viewBox="0 0 64 64" aria-hidden="true">
           <rect width="64" height="64" rx="14" fill="var(--mrd-violet)" />
@@ -155,6 +155,7 @@ export function TopBar({
             <span className="mrd-v5label">{t("home.approvals")}</span>
             {approvals === null ? <b className="mrd-v5count" data-unknown="true">—</b> : approvals > 0 ? <b className="mrd-v5count">{approvals}</b> : null}
           </button>
+          {mock ? <span className="mrd-v5pill mrd-v5mockbadge" data-mock={mockPartial ? "partial" : "all"} title={t(mockPartial ? "mock.title_partial" : "mock.title")}>{t(mockPartial ? "mock.badge_partial" : "mock.badge")}</span> : null}
           <span className="mrd-v5pill mrd-v5mode" data-mode={modeKnown ?? "unknown"} title={t("mode.pill_title")}>
             {modeKnown ? t(`mode.${modeKnown}` as DeskKey) : t("mode.unknown_chip")}
           </span>
@@ -174,7 +175,7 @@ export function TopBar({
             <i className="mrd-v5geardot" data-tone={tone} aria-hidden="true" />
           </button>
           {freshness ? (() => { const view = freshnessView(freshness, language); return <span className="mrd-v5sr" data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(view.key, { age: view.age ?? "—" })}</span>; })() : null}
-          <span className="mrd-v5sr mrd-clock">{timeZone === undefined ? nowIso : formatZonedTime(nowIso, language, timeZone) ?? ""}</span>
+          <span className="mrd-v5sr mrd-clock">{clockText(nowIso, language, timeZone)}</span>
           {next ? <span className="mrd-v5sr" data-next-run={next.state}>{next.text}</span> : null}
           <a className="mrd-v5sr" href="/?page=decisions">{t("nav.governance")}</a>
           {userLogin ? <span className="mrd-v5sr">{userLogin}</span> : null}

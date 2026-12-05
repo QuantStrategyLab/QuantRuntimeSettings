@@ -90,7 +90,7 @@ assert.equal(DESK_SOURCES.alerts, "mock");
 assert.equal(DESK_SOURCES.alertDelivery, "live");
 assert.equal(DESK_SOURCES.logs, "mock");
 
-// 7. The desk routes both pages, and neither is a stub any more.
+// 7. The desk is one page: alerts and logs are drawers, and there is no page stub.
 const app = source("DeskApp.tsx");
 assert.doesNotMatch(app, /AlertsPage/, "alerts are a drawer, not a page");
 assert.doesNotMatch(app, /LogsPage/, "logs feed the run drawer, not a page");
@@ -151,6 +151,27 @@ assert.doesNotMatch(drawers, /\?\? 0/, "no zero default for an unknown count");
         const field = past.match(/<dt>(?:下次运行|Next run)<\/dt><dd>(.*?)<\/dd>/)?.[1];
         assert.equal(field, unknown, `${language}: the next-run field of a ${status} run at or after due reads as unknown`);
       }
+    }
+    // The activity feed merges the full lists first, then keeps the six newest: five newer logs beat older alerts.
+    {
+      const logs = { items: [1, 2, 3, 4, 5].map(n => ({ id: `l${n}`, at: `2030-01-08T1${n}:00:00Z`, level: "info", source: "x", run_id: "r", message: `log-line-${n}` })) };
+      const alerts = { items: [["a1", "09:00"], ["a2", "08:00"], ["a3", "07:00"]].map(([id, hm]) => ({ id, last_seen_at: `2030-01-08T${hm}:00Z`, title: `alert-${id}`, severity: "warning" })) };
+      const feed = view(read("known"), language, "UTC", { logs, alerts });
+      for (const n of [1, 2, 3, 4, 5]) assert.ok(feed.includes(`log-line-${n}`), `${language}: newer log ${n} is listed`);
+      assert.ok(feed.includes("alert-a1"), `${language}: the newest alert fills the sixth slot`);
+      assert.equal(feed.includes("alert-a2") || feed.includes("alert-a3"), false, `${language}: older alerts beyond six are cut after sorting`);
+      assert.equal((feed.match(/<li>/g) ?? []).length, 6, `${language}: six rows`);
+    }
+    // Same-second ordering uses the parsed instant: 12.500Z is later than 12Z, so it is not cut by a string compare.
+    {
+      const logs = { items: [
+        ...[1, 2, 3, 4, 5].map(n => ({ id: `n${n}`, at: `2030-01-08T14:32:0${n}Z`, level: "info", source: "x", run_id: "r", message: `newer-log-${n}` })),
+        { id: "fine", at: "2030-01-08T14:31:12.500Z", level: "info", source: "x", run_id: "r", message: "fractional-log" },
+      ] };
+      const alerts = { items: [{ id: "whole", last_seen_at: "2030-01-08T14:31:12Z", title: "whole-second-alert", severity: "warning" }] };
+      const feed = view(read("known"), language, "UTC", { logs, alerts });
+      assert.ok(feed.includes("fractional-log"), `${language}: the later fractional-second log is kept`);
+      assert.equal(feed.includes("whole-second-alert"), false, `${language}: the earlier whole-second alert is the one cut`);
     }
     // Across midnight the date is part of the label (zone-local date).
     const dated = view(read("known", "2030-01-09T03:30:00Z"), language, "America/New_York");

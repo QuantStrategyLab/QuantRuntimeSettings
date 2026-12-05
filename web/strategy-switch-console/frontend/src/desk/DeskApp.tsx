@@ -8,7 +8,7 @@ import type { DeskSession } from "./contract/types";
 import type { N1Ribbon } from "./contract/n1";
 import { clockOffsetMs, resolveTimeZone, serverNowIso } from "./format.ts";
 import { deskTranslator, resolveDeskLanguage } from "./i18n/index.ts";
-import { parseDeskHash, searchDrawer, urlOverrides, type HomeDrawer } from "./router.ts";
+import { closedDrawerLocation, parseDeskHash, searchDrawer, urlOverrides, type HomeDrawer } from "./router.ts";
 import { classifySessionFailure, deskAccess, type SessionFailure } from "./shell/access.ts";
 import { AccessCard, DeskShell } from "./shell/DeskShell";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
@@ -150,8 +150,9 @@ export default function DeskApp() {
   const closeDrawer = useCallback(() => {
     setDrawer(null);
     setDrawerAccount(null);
-    if (window.location.hash.includes("/desk/")) {
-      try { window.history.replaceState(null, "", "#/desk"); } catch { /* same-document only */ }
+    const { search, hash } = closedDrawerLocation(window.location.search, window.location.hash);
+    if (search !== window.location.search || hash !== window.location.hash) {
+      try { window.history.replaceState(null, "", `${window.location.pathname}${search}${hash}`); } catch { /* same-document only */ }
     }
   }, []);
   const onApprovals = useCallback((count: number | null) => setApprovals(count), []);
@@ -186,13 +187,11 @@ export default function DeskApp() {
     <DeskShell
       t={t}
       language={language}
-      theme={theme}
       gateway={gateway}
       mode={modeRead}
       nextRun={lock ? null : nextRun}
       nowIso={nowIso}
       timeZone={timeZone}
-      serverClock={serverClock}
       mock={mock}
       mockPartial={mockPartial}
       freshness={lock ? null : freshness}
@@ -206,7 +205,7 @@ export default function DeskApp() {
       onSignOut={access === "open" ? signOut : undefined}
     >
       {access === "open" ? (
-        <HomePage api={api} t={t} language={language} masked={masked} drawer={drawer} drawerAccount={drawerAccount} timeZone={timeZone} nowIso={nowIso}
+        <HomePage api={api} t={t} language={language} masked={masked} drawer={drawer} drawerAccount={drawerAccount} timeZone={timeZone} nowIso={nowIso} theme={theme}
           onDrawer={openDrawer} onCloseDrawer={closeDrawer} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
       ) : access === "loading" ? (
         <section className="mrd-card mrd-access" aria-busy="true"><p>{t("access.loading")}</p></section>

@@ -149,3 +149,24 @@ export function attentionCredentials(items: readonly CredentialItem[], generated
     return Math.floor((at - read) / 86_400_000) <= 30;
   });
 }
+
+/** What each account's own settings say about its risk preference; an unreadable account allows nothing. */
+export function readRiskSettings(results: ReadonlyArray<readonly [string, Record<string, any> | null]>) {
+  const saved: Record<string, string> = {};
+  const revision: Record<string, number> = {};
+  const allowed: Record<string, boolean> = {};
+  const identity: Record<string, Record<string, unknown>> = {};
+  for (const [target, settings] of results) {
+    if (!settings) continue;
+    allowed[target] = settings.operations?.save_risk_preference === true;
+    if (typeof settings.risk?.preference === "string") saved[target] = settings.risk.preference;
+    if (Number.isSafeInteger(settings.risk?.revision)) revision[target] = settings.risk.revision;
+    if (settings.identity && typeof settings.identity === "object") identity[target] = settings.identity;
+  }
+  return { saved, revision, allowed, identity };
+}
+
+/** Approvals still pending on this page: unknown stays null, hidden-for-now items are not counted. */
+export function pendingApprovals(needs: ReadonlyArray<{ id: string }> | null | undefined, hidden: ReadonlySet<string>): number | null {
+  return needs === null || needs === undefined ? null : needs.filter(item => !hidden.has(item.id)).length;
+}

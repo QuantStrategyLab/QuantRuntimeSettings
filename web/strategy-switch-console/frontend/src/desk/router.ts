@@ -89,6 +89,27 @@ export function searchDrawer(search: string): { drawer: HomeDrawer; account: str
   return { drawer: explicit ?? (wantsRisk ? "risk" : wantsPref ? "pref" : null), account: params.get("acctd") ?? params.get("acct") };
 }
 
+/** Query params that open a drawer on load; closing a drawer removes them. */
+const DRAWER_PARAMS = ["drawer", "acctd", "acct", "tier", "final", "adv"] as const;
+
+/** Any other hash form (e.g. "#/overview?drawer=run") keeps its path and loses only the drawer params. */
+function closedHash(hash: string): string {
+  const at = hash.indexOf("?");
+  if (at < 0) return hash;
+  const params = new URLSearchParams(hash.slice(at + 1));
+  for (const key of DRAWER_PARAMS) params.delete(key);
+  const rest = params.toString();
+  return rest ? `${hash.slice(0, at)}?${rest}` : hash.slice(0, at);
+}
+
+/** The search string and hash to keep once a drawer is closed, so a reload does not reopen it. */
+export function closedDrawerLocation(search: string, hash: string): { search: string; hash: string } {
+  const params = new URLSearchParams(search);
+  for (const key of DRAWER_PARAMS) params.delete(key);
+  const rest = params.toString();
+  return { search: rest ? `?${rest}` : "", hash: isDeskHash(hash) ? "#/desk" : closedHash(hash) };
+}
+
 export function deskHash(_page?: DeskPage): string {
   return "#/desk";
 }

@@ -11,7 +11,6 @@ import { TopBar, type GatewayChip, type NextRunRead, type ShellLock } from "./To
 export interface DeskShellProps {
   t: DeskTranslate;
   language: Language;
-  theme: "light" | "dark";
   gateway: GatewayChip;
   alertCount?: number | null;
   alertUnknown?: boolean;
@@ -19,7 +18,6 @@ export interface DeskShellProps {
   nextRun?: NextRunRead | null;
   nowIso: string;
   timeZone?: string;
-  serverClock: boolean;
   mock: MockScenario | null;
   mockPartial?: boolean;
   freshness?: FreshnessChipState | null;

@@ -55,6 +55,12 @@ const MOCK_LOG_ZH: Record<string, string> = {
   "account facts snapshot stored for 6 accounts": "已保存 6 个账户的账户事实快照",
 };
 
+/** Sort key for an activity time: the instant itself, so 12.500Z follows 12Z; unparseable times sort last. */
+function instantMs(iso: string): number {
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms;
+}
+
 function logText(message: string, zh: boolean): string {
   return zh ? MOCK_LOG_ZH[message] ?? message : message;
 }
@@ -183,10 +189,28 @@ export function decisionIdOf(item: Pick<NeedsYouItem, "kind" | "action">): strin
   return parsed.page === "decisions" && parsed.decision ? parsed.decision : null;
 }
 
-export function ApprovalsDrawer({ open, needs, sample = false, language, onClose, onOpenCred }: {
+/** Where Confirm or Decline sends the operator: the credentials drawer, or the decisions page for one decision id. */
+export type ApprovalDestination = { kind: "credentials" } | { kind: "url"; url: string };
+
+export function approvalDestination(item: { id: string; action: { route: string } }, decisionId?: string): ApprovalDestination {
+  if (!decisionId && item.action.route.includes("credential")) return { kind: "credentials" };
+  return { kind: "url", url: `/?page=decisions&decision=${encodeURIComponent(decisionId ?? item.id)}` };
+}
+
+/** Hide for now: the drawer hides the row, and the page is told so its pending count follows. */
+export function hideNeed(id: string, hideLocally: (id: string) => void, onHide?: (id: string) => void): void {
+  hideLocally(id);
+  onHide?.(id);
+}
+
+export function ApprovalsDrawer({ open, needs, sample = false, onHide, onNavigate = url => window.location.assign(url), language, onClose, onOpenCred }: {
   open: boolean;
   /** True when `needs` came from the sample fixtures; the marker then sits inside the drawer. */
   sample?: boolean;
+  /** Called when an item is hidden for now, so the page can keep its pending count in step. */
+  onHide?: (id: string) => void;
+  /** Where the decisions page link goes; defaults to a full navigation. */
+  onNavigate?: (url: string) => void;
   needs: readonly NeedsYouItem[];
   language: Language;
   onClose: () => void;
@@ -197,8 +221,9 @@ export function ApprovalsDrawer({ open, needs, sample = false, language, onClose
   const items = (needs ?? []).filter(item => !done.has(item.id));
   // Confirm and Decline both go to the existing decision flow, which asks for its own confirmation.
   const decide = (item: { id: string; action: { route: string } }, decisionId?: string) => {
-    if (!decisionId && item.action.route.includes("credential")) onOpenCred();
-    else window.location.assign(`/?page=decisions&decision=${encodeURIComponent(decisionId ?? item.id)}`);
+    const destination = approvalDestination(item, decisionId);
+    if (destination.kind === "credentials") onOpenCred();
+    else onNavigate(destination.url);
   };
   return (
     <Drawer open={open} language={language} title={zh ? "审批" : "Approvals"} subtitle={zh ? "需要你决定的事都在这里" : "Everything that needs your decision"} onClose={onClose}>
@@ -213,8 +238,9 @@ export function ApprovalsDrawer({ open, needs, sample = false, language, onClose
             <div className="mrd-v5decision-actions">
               {decisionId ? <button type="button" className="mrd-v5pill mrd-v5decline" onClick={() => decide(item, decisionId)}>{zh ? "拒绝" : "Decline"}</button> : null}
               <button type="button" className="mrd-v5pill" title={zh ? "只在本页暂时隐藏，重新加载后会再次出现。" : "Hidden on this page only; it reappears after a reload."}
-                onClick={() => setDone(prev => new Set(prev).add(item.id))}>{zh ? "暂时隐藏" : "Hide for now"}</button>
-              <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => decide(item)}>{zh ? "确认" : "Confirm"}</button>
+                onClick={() => hideNeed(item.id, id => setDone(prev => new Set(prev).add(id)), onHide)}>{zh ? "暂时隐藏" : "Hide for now"}</button>
+              {/* A pending decision is confirmed by its own decision id; without one there is nothing to confirm. */}
+              {item.kind !== "decision_pending" || decisionId ? <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => decide(item, decisionId ?? undefined)}>{zh ? "确认" : "Confirm"}</button> : null}
             </div>
           </article>
         );
@@ -245,9 +271,9 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
   const next = ribbon && (ribbon.next_run.status === "known" || ribbon.next_run.status === "stale") ? upcomingRun(ribbon.next_run, nowIso) : null;
   const drift = totals?.config_drift;
   const activity = [
-    ...(alerts?.items ?? []).slice(0, 4).map(item => ({ at: item.last_seen_at, text: deskText(language, item.title), tone: item.severity === "critical" ? "attn" : "ok", sample: alertsMock })),
-    ...(logs?.items ?? []).slice(0, 4).map(item => ({ at: item.at, text: logText(item.message, zh), tone: item.level === "error" ? "attn" : "ok", sample: logsMock })),
-  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
+    ...(alerts?.items ?? []).map(item => ({ at: item.last_seen_at, text: deskText(language, item.title), tone: item.severity === "critical" ? "attn" : "ok", sample: alertsMock })),
+    ...(logs?.items ?? []).map(item => ({ at: item.at, text: logText(item.message, zh), tone: item.level === "error" ? "attn" : "ok", sample: logsMock })),
+  ].sort((a, b) => instantMs(b.at) - instantMs(a.at)).slice(0, 6);
   const nextWho = next ? accounts.find(item => item.target_id === next.target_id) : null;
   return (
     <Drawer open={open} language={language} title={zh ? "运行情况" : "How it is running"} subtitle={zoneSubtitle(language, zone)} onClose={onClose}>
@@ -327,7 +353,7 @@ export function SettingsDrawer({ open, language, theme, onLanguage, onTheme, onC
   );
 }
 
-export function RiskChangeDrawer({ open, targetName, from, to, language, busy, error, onClose, onConfirm }: {
+export function RiskChangeDrawer({ open, targetName, from, to, language, busy, error, blockedReason = null, onClose, onConfirm }: {
   open: boolean;
   targetName: string;
   from: string | null;
@@ -335,6 +361,8 @@ export function RiskChangeDrawer({ open, targetName, from, to, language, busy, e
   language: Language;
   busy: boolean;
   error: string | null;
+  /** Sample data or an account that may not change its level: the change cannot be confirmed. */
+  blockedReason?: string | null;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -354,7 +382,7 @@ export function RiskChangeDrawer({ open, targetName, from, to, language, busy, e
     <>
       <Drawer open={open} language={language} title={toTier ? (zh ? `改为${toTier.zh}` : `Switch to ${toTier.en}`) : (zh ? "风险等级" : "Risk level")}
         subtitle={`${targetName} · ${zh ? "提交后在下次运行时生效" : "Takes effect at the next run"}`} onClose={onClose}
-        footer={<><button type="button" className="mrd-v5pill" onClick={onClose}>{zh ? "取消" : "Cancel"}</button><button type="button" className="mrd-v5pill mrd-v5solid" disabled={!checked || busy} onClick={() => setConfirm(true)}>{zh ? "下一步" : "Next"}</button></>}>
+        footer={<><button type="button" className="mrd-v5pill" onClick={onClose}>{zh ? "取消" : "Cancel"}</button><button type="button" className="mrd-v5pill mrd-v5solid" disabled={!checked || busy || blockedReason !== null} onClick={() => setConfirm(true)}>{zh ? "下一步" : "Next"}</button></>}>
         <p className="mrd-v5steps"><span className="mrd-v5step-on"><i>1</i>{zh ? "看清变化" : "Review"}</span><span><i>2</i>{zh ? "最后确认" : "Confirm"}</span></p>
         <table className="mrd-v5diff"><thead><tr><th /><th>{zh ? "现在" : "Now"}</th><th>{zh ? "之后" : "After"}</th></tr></thead>
           <tbody>
@@ -362,14 +390,15 @@ export function RiskChangeDrawer({ open, targetName, from, to, language, busy, e
             <tr><td>{zh ? "回撤预算" : "Drawdown budget"}</td><td className="mrd-v5was">{fromTier?.budget ?? "—"}</td><td className="mrd-v5now">{toTier?.budget ?? "—"}</td></tr>
             <tr><td>{zh ? "投入组合" : "Invested"}</td><td className="mrd-v5was">—</td><td className="mrd-v5now">—</td></tr>
           </tbody></table>
-        <label className="mrd-v5check"><input type="checkbox" checked={checked} onChange={event => setChecked(event.target.checked)} /><span>{zh ? "我知道这项改动会在下次运行时生效，并会按新的档位重新计算配比。" : "I understand this applies at the next run and weights are recalculated for the new level."}</span></label>
+        <label className="mrd-v5check"><input type="checkbox" checked={checked} disabled={blockedReason !== null} onChange={event => setChecked(event.target.checked)} /><span>{zh ? "我知道这项改动会在下次运行时生效，并会按新的档位重新计算配比。" : "I understand this applies at the next run and weights are recalculated for the new level."}</span></label>
+        {blockedReason ? <p className="mrd-v5note" role="status" data-blocked="true">{blockedReason}</p> : null}
         {error ? <p className="mrd-v5blk" role="alert">{error}</p> : null}
         {busy ? <p className="mrd-v5note" role="status">{zh ? "正在保存…" : "Saving…"}</p> : null}
       </Drawer>
       <ConfirmDialog open={confirm} title={toTier ? (zh ? `确定改为${toTier.zh}？` : `Switch to ${toTier.en}?`) : ""}
         body={zh ? "提交后在下次运行时生效。生效前可以在“审批”里撤回。" : "Applies at the next run. You can withdraw it under Approvals before then."}
         confirmLabel={zh ? "确认更改" : "Confirm change"} cancelLabel={zh ? "返回" : "Back"}
-        onConfirm={() => { setConfirm(false); onConfirm(); }} onCancel={() => setConfirm(false)} confirmDisabled={!checked || busy} />
+        onConfirm={() => { setConfirm(false); onConfirm(); }} onCancel={() => setConfirm(false)} confirmDisabled={!checked || busy || blockedReason !== null} />
     </>
   );
 }

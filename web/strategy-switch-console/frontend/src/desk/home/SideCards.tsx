@@ -9,25 +9,27 @@ interface RiskCardProps {
   selected: string | null;
   tiers: Readonly<Record<string, string>>;
   gateOpen: boolean;
+  /** Why the chosen account cannot change its level (sample data, or its own settings); null when it can. */
+  blockedReason?: string | null;
   totals: N1Overview["totals"];
   language: Language;
   onPick: (tier: RiskTierId, target: string | null) => void;
 }
 
-export function RiskCard({ book, selected, tiers, gateOpen, totals, language, onPick }: RiskCardProps) {
+export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null, totals, language, onPick }: RiskCardProps) {
   const zh = language === "zh";
   const trading = book.filter(row => row.runtime_enabled !== false);
   const current = selected ? tiers[selected] ?? null : (() => {
     const values = trading.map(row => tiers[row.target_id]).filter(Boolean);
     return values.length === trading.length && new Set(values).size === 1 ? values[0] : null;
   })();
-  const mixed = !selected && current === null;
+  const mixed = !selected && current === null && trading.some(row => tiers[row.target_id]);
   const ratio = totals.drawdown?.ratio ?? null;
   const limit = totals.drawdown?.limit_ratio ?? null;
   const used = ratio !== null && limit !== null && Number(limit) !== 0
     ? Math.max(0, Math.min(100, Math.round((Number(ratio) / Number(limit)) * 100)))
     : null;
-  const disabled = !gateOpen || book.length === 0;
+  const disabled = !gateOpen || blockedReason !== null || book.length === 0;
   return (
     <section className="mrd-v5card mrd-v5risk" aria-labelledby="mrd-home-risk">
       <h2 id="mrd-home-risk" className="mrd-v5risk-title">{zh ? "风险等级" : "Risk level"}</h2>
@@ -36,7 +38,7 @@ export function RiskCard({ book, selected, tiers, gateOpen, totals, language, on
       <div className="mrd-v5tiers" role="radiogroup" aria-label={zh ? "风险等级" : "Risk level"}>
         {RISK_TIERS.map(tier => {
           const checked = current === tier.id;
-          const reason = !gateOpen ? (zh ? "当前不可修改，接口未开放。" : "Read-only: the operation is not open.") : "";
+          const reason = blockedReason ?? (!gateOpen ? (zh ? "当前不可修改，接口未开放。" : "Read-only: the operation is not open.") : "");
           return (
             <button key={tier.id} type="button" role="radio" aria-checked={checked} className="mrd-v5tier"
               title={reason || undefined} disabled={disabled || checked}
@@ -53,7 +55,7 @@ export function RiskCard({ book, selected, tiers, gateOpen, totals, language, on
         <span>{used === null ? (zh ? "已用未知" : "Used unknown") : (zh ? `已用 ${used}%` : `${used}% used`)}</span>
         <span className="mrd-v5meter"><i style={{ width: `${used ?? 0}%` }} /></span>
       </div>
-      {!gateOpen ? <p className="mrd-v5note">{zh ? "当前不可修改：这项操作还没有开放。" : "Read-only: this operation is not open yet."}</p> : null}
+      {blockedReason ? <p className="mrd-v5note" role="status">{blockedReason}</p> : !gateOpen ? <p className="mrd-v5note">{zh ? "当前不可修改：这项操作还没有开放。" : "Read-only: this operation is not open yet."}</p> : null}
     </section>
   );
 }

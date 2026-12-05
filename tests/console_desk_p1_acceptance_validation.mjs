@@ -323,7 +323,8 @@ for (const language of ["zh", "en"]) {
   for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>"]) {
     const unsafe = [{ ...legacyIbkr, links: { broker_portal: bad, secret_version: bad } }];
     const html = render(h(CredentialsDrawer, { open: true, items: unsafe, readAt: READ_AT, language, onClose: () => {} }));
-    assert.equal(html.includes("<a "), false, `${language}: ${bad.slice(0, 10)} renders no external button`);
+    assert.equal(/Reset at broker|Add new version in cloud|去券商后台重置|去云端粘贴新版本/.test(html), false, `${language}: ${bad.slice(0, 10)} renders no broker or secret button`);
+    assert.equal(/href="(?:javascript|data):/.test(html), false, `${language}: ${bad.slice(0, 10)} is never an href`);
     assert.equal(html.includes(bad), false, `${language}: the URL is not printed anywhere`);
   }
   const safe = [{ ...legacyIbkr, renewal: undefined, links: { broker_portal: "https://portal.example.test/reset", secret_version: "https://cloud.example.test/v1" } }];
@@ -348,12 +349,20 @@ for (const language of ["zh", "en"]) {
   const decision = { id: "alr_demo_0001", kind: "decision_pending", severity: "warning", target_id: null, title: "Item", detail: "Detail", action: { label: "Go", route: "/?page=decisions&decision=decision-42" } };
   const noLink = { ...decision, id: "alr_demo_0009", action: { label: "Go", route: "#/decision" } };
   const alert = { id: "alr_demo_0001", kind: "config_drift", severity: "critical", target_id: null, title: "Alert", detail: "Detail", action: { label: "Go", route: "/accounts" } };
-  const credential = { id: "credential:ibkr:flex_token", kind: "credential_expiring", severity: "warning", target_id: null, title: "Cred", detail: "Detail", action: { label: "Go", route: "#/desk/accounts?tab=credentials" } };
+  const credentialAlert = { id: "credential:ibkr:flex_token", kind: "credential_expiring", severity: "warning", target_id: null, title: "Cred", detail: "Detail", action: { label: "Go", route: "#/desk/accounts?tab=credentials" } };
   const card = item => render(h(ApprovalsDrawer, { open: true, needs: [item], language, onClose: () => {}, onOpenCred: () => {} })).match(new RegExp(`<article[^>]*data-kind="${item.kind}"[\\s\\S]*?</article>`))?.[0] ?? "";
   assert.ok(card(decision).includes(`>${decline}<`), `${language}: a pending decision can be declined`);
-  for (const item of [alert, credential, noLink]) {
+  const confirm = language === "zh" ? "确认" : "Confirm";
+  const hide = language === "zh" ? "暂时隐藏" : "Hide for now";
+  assert.ok(card(decision).includes(`>${confirm}<`), `${language}: a resolvable pending decision can be confirmed`);
+  for (const item of [alert, credentialAlert]) {
+    assert.ok(card(item).includes(`>${confirm}<`), `${language}: ${item.kind} keeps Confirm`);
+  }
+  assert.equal(card(noLink).includes(`>${confirm}<`), false, `${language}: a pending decision without a decision id has no Confirm`);
+  assert.ok(card(noLink).includes(hide), `${language}: it keeps Hide for now`);
+  for (const item of [alert, credentialAlert, noLink]) {
     const html = card(item);
-    assert.ok(html.includes(language === "zh" ? "确认" : "Confirm") && html.includes(language === "zh" ? "暂时隐藏" : "Hide for now"), `${language}: ${item.kind} keeps Confirm and Hide`);
+    assert.ok(html.includes(hide), `${language}: ${item.kind} keeps Hide for now`);
     assert.equal(html.includes(`>${decline}<`), false, `${language}: ${item.kind} has no id the decisions page resolves, so no Decline`);
   }
   const html = render(h(ApprovalsDrawer, { open: true, needs: [decision], language, onClose: () => {}, onOpenCred: () => {} }));
@@ -370,6 +379,7 @@ for (const language of ["zh", "en"]) {
     assert.equal(decisionIdOf({ id: "alr_demo_0001", kind, action: link }), null, `${kind}: only a pending decision can be declined`);
   }
   const drawers = src("home/Drawers.tsx");
+  assert.match(drawers, /decide\(item, decisionId \?\? undefined\)/, "Confirm for a pending decision routes with the decision id, not the item id");
   assert.match(drawers, /\{decisionId \? <button[^>]*mrd-v5decline"[^>]*onClick=\{\(\) => decide\(item, decisionId\)\}>\{zh \? "拒绝" : "Decline"\}/, "Decline renders only with a decision id and routes with it");
   assert.doesNotMatch(drawers, /setDone\(prev => new Set\(prev\)\.add\(item\.id\)\)\}>\{zh \? "拒绝"/, "Decline no longer only hides the row");
 }
@@ -412,8 +422,8 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
 // ------------------------------------------------------------------ aggregate status + locked shell
 const gateway = { kind: "read", read: { status: "known", value: "all_reachable", observed_at: "2026-11-03T12:00:00Z" } };
 const base = {
-  page: "home", t: t, language: "en", theme: "light", gateway,
-  nowIso: "2026-11-03T12:00:00Z", serverClock: true, mock: "ok",
+  t: t, language: "en", gateway,
+  nowIso: "2026-11-03T12:00:00Z", mock: "ok",
   freshness: { kind: "read", data_status: "ready", age_seconds: 60 },
   mode: { status: "known", value: "dry_run" },
   onLanguage: () => {}, onTheme: () => {},
@@ -449,8 +459,18 @@ for (const [kind, lock] of [
   assert.equal(locked.includes("data-freshness"), false, `${kind}: no freshness claim`);
   assert.equal(locked.includes("mrd-clock"), false, `${kind}: no clock data`);
   assert.equal(locked.includes("mrd-chip-mock"), false, `${kind}: no mock badge`);
+  assert.equal(locked.includes("mrd-v5mockbadge"), false, `${kind}: no sample-data badge behind the lock`);
   assert.equal(locked.includes("mrd-v5count"), false, `${kind}: no approvals count`);
   assert.equal(locked.match(/role="status"/g).length, 1, `${kind}: exactly one status`);
+}
+
+// The locked bar in zh-CN.
+{
+  const zhT = deskTranslator("zh");
+  const lockedZh = render(h(TopBar, { ...base, t: zhT, language: "zh", lock: { crumb: "access.title", chip: "access.chip.login" } }));
+  assert.ok(lockedZh.includes(copy("zh", "access.chip.login")) && lockedZh.includes(copy("zh", "access.title")), "zh: the locked bar names the state");
+  assert.equal(lockedZh.includes("mrd-clock") || lockedZh.includes("data-freshness") || lockedZh.includes("mrd-v5count"), false, "zh: no data claims behind the lock");
+  assert.equal(lockedZh.match(/role="status"/g).length, 1, "zh: exactly one status");
 }
 
 const denied = render(h(AuthPage, { kind: "forbidden", t: t, onRetry: () => {}, onSignOut: () => {} }));

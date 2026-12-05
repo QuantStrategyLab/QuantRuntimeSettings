@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "../web/strategy-switch-console/frontend/node_modules/esbuild/lib/main.js";
 import { readFileSync } from "node:fs";
-import { DESK_PAGES, bootsLegacyConsole, deskHash, hotkeyPage, isDeskHash, parseDeskHash, urlOverrides } from "../web/strategy-switch-console/frontend/src/desk/router.ts";
+import { DESK_PAGES, bootsLegacyConsole, closedDrawerLocation, deskHash, hotkeyPage, isDeskHash, parseDeskHash, searchDrawer, urlOverrides } from "../web/strategy-switch-console/frontend/src/desk/router.ts";
 import { deskAccess } from "../web/strategy-switch-console/frontend/src/desk/shell/access.ts";
 import { DESK_MESSAGES, deskTranslate, resolveDeskLanguage } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
@@ -28,6 +28,15 @@ assert.equal(parseDeskHash("#/desk/accounts?target=fake-broker/demo").account, "
 assert.equal(parseDeskHash("#/desk/alerts").drawer, "appr");
 assert.equal(parseDeskHash("#/desk/logs").drawer, "run");
 assert.equal(parseDeskHash("#/desk?drawer=cred").drawer, "cred");
+// Closing a drawer clears the drawer parameters from both the query and the hash, so a reload does not reopen it.
+for (const [search, hash] of [["?drawer=run", ""], ["", "#/desk?drawer=run"], ["?mock=ok&drawer=acct&acctd=ibkr/a", "#/desk/accounts?target=ibkr/a"], ["?tier=1&final=risk", "#/desk"], ["?adv=1", "#/desk/strategy"], ["", "#/overview?drawer=run"], ["?mock=ok", "#/overview?drawer=acct&acctd=ibkr/a"], ["", "#/alerts?tier=1"]]) {
+  const closed = closedDrawerLocation(search, hash);
+  assert.equal(searchDrawer(closed.search).drawer, null, `${search}${hash}: the query no longer opens a drawer`);
+  assert.equal(parseDeskHash(closed.hash).drawer, null, `${search}${hash}: the hash no longer opens a drawer`);
+}
+assert.deepEqual(closedDrawerLocation("?mock=ok&drawer=run&lang=en", "#/desk?drawer=run"), { search: "?mock=ok&lang=en", hash: "#/desk" }, "other parameters survive");
+assert.equal(closedDrawerLocation("", "#/overview?drawer=run&x=1").hash, "#/overview?x=1", "a legacy hash keeps its path and other parameters");
+assert.deepEqual(closedDrawerLocation("", "#other"), { search: "", hash: "#other" }, "a foreign hash is left alone");
 for (const hash of ["", "#", "#/desktop", "#/deskx", "#desk", "#/overview"]) assert.equal(isDeskHash(hash), false, hash);
 // The Desk is the default entry. Only explicit legacy deep links outside #/desk boot the old console.
 for (const [search, hash] of [["", ""], ["", "#"], ["", "#/overview"], ["", "#/desktop"], ["?page=overview", ""], ["?page=nope", ""],
@@ -228,8 +237,17 @@ for (const language of ["en", "zh"]) {
   assert.doesNotMatch(mockChip(language, null, false), /mrd-chip-mock/, `${language} has no old fixture chip in the top bar`);
   assert.doesNotMatch(mockChip(language, "ok", true), /mrd-chip-mock/, `${language} has no fixture chip in the top bar even with fixtures shown`);
 }
-// The single small sample-data line lives on the page, not in the bar.
-assert.match(src("desk/home/HomePage.tsx"), /示例数据 \/ Sample data/, "fixtures are labelled in one small line");
+// The sample-data indicator lives in the bar (one badge, partial wording when only some reads are fixtures);
+// the page no longer repeats it as a banner of its own.
+for (const language of ["en", "zh"]) {
+  const t = (key, values) => deskTranslate(language, key, values);
+  const full = mockChip(language, "ok", false);
+  assert.ok(full.includes('class="mrd-v5pill mrd-v5mockbadge"') && full.includes(t("mock.badge")) && !full.includes(t("mock.badge_partial")), `${language}: the bar shows the sample-data badge`);
+  const partial = mockChip(language, "ok", true);
+  assert.ok(partial.includes(t("mock.badge_partial")) && partial.includes('data-mock="partial"'), `${language}: the bar shows the partial wording`);
+  assert.equal(mockChip(language, null, false).includes("mrd-v5mockbadge"), false, `${language}: no badge when nothing is fixture data`);
+}
+assert.doesNotMatch(src("desk/home/HomePage.tsx"), /mrd-v5sample/, "the page does not repeat the bar's sample-data badge");
 // 9. DeskShell forwards userLogin & onSignOut to TopBar when unlocked, and hides both when locked.
 const unlockedShell = renderToStaticMarkup(React.createElement(component.exports.DeskShell, {
   page: "overview", t: (key, values) => deskTranslate("zh", key, values), language: "zh",

@@ -263,6 +263,9 @@ for (const language of ["zh", "en"]) {
     assert.ok(ny !== null && ny.includes("10:00"), "the clock shows New York local time (15:00Z is 10:00)");
     assert.equal(ny.includes("15:00") || ny.includes("2030-01-08T"), false, "no raw UTC clock when a zone is set");
     assert.ok(clockOf({ timeZone: "UTC" })?.includes("15:00"), "UTC zone shows the UTC clock");
+    assert.equal(clockOf({ timeZone: undefined }), "15:00", "with no zone the clock is UTC HH:mm, not the raw ISO string");
+    const topBarSource = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/shell/TopBar.tsx", import.meta.url), "utf8");
+    for (const dead of [/\bpage\?:/, /\btheme\?:/, /\bserverClock\?:/, /data-page=/]) assert.doesNotMatch(topBarSource, dead, `TopBar has no ${dead}`);
   }
   assert.ok(barRender(barH(TopBar, { ...modeBar, mode: null })).includes(t("mode.unknown_chip")));
   assert.equal(barRender(barH(TopBar, { ...modeBar, mode: { status: "known", value: "paper" } })).includes(t("mode.unknown_chip")), false, "a known mode is not unknown");
