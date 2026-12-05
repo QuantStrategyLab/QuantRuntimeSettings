@@ -499,7 +499,8 @@ Object.assign(DESK_SOURCES, originalSources);
   const again = await saveRiskTier({ ...base, post: okPost, loadSettings: failingRead, target: "ibkr/a", risk: saved.risk });
   assert.equal(again.ok, false);
   assert.equal(failingPosts.length, 1, "no second POST with a stale revision");
-  assert.match(home, /saveRiskTier\(\{ target: pending\.target/, "the page saves through the tested path");
+  assert.match(home, /saveRiskTier\(\{ target: drawerTarget,/, "the page saves exactly the account the drawer names, through the tested path");
+  assert.match(home, /const drawerTarget = pending\?\.target \?\? drawerAccount \?\? selected;/, "the drawer names the pending, route or selected account");
   // A drawer opened by route in mock mode shows the sample reason and cannot be confirmed.
   for (const language of ["zh", "en"]) {
     const reason = language === "zh" ? "示例数据 / Sample data" : "Sample data";

@@ -158,7 +158,8 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     if (!pending) return;
     setSaving(true);
     try {
-      const result = await saveRiskTier({ target: pending.target, tier: pending.tier, risk, mock, zh, post: postJson, loadSettings: loadAccountSettings });
+      // Save exactly the account the drawer names; with none selected the save refuses instead of widening.
+      const result = await saveRiskTier({ target: drawerTarget, tier: pending.tier, risk, mock, zh, post: postJson, loadSettings: loadAccountSettings });
       setRisk(result.risk);
       if (result.ok) {
         setPending(null);
