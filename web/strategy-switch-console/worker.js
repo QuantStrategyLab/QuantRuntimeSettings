@@ -430,6 +430,7 @@ export default {
       if (url.pathname === "/api/admin/kv-directory") {
         const session = await readSession(request, env);
         if (!session?.allowed) return json({ ok: false, error: "login required" }, 401);
+        if (session.readonlyVerify) return json({ ok: false, error: "admin required" }, 403);
         if (request.method === "GET") {
           try { return json(await directoryStatus(env)); }
           catch { return json({ status: "read_failed", complete: null, last_success: null,

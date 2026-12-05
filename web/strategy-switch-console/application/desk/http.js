@@ -1,3 +1,5 @@
+import { isReadonlyVerifyMutation, READONLY_VERIFY_MUTATION_ERROR } from "../auth/session.js";
+
 const statuses = new Set([400, 401, 403, 404, 409, 422, 429, 502, 503]);
 
 export class DeskError extends Error {
@@ -25,7 +27,11 @@ export function deskErrorResponse(error) {
   // exceptions can contain private URLs, response bodies or stack traces.
   if (!(error instanceof DeskError)) return deskJson({ ok: false, error: "read_failed", reason_code: "read_failed" }, 502);
   const code = error.message;
-  const authCopy = { login_required: "login required", admin_required: "admin required" };
+  const authCopy = {
+    login_required: "login required",
+    admin_required: "admin required",
+    readonly_verify_forbidden: READONLY_VERIFY_MUTATION_ERROR,
+  };
   return deskJson({ ok: false, error: authCopy[code] || code, reason_code: code }, error.status);
 }
 
@@ -34,6 +40,7 @@ export function createDeskAuth({ readSession, requireSameOrigin }) {
     const session = await readSession(request, env);
     if (session?.allowed !== true) throw new DeskError("login_required", 401);
     if (admin && session.admin !== true) throw new DeskError("admin_required", 403);
+    if (write && isReadonlyVerifyMutation(request, session)) throw new DeskError("readonly_verify_forbidden", 403);
     if (write) {
       try { requireSameOrigin(request, { requireOrigin: true }); }
       catch { throw new DeskError("same_origin_required", 403); }
