@@ -18,11 +18,10 @@ import { CredentialMaintenanceError, credentialMaintenanceCommand } from "../../
 import { DeskReadbackStore } from "../desk/readback.js";
 import { promotionMaterialReviewBinding } from "../human_decisions/helpers.js";
 import { HttpError } from "../http_error.js";
-import { indexedKey } from "../../kv_directory.js";
+import { DESK_READ_DO_PATH, indexedKey } from "../../kv_directory.js";
 import { runtimeInstanceAccountOptions } from "./command.js";
 import { researchPromotionApplicationFromRow } from "./promotion_application_row.js";
 
-import { DESK_READ_DO_PATH } from "./desk_read_constants.js";
 export { DESK_READ_DO_PATH };
 
 const ACCOUNT_FACTS_HISTORY_SOURCE_ACTIONS = Object.freeze([
