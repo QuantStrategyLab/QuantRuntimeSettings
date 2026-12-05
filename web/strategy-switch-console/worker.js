@@ -854,29 +854,45 @@ function deskN1Deps() {
 }
 
 // Digest portfolio context is read-only over the cold-safe Desk read path
-// (DESK_READ_DO_PATH, before storage initialization). Every source is optional:
-// a missing or malformed value omits its fields rather than failing the route.
+// (DESK_READ_DO_PATH, before storage initialization). Absent sources omit their
+// fields cleanly; malformed env JSON or configured-DO errors emit sanitized
+// warnings (never raw values) instead of silently pretending the source is empty.
 const DIGEST_CONTEXT_DAY_MS = 86400000;
 
 function digestEnvObject(env, name) {
   const raw = env?.[name];
-  if (typeof raw !== "string" || !raw) return undefined;
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : undefined;
-  } catch {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw !== "string") {
+    console.warn("digest_portfolio_context_env_invalid", name);
     return undefined;
   }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+    // Fall through to sanitized warning below.
+  }
+  console.warn("digest_portfolio_context_env_invalid", name);
+  return undefined;
 }
 
 function digestExpiryDays(value, now) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return undefined;
-  const instant = Date.parse(value);
+  if (typeof value !== "string") return undefined;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? `${value}T00:00:00Z`
+    : /^\d{4}-\d{2}-\d{2}T/.test(value)
+      ? value
+      : null;
+  if (!iso) return undefined;
+  const instant = Date.parse(iso);
   if (!Number.isFinite(instant)) return undefined;
   return Math.max(0, Math.ceil((instant - now) / DIGEST_CONTEXT_DAY_MS));
 }
 
 async function digestCredentialExpiryDays(env) {
+  if (env?.STRATEGY_SWITCH_RUNTIME_INSTANCES === undefined || env?.STRATEGY_SWITCH_RUNTIME_INSTANCES === null) {
+    return [];
+  }
   try {
     const record = await runtimeInstanceDeskRead(env, { action: "credential_maintenance_read" });
     const entries = Array.isArray(record) ? record : [record];
@@ -887,8 +903,9 @@ async function digestCredentialExpiryDays(env) {
           return days === undefined ? [] : [days];
         })
       : []);
-  } catch {
-    return [];
+  } catch (error) {
+    console.warn("digest_portfolio_context_credential_read_failed", error?.status || error?.name || "error");
+    throw error;
   }
 }
 

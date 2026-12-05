@@ -6,7 +6,7 @@ import {
   digestPortfolioContextResponse,
 } from "../web/strategy-switch-console/application/digest_portfolio_context/http.js";
 import { DESK_READ_DO_PATH } from "../web/strategy-switch-console/kv_directory.js";
-import worker, { RuntimeInstances } from "../web/strategy-switch-console/worker.js";
+import worker, { RuntimeInstances, __test } from "../web/strategy-switch-console/worker.js";
 
 const TOKEN = "synthetic_digest_portfolio_context_read_token_0001";
 const NOW = Date.parse("2026-12-04T12:00:00.000Z");
@@ -318,6 +318,50 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
 
   assert.equal(runtime.instance.storageInitialized, false, "rejected requests never initialize storage");
   assert.deepEqual(writes, [], "rejected requests never write");
+
+  // Error & edge-case coverage: unbound DO vs configured DO error, malformed env JSON, date-only expiry.
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    assert.deepEqual(await __test.digestCredentialExpiryDays({}), []);
+    assert.equal(warnings.length, 0, "unbound DO binding must not warn");
+
+    const failingEnv = {
+      ...env,
+      DIGEST_PORTFOLIO_RISK_JSON: "{bad-json-secret-value",
+      DIGEST_FX_TO_BASE_JSON: "[]",
+      STRATEGY_SWITCH_RUNTIME_INSTANCES: {
+        idFromName: () => "runtime-instances",
+        get: () => ({ fetch: async () => { throw new Error("synthetic_do_outage"); } }),
+      },
+    };
+    await assert.rejects(__test.digestCredentialExpiryDays(failingEnv), /runtime_instances_unavailable/);
+    assert.ok(warnings.some((entry) => entry[0] === "digest_portfolio_context_credential_read_failed"));
+
+    warnings.length = 0;
+    const degradedRes = await callRoute(`Bearer ${TOKEN}`, failingEnv);
+    assert.equal(degradedRes.status, 200);
+    const degradedBody = await degradedRes.json();
+    assert.deepEqual(degradedBody.portfolio_context, {});
+    assert.ok(warnings.some((entry) => entry[0] === "digest_portfolio_context_env_invalid" && entry[1] === "DIGEST_PORTFOLIO_RISK_JSON"));
+    assert.ok(warnings.some((entry) => entry[0] === "digest_portfolio_context_env_invalid" && entry[1] === "DIGEST_FX_TO_BASE_JSON"));
+    assert.ok(warnings.some((entry) => entry[0] === "digest_portfolio_context_credential_read_failed"));
+    assert.equal(warnings.flat().some((part) => String(part).includes("bad-json-secret-value")), false,
+      "warnings must never leak raw env values");
+
+    const dateOnlyIso = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const dateOnlyDays = await __test.digestCredentialExpiryDays({
+      STRATEGY_SWITCH_RUNTIME_INSTANCES: {
+        idFromName: () => "runtime-instances",
+        get: () => ({ fetch: async () => Response.json({ expires_at: dateOnlyIso }) }),
+      },
+    });
+    assert.equal(dateOnlyDays.length, 1);
+    assert.ok(dateOnlyDays[0] >= 6 && dateOnlyDays[0] <= 7);
+  } finally {
+    console.warn = originalWarn;
+  }
 }
 
 console.log("digest_portfolio_context_validation: PASS");
