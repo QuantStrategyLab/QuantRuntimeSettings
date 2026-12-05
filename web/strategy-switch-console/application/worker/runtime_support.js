@@ -342,6 +342,7 @@ import {
 import {
   hasRuntimeInstanceStore,
   runtimeInstanceCommand,
+  runtimeInstanceDeskRead,
   runtimeInstanceAccountOptions,
   runtimeInstanceConflict,
   runtimeInstanceFields,
@@ -4065,7 +4066,7 @@ export async function loadStoredAccountFactsMap(env, accountOptions, bindings) {
       });
     }
   }
-  const listed = await runtimeInstanceCommand(env, {
+  const listed = await runtimeInstanceDeskRead(env, {
     action: "account_facts_list",
     accounts,
   });
@@ -6751,7 +6752,7 @@ export async function fetchGithubOrgLogins(token, timeoutMs = GITHUB_API_TIMEOUT
 
 export async function loadAccountOptionsConfig(env) {
   if (hasRuntimeInstanceStore(env)) {
-    const state = await runtimeInstanceCommand(env);
+    const state = await runtimeInstanceDeskRead(env);
     if (state.initialized) return { options: state.account_options, source: "durable_object", revision: state.revision };
     // Existing execution can read the frozen legacy configuration during import;
     // every instance writer rejects this uninitialized state.
