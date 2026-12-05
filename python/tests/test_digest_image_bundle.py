@@ -113,6 +113,17 @@ print('bundle_render_verified')
                              'daily_digest_deadline.py', 'daily_digest_delivery_axes.py',
                              'digest_legacy_renderer.py'):
                 self.assertFalse((bundle / 'app/python/scripts' / obsolete).exists())
+            # Prove no bundled runtime entrypoint reaches render_daily_digest(_sections)
+            # except daily_digest_aggregator's disabled-consolidation legacy branch.
+            callers = {}
+            for py_file in sorted((bundle / 'app/python/scripts').rglob('*.py')):
+                hits = [ln.strip() for ln in py_file.read_text(encoding='utf-8').splitlines()
+                        if 'render_daily_digest' in ln and not ln.lstrip().startswith('#')]
+                if hits:
+                    callers[py_file.name] = hits
+            self.assertEqual(set(callers), {'daily_digest_notify.py', 'daily_digest_aggregator.py'})
+            self.assertEqual(callers['daily_digest_aggregator.py'],
+                             ['if enabled() else digest.render_daily_digest(payload))'])
 
 
 if __name__ == '__main__':
