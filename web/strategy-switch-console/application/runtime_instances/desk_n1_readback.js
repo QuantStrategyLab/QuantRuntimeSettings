@@ -15,6 +15,7 @@ import {
   validFirstradeAccountId,
 } from "../../account_facts.js";
 import { CredentialMaintenanceError, credentialMaintenanceCommand } from "../../credentialMaintenance.js";
+import { DeskReadbackStore } from "../desk/readback.js";
 import { promotionMaterialReviewBinding } from "../human_decisions/helpers.js";
 import { HttpError } from "../http_error.js";
 import { indexedKey } from "../../kv_directory.js";
@@ -23,7 +24,6 @@ import { researchPromotionApplicationFromRow } from "./promotion_application_row
 
 export const DESK_READ_DO_PATH = "/internal/desk-read";
 
-const DESK_READBACK_PREFIX = "desk:readbacks:record:";
 const ACCOUNT_FACTS_HISTORY_SOURCE_ACTIONS = Object.freeze([
   "account_facts_history_read",
   "account_facts_history_put",
@@ -310,23 +310,10 @@ export function readAccountFactsHistory(sql, command, externalFlowOn) {
 
 // --- Desk readbacks ---------------------------------------------------------
 
-async function latestDeskReadbacks(cap, command) {
-  const now = Date.now();
-  const records = await cap.storage.list({ prefix: DESK_READBACK_PREFIX });
-  const readbacks = {};
-  for (const record of records.values()) {
-    if (!record || record.owner !== command.owner || record.expires <= now) continue;
-    const payload = record.payload;
-    const targetId = payload?.target_id;
-    if (typeof targetId !== "string" || !targetId) continue;
-    const prev = readbacks[targetId];
-    const prevMs = prev ? Date.parse(prev.read_at || "") : -Infinity;
-    const currMs = Date.parse(payload.read_at || "");
-    if (!prev || (Number.isFinite(currMs) ? (!Number.isFinite(prevMs) || currMs >= prevMs) : false)) {
-      readbacks[targetId] = payload;
-    }
-  }
-  return { readbacks };
+function latestDeskReadbacks(cap, command) {
+  return new DeskReadbackStore(cap.storage, () => {
+    throw new Error("desk_readback_write_not_allowed");
+  }).command({ action: "desk_readback_latest", owner: command.owner, actor: command.actor });
 }
 
 // --- Human decisions --------------------------------------------------------
@@ -441,7 +428,8 @@ function requireActor(command) {
 }
 
 // RuntimeInstances.fetch preamble delegate for the fixed Desk read path,
-// served before storage initialization.
+// served before storage initialization. Mirrors the ordinary DO's Worker-trusted
+// model: Worker routes enforce session auth before invoking read-only DO actions.
 export async function deskReadResponse(request, cap) {
   try {
     if (request.method === "GET") return respond(readInstanceState(cap.sql));

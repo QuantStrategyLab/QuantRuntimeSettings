@@ -920,6 +920,8 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
       (status, body) => status === 200 && body.ok === true && Array.isArray(body.observations) && body.observations.length === 0],
     ["account_facts_history_read", { action: "account_facts_history_read", ...factsContext },
       (status, body) => status === 200 && body.ok === true && Array.isArray(body.days) && body.days.length === 0 && body.externalFlow === null],
+    ["account_facts_history_read:external-flow-coverage", { action: "account_facts_history_read", projection: "external-flow-coverage", ...factsContext },
+      (status, body) => status === 200 && body.ok === true && body.read_status === "absent"],
     ["credential_maintenance_read", { action: "credential_maintenance_read" },
       (status, body) => status === 200 && body.id === "ibkr_flex" && body.metadata_revision === 0 && body.phase === "unknown"],
     ["desk_readback_latest", { action: "desk_readback_latest", owner: "synthetic-owner", actor: "synthetic-actor" },

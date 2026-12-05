@@ -1,4 +1,4 @@
-import { dateOnlyExternalFlow, externalFlowEnabled, initializeExternalFlow, normalizeExternalFlow, putExternalFlow, readExternalFlow, readExternalFlowCoverage } from "../account_facts/external_flow.js";
+import { dateOnlyExternalFlow, externalFlowEnabled, initializeExternalFlow, normalizeExternalFlow, putExternalFlow, readExternalFlow } from "../account_facts/external_flow.js";
 import { initializeExecutions, normalizeExecutions, putExecutions, readExecutions } from "../account_facts/executions.js";
 import { DeskError } from "../desk/http.js";
 import { DeskReadbackStore, readbackTargets } from "../desk/readback.js";
@@ -38,7 +38,6 @@ import {
 import { CredentialMaintenanceError, credentialMaintenanceCommand } from "../../credentialMaintenance.js";
 import { RotationError } from "../../secretRotationStepUp.js";
 
-import { accountFactsIdentityDates } from "../account_facts/read.js";
 import { runtimeInstanceConflict } from "./command.js";
 import { projectAccountManagement } from "./mapping_projection.js";
 import {
@@ -55,20 +54,13 @@ import {
   ACCOUNT_FACTS_HISTORY_MAX_DAYS,
   ACCOUNT_FACTS_RETURN_UNAVAILABLE,
   ACCOUNT_FACTS_STALE_MS,
-  ACCOUNT_FACTS_SUPPORTED_PLATFORMS,
   AccountFactsError,
-  FIRSTRADE_ACCOUNT_FACTS_PLATFORM,
-  IBKR_ACCOUNT_FACTS_PLATFORM,
-  SCHWAB_ACCOUNT_FACTS_PLATFORM,
   canonicalizeAccountFactsHistory,
   decideAccountFactsDailyUpsert,
   decideAccountFactsPut,
   historyRetentionCutoff,
-  normalizeAccountFactsHistoricalPayload,
-  normalizeAccountFactsHistoryPayload,
   normalizeIbkrPeriodReturn,
   publicIbkrPeriodReturn,
-  validFirstradeAccountId,
 } from "../../account_facts.js";
 import {
   BINANCE_WALLET_HISTORY_MAX_DAYS,
