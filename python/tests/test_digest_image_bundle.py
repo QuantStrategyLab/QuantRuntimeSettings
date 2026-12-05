@@ -30,16 +30,75 @@ class DigestImageBundleTests(unittest.TestCase):
                         shutil.copy2(source, destination / source.name)
             script = '''
 import os, sys
+from datetime import datetime, timezone
 sys.path.insert(0, sys.argv[1])
 os.environ['QRS_UNIFIED_NOTIFICATION_ENABLED'] = 'true'
 import cloud_run_daily_digest as app
+
+class _MemoryStore:
+    def __init__(self):
+        self.deliveries = {}
+    def read_candidate(self, platform, slot, day):
+        return None
+    def delivery(self, key):
+        return self.deliveries.get(key)
+    def reserve(self, key, record):
+        if key in self.deliveries:
+            return False, self.deliveries[key]
+        self.deliveries[key] = dict(record)
+        return True, '1'
+    def finish(self, key, generation, record):
+        self.deliveries[key] = dict(record)
+
 expected = [{'platform_id':'ibkr', 'opaque_account_uid':'synthetic-account',
              'target_id':'synthetic-target', 'strategy_profile':'synthetic-strategy',
              'candidate_slot':'synthetic-slot'}]
-configuration = app.Configuration(expected, 'projects/demo/locations/demo/jobs/digest',
-                                  'synthetic', '2026-10-16')
-text, coverage = app._report(configuration, [], ['missing'], '2026-10-15', None)
-assert coverage == 'unavailable' and 'unknown' in text
+for template_version in ('account', 'portfolio'):
+    configuration = app.Configuration(expected, 'projects/demo/locations/demo/jobs/digest',
+                                      'synthetic', '2026-10-16', enabled=True,
+                                      template_version=template_version,
+                                      deadline_alert_enabled=True)
+    text, coverage = app._report(configuration, [], ['missing'], '2026-10-15', None)
+    assert coverage == 'unavailable'
+    if template_version == 'account':
+        assert 'unknown' in text
+    else:
+        assert 'Daily Report' in text
+    store = _MemoryStore()
+    sent = []
+    # Exercise real Cloud Run / Azure execute() entrypoint (07:00 delivery + 07:30 deadline check).
+    status, body = app.execute(
+        {'X-CloudScheduler-JobName': 'digest', 'X-CloudScheduler-ScheduleTime': '2026-10-16T07:00:00+08:00'},
+        configuration, store, lambda msg: (sent.append(msg), 101)[1],
+        now=lambda: datetime(2026, 10, 15, 23, 5, tzinfo=timezone.utc),
+    )
+    assert status == 200 and body['delivery'] == 'accepted' and len(sent) == 1
+    check_status, check_body = app.execute(
+        {'X-CloudScheduler-JobName': 'digest', 'X-CloudScheduler-ScheduleTime': '2026-10-16T07:30:00+08:00'},
+        configuration, store, lambda msg: 102,
+        now=lambda: datetime(2026, 10, 15, 23, 31, tzinfo=timezone.utc),
+    )
+    assert check_status == 200 and check_body['delivery'] == 'confirmed'
+    # Exercise 07:30 deadline-miss/alert branch when no prior delivery receipt exists.
+    empty_store = _MemoryStore()
+    alerts = []
+    miss_status, miss_body = app.execute(
+        {'X-CloudScheduler-JobName': 'digest', 'X-CloudScheduler-ScheduleTime': '2026-10-16T07:30:00+08:00'},
+        configuration, empty_store, lambda msg: (alerts.append(msg), 103)[1],
+        now=lambda: datetime(2026, 10, 15, 23, 31, tzinfo=timezone.utc),
+    )
+    assert miss_status == 502 and miss_body['delivery'] == 'receipt_unverified' and len(alerts) == 1
+    # Exercise late 07:00 fallback delivery at 07:29:45 SGT.
+    late_store = _MemoryStore()
+    late_sent = []
+    late_status, late_body = app.execute(
+        {'X-CloudScheduler-JobName': 'digest', 'X-CloudScheduler-ScheduleTime': '2026-10-16T07:00:00+08:00'},
+        configuration, late_store, lambda msg: (late_sent.append(msg), 104)[1],
+        now=lambda: datetime(2026, 10, 15, 23, 29, 45, tzinfo=timezone.utc),
+    )
+    assert late_status == 200 and late_body['delivery'] == 'accepted' and late_body['late'] is True and len(late_sent) == 1
+assert 'daily_digest_delivery_axes' not in sys.modules
+assert 'daily_digest_deadline' not in sys.modules
 print('bundle_render_verified')
 '''
             result = subprocess.run([sys.executable, '-I', '-c', script, str(bundle / 'app/python/scripts')],
@@ -47,7 +106,8 @@ print('bundle_render_verified')
                                     text=True, capture_output=True, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), 'bundle_render_verified')
-            for obsolete in ('send_daily_digest_telegram.py', 'daily_digest_resend_guard.py'):
+            for obsolete in ('send_daily_digest_telegram.py', 'daily_digest_resend_guard.py',
+                             'daily_digest_deadline.py', 'daily_digest_delivery_axes.py'):
                 self.assertFalse((bundle / 'app/python/scripts' / obsolete).exists())
 
 
