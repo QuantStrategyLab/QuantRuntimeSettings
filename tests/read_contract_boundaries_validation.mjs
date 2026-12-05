@@ -976,6 +976,35 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
   const corruptGetResp = await emptyTableDo.fetch(new Request(`https://runtime-instances.invalid${DESK_READ_DO_PATH}`));
   assert.deepEqual([corruptGetResp.status, await corruptGetResp.json()], [500, { ok: false, error: "desk_read_failed" }], "cold desk read: GET catches corrupt payload inside error envelope");
   assert.deepEqual(emptyTableTrap.violations, [], "cold desk read: empty/corrupt cases perform no storage write");
+  // Seeded desk_readback_latest verifies owner/expiry filtering, read_at latest selection,
+  // and exact parity with DeskReadbackStore without initializing storage.
+  const { DeskReadbackStore } = await importConsole("application/desk/readback.js");
+  const futureExpiry = Date.now() + 3_600_000;
+  const pastExpiry = Date.now() - 3_600_000;
+  const seededReadbacks = {
+    "desk:readbacks:record:rb_old": { owner: "synthetic-owner", expires: futureExpiry, payload: { readback_id: "rb_old", target_id: "t1", read_at: "2026-10-15T01:00:00Z", state: "ok" } },
+    "desk:readbacks:record:rb_new": { owner: "synthetic-owner", expires: futureExpiry, payload: { readback_id: "rb_new", target_id: "t1", read_at: "2026-10-15T02:00:00Z", state: "ok" } },
+    "desk:readbacks:record:rb_other_owner": { owner: "other-owner", expires: futureExpiry, payload: { readback_id: "rb_other", target_id: "t2", read_at: "2026-10-15T03:00:00Z" } },
+    "desk:readbacks:record:rb_expired": { owner: "synthetic-owner", expires: pastExpiry, payload: { readback_id: "rb_exp", target_id: "t3", read_at: "2026-10-15T03:00:00Z" } },
+    "desk:readbacks:record:rb_no_target": { owner: "synthetic-owner", expires: futureExpiry, payload: { readback_id: "rb_none", read_at: "2026-10-15T03:00:00Z" } },
+  };
+  const warmTrap = createReadOnlyStorage({ sqlRows: missingTable, kv: seededReadbacks });
+  const warmDo = new RuntimeInstances({ storage: warmTrap.storage }, {});
+  const unauthResp = await warmDo.fetch(new Request(`https://runtime-instances.invalid${DESK_READ_DO_PATH}`, {
+    method: "POST", body: JSON.stringify({ action: "desk_readback_latest", owner: "synthetic-owner" }),
+  }));
+  assert.deepEqual([unauthResp.status, await unauthResp.json()], [401, { ok: false, error: "login_required" }], "cold desk read: desk_readback_latest requires actor and owner");
+  const warmResp = await warmDo.fetch(new Request(`https://runtime-instances.invalid${DESK_READ_DO_PATH}`, {
+    method: "POST", body: JSON.stringify({ action: "desk_readback_latest", owner: "synthetic-owner", actor: "synthetic-actor" }),
+  }));
+  const warmBody = await warmResp.json();
+  const storeParity = await new DeskReadbackStore(warmTrap.storage, async () => { throw new Error("unexpected"); })
+    .command({ action: "desk_readback_latest", owner: "synthetic-owner", actor: "synthetic-actor" });
+  assert.equal(warmResp.status, 200);
+  assert.deepEqual(warmBody, { readbacks: { t1: seededReadbacks["desk:readbacks:record:rb_new"].payload } }, "cold desk read: desk_readback_latest filters owner/expiry and picks latest read_at");
+  assert.deepEqual(warmBody, storeParity, "cold desk read: desk_readback_latest matches DeskReadbackStore");
+  assert.deepEqual(warmTrap.violations, [], "cold desk read: seeded desk_readback_latest performs no storage write");
+  assert.equal(warmDo.storageInitialized, false, "cold desk read: seeded desk_readback_latest does not initialize storage");
 }
 
 // 3b. Indirect edges behind registered exceptions. Dependency injection and
