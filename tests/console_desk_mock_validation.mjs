@@ -162,11 +162,15 @@ const allFixtures = { session, ribbon, overview, accounts, credentials, switchTa
 // The offered runbook is public product documentation, never account data.
 // Exempt only this exact URL and only in the runbook field; keep all other host checks.
 const publicRunbook = "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.zh-CN.md";
-const fixtureText = fixtures => JSON.stringify(fixtures, (key, value) => key === "runbook" && value === publicRunbook ? "repository-runbook" : value);
+// Broker portals are public official product pages, never account or cloud-console URLs.
+const publicBrokerPortals = new Set(["https://portal.interactivebrokers.com/", "https://open.longportapp.com/"]);
+const fixtureText = fixtures => JSON.stringify(fixtures, (key, value) => key === "runbook" && value === publicRunbook ? "repository-runbook"
+  : key === "broker_portal" && publicBrokerPortals.has(value) ? "public-broker-portal" : value);
 const text = fixtureText(allFixtures);
 for (const fixtures of [
   { runbook: "https://private.example.invalid/runbook" },
   { runbook: `${publicRunbook}?account=fake-account` },
+  { links: { broker_portal: "https://private.example.invalid/portal" } },
   { credential_host: publicRunbook },
   { login: "fake@example.invalid" },
 ]) assert.match(fixtureText(fixtures), /@|https?:\/\/(?!example)/, "all non-runbook hosts and emails remain rejected");
@@ -273,7 +277,7 @@ await assert.rejects(loadMock("overview", "fail", 0), HttpError);
 // 7. A page's fixture chip follows every endpoint it renders, not just the two
 //    global reads. A page mixing live reads and fixtures must never look real.
 assert.deepEqual(Object.keys(DESK_PAGE_ENDPOINTS).sort(),
-  ["accounts", "alerts", "logs", "overview", "performance", "switch"]);
+  ["accounts", "alerts", "home", "logs", "overview", "performance", "switch"]);
 for (const [page, endpoints] of Object.entries(DESK_PAGE_ENDPOINTS)) {
   assert.ok(endpoints.length > 0, `${page} declares its data sources`);
   for (const endpoint of endpoints) assert.ok(endpoint in DESK_SOURCES, `${page}: ${endpoint} is a real endpoint`);
@@ -301,22 +305,5 @@ assert.equal(fixtureExposure("accounts", null), "none");
 DESK_SOURCES.overview = "mock";
 assert.equal(fixtureExposure("overview", null), "partial", "overview fixture with a live ribbon");
 Object.assign(DESK_SOURCES, originalSources);
-
-// Each fixture-backed page names the fixtures it renders, in both dictionaries.
-const pageLabels = [
-  ["LogsPage.tsx", /mock\.badge/],
-  ["AlertsPage.tsx", /delivery\.state === "ready"[\s\S]*mock\.badge/],
-  ["StrategiesPage.tsx", /catalogMock[\s\S]*catalog_mock_note/],
-];
-for (const [file, pattern] of pageLabels) {
-  const source = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/pages/${file}`, import.meta.url), "utf8");
-  assert.match(source, pattern, `${file} keeps an explicit fixture label`);
-}
-for (const file of ["zh-CN.ts", "en.ts"]) {
-  const messages = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/i18n/${file}`, import.meta.url), "utf8");
-  for (const key of ["mock.badge_partial", "mock.title_partial", "strategies.catalog_mock_note"]) {
-    assert.ok(messages.includes(`"${key}"`), `${file} has ${key}`);
-  }
-}
 
 console.log("console_desk_mock_validation: PASS (session/ribbon/overview/accounts/credentials/switch fixtures vs schemas/desk, guards, totals, gaps, mock switch, per-page fixture exposure; synthetic only)");

@@ -7,6 +7,7 @@ export const ok = {
   allowed: true,
   admin: true,
   server_time: NOW,
+  time_zone: "America/New_York",
 } satisfies DeskSession;
 
 /** Signed in and allowed, but not an admin. */

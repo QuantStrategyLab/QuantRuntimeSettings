@@ -172,3 +172,19 @@
   .initial-enrollment-scope,
   .initial-enrollment-fields { grid-template-columns: 1fr; }
 }
+
+/* Quiet red text action on the left of the decision card; Defer and Confirm sit to its right. */
+.decision-decline {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  margin-right: auto;
+  min-height: 32px;
+  color: var(--danger);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.decision-decline:disabled { color: var(--muted); cursor: not-allowed; }
