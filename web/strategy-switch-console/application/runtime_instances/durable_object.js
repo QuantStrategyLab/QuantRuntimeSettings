@@ -2,6 +2,7 @@ import { dateOnlyExternalFlow, externalFlowEnabled, initializeExternalFlow, norm
 import { initializeExecutions, normalizeExecutions, putExecutions, readExecutions } from "../account_facts/executions.js";
 import { DeskError } from "../desk/http.js";
 import { DeskReadbackStore, readbackTargets } from "../desk/readback.js";
+import { DESK_READ_DO_PATH, deskReadCapability, deskReadResponse } from "./desk_n1_readback.js";
 import { HttpError } from "../http_error.js";
 import { KvDirectory, DIRECTORY_PATH } from "../../kv_directory.js";
 import { initializeSecretRotation, durableRotationCommand } from "../../secretRotation.js";
@@ -126,6 +127,7 @@ export class RuntimeInstances {
     this.storageInitialized = false;
     this.inventory = inventoryCapability(ctx.storage, crypto.randomUUID());
     this.managementRead = managementReadCapability(ctx.storage);
+    this.deskRead = deskReadCapability(ctx.storage, env, this.directory);
     this.deskReadbacks = new DeskReadbackStore(ctx.storage, async (id, actor) => {
       const state = this.read();
       const options = runtimeInstanceAccountOptions(state.instances);
@@ -2427,6 +2429,7 @@ export class RuntimeInstances {
   async fetch(request) {
     if (new URL(request.url).pathname === INVENTORY_DO_PATH) return inventoryResponse(request, this.inventory);
     if (new URL(request.url).pathname === MANAGEMENT_READ_DO_PATH) return managementReadResponse(request, this.managementRead);
+    if (new URL(request.url).pathname === DESK_READ_DO_PATH) return deskReadResponse(request, this.deskRead);
     this.initializeStorage();
     try {
       if (new URL(request.url).pathname === DIRECTORY_PATH) {
