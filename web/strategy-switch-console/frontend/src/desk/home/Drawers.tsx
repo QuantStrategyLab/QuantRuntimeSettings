@@ -133,18 +133,19 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, onC
               const expired = left !== null && left <= 0;
               const tone = expired || item.phase === "expired" ? "blk" : left !== null && left <= 30 ? "attn" : "";
               const state = calendarState(item, t, language);
-              const renewal = renewalLine(item, t, language);
-              const badge = state ? state.label : item.expiry.status === "none" ? (zh ? "不会过期" : "Does not expire") : item.expiry.status === "unknown" ? (zh ? "未知" : "Unknown") : expired || item.phase === "expired" ? (zh ? "已过期" : "Expired") : left !== null ? (zh ? `${left} 天` : `${left} days`) : (zh ? "未知" : "Unknown");
+              const renewal = renewalLine(item, t, language, fmt);
+              const autoOk = renewal?.tone === "ok";
+              const badge = state ? state.label : autoOk ? (zh ? "正常" : "OK") : item.expiry.status === "none" ? (zh ? "不会过期" : "Does not expire") : item.expiry.status === "unknown" ? (zh ? "未知" : "Unknown") : expired || item.phase === "expired" ? (zh ? "已过期" : "Expired") : left !== null ? (zh ? `${left} 天` : `${left} days`) : (zh ? "未知" : "Unknown");
               return (
                 <article key={item.id} className="mrd-v5cred" data-credential-id={item.id}>
                   <div className="mrd-v5cred-top">
                     <span><b>{item.label}</b><small>{kindLabel(item.kind)}{item.expiry.status === "known" ? ` · ${zh ? "到期" : "Expires"} ${fmt(item.expiry.at)}` : ""}</small></span>
-                    <span className={state?.tone === "unknown" ? "mrd-v5unk" : tone ? `mrd-v5${tone}` : "mrd-v5ok"}>{badge}</span>
+                    <span className={state?.tone === "unknown" ? "mrd-v5unk" : autoOk ? "mrd-v5ok" : tone ? `mrd-v5${tone}` : "mrd-v5ok"}>{badge}</span>
                   </div>
                   {state?.note ? <p className="mrd-v5note">{state.note}</p> : null}
                   {renewal ? <p className={renewal.tone === "error" ? "mrd-v5note mrd-v5dn" : "mrd-v5note"}>{renewal.text}</p> : null}
                   {item.links?.broker_portal && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={item.links.broker_portal} target="_blank" rel="noopener noreferrer">{zh ? "去券商后台重置" : "Reset at broker"}</a> : null}
-                  {item.links?.secret_version && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={item.links.secret_version} target="_blank" rel="noopener noreferrer">{zh ? "打开密钥版本" : "Open secret version"}</a> : null}
+                  {item.links?.secret_version && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={item.links.secret_version} target="_blank" rel="noopener noreferrer">{zh ? "去云端粘贴新版本" : "Add new version in cloud"}</a> : null}
                 </article>
               );
             })}

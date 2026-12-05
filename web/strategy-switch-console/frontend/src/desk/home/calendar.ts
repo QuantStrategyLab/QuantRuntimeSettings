@@ -199,11 +199,11 @@ export interface RenewalLine {
 }
 
 /** Automatic renewal is one quiet line; a failure is plain copy, never the raw server text. */
-export function renewalLine(item: CredentialItem, t: DeskTranslate, language: Language): RenewalLine | null {
+export function renewalLine(item: CredentialItem, t: DeskTranslate, language: Language, format?: (iso: string) => string): RenewalLine | null {
   const renewal = item.renewal;
   if (!renewal || renewal.mode !== "auto") return null;
   if (renewal.last_error) return { tone: "error", text: t("credentials.renewal.failed"), manual: true };
-  const at = renewal.last_success_at ? formatCredentialAt(renewal.last_success_at, language) : null;
+  const at = renewal.last_success_at ? (format ? format(renewal.last_success_at) : formatCredentialAt(renewal.last_success_at, language)) : null;
   return { tone: "ok", text: at ? t("credentials.renewal.auto", { at }) : t("credentials.renewal.auto_unknown"), manual: false };
 }
 
