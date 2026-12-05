@@ -79,6 +79,24 @@ for template_version in ('account', 'portfolio'):
         now=lambda: datetime(2026, 10, 15, 23, 31, tzinfo=timezone.utc),
     )
     assert check_status == 200 and check_body['delivery'] == 'confirmed'
+    # Exercise 07:30 deadline-miss/alert branch when no prior delivery receipt exists.
+    empty_store = _MemoryStore()
+    alerts = []
+    miss_status, miss_body = app.execute(
+        {'X-CloudScheduler-JobName': 'digest', 'X-CloudScheduler-ScheduleTime': '2026-10-16T07:30:00+08:00'},
+        configuration, empty_store, lambda msg: (alerts.append(msg), 103)[1],
+        now=lambda: datetime(2026, 10, 15, 23, 31, tzinfo=timezone.utc),
+    )
+    assert miss_status == 502 and miss_body['delivery'] == 'receipt_unverified' and len(alerts) == 1
+    # Exercise late 07:00 fallback delivery at 07:29:45 SGT.
+    late_store = _MemoryStore()
+    late_sent = []
+    late_status, late_body = app.execute(
+        {'X-CloudScheduler-JobName': 'digest', 'X-CloudScheduler-ScheduleTime': '2026-10-16T07:00:00+08:00'},
+        configuration, late_store, lambda msg: (late_sent.append(msg), 104)[1],
+        now=lambda: datetime(2026, 10, 15, 23, 29, 45, tzinfo=timezone.utc),
+    )
+    assert late_status == 200 and late_body['delivery'] == 'accepted' and late_body['late'] is True and len(late_sent) == 1
 assert 'daily_digest_delivery_axes' not in sys.modules
 assert 'daily_digest_deadline' not in sys.modules
 print('bundle_render_verified')
