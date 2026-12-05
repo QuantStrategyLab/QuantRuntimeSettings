@@ -1,7 +1,22 @@
-import { dateOnlyExternalFlow, externalFlowEnabled, initializeExternalFlow, normalizeExternalFlow, putExternalFlow, readExternalFlow, readExternalFlowCoverage } from "../account_facts/external_flow.js";
+import { dateOnlyExternalFlow, externalFlowEnabled, initializeExternalFlow, normalizeExternalFlow, putExternalFlow, readExternalFlow } from "../account_facts/external_flow.js";
 import { initializeExecutions, normalizeExecutions, putExecutions, readExecutions } from "../account_facts/executions.js";
 import { DeskError } from "../desk/http.js";
 import { DeskReadbackStore, readbackTargets } from "../desk/readback.js";
+import {
+  DESK_READ_DO_PATH,
+  accountFactsStorageContext,
+  deskReadCapability,
+  deskReadResponse,
+  humanDecisionMaterialRow,
+  humanDecisionRecordPayload,
+  humanDecisionTerminalRow,
+  listAccountFactsObservations,
+  readAccountFactsHistory,
+  readAccountFactsRow,
+  readApplicationLatest,
+  readHumanDecision,
+  validateAccountFactsStoragePayload,
+} from "./desk_n1_readback.js";
 import { HttpError } from "../http_error.js";
 import { KvDirectory, DIRECTORY_PATH } from "../../kv_directory.js";
 import { initializeSecretRotation, durableRotationCommand } from "../../secretRotation.js";
@@ -23,7 +38,6 @@ import {
 import { CredentialMaintenanceError, credentialMaintenanceCommand } from "../../credentialMaintenance.js";
 import { RotationError } from "../../secretRotationStepUp.js";
 
-import { accountFactsIdentityDates } from "../account_facts/read.js";
 import { runtimeInstanceConflict } from "./command.js";
 import { projectAccountManagement } from "./mapping_projection.js";
 import {
@@ -40,20 +54,13 @@ import {
   ACCOUNT_FACTS_HISTORY_MAX_DAYS,
   ACCOUNT_FACTS_RETURN_UNAVAILABLE,
   ACCOUNT_FACTS_STALE_MS,
-  ACCOUNT_FACTS_SUPPORTED_PLATFORMS,
   AccountFactsError,
-  FIRSTRADE_ACCOUNT_FACTS_PLATFORM,
-  IBKR_ACCOUNT_FACTS_PLATFORM,
-  SCHWAB_ACCOUNT_FACTS_PLATFORM,
   canonicalizeAccountFactsHistory,
   decideAccountFactsDailyUpsert,
   decideAccountFactsPut,
   historyRetentionCutoff,
-  normalizeAccountFactsHistoricalPayload,
-  normalizeAccountFactsHistoryPayload,
   normalizeIbkrPeriodReturn,
   publicIbkrPeriodReturn,
-  validFirstradeAccountId,
 } from "../../account_facts.js";
 import {
   BINANCE_WALLET_HISTORY_MAX_DAYS,
@@ -109,10 +116,6 @@ import {
   CYCLE_HEALTH_SUMMARY_SCHEMA_VERSION,
 } from '../worker/runtime_support.js';
 
-function isMissingSqlTableError(error, table) {
-  return new RegExp(`no such table:\\s*${table}\\b`, "i").test(String(error?.message || error));
-}
-
 export class RuntimeInstances {
   // The constructor records references and builds side-effect-free adapters
   // only. Storage initialization runs on the ordinary fetch and alarm paths,
@@ -126,6 +129,7 @@ export class RuntimeInstances {
     this.storageInitialized = false;
     this.inventory = inventoryCapability(ctx.storage, crypto.randomUUID());
     this.managementRead = managementReadCapability(ctx.storage);
+    this.deskRead = deskReadCapability(ctx.storage, env, (prefix, limit) => this.directory.command({ action: "read", prefix, limit }));
     this.deskReadbacks = new DeskReadbackStore(ctx.storage, async (id, actor) => {
       const state = this.read();
       const options = runtimeInstanceAccountOptions(state.instances);
@@ -1189,67 +1193,11 @@ export class RuntimeInstances {
   }
 
   accountFactsStorageContext(command) {
-    if (!ACCOUNT_FACTS_SUPPORTED_PLATFORMS.includes(command?.platform)
-        || typeof command.account_key !== "string" || !command.account_key
-        || typeof command.account_scope !== "string"
-        || typeof command.account_selector !== "string"
-        || typeof command.target_id !== "string"
-        || typeof command.source_binding_id !== "string") {
-      throw new HttpError("invalid_account_facts_account", 400);
-    }
-    const historyIds = command.history_source_binding_ids;
-    if (historyIds !== undefined && (!["account_facts_history_read", "account_facts_history_put", "account_period_return_read", "account_period_return_put", "account_daily_native_return_research_read", "account_executions_read", "account_executions_put"].includes(command.action)
-        || !Array.isArray(historyIds) || historyIds.length < 1 || historyIds.length > 64
-        || new Set(historyIds).size !== historyIds.length
-        || historyIds.some(id => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id)
-          || id === command.source_binding_id))) throw new HttpError("invalid_account_facts_history_sources", 400);
-    const brokerAccountId = command.platform === FIRSTRADE_ACCOUNT_FACTS_PLATFORM ? command.broker_account_id : null;
-    if (command.platform === FIRSTRADE_ACCOUNT_FACTS_PLATFORM && !validFirstradeAccountId(brokerAccountId)) {
-      throw new HttpError("invalid_account_facts_account", 400);
-    }
-    const brokerAccountHash = command.platform === SCHWAB_ACCOUNT_FACTS_PLATFORM
-      ? command.broker_account_hash
-      : null;
-    if (command.platform === SCHWAB_ACCOUNT_FACTS_PLATFORM
-        && (typeof brokerAccountHash !== "string" || !brokerAccountHash || brokerAccountHash.length > 256)) {
-      throw new HttpError("invalid_account_facts_account", 400);
-    }
-    return {
-      platform: command.platform,
-      ...(command.platform === FIRSTRADE_ACCOUNT_FACTS_PLATFORM ? { broker_account_id: brokerAccountId } : {}),
-      account_key: command.account_key,
-      account_scope: command.account_scope,
-      account_selector: command.account_selector,
-      target_id: command.target_id,
-      source_binding_id: command.source_binding_id,
-      ...(historyIds ? { history_source_binding_ids: [...historyIds] } : {}),
-      ...(command.platform === SCHWAB_ACCOUNT_FACTS_PLATFORM
-        ? { broker_account_hash: brokerAccountHash }
-        : {}),
-    };
+    return accountFactsStorageContext(command);
   }
 
-  validateAccountFactsStoragePayload(payload, context, { historical = false } = {}) {
-    try {
-      const normalize = historical ? normalizeAccountFactsHistoricalPayload : normalizeAccountFactsHistoryPayload;
-      return normalize(payload, {
-        expectedPlatform: context.platform,
-        expectedTargetId: context.target_id,
-        expectedBindingId: context.source_binding_id,
-        expectedOptionScope: context.account_scope,
-        expectedAccountSelector: context.platform === IBKR_ACCOUNT_FACTS_PLATFORM
-          ? context.account_selector
-          : null,
-        expectedBrokerAccountHash: context.platform === SCHWAB_ACCOUNT_FACTS_PLATFORM
-          ? context.broker_account_hash
-          : null,
-        expectedBrokerAccountId: context.platform === FIRSTRADE_ACCOUNT_FACTS_PLATFORM ? context.broker_account_id : null,
-        enforceObservationWindow: false,
-      });
-    } catch (error) {
-      if (error instanceof AccountFactsError) throw new HttpError(error.code, error.status || 400);
-      throw error;
-    }
+  validateAccountFactsStoragePayload(payload, context, options = {}) {
+    return validateAccountFactsStoragePayload(payload, context, options);
   }
 
   validatePriorAccountFactsForAccount(row, context) {
@@ -1270,42 +1218,8 @@ export class RuntimeInstances {
     return { ...row, payload };
   }
 
-  readAccountFactsRow(platform, accountKey, context = null, { allowMissingTable = false } = {}) {
-    let row;
-    try {
-      row = this.sql.exec(
-        "SELECT payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope FROM account_facts_observation WHERE platform = ? AND account_key = ?",
-        platform,
-        accountKey,
-      ).toArray()[0];
-    } catch (error) {
-      if (allowMissingTable && isMissingSqlTableError(error, "account_facts_observation")) {
-        return null;
-      }
-      throw error;
-    }
-    if (!row) return null;
-    let payload;
-    try { payload = JSON.parse(row.payload_json); } catch { throw new HttpError("account_facts_stored_invalid", 409); }
-    if (context) {
-      if (platform !== context.platform || accountKey !== context.account_key
-          || row.target_id !== context.target_id
-          || row.source_binding_id !== context.source_binding_id
-          || row.account_scope !== context.account_scope) {
-        throw new HttpError("account_facts_identity_mismatch", 409);
-      }
-      payload = this.validateAccountFactsStoragePayload(payload, context);
-    }
-    return {
-      platform,
-      account_key: accountKey,
-      payload,
-      observed_finished_at: row.observed_finished_at,
-      observation_date: row.observation_date,
-      target_id: row.target_id,
-      source_binding_id: row.source_binding_id,
-      account_scope: row.account_scope,
-    };
+  readAccountFactsRow(platform, accountKey, context = null, options = {}) {
+    return readAccountFactsRow(this.sql, platform, accountKey, context, options);
   }
 
   putAccountFactsObservation(command) {
@@ -1497,82 +1411,7 @@ export class RuntimeInstances {
   }
 
   readAccountFactsDailyHistory(command) {
-    const context = this.accountFactsStorageContext(command);
-    const { platform, account_key: accountKey } = context;
-    if (command.projection === "external-flow-coverage") {
-      return { ok: true, ...readExternalFlowCoverage(this.sql, context) };
-    }
-    if (command.projection !== undefined) {
-      const dates = accountFactsIdentityDates(command.from, command.to);
-      if (command.projection !== "identity" || !dates) {
-        throw new HttpError("invalid_account_facts_identity_query", 400);
-      }
-      // Deliberately exclude payload_json: identity inspection must not read assets.
-      let rows;
-      try {
-        rows = this.sql.exec(
-          `SELECT observation_date, observed_finished_at, target_id, source_binding_id, account_scope
-           FROM account_facts_daily WHERE platform = ? AND account_key = ?
-           AND observation_date >= ? AND observation_date <= ? ORDER BY observation_date ASC`,
-          platform, accountKey, dates[0], dates.at(-1),
-        ).toArray();
-      } catch (error) {
-        if (isMissingSqlTableError(error, "account_facts_daily")) rows = [];
-        else throw error;
-      }
-      const same = (value, expected) => typeof value === "string" && value.length > 0 && value.length <= 512
-        ? value === expected : null;
-      return { ok: true, records: dates.map(date => {
-        const matches = rows.filter(row => row.observation_date === date);
-        const row = matches.length === 1 ? matches[0] : null;
-        const source = row?.source_binding_id;
-        return {
-          observation_date: date, observed_finished_at: row?.observed_finished_at ?? null,
-          target_id_matches: same(row?.target_id, context.target_id),
-          source_binding_id_matches: same(source, context.source_binding_id),
-          account_scope_matches: same(row?.account_scope, context.account_scope),
-          record_revision: null,
-          row_present: matches.length > 1 ? null : Boolean(row),
-          source_binding_id_trusted: typeof source === "string" && source.length > 0 && source.length <= 512
-            ? [context.source_binding_id, ...(context.history_source_binding_ids || [])].includes(source) : null,
-          stored_source_binding_id: typeof source === "string" && /^[a-f0-9]{64}$/.test(source) ? source : null,
-        };
-      }) };
-    }
-    let rows;
-    try {
-      rows = this.sql.exec(
-        `SELECT payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope
-         FROM account_facts_daily WHERE platform = ? AND account_key = ? ORDER BY observation_date ASC`,
-        platform,
-        accountKey,
-      ).toArray();
-    } catch (error) {
-      if (isMissingSqlTableError(error, "account_facts_daily")) rows = [];
-      else throw error;
-    }
-    const days = [];
-    for (const row of rows) {
-      // Same-account history may use an explicitly qualified prior source.
-      // Current observations and ordinary sync still require the current source.
-      if (row.target_id !== context.target_id
-          || ![context.source_binding_id, ...(context.history_source_binding_ids || [])].includes(row.source_binding_id)
-          || row.account_scope !== context.account_scope) continue;
-      let payload;
-      try { payload = JSON.parse(row.payload_json); } catch { throw new HttpError("account_facts_stored_invalid", 409); }
-      payload = this.validateAccountFactsStoragePayload(payload, { ...context, source_binding_id: row.source_binding_id });
-      days.push({
-        observation_date: row.observation_date,
-        payload,
-        observed_finished_at: row.observed_finished_at,
-        target_id: row.target_id,
-        source_binding_id: row.source_binding_id,
-        account_scope: row.account_scope,
-      });
-    }
-    return { ok: true, days,
-      externalFlow: readExternalFlow(this.sql, context, { dateOnly: !this.externalFlowEnabled, allowMissingTable: true }),
-    };
+    return readAccountFactsHistory(this.sql, command, this.externalFlowEnabled);
   }
 
   readAccountFactsObservation(command) {
@@ -1582,21 +1421,7 @@ export class RuntimeInstances {
   }
 
   listAccountFactsObservations(command) {
-    const wanted = Array.isArray(command.accounts) ? command.accounts : [];
-    const observations = [];
-    for (const item of wanted) {
-      if (!item || typeof item.platform !== "string" || typeof item.account_key !== "string") continue;
-      const context = this.accountFactsStorageContext(item);
-      try {
-        const row = this.readAccountFactsRow(context.platform, context.account_key, context, { allowMissingTable: true });
-        if (row) observations.push(row);
-      } catch (error) {
-        // A trusted binding rotation makes older rows ineligible for display.
-        // Keep them stored for audit, but treat them as absent until refreshed.
-        if (!(error instanceof HttpError) || error.message !== "account_facts_identity_mismatch") throw error;
-      }
-    }
-    return { ok: true, observations };
+    return listAccountFactsObservations(this.sql, command);
   }
 
   accountSettingsCommand(command) {
@@ -2427,6 +2252,7 @@ export class RuntimeInstances {
   async fetch(request) {
     if (new URL(request.url).pathname === INVENTORY_DO_PATH) return inventoryResponse(request, this.inventory);
     if (new URL(request.url).pathname === MANAGEMENT_READ_DO_PATH) return managementReadResponse(request, this.managementRead);
+    if (new URL(request.url).pathname === DESK_READ_DO_PATH) return deskReadResponse(request, this.deskRead);
     this.initializeStorage();
     try {
       if (new URL(request.url).pathname === DIRECTORY_PATH) {
@@ -2841,52 +2667,16 @@ export class RuntimeInstances {
     });
   }
 
-  humanDecisionMaterialRow(kind, subjectId, { allowMissingTable = false } = {}) {
-    try {
-      return this.sql.exec(
-        "SELECT * FROM human_decision_material WHERE kind = ? AND subject_id = ?",
-        kind, subjectId,
-      ).toArray()[0] || null;
-    } catch (error) {
-      if (allowMissingTable && isMissingSqlTableError(error, "human_decision_material")) {
-        return null;
-      }
-      throw error;
-    }
+  humanDecisionMaterialRow(kind, subjectId, options = {}) {
+    return humanDecisionMaterialRow(this.sql, kind, subjectId, options);
   }
 
-  humanDecisionTerminalRow(kind, subjectId, materialKey, { allowMissingTable = false } = {}) {
-    try {
-      return this.sql.exec(
-        "SELECT * FROM human_decision_record WHERE kind = ? AND subject_id = ? AND material_key = ? ORDER BY decided_at ASC LIMIT 1",
-        kind, subjectId, materialKey,
-      ).toArray()[0] || null;
-    } catch (error) {
-      if (allowMissingTable && isMissingSqlTableError(error, "human_decision_record")) {
-        return null;
-      }
-      throw error;
-    }
+  humanDecisionTerminalRow(kind, subjectId, materialKey, options = {}) {
+    return humanDecisionTerminalRow(this.sql, kind, subjectId, materialKey, options);
   }
 
   humanDecisionRecordPayload(row) {
-    let payload = {};
-    try {
-      payload = JSON.parse(row.payload_json);
-    } catch {
-      throw new HttpError("human_decision_record_invalid", 409);
-    }
-    return {
-      request_key: row.request_key,
-      kind: row.kind,
-      subject_id: row.subject_id,
-      material_key: row.material_key,
-      action: row.action,
-      actor: row.actor,
-      decided_at: row.decided_at,
-      target_json: row.target_json,
-      payload,
-    };
+    return humanDecisionRecordPayload(row);
   }
 
   humanDecisionSourceRow(kind, subjectId, sourceId) {
@@ -3148,46 +2938,7 @@ export class RuntimeInstances {
   }
 
   readHumanDecision(command, kind) {
-    const subjectId = String(command.subject_id || "");
-    const now = Number.isFinite(Number(command.now_ms)) ? Number(command.now_ms) : Date.now();
-    const row = this.humanDecisionMaterialRow(kind, subjectId, { allowMissingTable: true });
-    const expiry = (material) => material.expires_at_ms == null ? null : new Date(Number(material.expires_at_ms)).toISOString();
-    const expired = (material) => material.expires_at_ms != null && now >= Number(material.expires_at_ms);
-    // Historical receipt lookup deliberately does not substitute the current material.
-    // It grants no eligibility or authority to act on the current material.
-    if (command.exact_material_key !== undefined) {
-      const materialKey = command.exact_material_key;
-      if (!/^[0-9a-f]{64}$/.test(materialKey) || !subjectId || subjectId.length > 256) {
-        throw new HttpError("human_decision_lookup_invalid", 400);
-      }
-      const terminal = this.humanDecisionTerminalRow(kind, subjectId, materialKey, { allowMissingTable: true });
-      return {
-        ok: true,
-        exact_material_key: materialKey,
-        decision: terminal ? this.humanDecisionRecordPayload(terminal) : null,
-        current_material: row ? {
-          matches: row.material_key === materialKey,
-          eligible: Number(row.eligible) === 1 && !expired(row),
-          expired: expired(row),
-          expires_at: expiry(row),
-          blocked: row.legacy_state === "blocked",
-          ...(kind === "promotion" ? { review_binding: promotionMaterialReviewBinding(row) } : {}),
-        } : null,
-      };
-    }
-    if (!row) return { ok: true, migrated: false, blocked: false, eligible: false, expired: false, expires_at: null, material_key: null, decision: null };
-    const terminal = this.humanDecisionTerminalRow(kind, subjectId, row.material_key, { allowMissingTable: true });
-    return {
-      ok: true,
-      migrated: true,
-      blocked: row.legacy_state === "blocked",
-      eligible: Number(row.eligible) === 1 && !expired(row),
-      expired: expired(row),
-      expires_at: expiry(row),
-      material_key: row.material_key,
-      ...(kind === "promotion" ? { review_binding: promotionMaterialReviewBinding(row) } : {}),
-      decision: terminal ? this.humanDecisionRecordPayload(terminal) : null,
-    };
+    return readHumanDecision(this.sql, command, kind);
   }
 
   applicationCommand(command) {
@@ -3264,11 +3015,7 @@ export class RuntimeInstances {
         return { ok: true, created: true, application };
       }
       if (command.action === "application_latest") {
-        const row = this.sql.exec(
-          "SELECT * FROM research_promotion_applications WHERE ticket_id = ? ORDER BY created_at DESC LIMIT 1",
-          command.ticket_id,
-        ).toArray()[0];
-        return { ok: true, application: researchPromotionApplicationFromRow(row) };
+        return readApplicationLatest(this.sql, command);
       }
       const applicationId = command.application_id;
       const row = this.sql.exec("SELECT * FROM research_promotion_applications WHERE application_id = ?", applicationId).toArray()[0];
