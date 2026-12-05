@@ -399,12 +399,14 @@ export const REVIEWED = {
   doPreamble: [
     "if (new URL(request.url).pathname === INVENTORY_DO_PATH) return inventoryResponse(request, this.inventory);",
     "if (new URL(request.url).pathname === MANAGEMENT_READ_DO_PATH) return managementReadResponse(request, this.managementRead);",
+    "if (new URL(request.url).pathname === DESK_READ_DO_PATH) return deskReadResponse(request, this.deskRead);",
     "this.initializeStorage();",
   ],
   doPreambleTargets: {
     "import:../account_identity_inventory/constants.js": ["INVENTORY_DO_PATH"],
     "import:../account_identity_inventory/http.js": ["inventoryResponse"],
     "import:./account_management_readback.js": ["MANAGEMENT_READ_DO_PATH", "managementReadResponse"],
+    "import:./desk_n1_readback.js": ["DESK_READ_DO_PATH", "deskReadResponse"],
   },
   // `inventoryResponse(request, cap)`: its response helper, then one try
   // statement with this catch clause. The try block holds these statements,
@@ -1488,6 +1490,8 @@ function extractDurable(ts, file, reviewed, ctx) {
     }
     // The fixed management read path: one observation, no sections.
     add("action:account_management_read", "management read path");
+    // The fixed Desk N1 read path: one observation, no sections.
+    add("action:desk_n1_read", "desk read path");
   }
   const body = [dispatch];
   const level = templates("RuntimeInstances.fetch", reviewed.doFetch);
