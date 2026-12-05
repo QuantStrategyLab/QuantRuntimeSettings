@@ -109,13 +109,20 @@ export function initializeExternalFlow(sql) {
 }
 const identity = c => stable([c.target_id, c.source_binding_id, c.account_scope, c.account_selector,
   c.broker_account_hash ?? null, c.broker_account_id ?? null]);
+const isMissingExternalFlowTable = error => /no such table:\s*account_external_flow\b/i.test(String(error?.message || error));
 // Only aggregate inside the storage boundary; no financial record leaves it.
 export function readExternalFlowCoverage(sql, context) {
   const unknown = read_status => ({ read_status, precision: null, window_count: null, record_count: null,
     observed_from: null, observed_to: null, groups: null });
   try {
-    const row = sql.exec("SELECT context_json, payload_json FROM account_external_flow WHERE platform = ? AND account_key = ?",
-      context.platform, context.account_key).toArray()[0];
+    let row;
+    try {
+      row = sql.exec("SELECT context_json, payload_json FROM account_external_flow WHERE platform = ? AND account_key = ?",
+        context.platform, context.account_key).toArray()[0];
+    } catch (error) {
+      if (isMissingExternalFlowTable(error)) return { ...unknown("absent"), window_count: 0, record_count: 0, groups: [] };
+      throw error;
+    }
     if (!row) return { ...unknown("absent"), window_count: 0, record_count: 0, groups: [] };
     const storedIdentity = JSON.parse(row.context_json);
     if (!Array.isArray(storedIdentity) || storedIdentity.length !== 6
@@ -146,9 +153,15 @@ export function readExternalFlowCoverage(sql, context) {
       observed_from: precision === "mixed" ? null : sortedStart[0], observed_to: precision === "mixed" ? null : sortedEnd.at(-1), groups: values };
   } catch { return unknown("read_error"); }
 }
-export function readExternalFlow(sql, context, { dateOnly = false } = {}) {
-  const row = sql.exec("SELECT context_json, payload_json FROM account_external_flow WHERE platform = ? AND account_key = ?",
-    context.platform, context.account_key).toArray()[0];
+export function readExternalFlow(sql, context, { dateOnly = false, allowMissingTable = false } = {}) {
+  let row;
+  try {
+    row = sql.exec("SELECT context_json, payload_json FROM account_external_flow WHERE platform = ? AND account_key = ?",
+      context.platform, context.account_key).toArray()[0];
+  } catch (error) {
+    if (allowMissingTable && isMissingExternalFlowTable(error)) return null;
+    throw error;
+  }
   if (!row || row.context_json !== identity(context)) return null;
   const flow = normalizeExternalFlow(JSON.parse(row.payload_json), { maxWindows: 4096, maxRecords: 4096 });
   if (!dateOnly) return flow;
