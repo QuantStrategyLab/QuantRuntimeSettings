@@ -2,6 +2,7 @@ import {
   DCA_PROFILE_DEFAULTS,
   PLATFORM_CONFIG,
 } from "../../config.js";
+export { OBSERVATION_ROLES } from "../../account_options_schema.js";
 
 export const SUPPORTED_PLATFORMS = Object.keys(PLATFORM_CONFIG);
 export const LEGACY_CASH_ONLY_EXECUTION_VARIABLE = "CASH_ONLY_EXECUTION";

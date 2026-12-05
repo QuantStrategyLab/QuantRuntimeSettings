@@ -28,11 +28,11 @@
         "targets": [
           {
             "target_id": "firstrade/target0",
-            "account_ref": "Firstrade ••••ault"
+            "account_ref": "live"
           },
           {
             "target_id": "firstrade/target1",
-            "account_ref": "Firstrade ••••ault"
+            "account_ref": "live"
           }
         ],
         "connectivity": {

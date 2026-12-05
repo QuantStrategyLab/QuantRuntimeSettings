@@ -33,8 +33,11 @@ can still do today:
   account with dispatch configured, `GET /api/accounts/run-controls` can
   advance runtime-control receipts (B3).
 - `GET /api/credential-rotation/...` can settle a pending operation (B4).
-- `/api/config` and the Console read routes that use current strategies can
-  schedule cache writes after the response (B7).
+- `/api/config` and the Console read routes that use current strategies do not
+  write the `current_strategies_cache` entry on GET (B7 retired); only the
+  scheduled `[triggers] crons` refresh writes that cache. That zero-write
+  claim covers the current-strategies cache only; the B0 writes reached by
+  account-options reads remain as described above.
 - The Console read routes, `/api/config`, selected-account
   `GET /api/runtime-daily`, the `POST /api/runtime-daily/sync` command and
   Desk Ribbon and Overview still match accounts on the unqualified

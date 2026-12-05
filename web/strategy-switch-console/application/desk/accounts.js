@@ -5,8 +5,8 @@
 // the stored credential-maintenance record (`credential_maintenance_read`).
 // Nothing here rotates a credential, refreshes a provider or creates a
 // readback. Connectivity, heartbeat and last order have no trusted stored
-// source and stay unknown/not_supported; config drift has no stored,
-// identity-bound comparison on the read path and stays unknown as well.
+// source and stay unknown/not_supported; config drift stays unknown unless
+// verified current-revision stored readbacks (`readback_9a`) prove synced/drift.
 import { accountFactsReadModelEnabled, buildAccountFactsReadModel } from "../../account_facts.js";
 import { managementCohort } from "../account_mapping/management_cohort.js";
 import { credentialItems } from "./credentials.js";
@@ -15,7 +15,7 @@ import { projectCredentialCalendar } from "../credential_calendar/projector.js";
 import { DeskError } from "./http.js";
 import { ibkrAccountId, readbackTargets } from "./readback.js";
 import {
-  coverage, freshness, known, n1Response, n1Route, notSupported, readOnce, timeBasis, unknown, utcInstant,
+  coverage, freshness, known, n1Response, n1Route, notSupported, partial, readOnce, timeBasis, unknown, utcInstant,
 } from "./n1.js";
 
 export const FACTS_STALE_SECONDS = 36 * 60 * 60;
@@ -34,6 +34,35 @@ export function maskedAccount(option, label) {
 
 /** Bilingual (zh-CN first) account reference for an IBKR target without a validated broker ID. */
 export const IBKR_ACCOUNT_ID_UNAVAILABLE = "账户号不可用 / Account ID unavailable";
+
+const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|margin|crypto|futures|account|primary|secondary)$/i;
+
+/**
+ * Authenticated Overview account reference: delegates IBKR to `accountRef` (full
+ * validated IBKR ID, single source of truth) and restricts non-IBKR identifiers
+ * to validated scope tokens so free-form labels or raw account numbers are never
+ * leaked and paper scopes are never shadowed by custom labels.
+ */
+export function overviewAccountRef(platform, option, targetKey, label) {
+  const isPaperEnv = typeof option?.broker_environment === "string"
+    && option.broker_environment.trim().toLowerCase() === "paper";
+  if (platform === "ibkr") {
+    const res = accountRef(platform, option, label);
+    if (isPaperEnv && !/^DU\d+$/i.test(res.account_ref)) {
+      return { ...res, account_ref: "paper" };
+    }
+    return res;
+  }
+  const masked = maskedAccount(option, label);
+  if (isPaperEnv) {
+    return { ...masked, account_ref: "paper" };
+  }
+  const clean = [option?.account_scope, option?.account_selector, targetKey]
+    .map(v => (typeof v === "string" ? v.trim() : ""))
+    .find(v => SAFE_NON_IBKR_SCOPE.test(v));
+  const fallback = masked.account_suffix ? masked.account_ref : label;
+  return { ...masked, account_ref: clean || fallback };
+}
 
 /**
  * Authenticated account reference. IBKR is named only by its full validated ID;
@@ -129,15 +158,61 @@ function readbackMatchesCurrentTarget(readback, target) {
   return readback.identity?.broker_environment === environment && readback.identity?.account_suffix === suffix;
 }
 
-function brokerReadback9a(ownTargets, readbacks9a, now) {
-  if (!readbacks9a || typeof readbacks9a !== "object") return undefined;
+function brokerConfigFromReadback9a(ownTargets, readback9a, definitiveCount) {
+  if (!readback9a) {
+    return {
+      state: "unknown",
+      // No stored, identity-bound readback comparison exists on this read path.
+      drift_count: unknown("not_supported", coverage("unavailable", 0, ownTargets.length, ["not_supported"])),
+      checked_at: null,
+    };
+  }
+  if (readback9a.status === "match" || readback9a.status === "drift") {
+    const checkedAt = utcInstant(readback9a.observed_at);
+    if (checkedAt === null) {
+      return {
+        state: "unknown",
+        drift_count: unknown("time_basis_unavailable", coverage("unavailable", 0, ownTargets.length, ["time_basis_unavailable"])),
+        checked_at: null,
+      };
+    }
+    if (readback9a.status === "match") {
+      return {
+        state: "synced",
+        drift_count: known(0, checkedAt, coverage("complete", ownTargets.length, ownTargets.length)),
+        checked_at: checkedAt,
+      };
+    }
+    const isComplete = definitiveCount === ownTargets.length;
+    return {
+      state: "drift",
+      drift_count: isComplete
+        ? known(readback9a.drift_target_count, checkedAt, coverage("complete", ownTargets.length, ownTargets.length))
+        : partial(readback9a.drift_target_count, checkedAt, coverage("partial", definitiveCount, ownTargets.length, ["coverage_incomplete"])),
+      checked_at: checkedAt,
+    };
+  }
+  const reason = readback9a.compared_target_count === 0 ? "source_unavailable" : "coverage_incomplete";
+  return {
+    state: "unknown",
+    drift_count: unknown(reason, coverage("unavailable", 0, ownTargets.length, [reason])),
+    checked_at: null,
+  };
+}
+
+function brokerReadback9aSummary(ownTargets, readbacks9a, now) {
+  if (!readbacks9a || typeof readbacks9a !== "object") {
+    return { readback9a: undefined, config: brokerConfigFromReadback9a(ownTargets, undefined, 0) };
+  }
   const stored = ownTargets.map(t => [t, readbacks9a[t.id]]).filter(([, readback]) => Boolean(readback));
-  if (!stored.length) return undefined;
+  if (!stored.length) {
+    return { readback9a: undefined, config: brokerConfigFromReadback9a(ownTargets, undefined, 0) };
+  }
   const matched = stored.filter(([t, readback]) => readbackMatchesCurrentTarget(readback, t))
     .map(([, readback]) => withCurrentDeploymentEvidence(readback, now));
   if (!matched.length) {
     // Every stored snapshot predates the current configuration: no evidence.
-    return {
+    const readback9a = {
       status: "unknown",
       layers_available: { saved_settings: false, platform_configuration: false, observed_deployment: false },
       compared_target_count: 0,
@@ -148,8 +223,8 @@ function brokerReadback9a(ownTargets, readbacks9a, now) {
         adopt_platform: { status: "not_enabled", allowed: false, reason_code: "not_enabled" },
       },
     };
+    return { readback9a, config: brokerConfigFromReadback9a(ownTargets, readback9a, 0) };
   }
-  if (!matched.length) return undefined;
   const targetHasDrift = (r) => r.overall === "drift"
     || r.comparisons?.saved_vs_platform?.status === "drift"
     || r.comparisons?.platform_vs_observed?.status === "drift"
@@ -159,9 +234,12 @@ function brokerReadback9a(ownTargets, readbacks9a, now) {
     && r.comparisons?.saved_vs_observed?.status === "match";
   const hasDrift = matched.some(targetHasDrift);
   const allMatch = !hasDrift && matched.length === ownTargets.length && matched.every(targetAllMatch);
-  const observedTimes = matched.map(r => r.observed_deployment?.observed_at || r.read_at).filter(Boolean)
-    .sort((a, b) => Date.parse(a) - Date.parse(b));
-  return {
+  const definitiveCount = matched.filter(r => targetHasDrift(r) || targetAllMatch(r)).length;
+  const matchedInstants = matched.map(r => utcInstant(r.observed_deployment?.observed_at || r.read_at));
+  const observedAt = matchedInstants.every(Boolean)
+    ? matchedInstants.sort((a, b) => Date.parse(a) - Date.parse(b))[0]
+    : null;
+  const readback9a = {
     status: hasDrift ? "drift" : allMatch ? "match" : "unknown",
     // A layer envelope is always present, even when its source was unreadable;
     // only a field value actually read from that layer counts as evidence.
@@ -172,12 +250,13 @@ function brokerReadback9a(ownTargets, readbacks9a, now) {
     },
     compared_target_count: matched.length,
     drift_target_count: matched.filter(targetHasDrift).length,
-    observed_at: observedTimes[0] ?? null,
+    observed_at: observedAt,
     actions: {
       reapply_saved: { status: "not_enabled", allowed: false, reason_code: "not_enabled" },
       adopt_platform: { status: "not_enabled", allowed: false, reason_code: "not_enabled" },
     },
   };
+  return { readback9a, config: brokerConfigFromReadback9a(ownTargets, readback9a, definitiveCount) };
 }
 
 export function accountsProjection({ config, facts, credential, now, readbacks9a = null }) {
@@ -187,21 +266,16 @@ export function accountsProjection({ config, facts, credential, now, readbacks9a
   const brokers = platforms.map(platform => {
     const own = targets.filter(target => target.platform === platform);
     const label = platformLabel(platform);
-    const readback9a = brokerReadback9a(own, readbacks9a, now);
+    const { readback9a, config: brokerConfig } = brokerReadback9aSummary(own, readbacks9a, now);
     return {
       platform,
       label,
-      targets: own.map(target => ({ target_id: target.id, account_ref: accountRef(platform, target.config, label).account_ref })),
+      targets: own.map(target => ({ target_id: target.id, account_ref: overviewAccountRef(platform, target.config, target.key, label).account_ref })),
       connectivity: notSupported(),
       connectivity_detail: null,
       heartbeat: notSupported(),
       data_freshness: brokerFreshness(own, facts, now),
-      config: {
-        state: "unknown",
-        // No stored, identity-bound readback comparison exists on this read path.
-        drift_count: unknown("not_supported", coverage("unavailable", 0, own.length, ["not_supported"])),
-        checked_at: null,
-      },
+      config: brokerConfig,
       credential: credentialFor(platform, credential),
       last_order: notSupported(),
       ...(readback9a !== undefined ? { readback_9a: readback9a } : {}),
@@ -232,7 +306,25 @@ export async function readFactsModel(env, deps, config, now) {
     if (!(storedByAccount instanceof Map)) throw new TypeError("invalid stored facts");
     // The shared management cohort; the production wiring supplies `deps.managementReadback`.
     const management = deps.managementReadback ? managementCohort(await deps.managementReadback(env)) : null;
-    return { bindings, model: buildAccountFactsReadModel({ accountOptions: config.value.options, bindings, storedByAccount, now, management }) };
+    const hasBinanceLoader = typeof deps.binanceFacts === "function";
+    const binanceRead = hasBinanceLoader
+      ? await readOnce(() => deps.binanceFacts(env, now))
+      : { ok: true, value: null };
+    const binanceFacts = binanceRead.ok
+      ? binanceRead.value
+      : {
+        platform: "binance",
+        binding_read_failed: true,
+        data_status: "unavailable",
+        unavailable_reason: "binance_facts_read_failed",
+        balances: [],
+      };
+    return {
+      bindings,
+      model: buildAccountFactsReadModel({
+        accountOptions: config.value.options, bindings, storedByAccount, now, management, binanceFacts,
+      }),
+    };
   });
   return read.ok && Array.isArray(read.value.model?.accounts) ? { ok: true, ...read.value } : { ok: false };
 }

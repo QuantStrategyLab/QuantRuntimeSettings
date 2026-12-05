@@ -10,11 +10,11 @@
 // as "nothing to do" or "no accounts".
 import { RUNTIME_DAILY_TIMEZONE } from "../../runtime_daily_contract.js";
 import {
-  FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, maskedAccount, platformLabel, readConfig, readCredential, readFactsModel,
+  FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, overviewAccountRef, platformLabel, readConfig, readCredential, readFactsModel,
 } from "./accounts.js";
 import { DeskError } from "./http.js";
 import { performanceProjection, readPerformanceSources } from "./performance.js";
-import { readbackTargets } from "./readback.js";
+import { isScheduledControlTarget, readbackTargets } from "./readback.js";
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { projectUnifiedOwnerQueue12A } from "../console_api/inbox.js";
 import { configuredAccounts, projectFleetExecutionMode, runRowReadIncomplete, tapeOutcome } from "./ribbon.js";
@@ -120,29 +120,48 @@ function summaryRowFor(summary, target) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+const targetForRole = (target) => (target?.config && typeof target.config === "object"
+  ? target
+  : { platform: target?.platform, config: target || {} });
+
 /**
  * Runs today, in the runtime-daily source business day (America/New_York).
  * No verified schedule source exists, so `expected` and `pending` stay null and
- * the read is never more than partial; `done` counts only covered accounts.
+ * the read is never more than partial; `done` and the denominator count only
+ * scheduled control targets (`observation_role === "active"`). Observation-plane
+ * targets own no runtime-daily slot, so absent rows do not degrade coverage,
+ * while present failed or incomplete observation rows still surface their gap.
  */
 export function runsToday({ targets, summary, businessDate, now }) {
   const source = { source_business_date: businessDate, source_timezone: RUNTIME_DAILY_TIMEZONE };
   if (!targets.length) return known({ done: 0, expected: 0, pending: [], ...source }, now, coverage("verified_empty", 0, 0));
-  if (!summary) return unknown("read_failed", coverage("unavailable", 0, targets.length, ["read_failed"]));
-  const rows = targets.map(target => summaryRowFor(summary, target));
-  const covered = rows.filter(runCovered);
-  const failed = rows.some(row => row?.status === "read_failed");
-  if (!covered.length) {
+  const scheduled = targets.filter(target => isScheduledControlTarget(targetForRole(target)));
+  const observation = targets.filter(target => !isScheduledControlTarget(targetForRole(target)));
+  if (!summary) return unknown("read_failed", coverage("unavailable", 0, scheduled.length, ["read_failed"]));
+  const scheduledRows = scheduled.map(target => summaryRowFor(summary, target));
+  const observationRows = observation.map(target => summaryRowFor(summary, target)).filter(Boolean);
+  const coveredScheduled = scheduledRows.filter(runCovered);
+  const failed = [...scheduledRows, ...observationRows].some(row => row?.status === "read_failed");
+  const incomplete = [...scheduledRows, ...observationRows].some(row => runRowReadIncomplete(row) || row?.status === "partial");
+  if (!scheduled.length) {
+    const reason = failed ? "read_failed" : incomplete ? "coverage_incomplete" : "source_unavailable";
+    return unknown(reason, coverage("unavailable", 0, 0, [reason]));
+  }
+  if (!coveredScheduled.length) {
     // A failed read stays a failure; records that were read but are incomplete are a
     // coverage gap; neither is a missing source.
-    const reason = failed ? "read_failed" : rows.some(runRowReadIncomplete) ? "coverage_incomplete" : "source_unavailable";
-    return unknown(reason, coverage("unavailable", 0, targets.length, [reason]));
+    const reason = failed ? "read_failed" : incomplete ? "coverage_incomplete" : "source_unavailable";
+    return unknown(reason, coverage("unavailable", 0, scheduled.length, [reason]));
   }
-  const done = covered.reduce((count, row) => count + (row.runs || []).filter(run => utcInstant(run.finished_at) !== null).length, 0);
-  const times = covered.map(row => utcInstant(row.as_of)).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b));
-  const reasons = ["not_supported", ...(covered.length < targets.length ? ["coverage_incomplete"] : []), ...(failed ? ["read_failed"] : [])];
+  const done = coveredScheduled.reduce((count, row) => count + (row.runs || []).filter(run => utcInstant(run.finished_at) !== null).length, 0);
+  const times = coveredScheduled.map(row => utcInstant(row.as_of)).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b));
+  const reasons = [
+    "not_supported",
+    ...(coveredScheduled.length < scheduled.length || incomplete ? ["coverage_incomplete"] : []),
+    ...(failed ? ["read_failed"] : []),
+  ];
   return partial({ done, expected: null, pending: null, ...source }, times[0] ?? null,
-    coverage("partial", covered.length, targets.length, reasons));
+    coverage("partial", coveredScheduled.length, scheduled.length, reasons));
 }
 
 const EXCLUDED = {
@@ -176,7 +195,111 @@ function cohortObservations({ targets, facts }) {
   return { total: cohort.length, included };
 }
 
-/** Totals from the existing account-facts aggregation; no FX and no partial sums. */
+/** Parse a validated decimal string to fixed-scale BigInt (6 fractional digits). */
+function decimalToMicros(text) {
+  const neg = text.startsWith("-");
+  const body = neg ? text.slice(1) : text;
+  const [whole, frac = ""] = body.split(".");
+  const padded = (frac + "000000").slice(0, 6);
+  const val = BigInt(whole) * 1000000n + BigInt(padded);
+  return neg ? -val : val;
+}
+
+function microsToDecimal(val) {
+  const neg = val < 0n;
+  const abs = neg ? -val : val;
+  const whole = abs / 1000000n;
+  const frac = String(abs % 1000000n).padStart(6, "0").replace(/0+$/, "");
+  const formatted = frac.length >= 2 ? `${whole}.${frac}` : `${whole}.${frac.padEnd(2, "0")}`;
+  return neg ? `-${formatted}` : formatted;
+}
+
+const SAFE_OBSERVED_LIVE_REASONS = new Set([
+  "coverage_incomplete",
+  "fx_unavailable",
+  "mixed_currency",
+  "management_status_unknown",
+]);
+
+function physicalIdentityKey(target, row) {
+  if (typeof row?.physical_account_key === "string" && row.physical_account_key) return `${target.platform}:key:${row.physical_account_key}`;
+  if (typeof row?.broker_account_hash === "string" && row.broker_account_hash) return `${target.platform}:hash:${row.broker_account_hash}`;
+  if (typeof row?.broker_account_id === "string" && row.broker_account_id) return `${target.platform}:id:${row.broker_account_id}`;
+  if (Array.isArray(row?.account_ids) && row.account_ids.length === 1 && typeof row.account_ids[0] === "string" && row.account_ids[0]) {
+    return `${target.platform}:id:${row.account_ids[0]}`;
+  }
+  if (typeof row?.source_binding_id === "string" && row.source_binding_id) return `${target.platform}:binding:${row.source_binding_id}`;
+  return target.id;
+}
+
+const isIbkrPaperSelector = (target, row) => {
+  if (target.platform !== "ibkr") return false;
+  const sel = String(target.config?.account_selector ?? "").trim();
+  if (/^DU\d+$/i.test(sel)) return true;
+  return Array.isArray(row?.account_ids) && row.account_ids.some(id => /^DU\d+$/i.test(String(id).trim()));
+};
+
+const EXCLUDED_MANAGEMENT_DISPOSITIONS = new Set(["disabled", "not_under_management", "paper"]);
+const EXCLUDED_MANAGEMENT_STATUSES = new Set(["management_disabled", "not_under_management", "paper"]);
+
+/**
+ * Authoritative partial/multi-currency observed live breakdown for the Hero when strict
+ * full-cohort `totals.nav` is null. Fail-closed behind an explicit benign-reason allowlist;
+ * enforces row-level `aggregation_status` (`conflict`/`unverified` fail closed, `duplicate`
+ * skipped), excludes paper & disabled/not-under-management rows, and deduplicates by verified
+ * physical account ID (known > stale > unknown) before summing.
+ */
+function observedLiveBreakdown({ targets, facts, now, aggregate }) {
+  const isMixedCurrency = aggregate?.status === "by_currency" && Array.isArray(aggregate.by_currency) && aggregate.by_currency.length > 1;
+  const reason = aggregate?.reason ?? null;
+  if (!facts.ok) return null;
+  if (reason !== null ? !SAFE_OBSERVED_LIVE_REASONS.has(reason) : !isMixedCurrency) return null;
+  const explicitlyExcluded = row => EXCLUDED_MANAGEMENT_DISPOSITIONS.has(row?.management_disposition)
+    || EXCLUDED_MANAGEMENT_STATUSES.has(row?.management_status);
+  const cohort = targets.filter(target => {
+    const row = factsRowFor(facts.model, target);
+    if (!nonPaper(target, row) || isIbkrPaperSelector(target, row)) return false;
+    if (!managementAware(facts)) return !explicitlyExcluded(row);
+    if (reason === "management_status_unknown") return !explicitlyExcluded(row);
+    return managedLive(facts.model, target);
+  });
+  if (!cohort.length) return null;
+  const navRank = nav => (nav.status === "known" ? 2 : nav.status === "stale" ? 1 : 0);
+  const deduped = new Map();
+  for (const target of cohort) {
+    const row = factsRowFor(facts.model, target);
+    if (row?.aggregation_status === "conflict") return null;
+    if (row?.aggregation_status === "duplicate") continue;
+    const nav = bookNav(row, facts, now);
+    if ((nav.status === "known" || nav.status === "stale") && row?.aggregation_status === "unverified") return null;
+    const key = physicalIdentityKey(target, row);
+    const prev = deduped.get(key);
+    if (!prev || navRank(nav) > navRank(prev.nav)) {
+      deduped.set(key, { nav });
+    }
+  }
+  const sumsByCurrency = new Map();
+  let included = 0;
+  let hasStale = false;
+  for (const { nav } of deduped.values()) {
+    if (nav.status !== "known" && nav.status !== "stale") continue;
+    if (!AMOUNT_TEXT.test(nav.amount)) return null;
+    const prev = sumsByCurrency.get(nav.currency) ?? 0n;
+    sumsByCurrency.set(nav.currency, prev + decimalToMicros(nav.amount));
+    included += 1;
+    if (nav.status === "stale") hasStale = true;
+  }
+  if (included === 0) return null;
+  const by_currency = [...sumsByCurrency.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, micros]) => ({ currency, amount: microsToDecimal(micros) }));
+  return { by_currency, included, eligible: deduped.size, has_stale: hasStale };
+}
+
+/**
+ * Strict full-cohort `totals.nav` (no server FX and no partial sums), plus an optional
+ * fail-closed `totals.observed_live` per-currency breakdown for partial/multi-currency cohorts.
+ */
 export function overviewTotals({ targets, facts, now }) {
   const { total, included } = cohortObservations({ targets, facts });
   const base = {
@@ -188,18 +311,22 @@ export function overviewTotals({ targets, facts, now }) {
       coverage: coverage("unavailable", 0, total || null, ["read_failed"]) } };
   }
   const aggregate = facts.model.totals || { status: "unavailable", reason: "coverage_incomplete", by_currency: [] };
-  // Unknown management membership is no total at all: never a partial sum.
+  // Unknown management membership keeps strict totals.nav null; observed_live still surfaces bound live rows.
   if (aggregate.reason === "management_status_unknown") {
-    return { reporting: "USD", totals: { ...base, status: "unavailable", excluded_reasons: ["coverage_incomplete"],
+    const observed_live = observedLiveBreakdown({ targets, facts, now, aggregate });
+    return { reporting: "USD", totals: { ...base, ...(observed_live ? { observed_live } : {}), status: "unavailable",
+      excluded_reasons: ["coverage_incomplete"],
       coverage: coverage("unavailable", 0, total || null, ["coverage_incomplete"]) } };
   }
   if (aggregate.status === "by_currency" && aggregate.by_currency.length === 1 && included === total && total > 0) {
     return { reporting: aggregate.by_currency[0].currency, totals: { ...base, status: "complete", excluded_reasons: [],
       nav: aggregate.by_currency[0].net_assets, coverage: coverage("complete", included, total) } };
   }
+  const observed_live = observedLiveBreakdown({ targets, facts, now, aggregate });
+  const observedField = observed_live ? { observed_live } : {};
   if (aggregate.status === "by_currency" && aggregate.by_currency.length > 1) {
     // Display-only USD convention: no converted value is claimed.
-    return { reporting: "USD", totals: { ...base, status: "unavailable", excluded_reasons: ["fx_unavailable"],
+    return { reporting: "USD", totals: { ...base, ...observedField, status: "unavailable", excluded_reasons: ["fx_unavailable"],
       coverage: coverage("unavailable", 0, total, ["mixed_currency"]) } };
   }
   if (total === 0) {
@@ -207,7 +334,7 @@ export function overviewTotals({ targets, facts, now }) {
       coverage: coverage("verified_empty", 0, 0) } };
   }
   const excluded = EXCLUDED[aggregate.reason] || "coverage_incomplete";
-  return { reporting: "USD", totals: { ...base, status: included > 0 ? "partial" : "unavailable", excluded_reasons: [excluded],
+  return { reporting: "USD", totals: { ...base, ...observedField, status: included > 0 ? "partial" : "unavailable", excluded_reasons: [excluded],
     coverage: coverage(included > 0 ? "partial" : "unavailable", included, total,
       [excluded === "physical_identity_unverified" ? "identity_unverified" : "coverage_incomplete"]) } };
 }
@@ -290,7 +417,7 @@ export function overviewProjection({ config, facts, credential, summary, busines
       target_id: target.id,
       platform: target.platform,
       platform_label: label,
-      ...maskedAccount(target.config, label),
+      ...overviewAccountRef(target.platform, target.config, target.key, label),
       // Configuration is not evidence of the running strategy, mode or runtime.
       strategy: legacyUnknown("never_read"),
       mode: legacyUnknown("not_supported"),

@@ -205,7 +205,8 @@ for (const language of ["zh", "en"]) {
 
   const degraded = view(golden("overview", "degraded"));
   assert.ok(degraded.includes(t("overview.needs.unavailable", { reason: t("read.reason.read_failed") })), "unknown to-do list is not empty");
-  assert.ok(degraded.includes(t("states.partial_detail", { included: 0, total: 2 })));
+  assert.ok(degraded.includes(t("states.partial_detail", { included: 0, total: 2 })), "degraded totals stay at 0/2 when no observed_live breakdown is projected");
+  assert.equal(degraded.includes("null"), false, "degraded fallback never renders literal null");
 
   // A per-account last run that could not be read is never "no run today".
   const unreadRun = golden("overview", "ok");
@@ -267,7 +268,18 @@ for (const language of ["zh", "en"]) {
   assert.equal(staleBrokersHtml.includes(t("states.stale", { age: "—" })), false, "a reported age is not dropped");
   const unavailableBrokers = golden("accounts", "ok");
   unavailableBrokers.brokers.value[0].data_freshness = { data_status: "unavailable", age_seconds: null };
-  assert.ok(brokers(unavailableBrokers).includes(t("states.stale", { age: "—" })), "no age is invented for an unavailable broker");
+  const unavailableBrokersHtml = brokers(unavailableBrokers);
+  assert.ok(unavailableBrokersHtml.includes(`<span>${t("states.stale_no_age")} ·`), "unavailable broker shows plain stale wording without placeholder age");
+  assert.equal(unavailableBrokersHtml.includes(t("states.stale", { age: "—" })), false, "never renders placeholder age suffix");
+  const staleNoAgeChip = render(h(TopBar, {
+    page: "overview", t, language, theme: "light",
+    gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } },
+    nowIso: at, serverClock: true, mock: null,
+    freshness: { kind: "read", data_status: "stale", age_seconds: null },
+    onLanguage: () => {}, onTheme: () => {},
+  }));
+  assert.ok(staleNoAgeChip.includes(`>${t("states.freshness.stale_no_age")}<`), "freshness chip omits placeholder age suffix");
+  assert.equal(staleNoAgeChip.includes(t("states.freshness.stale", { age: "—" })), false, "freshness chip never renders placeholder age");
   const failed = golden("accounts", "ok");
   failed.brokers = { status: "unknown", reason: "read_failed", observed_at: null, coverage: cover("unavailable", 0, null, ["read_failed"]) };
   const failedHtml = brokers(failed);

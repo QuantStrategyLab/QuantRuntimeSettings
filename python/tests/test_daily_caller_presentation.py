@@ -411,3 +411,9 @@ class DailyCallerPresentationTests(unittest.TestCase):
         for part in ("报告过期", "提交订单 未知", "成交回报 已见 1 笔，总数未知", "USD 64.00"):
             self.assertIn(part, text)
         self.assertNotIn("提交订单 1笔", text)
+
+    def test_paused_outcome_renders_bilingual_paused_text(self):
+        zh = render_account_daily(DailyDigestInput(DAY, locale="zh"), [EXPECTED[0]], ["paused"])
+        en = render_account_daily(DailyDigestInput(DAY, locale="en"), [EXPECTED[0]], ["paused"])
+        self.assertIn("已暂停，未运行", zh)
+        self.assertIn("Paused; not running", en)

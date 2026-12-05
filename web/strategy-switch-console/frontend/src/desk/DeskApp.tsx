@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { invalidatePrivateSession, postJson } from "../api/client";
 import { loadPreferences, resolveTheme, savePreferences, type Language, type ThemePreference } from "../lib/prefs";
@@ -7,20 +7,45 @@ import { MOCK_STORAGE_KEY, resolveMockScenario } from "./api/mock.ts";
 import type { DeskSession } from "./contract/types";
 import type { N1Ribbon } from "./contract/n1";
 import { clockOffsetMs, serverNowIso } from "./format.ts";
-import { deskTranslator, resolveDeskLanguage } from "./i18n/index.ts";
+import { deskTranslator, resolveDeskLanguage, type DeskTranslate } from "./i18n/index.ts";
 import { deskHash, hotkeyPage, parseDeskHash, urlOverrides, type DeskPage } from "./router.ts";
 import { classifySessionFailure, deskAccess, type SessionFailure } from "./shell/access.ts";
 import { AccessCard, DeskShell } from "./shell/DeskShell";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
 import type { FreshnessChipState } from "./components/stateModel.ts";
+import { RecoverableErrorState } from "./components/StateBlocks.tsx";
 import { PageStub } from "./pages/PageStub";
-import { AlertsPage } from "./pages/AlertsPage";
-import { LogsPage } from "./pages/LogsPage";
-import { PerformancePage } from "./pages/PerformancePage";
 import { OverviewPage } from "./pages/OverviewPage";
-import { AccountsPage } from "./pages/AccountsPage";
-import { StrategiesPage } from "./pages/StrategiesPage";
 import "./styles/desk.css";
+
+const AlertsPage = lazy(() => import("./pages/AlertsPage").then(m => ({ default: m.AlertsPage })));
+const LogsPage = lazy(() => import("./pages/LogsPage").then(m => ({ default: m.LogsPage })));
+const PerformancePage = lazy(() => import("./pages/PerformancePage").then(m => ({ default: m.PerformancePage })));
+const AccountsPage = lazy(() => import("./pages/AccountsPage").then(m => ({ default: m.AccountsPage })));
+const StrategiesPage = lazy(() => import("./pages/StrategiesPage").then(m => ({ default: m.StrategiesPage })));
+
+class DeskRouteBoundary extends Component<
+  { t: DeskTranslate; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  componentDidCatch(error: Error): void {
+    console.error("[DeskRouteBoundary]", error?.message ?? "route_render_failed");
+  }
+  private handleRetry = (): void => {
+    // React.lazy caches rejected dynamic import promises, so reload immediately to re-fetch chunks.
+    window.location.reload();
+  };
+  render(): ReactNode {
+    if (this.state.failed) {
+      return <RecoverableErrorState t={this.props.t} onRetry={this.handleRetry} />;
+    }
+    return this.props.children;
+  }
+}
 
 type Loadable<T> = { state: "loading" } | { state: "ready"; result: T } | { state: "failed"; failure?: SessionFailure };
 
@@ -85,6 +110,16 @@ export default function DeskApp() {
     const onHash = () => setRoute(parseDeskHash(window.location.hash));
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    const onSessionInvalid = (event: Event) => {
+      const status = (event as CustomEvent<{ status?: number }>).detail?.status;
+      setSession({ state: "failed", failure: status === 403 ? "forbidden" : "unauthorized" });
+      setRibbon({ state: "failed" });
+    };
+    window.addEventListener("qsl-private-session-invalid", onSessionInvalid);
+    return () => window.removeEventListener("qsl-private-session-invalid", onSessionInvalid);
   }, []);
 
   useEffect(() => {
@@ -162,6 +197,7 @@ export default function DeskApp() {
   const nowIso = serverNowIso(serverClock ? offsetMs : null, clientNow);
 
   const retry = () => setSessionEpoch(value => value + 1);
+  // Clears local session state and calls /api/logout to expire the server session cookie.
   const signOut = useCallback(async () => {
     invalidatePrivateSession();
     try {
@@ -177,8 +213,13 @@ export default function DeskApp() {
     : ribbon.state === "failed" ? { kind: "failed" }
     : { kind: "read", ...ribbon.result.data.freshness };
 
+  const overviewRibbon = useMemo(
+    () => (ribbon.state === "ready" ? { state: "ready" as const, data: ribbon.result.data } : ribbon),
+    [ribbon],
+  );
+
   const pageContent = page === "performance" ? <PerformancePage api={api} t={t} language={language} />
-    : page === "overview" ? <OverviewPage api={api} t={t} language={language} />
+    : page === "overview" ? <OverviewPage api={api} t={t} language={language} sharedRibbon={overviewRibbon} />
     : page === "accounts" ? <AccountsPage api={api} t={t} language={language} initialTab={params.get("tab") === "credentials" ? "credentials" : "brokers"} />
     : page === "alerts" ? <AlertsPage api={api} t={t} language={language} />
     : page === "logs" ? <LogsPage api={api} t={t} language={language} />
@@ -215,11 +256,17 @@ export default function DeskApp() {
       mockPartial={mockPartial}
       freshness={lock ? null : freshness}
       lock={lock}
+      userLogin={access === "open" && session.state === "ready" ? (session.result.data.login ?? null) : null}
+      onSignOut={access === "open" ? signOut : undefined}
       onNavigate={navigate}
       onLanguage={setLanguage}
       onTheme={toggleTheme}
     >
-      {content}
+      <DeskRouteBoundary key={page} t={t}>
+        <Suspense fallback={<section className="mrd-card mrd-access" aria-busy="true"><p>{t("states.loading")}</p></section>}>
+          {content}
+        </Suspense>
+      </DeskRouteBoundary>
     </DeskShell>
   );
 }
