@@ -1,6 +1,9 @@
 import {
+  assertConsistentObservationFields,
   BROKER_ENVIRONMENTS,
   normalizeAccountOptionsPayload as normalizeAccountOptionsSchemaPayload,
+  normalizeOptionalObservationRole,
+  normalizeOptionalSnapshotOnly,
 } from "../../account_options_schema.js";
 import {
   DCA_SUPPORTED_PLATFORMS,
@@ -343,6 +346,14 @@ export function cleanAccountOption(item, platform, index) {
     label,
     target_name: cleanSlug(item.target_name || key, "target_name"),
   };
+  // The control-plane role survives the env/KV round-trip via the shared schema
+  // validators; contradictory active + snapshot_only:true fails closed.
+  const fieldPrefix = `account option ${platform}[${index}]`;
+  const observationRole = normalizeOptionalObservationRole(item.observation_role, `${fieldPrefix}.observation_role`);
+  const snapshotOnly = normalizeOptionalSnapshotOnly(item.snapshot_only, `${fieldPrefix}.snapshot_only`);
+  assertConsistentObservationFields(observationRole, snapshotOnly, fieldPrefix);
+  if (observationRole !== undefined) option.observation_role = observationRole;
+  if (snapshotOnly !== undefined) option.snapshot_only = snapshotOnly;
   addConfigOptional(option, "account_selector", item.account_selector, cleanCsv);
   addConfigOptional(option, "deployment_selector", item.deployment_selector, cleanSlug);
   addConfigOptional(option, "account_scope", item.account_scope, cleanSlug);

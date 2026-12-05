@@ -7,13 +7,17 @@ import sys
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from http.client import IncompleteRead
 from pathlib import Path
+from unittest import mock
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import cloud_run_daily_digest as app
+from account_daily_digest import render_account_daily
+from daily_digest_notify import DailyDigestInput
 from test_daily_digest_ux import config
 from test_notification_consolidation import candidate
 
@@ -914,6 +918,22 @@ class CloudRunDigestTests(unittest.TestCase):
         self.assertIn('⏸️ 休市待机', text)
         self.assertNotIn('无交易', text)
 
+    def test_paused_reason_code_is_covered_and_rendered_as_paused(self):
+        binding = {**EXPECTED[0], 'platform_id': 'schwab'}
+        row = {**{key: value for key, value in ROW.items() if key != 'notification_event'},
+               **{key: binding[key] for key in app.IDENTITY},
+               'actually_ran': False, 'status': 'ok', 'execution_status': 'not_run',
+               'reason_code': 'paused'}
+        key = f"schwab/{ROW['business_day']}/{binding['candidate_slot']}.json"
+        self.store, self.sent = MemoryStore({key: {'runs': [row]}}), []
+        status, result = self.run_request(
+            configuration=replace(self.enable(), expected=[binding]), platform_config=config([binding]))
+        text, = self.sent
+        self.assertEqual((status, result['coverage']), (200, 'complete'))
+        self.assertIn('⏸️ 已暂停，未运行', text)
+        self.assertNotIn('全天交易未确认', text)
+        self.assertNotIn('提交订单 未知', text)
+
     def test_binance_filters_ld_receipts_preserves_ldo_and_compacts_over_six_holdings(self):
         from dataclasses import replace
 
@@ -1019,6 +1039,161 @@ class CloudRunDigestTests(unittest.TestCase):
         self.assertEqual((status, first['delivery']), (200, 'accepted'))
         status, again = self.run_request(configuration=self.enable(), sender=lambda _t: 8)
         self.assertEqual((status, again['delivery']), (200, 'duplicate'))
+
+
+class PausedAccountDigestTests(unittest.TestCase):
+    def setUp(self):
+        self.environment = patch.dict(os.environ, {'QRS_UNIFIED_NOTIFICATION_ENABLED': 'true'}, clear=True)
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    def bindings(self):
+        paused = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'paused-slot',
+                  'opaque_account_uid': 'paused-uid-1', 'target_id': 'paused-target-1'}
+        missing = {**EXPECTED[0], 'platform_id': 'ibkr', 'candidate_slot': 'missing-slot',
+                   'opaque_account_uid': 'missing-uid-2', 'target_id': 'missing-target-2'}
+        return paused, missing
+
+    def _paused_receipt(self, target, *, order_count=0, fill_count=0):
+        row = {
+            **{key: value for key, value in ROW.items() if key != 'notification_event'},
+            **{key: target[key] for key in app.IDENTITY},
+            'actually_ran': False, 'status': 'ok', 'execution_status': 'not_run',
+            'reason_code': 'paused', 'order_count': order_count, 'fill_count': fill_count,
+        }
+        row.pop('source_run_id', None)
+        return row
+
+    def test_single_paused_receipt_renders_paused_and_keeps_complete_coverage(self):
+        paused_target = {**EXPECTED[0], 'platform_id': 'schwab'}
+        paused_row = self._paused_receipt(paused_target)
+        cfg = app.Configuration([paused_target], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        store = MemoryStore({'schwab/2026-10-15/synthetic-slot.json': {'runs': [paused_row]}})
+        sent = []
+        status, result = app.execute(
+            HEADERS, cfg, store, lambda text: sent.append(text) or 123,
+            now=lambda: NOW, platform_config=config([paused_target]),
+        )
+        self.assertEqual((status, result['delivery'], result['coverage']), (200, 'accepted', 'complete'))
+        self.assertIn('⏸️ 已暂停，未运行', sent[0])
+        self.assertNotIn('待核实', sent[0])
+
+    def test_mixed_active_and_paused_receipt_targets_keep_complete_coverage(self):
+        active_target = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'active-slot',
+                         'opaque_account_uid': 'active-uid', 'target_id': 'active-target'}
+        paused_target = {**EXPECTED[0], 'platform_id': 'ibkr', 'candidate_slot': 'paused-slot',
+                         'opaque_account_uid': 'paused-uid', 'target_id': 'paused-target'}
+        active_row = {
+            **{key: value for key, value in ROW.items() if key != 'notification_event'},
+            **{key: active_target[key] for key in app.IDENTITY},
+            'actually_ran': True, 'status': 'ok', 'execution_status': 'no_op',
+            'order_count': 0, 'fill_count': 0,
+        }
+        paused_row = self._paused_receipt(paused_target)
+        cfg = app.Configuration([active_target, paused_target], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        store = MemoryStore({
+            'schwab/2026-10-15/active-slot.json': {'runs': [active_row]},
+            'ibkr/2026-10-15/paused-slot.json': {'runs': [paused_row]},
+        })
+        sent = []
+        status, result = app.execute(
+            HEADERS, cfg, store, lambda text: sent.append(text) or 123,
+            now=lambda: NOW, platform_config=config([active_target, paused_target]),
+        )
+        self.assertEqual((status, result['delivery'], result['coverage']), (200, 'accepted', 'complete'))
+        self.assertIn('⏸️ 已暂停，未运行', sent[0])
+        self.assertIn('📋 总览：2 账户｜1 无交易｜1 待机', sent[0])
+        self.assertNotIn('待核实', sent[0])
+
+    def test_paused_receipt_with_unknown_counts_keeps_partial_coverage_and_paused_status(self):
+        paused_target = {**EXPECTED[0], 'platform_id': 'longbridge', 'candidate_slot': 'lb-paused'}
+        paused_row = self._paused_receipt(paused_target, order_count=None, fill_count=None)
+        cfg = app.Configuration([paused_target], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        # In unified mode, notification_candidate_adapter.aggregate sets counts_unknown=True
+        # for non-execution rows with unknown order/fill counts, so _report downgrades
+        # coverage to 'partial' while account_daily_digest still renders paused/standby.
+        text, coverage = app._report(cfg, [paused_row], ['paused'], ROW['business_day'], config([paused_target]))
+        self.assertEqual(coverage, 'partial')
+        self.assertIn('⏸️ 已暂停，未运行', text)
+        self.assertNotIn('待核实', text)
+        self.assertNotIn('提交订单 未知', text)
+
+    def test_paused_outcome_with_unclean_execution_does_not_mask_as_paused(self):
+        paused, _ = self.bindings()
+        blocked_row = {
+            **{key: value for key, value in ROW.items() if key != 'notification_event'},
+            **{key: paused[key] for key in app.IDENTITY},
+            'actually_ran': True, 'status': 'alert', 'execution_status': 'blocked',
+            'order_count': 0, 'fill_count': 0,
+        }
+        cfg = app.Configuration([paused], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        text, _ = app._report(cfg, [blocked_row], ['paused'], ROW['business_day'], config([paused]))
+        self.assertNotIn('⏸️ 已暂停，未运行', text)
+
+    def test_multi_binding_account_with_paused_strategy_renders_paused_detail(self):
+        b1 = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'slot-1',
+              'opaque_account_uid': 'shared-uid', 'target_id': 'target-1', 'strategy_profile': 'strat_a'}
+        b2 = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'slot-2',
+              'opaque_account_uid': 'shared-uid', 'target_id': 'target-2', 'strategy_profile': 'strat_b'}
+        zh = render_account_daily(DailyDigestInput('2026-10-15', locale='zh'), [b1, b2], ['paused', 'paused'])
+        self.assertIn('已暂停，未运行', zh)
+        self.assertNotIn('状态未知', zh)
+        en = render_account_daily(DailyDigestInput('2026-10-15', locale='en'), [b1, b2], ['paused', 'paused'])
+        self.assertIn('Paused; not running', en)
+        self.assertNotIn('Status unknown', en)
+
+    def test_snapshot_only_receipt_candidate_preserves_paused_outcome(self):
+        binding = {
+            **EXPECTED[0], 'platform_id': 'binance', 'candidate_slot': 'binance-paused',
+            'snapshot_only': True, 'receipt_candidate': True,
+        }
+        cfg = app.Configuration([binding], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        fake_snapshot = {
+            'schema_version': 'qsl_daily_digest_candidate.v1', 'platform_id': 'binance',
+            'target_id': binding['target_id'], 'opaque_account_uid': binding['opaque_account_uid'],
+            'strategy_profile': binding['strategy_profile'], 'business_day': '2026-10-15',
+            'as_of': '2026-10-16T05:00:00+08:00', 'actually_ran': False, 'status': 'ok',
+            'reason_code': 'snapshot_only',
+        }
+        paused_row = self._paused_receipt(binding)
+        with mock.patch.object(app, '_binance_snapshot', return_value=(fake_snapshot, None)):
+            store = mock.Mock()
+            store.candidate.return_value = {'runs': [paused_row]}
+            rows, outcomes, _ = app._sources(
+                cfg, store, ROW['business_day'], datetime(2026, 10, 16, 1, 0, tzinfo=timezone.utc),
+                now=lambda: datetime(2026, 10, 16, 0, 0, tzinfo=timezone.utc),
+                monotonic=lambda: 0.0,
+            )
+            self.assertEqual(outcomes, ['paused'])
+            self.assertGreaterEqual(len(rows), 1)
+
+    def test_paused_accounts_count_as_standby_and_keep_snapshot_facts(self):
+        paused, second = self.bindings()
+        facts = {('schwab', paused['opaque_account_uid']): {'snapshots': [{
+            'as_of': '2026-10-16T05:10:00+08:00', 'equity': 12345.67, 'equity_currency': 'USD',
+            'holdings_scope': 'account', 'holdings_complete': True,
+            'holdings': [{'symbol': 'TQQQ', 'quantity': 3, 'asset_type': 'stock'}],
+        }]}}
+        zh = render_account_daily(DailyDigestInput('2026-10-15', locale='zh'), [paused, second],
+                                  ['paused', 'paused'], facts=facts)
+        self.assertIn('⏸️ 已暂停，未运行', zh)
+        self.assertIn('📋 总览：2 账户｜2 待机', zh)
+        self.assertNotIn('待核实', zh)
+        self.assertNotIn('提交订单 未知', zh)
+        self.assertIn('总资产：USD 12,345.67', zh)
+        self.assertIn('TQQQ 3股', zh)
+
+        en = render_account_daily(DailyDigestInput('2026-10-15', locale='en'), [paused], ['paused'], facts=facts)
+        self.assertIn('⏸️ Paused; not running', en)
+        self.assertIn('Total assets: USD 12,345.67', en)
+        self.assertIn('TQQQ 3 shares', en)
+        self.assertNotIn('Orders submitted:', en)
+
+    def test_paused_does_not_count_as_unconfirmed_while_missing_does(self):
+        paused, missing = self.bindings()
+        text = render_account_daily(DailyDigestInput('2026-10-15', locale='zh'), [paused, missing],
+                                    ['paused', 'missing'])
+        self.assertIn('📋 总览：2 账户｜1 待机｜1 待核实', text)
 
 
 class ControlPlaneAlertTests(unittest.TestCase):

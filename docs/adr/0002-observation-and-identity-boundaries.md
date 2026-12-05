@@ -243,8 +243,10 @@ batches.
    controls and required CI or branch protection. Their placement may change;
    their guarantees do not weaken.
 6. Public privacy boundaries, synthetic examples, generated-file ownership,
-   bilingual UI and both themes. Authenticated IBKR display does not permit
-   public broker IDs or hashes that reveal private objects.
+   bilingual UI and both themes. Authenticated IBKR display (including the
+   credential-gated Desk Overview via `overviewAccountRef`, which delegates
+   IBKR to `accountRef` and restricts non-IBKR refs to validated scope tokens)
+   does not permit public broker IDs or hashes that reveal private objects.
 7. Namespace/class identity, storage bindings, deployment, IAM, secrets,
    notification delivery, cloud jobs or production configuration. There is no
    global safe-mode toggle and no all-platform big-bang migration.

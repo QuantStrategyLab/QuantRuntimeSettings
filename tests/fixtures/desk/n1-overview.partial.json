@@ -35,6 +35,17 @@
     "drawdown": null,
     "gross_exposure_ratio": null,
     "leveraged_etf_exposure_ratio": null,
+    "observed_live": {
+      "by_currency": [
+        {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      ],
+      "included": 1,
+      "eligible": 2,
+      "has_stale": false
+    },
     "status": "partial",
     "excluded_reasons": [
       "coverage_incomplete"
@@ -88,7 +99,7 @@
         "target_id": "firstrade/target0",
         "platform": "firstrade",
         "platform_label": "Firstrade",
-        "account_ref": "Firstrade ••••ault",
+        "account_ref": "live",
         "account_suffix": "ault",
         "strategy": {
           "status": "unknown",
@@ -158,7 +169,7 @@
         "target_id": "firstrade/target1",
         "platform": "firstrade",
         "platform_label": "Firstrade",
-        "account_ref": "Firstrade ••••ault",
+        "account_ref": "live",
         "account_suffix": "ault",
         "strategy": {
           "status": "unknown",

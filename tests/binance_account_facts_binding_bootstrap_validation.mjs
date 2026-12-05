@@ -855,4 +855,44 @@ await assert.rejects(runBootstrap({
 assert.equal(writes.filter(item => item.command === "gh").length, 0);
 environmentVariables.delete("BINANCE_RISK_AUTHORITY_SOURCE_REVISION");
 
+// Application-revision-only rotation succeeds even when reader_revision is unchanged; no-op with rotate_account_scope=true still rejects
+const priorHistoryJson = JSON.stringify([sameUidPriorAppBinding]);
+existingVariables.set("BINANCE_ACCOUNT_FACTS_READER_REVISION", reader);
+environmentVariables.set("BINANCE_RUNTIME_RELEASE_SHA", app);
+environmentVariables.set("BINANCE_RISK_AUTHORITY_SOURCE_REVISION", app);
+writes.length = 0;
+const appOnlyPreview = await runBootstrap({
+  env: {
+    ...rotationFixture,
+    BINANCE_ACCOUNT_FACTS_BINDING_JSON: JSON.stringify(sameUidPriorAppBinding),
+    BINANCE_FACTS_NEXT_READER_REVISION: reader,
+    BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON: priorHistoryJson,
+    BINANCE_FACTS_BOOTSTRAP_APPLY: "false",
+  },
+  fetchImpl: makeFetch({
+    runtimeProductionRevisions: new Set([app, priorApp]),
+  }),
+  command: makeCommand(),
+});
+assert.equal(appOnlyPreview.status, "rotation_preview");
+assert.equal(writes.filter(item => item.command === "gh").length, 0);
+environmentVariables.delete("BINANCE_RISK_AUTHORITY_SOURCE_REVISION");
+
+writes.length = 0;
+environmentVariables.set("BINANCE_RISK_AUTHORITY_SOURCE_REVISION", app);
+await assert.rejects(runBootstrap({
+  env: {
+    ...rotationFixture,
+    BINANCE_FACTS_NEXT_READER_REVISION: reader,
+    BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON: priorHistoryJson,
+    BINANCE_FACTS_BOOTSTRAP_ROTATE_ACCOUNT_SCOPE: "true",
+    BINANCE_FACTS_BOOTSTRAP_APPLY: "false",
+  },
+  fetchImpl: makeFetch({ runtimeProductionRevisions: new Set([app, priorApp]) }),
+  command: makeCommand(),
+}), error => error.code === "reader_revision_invalid");
+environmentVariables.delete("BINANCE_RISK_AUTHORITY_SOURCE_REVISION");
+environmentVariables.delete("BINANCE_RUNTIME_RELEASE_SHA");
+assert.equal(writes.filter(item => item.command === "gh").length, 0);
+
 console.log("Binance account-facts bootstrap preview/apply boundaries and synthetic identity checks PASS");

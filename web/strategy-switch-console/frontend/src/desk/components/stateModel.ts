@@ -26,7 +26,9 @@ export function freshnessView(state: FreshnessChipState, language: Language): Fr
   if (state.kind === "failed") return { key: "states.freshness.failed", tone: "unknown", age: null };
   const age = formatAge(state.age_seconds, language);
   if (state.data_status === "unavailable") return { key: "states.freshness.unavailable", tone: "unknown", age: null };
-  if (state.data_status === "stale") return { key: "states.freshness.stale", tone: "unknown", age };
+  if (state.data_status === "stale") {
+    return { key: age ? "states.freshness.stale" : "states.freshness.stale_no_age", tone: "unknown", age };
+  }
   return { key: "states.freshness.ready", tone: "ok", age };
 }
 
