@@ -37,7 +37,7 @@ export const zh = {
   "runtime.running": "运行中",
   "runtime.stopped": "已停止",
   "runtime.unknown": "运行状态未知",
-  "config.synced": "与平台一致",
+  "config.synced": "已同步",
   "config.drift": "偏离 · {count} 项",
   "config.unknown": "配置未知",
   "compare.match": "一致",
@@ -422,8 +422,8 @@ export const zh = {
   "needs_you.config_drift.title": "平台回读与保存配置不一致",
   "needs_you.config_drift.detail": "有 2 项设置与平台不一致：enabled、reserved_cash_ratio。没有自动改动。",
   "needs_you.config_drift.action": "检查差异",
-  "needs_you.credential_expiring.title": "Schwab refresh token 将在 1 天内到期",
-  "needs_you.credential_expiring.detail": "请在 2026-11-03 17:30 UTC 前手动更换。",
+  "needs_you.credential_expiring.title": "Schwab 交易授权将在 1 天内到期",
+  "needs_you.credential_expiring.detail": "请在到期前手动更换，否则到期后无法对账。",
   "needs_you.credential_expiring.action": "打开凭据",
   "needs_you.drawdown_near_limit.title": "回撤接近限制",
   "needs_you.drawdown_near_limit.detail": "-14.1%，限制为 -15.0%。未自动执行任何操作。",
@@ -436,7 +436,7 @@ export const zh = {
   "alerts.mock.config_drift.title": "港股 ETF 轮动：保存值 ≠ 平台值",
   "alerts.mock.config_drift.detail": "有两项设置不同，由每日读回发现。",
   "alerts.mock.credential_expiring.title": "Schwab 刷新令牌 2 天 03 小时后过期",
-  "alerts.mock.credential_expiring.detail": "需要在过期前手动刷新。按手册 schwab-token-refresh 操作。",
+  "alerts.mock.credential_expiring.detail": "需要在过期前手动刷新，按操作手册处理。",
   "alerts.mock.drawdown_near_limit.title": "半导体趋势收益回撤接近上限",
   "alerts.mock.drawdown_near_limit.detail": "当前 −14.1%，上限 −15.0%。没有自动操作。",
   "alerts.mock.digest.title": "每日摘要已发送 · Telegram",
@@ -568,7 +568,7 @@ export const zh = {
 
   // Overview: the sentence, the figures and the curve.
   "overview.headline": "{running} 条策略在运行，{steady} 条稳定，{drifting} 条偏离已保存的计划",
-  "overview.headline.steady": "{running} 条策略在运行，都与保存的计划一致",
+  "overview.headline.steady": "{running} 条策略在运行，运行状态稳定",
   "overview.headline.partial": "{running} 条策略在运行，{steady} 条与保存一致，{unknown} 条配置未知",
   "overview.headline.none": "此刻没有在运行的策略",
   "overview.headline.unconfirmed": "无法确认是否有策略在运行：{unknown} 个账户的运行状态未知",
@@ -711,6 +711,13 @@ export const zh = {
   "overview.drawer.open_credentials": "登录令牌到期",
   "overview.drawer.open_strategy": "策略与配置",
   "overview.tier.tip": "这里显示回撤上限、敞口和今日运行进度，只读，不会改动实盘配置。",
+  "nav.home": "工作台",
+  "home.title": "工作台",
+  "home.approvals": "审批",
+  "home.settings": "设置",
+  "page.home.headline": "一个页面，先看总额，再看账户和需要你决定的事。",
+  "page.home.body": "总资产和走势、账户清单、风险等级、登录令牌，以及右侧抽屉里的审批、运行情况和设置。",
+  "page.home.parts": "总资产与走势|账户|风险等级|登录令牌|审批与设置",
 } as const;
 
 export type DeskKey = keyof typeof zh;

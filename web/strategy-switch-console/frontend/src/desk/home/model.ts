@@ -1,0 +1,162 @@
+/** Pure helpers for the single-page desk: names, ranges, curve slicing and tier mapping. */
+import type { Language } from "../../lib/prefs";
+import type { N1BookRow, N1EquitySeries } from "../contract/n1";
+import type { CredentialItem } from "../contract/types";
+import { displayName } from "../../../../display_names.js";
+import { bookGroup } from "../overview/BookGrid.tsx";
+
+export type RiskTierId = "CAPITAL_PRESERVATION" | "BALANCED_COMPOUNDING" | "GROWTH_COMPOUNDING";
+
+export const RISK_TIERS: readonly {
+  id: RiskTierId;
+  zh: string;
+  en: string;
+  budget: string;
+  descZh: string;
+  descEn: string;
+}[] = [
+  { id: "CAPITAL_PRESERVATION", zh: "保守", en: "Conservative", budget: "15%", descZh: "大部分放短债", descEn: "Mostly short Treasuries" },
+  { id: "BALANCED_COMPOUNDING", zh: "平衡", en: "Balanced", budget: "30%", descZh: "默认档", descEn: "The default" },
+  { id: "GROWTH_COMPOUNDING", zh: "进取", en: "Growth", budget: "50%", descZh: "全部投入组合", descEn: "Fully invested" },
+];
+
+export function tierById(id: string | null | undefined) {
+  return RISK_TIERS.find(tier => tier.id === id) ?? null;
+}
+
+/**
+ * Display-only account names from the existing display-name configuration. The
+ * configured name is a display label; grouping, selection and routing keep using
+ * target_id/account_suffix. A missing name falls back to platform plus suffix.
+ */
+const CONFIGURED_ACCOUNT_NAMES: Record<string, { zh: string; en: string }> = {
+  "schwab/core": { zh: "Schwab 个人账户", en: "Schwab Individual" },
+  "ibkr/tqqq": { zh: "IBKR 主账户", en: "IBKR Main" },
+  "ibkr/soxl": { zh: "IBKR 交易账户", en: "IBKR Trading" },
+  "firstrade/income": { zh: "Firstrade 个人账户", en: "Firstrade Individual" },
+  "longbridge/hk": { zh: "LongBridge 香港", en: "LongBridge HK" },
+  "binance/spot": { zh: "Binance 现货", en: "Binance Spot" },
+};
+
+/**
+ * Full account name: the configured display name, else the display-name map, else
+ * broker plus its own account suffix. Projections that mask the raw reference still
+ * carry the suffix, so the desk never shows a masked number.
+ */
+export function accountName(row: Pick<N1BookRow, "platform" | "target_id" | "platform_label" | "account_suffix" | "account_ref">, language: Language = "en"): string {
+  const zh = language === "zh";
+  const configured = CONFIGURED_ACCOUNT_NAMES[String(row.target_id)]
+    ?? CONFIGURED_ACCOUNT_NAMES[`${row.platform}/${row.account_suffix}`];
+  if (configured) return zh ? configured.zh : configured.en;
+  const suffix = String(row.account_suffix ?? "").trim();
+  if (suffix) return `${row.platform_label} ${suffix}`;
+  const ref = String(row.account_ref ?? "").trim();
+  return ref && !ref.includes("•") ? `${row.platform_label} ${ref}` : row.platform_label;
+}
+
+/** Strategy name in the UI language; the display-name map wins when it has an entry. */
+export function strategyDisplayName(profile: string | null | undefined, fallback: string, language: Language): string {
+  const key = String(profile ?? "").trim();
+  if (!key) return fallback;
+  const mapped = displayName("strategies", key, language === "zh" ? "zh" : "en", "", "");
+  return mapped && mapped !== key ? mapped : fallback;
+}
+
+export function accountShort(row: Pick<N1BookRow, "platform">): string {
+  const p = String(row.platform).toLowerCase();
+  if (p.includes("ibkr")) return "IB";
+  if (p.includes("schwab")) return "SC";
+  if (p.includes("firstrade")) return "FT";
+  if (p.includes("longbridge")) return "LB";
+  if (p.includes("binance")) return "BN";
+  return p.slice(0, 2).toUpperCase() || "AC";
+}
+
+export function isTrading(row: N1BookRow): boolean {
+  return bookGroup(row) === "trading";
+}
+
+export type RangeId = "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
+
+export const RANGES: readonly { id: RangeId; zh: string; en: string }[] = [
+  { id: "1M", zh: "1 月", en: "1M" },
+  { id: "3M", zh: "3 月", en: "3M" },
+  { id: "6M", zh: "半年", en: "6M" },
+  { id: "1Y", zh: "1 年", en: "1Y" },
+  { id: "3Y", zh: "3 年", en: "3Y" },
+  { id: "5Y", zh: "5 年", en: "5Y" },
+  { id: "10Y", zh: "10 年", en: "10Y" },
+  { id: "ALL", zh: "全部", en: "All" },
+];
+
+/** The performance read supports every range the client shows; 3Y/5Y/10Y use ALL then clip. */
+export function requestRange(range: RangeId): "1M" | "3M" | "6M" | "YTD" | "1Y" | "ALL" {
+  if (range === "3Y" || range === "5Y" || range === "10Y") return "ALL";
+  return range;
+}
+
+/** Month offset from the last observation; null keeps every point. */
+export function rangeStart(range: RangeId, end: string): string | null {
+  const endDate = new Date(`${end}T00:00:00Z`);
+  if (!Number.isFinite(endDate.getTime())) return null;
+  if (range === "ALL") return null;
+  if (range === "1Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 1);
+  else if (range === "3Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 3);
+  else if (range === "5Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 5);
+  else if (range === "10Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 10);
+  else if (range === "1M") endDate.setUTCMonth(endDate.getUTCMonth() - 1);
+  else if (range === "3M") endDate.setUTCMonth(endDate.getUTCMonth() - 3);
+  else if (range === "6M") endDate.setUTCMonth(endDate.getUTCMonth() - 6);
+  return endDate.toISOString().slice(0, 10);
+}
+
+export interface CurveWindow {
+  dates: string[];
+  values: number[];
+  /** True when the stored history starts after the requested window. */
+  clippedByHistory: boolean;
+  historyStart: string;
+}
+
+/** Slice an indexed curve to the window; never extrapolate before the first observation. */
+export function windowCurve(series: Pick<N1EquitySeries, "dates" | "portfolio_indexed">, range: RangeId): CurveWindow | null {
+  const dates = series.dates ?? [];
+  const values = (series.portfolio_indexed ?? []).map(Number);
+  if (dates.length < 2 || dates.length !== values.length) return null;
+  const historyStart = dates[0];
+  const end = dates[dates.length - 1];
+  const start = rangeStart(range, end) ?? historyStart;
+  const firstIndex = Math.max(0, dates.findIndex(date => date >= start));
+  const clippedByHistory = dates[firstIndex] > start;
+  const base = values[firstIndex];
+  if (!Number.isFinite(base) || base === 0) return null;
+  return {
+    dates: dates.slice(firstIndex),
+    values: values.slice(firstIndex).map(value => (value / base) * 100),
+    clippedByHistory,
+    historyStart,
+  };
+}
+
+/** "数据从 2026 年 5 月开始" from the first observation. */
+export function historyStartText(iso: string, zh: boolean): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  if (!Number.isFinite(date.getTime())) return iso;
+  return zh
+    ? `${date.getUTCFullYear()} 年 ${date.getUTCMonth() + 1} 月开始`
+    : `${date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} ${date.getUTCFullYear()}`;
+}
+
+/** Credentials the home card lists: only those that need attention now. */
+export function attentionCredentials(items: readonly CredentialItem[], generatedAt: string): CredentialItem[] {
+  return items.filter(item => {
+    if (!item.requires_action) return false;
+    if (item.renewal?.mode === "auto" && !item.renewal.last_error) return false;
+    if (item.phase === "expired") return true;
+    if (item.phase !== "7" && item.phase !== "1") return false;
+    const at = item.expiry.status === "known" ? Date.parse(item.expiry.at) : NaN;
+    const read = Date.parse(generatedAt);
+    if (!Number.isFinite(at) || !Number.isFinite(read)) return true;
+    return Math.floor((at - read) / 86_400_000) <= 30;
+  });
+}

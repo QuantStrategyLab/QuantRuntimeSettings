@@ -48,7 +48,8 @@ export const DESK_SOURCES: Record<MockEndpoint, DeskSource> = {
 /** Which endpoints each desk page actually renders. Fixture labelling follows
     this map, not just the two global reads: a page with one live endpoint must
     still name the fixtures it shows. Keep in sync with the pages' api.* calls. */
-export const DESK_PAGE_ENDPOINTS: Record<DeskPage, readonly MockEndpoint[]> = {
+export const DESK_PAGE_ENDPOINTS: Record<string, readonly MockEndpoint[]> = {
+  home: ["overview", "accounts", "credentials", "performance", "ribbon", "alerts", "logs"],
   overview: ["overview", "ribbon"],
   accounts: ["accounts", "credentials"],
   switch: ["switchTargets", "switchStrategies"],

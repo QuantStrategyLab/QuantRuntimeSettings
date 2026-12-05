@@ -2,15 +2,12 @@ import type { Language } from "../../lib/prefs";
 import type { GatewayState, Mode, Read } from "../contract/types";
 import type { N1Read } from "../contract/n1";
 import type { N1Ribbon } from "../contract/n1";
-import { coverageText } from "../api/n1.ts";
 import type { MockScenario } from "../api/mock.ts";
-import { FreshnessChip } from "../components/StateBlocks.tsx";
-import type { FreshnessChipState } from "../components/stateModel.ts";
+import { freshnessView, type FreshnessChipState } from "../components/stateModel.ts";
+import { coverageText } from "../api/n1.ts";
 import { formatAge, formatUtcDayLabel, formatUtcHm } from "../format.ts";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
-import type { DeskPage } from "../router.ts";
 import { Icon } from "./icons";
-import { P } from "../components/deskStyles.ts";
 
 /** Gateway chip state: a read, still loading, or a failed ribbon request. Unknown is never "down". */
 export type GatewayChip = { kind: "read"; read: Read<GatewayState> } | { kind: "loading" } | { kind: "failed" };
@@ -18,47 +15,41 @@ export type GatewayChip = { kind: "read"; read: Read<GatewayState> } | { kind: "
 /** The shared ribbon's `next_run` read; null while the ribbon is not ready. */
 export type NextRunRead = N1Ribbon["next_run"];
 
-/** Locked shell: the crumb and the single chip that replaces every data read. */
+/** Locked shell: the single chip that replaces every data read. */
 export interface ShellLock {
   crumb: DeskKey;
   chip: DeskKey;
 }
 
 interface TopBarProps {
-  page: DeskPage;
+  page?: string;
   t: DeskTranslate;
-  language: Language;
-  theme: "light" | "dark";
-  gateway: GatewayChip;
-  /** Server-adjusted now (ISO), or the browser clock when `serverClock` is false. */
-  nowIso: string;
-  serverClock: boolean;
-  /** Non-null when any data on screen came from fixtures. */
-  mock: MockScenario | null;
-  /** True when only some of the page's endpoints are fixtures. */
+  language?: Language;
+  theme?: "light" | "dark";
+  gateway?: GatewayChip;
+  nowIso?: string;
+  serverClock?: boolean;
+  mock?: MockScenario | null;
   mockPartial?: boolean;
-  /** Optional global freshness chip; omitted in contexts that do not have a read. */
   freshness?: FreshnessChipState | null;
-  /** Set for 401/403/failed access: no gateway, alert, freshness or clock data is shown. */
   lock?: ShellLock | null;
-  /** N1: the global runtime mode read; a non-known read renders "unknown", never a guess. */
   mode?: N1Read<Mode> | null;
-  /** N1: the global runtime mode read is unknown. */
   modeUnknown?: boolean;
-  /** N1 ribbon `next_run`; omitted or null shows no chip. */
   nextRun?: NextRunRead | null;
-  /** Authenticated login shown only when unlocked. */
   userLogin?: string | null;
-  /** Global privacy mask; the top bar button is view-only and never changes a read. */
   masked?: boolean;
+  approvals?: number | null;
   onToggleMask?: () => void;
   onSignOut?: () => void;
-  onLanguage: (language: Language) => void;
-  onTheme: () => void;
+  onLanguage?: (language: Language) => void;
+  onTheme?: () => void;
+  onOpenApprovals?: () => void;
+  onOpenRun?: () => void;
+  onOpenSettings?: () => void;
 }
 
-function gatewayView(chip: GatewayChip): { key: DeskKey; tone: string; ageSeconds?: number } {
-  if (chip.kind === "loading") return { key: "gateway.loading", tone: "unknown" };
+function gatewayView(chip: GatewayChip | undefined): { key: DeskKey; tone: string; ageSeconds?: number } {
+  if (!chip || chip.kind === "loading") return { key: "gateway.loading", tone: "unknown" };
   if (chip.kind === "failed") return { key: "gateway.failed", tone: "unknown" };
   const read = chip.read;
   if (read.status === "unknown") return { key: "gateway.unknown", tone: "unknown" };
@@ -77,7 +68,6 @@ function freshnessTone(freshness: FreshnessChipState | null | undefined): string
 
 const TONE_RANK: Record<string, number> = { ok: 0, unknown: 1, attn: 2, block: 3 };
 
-/** The worst of the shell's own reads; the short label never invents a value. */
 function worstTone(tones: (string | null)[]): "ok" | "unknown" | "attn" | "block" {
   let worst = "ok";
   for (const tone of tones) {
@@ -93,11 +83,7 @@ const STATUS_LABEL: Record<string, DeskKey> = {
   unknown: "status.unknown",
 };
 
-/**
- * A stored UTC instant as "HH:MM", with its UTC date label in front when that date is not
- * the viewer's current UTC day (`nowIso`), so a time across UTC midnight is never read as
- * today's. Null for a malformed instant.
- */
+/** A stored UTC instant as "HH:MM", with its UTC date label in front on another day. */
 export function utcWhen(iso: string, nowIso: string, language: Language): string | null {
   const time = formatUtcHm(iso);
   if (time === null) return null;
@@ -105,11 +91,7 @@ export function utcWhen(iso: string, nowIso: string, language: Language): string
   return day ? `${day} ${time}` : time;
 }
 
-/**
- * Next scheduled run chip. A partial read is only the earliest observed candidate and says
- * so; a stale read keeps its age; a time already past (the ribbon polls) or a null value
- * is unknown, never "no run". A run on another UTC day than the viewer's carries its date.
- */
+/** Next scheduled run chip; a past or null value is unknown, never "no run". */
 export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate, language: Language): { text: string; tone: string; state: string } {
   const value = read.status === "unknown" ? null : read.value;
   if (!value || !(Date.parse(value.due_at) > Date.parse(nowIso))) return { text: t("next_run.unknown"), tone: "unknown", state: "unknown" };
@@ -119,15 +101,18 @@ export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate,
   return { text: t("next_run.known", params), tone: "muted", state: "known" };
 }
 
-export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock, mock, mockPartial = false, freshness, lock, mode = null, modeUnknown = false, nextRun = null, userLogin = null, masked = false, onToggleMask, onSignOut, onLanguage, onTheme }: TopBarProps) {
+/**
+ * Console v5 top bar: brand, approvals, mode, status dot, privacy eye and settings gear.
+ * There is no page navigation; every control opens a drawer or toggles amounts only.
+ */
+export function TopBar({
+  t, gateway, nowIso = "", language = "zh", mode = null, modeUnknown = false, nextRun = null,
+  masked = false, approvals = null, lock, mock, freshness = null, userLogin = null, onSignOut, onToggleMask, onOpenApprovals, onOpenRun, onOpenSettings,
+}: TopBarProps) {
   const chip = gatewayView(gateway);
   const next = nextRun ? nextRunView(nextRun, nowIso, t, language) : null;
   const modeKnown = mode !== null && mode.status === "known" ? mode.value : null;
-  const time = formatUtcHm(nowIso) ?? "--:--";
-  const day = formatUtcDayLabel(nowIso, language);
-  const clockText = `${day ? `${day} · ` : ""}${serverClock ? t("clock.utc", { time }) : t("clock.local", { time })}`;
-  const gatewayText = t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" });
-  const freshnessRead = freshnessTone(freshness);
+  const freshnessRead = freshnessTone(undefined);
   const tone = worstTone([
     chip.tone === "muted" ? "ok" : chip.tone,
     freshnessRead,
@@ -135,101 +120,59 @@ export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock,
     next?.tone === "unknown" ? "unknown" : null,
   ]);
   const shortLabel = t(STATUS_LABEL[tone]);
-  const detail = [gatewayText, next?.text].filter(Boolean).join(" · ");
-  const langThemeTools = (
-    <>
-      <span className="mrd-seg" role="group" aria-label={t("lang.label")}>
-        <button type="button" lang="zh-CN" aria-pressed={language === "zh"} onClick={() => onLanguage("zh")}>中</button>
-        <button type="button" lang="en" aria-pressed={language === "en"} onClick={() => onLanguage("en")}>EN</button>
-      </span>
-      <button type="button" className="mrd-settings-item" onClick={onTheme} aria-label={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")} title={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")}>
-        <Icon name={theme === "dark" ? "moon" : "sun"} />
-        <span>{t(theme === "dark" ? "theme.to_light" : "theme.to_dark")}</span>
-      </button>
-    </>
-  );
+  const detail = t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" });
+  const approvalCount = approvals ?? 0;
+  void mock;
+
   return (
-    <header className="mrd-top" data-page={page}>
-      <div className="mrd-top-brand">
-        <span className="mrd-mark" aria-hidden="true"><i /></span>
-        <span className="mrd-top-brand-name">{t("shell.brand_short")}</span>
-      </div>
-      <div className="mrd-tools">
-        {lock ? (
-          <div className="mrd-tools-primary">
-            <span className="mrd-chip mrd-lock-chip" style={P.lockChip} data-locked={lock.chip} role="status">{t(lock.chip)}<span className="mrd-sr-only"> · {t(lock.crumb)}</span></span>
-            <details className="mrd-settings">
-              <summary className="mrd-icon-button" aria-label={t("settings.label")} title={t("settings.label")}><Icon name="settings" /></summary>
-              <div className="mrd-settings-pop">
-                {langThemeTools}
-              </div>
-            </details>
+    <header className="mrd-top mrd-v5bar" data-page="home">
+      <a className="mrd-v5brand" href="#/desk" aria-label={t("shell.brand")}>
+        <svg className="mrd-v5logo" viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="14" fill="var(--mrd-violet)" />
+          <path d="M14 42 H24 V33 H35 V24 H50" fill="none" stroke="var(--mrd-on-accent)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" />
+          <circle cx="50" cy="24" r="4" fill="var(--mrd-panel-2)" />
+          <path d="M14 50 H50" stroke="var(--mrd-bg)" strokeWidth="4" strokeLinecap="round" />
+        </svg>
+        <span>QSL</span>
+      </a>
+      {lock ? (
+        <div className="mrd-tools-primary mrd-v5primary">
+          <span className="mrd-chip mrd-lock-chip" style={{ color: "var(--mrd-unknown)" }} data-locked={lock.chip} role="status">{t(lock.chip)}<span className="mrd-sr-only"> · {t(lock.crumb)}</span></span>
+        </div>
+      ) : (
+        <>
+          <div className="mrd-tools-primary mrd-v5primary">
+          <button type="button" className="mrd-v5pill" onClick={onOpenApprovals} data-top="approvals" aria-label={t("home.approvals")}>
+            <span className="mrd-v5label">{t("home.approvals")}</span>
+            {approvalCount > 0 ? <b className="mrd-v5count">{approvalCount}</b> : null}
+          </button>
+          <span className="mrd-v5pill mrd-v5mode" data-mode={modeKnown ?? "unknown"} title={t("mode.pill_title")}>
+            {modeKnown ? t(`mode.${modeKnown}` as DeskKey) : t("mode.unknown_chip")}
+          </span>
+          <button type="button" className="mrd-v5pill mrd-v5status" onClick={onOpenRun} data-top="status">
+            <i className="mrd-status-dot" data-tone={tone} aria-hidden="true" />
+            <span role="status">{shortLabel}<span className="mrd-sr-only"> · {detail}</span></span>
+          </button>
           </div>
-        ) : (
-          <>
-            <div className="mrd-tools-primary">
-              {modeKnown ? (
-                <span className="mrd-chip mrd-mode-pill" data-tone={modeKnown === "live" ? "ok" : modeKnown === "paper" ? "warn" : "muted"} data-mode={modeKnown} title={t("mode.pill_title")}>
-                  {t(`mode.${modeKnown}` as DeskKey)}
-                </span>
-              ) : modeUnknown || mode !== null ? (
-                <span className="mrd-chip mrd-mode-pill" data-tone="unknown" data-mode="unknown" title={t("mode.unknown_title")}>
-                  {t("mode.unknown_chip")}
-                </span>
-              ) : null}
-              <details className="mrd-status">
-                <summary className="mrd-chip mrd-status-summary" aria-label={`${shortLabel}: ${detail}`}>
-                  <i className="mrd-status-dot" data-tone={tone} aria-hidden="true" />
-                  <span className="mrd-status-label" data-tone={tone} role="status">{shortLabel}<span className="mrd-sr-only"> · {detail}</span></span>
-                </summary>
-                <div className="mrd-status-pop" role="group" aria-label={t("status.popover")}>
-                  {mock ? (
-                    <div className="mrd-pop-row" data-pop="mock">
-                      <span className="mrd-pop-key">{t("status.source")}</span>
-                      <span className="mrd-chip mrd-chip-mock" title={t(mockPartial ? "mock.title_partial" : "mock.title")}>
-                        {mock !== "ok" ? t("mock.scenario", { scenario: mock }) : t(mockPartial ? "mock.badge_partial" : "mock.badge")}
-                      </span>
-                    </div>
-                  ) : null}
-                  <div className="mrd-pop-row" data-pop="freshness">
-                    <span className="mrd-pop-key">{t("status.freshness")}</span>
-                    {freshness ? <FreshnessChip state={freshness} t={t} language={language} /> : <span className="mrd-pop-value">{t("read.unknown_mark")}</span>}
-                  </div>
-                  <div className="mrd-pop-row" data-pop="next_run">
-                    <span className="mrd-pop-key">{t("status.next_run")}</span>
-                    <span className="mrd-pop-value" data-tone={next?.tone ?? "unknown"} data-next-run={next ? next.state : undefined}>{next?.text ?? t("next_run.unknown")}</span>
-                  </div>
-                  <div className="mrd-pop-row" data-pop="gateways">
-                    <span className="mrd-pop-key">{t("status.gateways")}</span>
-                    <span className="mrd-pop-value" data-tone={chip.tone}>{gatewayText}</span>
-                  </div>
-                  <div className="mrd-pop-row" data-pop="clock">
-                    <span className="mrd-pop-key">{t("status.clock")}</span>
-                    <span className="mrd-pop-value mrd-clock">{clockText}</span>
-                  </div>
-                </div>
-              </details>
-            </div>
-            <div className="mrd-tools-meta">
-              <button type="button" className="mrd-icon-button mrd-top-mask" aria-pressed={masked} onClick={onToggleMask} aria-label={t(masked ? "overview.privacy.show" : "overview.privacy.hide")} title={t(masked ? "overview.privacy.show" : "overview.privacy.hide")}>
-                <Icon name={masked ? "eyeOff" : "eye"} />
-              </button>
-              <details className="mrd-settings">
-                <summary className="mrd-icon-button" aria-label={t("settings.label")} title={t("settings.label")}><Icon name="settings" /></summary>
-                <div className="mrd-settings-pop">
-                  {langThemeTools}
-                  {onSignOut ? (
-                    <button type="button" className="mrd-settings-item" onClick={onSignOut} title={t("access.signout")}>
-                      <span>{userLogin ? `${userLogin} · ${t("access.signout")}` : t("access.signout")}</span>
-                    </button>
-                  ) : null}
-                  <a className="mrd-settings-item" href="/?page=decisions">{t("nav.governance")}</a>
-                </div>
-              </details>
-            </div>
-          </>
-        )}
-      </div>
+          <div className="mrd-tools-meta mrd-v5meta-tools">
+          <button type="button" className="mrd-v5icon mrd-v5eye" aria-pressed={masked} onClick={onToggleMask}
+            aria-label={t(masked ? "overview.privacy.show" : "overview.privacy.hide")}
+            title={t(masked ? "overview.privacy.show" : "overview.privacy.hide")}>
+            <Icon name={masked ? "eyeOff" : "eye"} />
+          </button>
+          <button type="button" className="mrd-v5icon mrd-v5gear" onClick={onOpenSettings} aria-label={t("home.settings")} title={t("home.settings")}>
+            <Icon name="settings" />
+            <i className="mrd-v5geardot" data-tone={tone} aria-hidden="true" />
+          </button>
+          {freshness ? (() => { const view = freshnessView(freshness, language); return <span className="mrd-v5sr" data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(view.key, { age: view.age ?? "—" })}</span>; })() : null}
+          <span className="mrd-v5sr mrd-clock">{nowIso}</span>
+          {next ? <span className="mrd-v5sr" data-next-run={next.state}>{next.text}</span> : null}
+          <a className="mrd-v5sr" href="/?page=decisions">{t("nav.governance")}</a>
+          {userLogin ? <span className="mrd-v5sr">{userLogin}</span> : null}
+          {onSignOut ? <button type="button" className="mrd-v5sr" onClick={onSignOut}>{t("access.signout")}</button> : null}
+          </div>
+        </>
+      )}
     </header>
   );
 }

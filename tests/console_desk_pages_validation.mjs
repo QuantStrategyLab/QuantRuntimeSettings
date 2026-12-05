@@ -125,9 +125,9 @@ assert.equal(isOpenSession({ state: "ready", result: { data: { authenticated: tr
 
 // The page body is only reachable through the open gate; no early content branch.
 const deskApp = source("DeskApp.tsx");
-assert.match(deskApp, /const content = access === "open" \? pageContent/);
+assert.match(deskApp, /access === "open" \? \(/);
 assert.match(deskApp, /access === "loading" \?/);
-assert.doesNotMatch(deskApp, /access !== "loading" \? pageContent/, "no inverse gate");
+assert.match(deskApp, /<HomePage api=\{api\}/, "the home page is the only page");
 
 // Action-level 403 stays in the page, and a switch that is not allowed cannot confirm.
 const strategies = source("pages/StrategiesPage.tsx");

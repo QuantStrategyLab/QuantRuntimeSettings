@@ -92,9 +92,9 @@ assert.equal(DESK_SOURCES.logs, "mock");
 
 // 7. The desk routes both pages, and neither is a stub any more.
 const app = source("DeskApp.tsx");
-assert.match(app, /page === "alerts" \? <AlertsPage api=\{api\} t=\{t\} language=\{language\} \/>/);
-assert.match(app, /page === "logs" \? <LogsPage api=\{api\} t=\{t\} language=\{language\} \/>/);
-assert.match(app, /<PageStub page=\{page\} t=\{t\} \/>/, "the stub stays as the fallback for future pages");
+assert.doesNotMatch(app, /AlertsPage/, "alerts are a drawer, not a page");
+assert.doesNotMatch(app, /LogsPage/, "logs feed the run drawer, not a page");
+assert.doesNotMatch(app, /PageStub/, "there is no page stub any more");
 
 // 8. Rendering rules: the log message is text, never HTML, and alerts only link out.
 const logsPage = source("pages/LogsPage.tsx");
@@ -194,8 +194,8 @@ for (const page of ["pages/AlertsPage.tsx", "pages/LogsPage.tsx"]) {
   assert.equal(logsSource.match(/api\.ribbon\(/g)?.length, 1, "Logs reads the ribbon once: no added or polled read");
   assert.match(logsSource, /window\.setInterval\(\(\) => setClientNow\(Date\.now\(\)\), LOCAL_TICK_MS\)/, "the only timer advances the local clock");
   assert.equal(logsSource.match(/setInterval/g)?.length, 1, "no polling timer");
-  assert.match(app, /const content = access === "open" \? pageContent/, "pages, Logs included, mount only for an open session");
-  assert.match(app, /: <AccessCard t=\{t\} kind=\{access\}/, "a locked shell renders the access card, never the Logs page");
+  assert.match(app, /access === "open" \? \(/, "the home page mounts only for an open session");
+  assert.match(app, /<AccessCard t=\{t\} kind=\{access\}/, "a locked shell renders the access card, never the home page");
 }
 
 console.log("console_desk_phase8_validation: PASS (alerts + logs guards, models, routes; synthetic only)");

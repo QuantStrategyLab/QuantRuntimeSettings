@@ -41,7 +41,8 @@ const envelope = (value: unknown, version: string): value is Record<string, unkn
 
 export function isSession(value: unknown): value is DeskSession {
   return isObject(value) && typeof value.authenticated === "boolean" && typeof value.allowed === "boolean" &&
-    typeof value.admin === "boolean" && (value.login === null || isString(value.login)) && isIso(value.server_time);
+    typeof value.admin === "boolean" && (value.login === null || isString(value.login)) && isIso(value.server_time) &&
+    (value.time_zone === undefined || (isString(value.time_zone) && value.time_zone.length > 0 && value.time_zone.length <= 64));
 }
 
 const isTapeEntry = (value: unknown) => isObject(value) && isString(value.id) && isIso(value.at) && isString(value.target_id) &&

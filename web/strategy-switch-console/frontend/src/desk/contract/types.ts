@@ -126,6 +126,8 @@ export interface DeskSession {
   allowed: boolean;
   admin: boolean;
   server_time: IsoTime;
+  /** Additive backend display zone (IANA); absent on older payloads. */
+  time_zone?: string;
 }
 
 // ---------------------------------------------------------------- §3.2 ribbon

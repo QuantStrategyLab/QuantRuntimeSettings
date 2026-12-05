@@ -305,7 +305,7 @@ for (const language of ["zh", "en"]) {
   assert.match(open, /data-freshness="ready"/);
   assert.match(open, /mrd-clock/);
   assert.ok(open.includes(copy(language, "status.all_good")), "the status dot carries a short label");
-  assert.match(open, /class="mrd-status-pop"/, "freshness, next run, gateways and the clock live in the popover");
+  assert.match(open, /data-top="status"/, "the status dot opens the run drawer");
 
   for (const [kind, lock] of [
     ["login", { crumb: "access.title", chip: "access.chip.login" }],
@@ -321,21 +321,16 @@ for (const language of ["zh", "en"]) {
     assert.equal(locked.includes("mrd-clock"), false, `${kind}: no clock data`);
     assert.equal(locked.includes("mrd-chip-mock"), false, `${kind}: no mock badge`);
     assert.equal(locked.match(/role="status"/g).length, 1, `${kind}: exactly one status, and it is the lock`);
-    // The shell still works: language and theme stay available in settings.
-    assert.match(locked, /class="mrd-seg"/);
-    assert.match(locked, /class="mrd-icon-button"/);
+    // A locked shell shows only the lock chip; nothing behind it reads runtime data.
+    assert.match(locked, /mrd-lock-chip/);
   }
 
-  const dock = render(h(Dock, { page: "overview", t, alertCount: 7, onNavigate: () => {} }));
-  assert.equal((dock.match(/<a /g) || []).length, 6);
-  assert.match(dock, /class="mrd-badge"/);
-  const lockedDock = render(h(Dock, { page: "overview", t, alertCount: 7, locked: true, onNavigate: () => {} }));
+  const dock = render(h(Dock, { page: "home", t, alertCount: 7, onNavigate: () => {} }));
+  assert.equal((dock.match(/<a /g) || []).length, 1, "the retained Dock helper has one destination");
+  const lockedDock = render(h(Dock, { page: "home", t, alertCount: 7, locked: true, onNavigate: () => {} }));
   assert.equal(lockedDock.includes("<a "), false, "the dock is locked: nothing navigates");
   assert.match(lockedDock, /class="mrd-dock mrd-dock-locked"/);
-  assert.equal((lockedDock.match(/aria-disabled="true"/g) || []).length, 6);
-  assert.equal(lockedDock.includes("mrd-badge"), false, "no alert count behind the lock");
   assert.equal(lockedDock.includes("aria-keyshortcuts"), false, "and no hotkey hints");
-  assert.ok(lockedDock.includes(copy(language, "access.nav_locked")));
 
   const denied = render(h(AuthPage, { kind: "forbidden", t, onRetry: () => {}, onSignOut: () => {} }));
   assert.match(denied, /<button type="button" class="mrd-button" data-action="sign-out"/, "a 403 can be left");
@@ -352,12 +347,11 @@ const app = src("DeskApp.tsx");
 assert.match(app, /const lock: ShellLock \| null = access === "login"/);
 assert.match(app, /freshness=\{lock \? null : freshness\}/);
 assert.match(app, /lock=\{lock\}/);
-assert.match(app, /if \(lock\) return;/, "hotkeys are inert behind the lock");
-assert.match(app, /access === "open" \? pageContent/, "a locked session never reaches a page");
+assert.doesNotMatch(app, /hotkeyPage/, "the single page has no number hotkeys");
+assert.match(app, /access === "open" \? \(/, "a locked session never reaches a page");
 const shell = src("shell/DeskShell.tsx");
-assert.match(shell, /alertCount=\{lock \? null : alertCount\}/);
-assert.match(shell, /locked=\{Boolean\(lock\)\}/);
 assert.match(shell, /data-access=\{lock \? "locked" : "open"\}/);
+assert.doesNotMatch(shell, /<Dock/, "the single-page shell renders no dock");
 
 // Everything the acceptance screens added is present in both languages.
 for (const key of [

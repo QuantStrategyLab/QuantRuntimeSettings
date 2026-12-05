@@ -1,6 +1,6 @@
-import type { DeskPage } from "../router";
 
-const PATHS: Record<DeskPage | "sun" | "moon" | "settings" | "eye" | "eyeOff", string> = {
+const PATHS: Record<string, string> = {
+  home: "M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z",
   overview: "M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z",
   accounts: "M6.5 5h11a3 3 0 013 3v8a3 3 0 01-3 3h-11a3 3 0 01-3-3V8a3 3 0 013-3zM3.5 10h17M7.5 15h4",
   switch: "M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7",

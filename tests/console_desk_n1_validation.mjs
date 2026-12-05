@@ -295,7 +295,7 @@ for (const language of ["zh", "en"]) {
   const bar = { page: "overview", t, language, theme: "light", gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } },
     nowIso: at, serverClock: true, mock: null, freshness: { kind: "read", data_status: "ready", age_seconds: 60 }, onLanguage: () => {}, onTheme: () => {} };
   assert.ok(render(h(TopBar, { ...bar, modeUnknown: true })).includes(t("mode.unknown_chip")));
-  assert.equal(render(h(TopBar, bar)).includes(t("mode.unknown_chip")), false, "the chip is opt-in");
+  assert.ok(render(h(TopBar, bar)).includes(t("mode.unknown_chip")), "the v5 bar always names the mode, unknown included");
   const locked = render(h(DeskShell, { ...bar, alertCount: null, alertUnknown: true, modeUnknown: true,
     lock: { crumb: "access.title", chip: "access.chip.login" }, onNavigate: () => {}, children: null }));
   assert.equal(locked.includes("mrd-badge"), false, "no badge behind the lock");

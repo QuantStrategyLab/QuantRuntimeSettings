@@ -277,7 +277,7 @@ await assert.rejects(loadMock("overview", "fail", 0), HttpError);
 // 7. A page's fixture chip follows every endpoint it renders, not just the two
 //    global reads. A page mixing live reads and fixtures must never look real.
 assert.deepEqual(Object.keys(DESK_PAGE_ENDPOINTS).sort(),
-  ["accounts", "alerts", "logs", "overview", "performance", "switch"]);
+  ["accounts", "alerts", "home", "logs", "overview", "performance", "switch"]);
 for (const [page, endpoints] of Object.entries(DESK_PAGE_ENDPOINTS)) {
   assert.ok(endpoints.length > 0, `${page} declares its data sources`);
   for (const endpoint of endpoints) assert.ok(endpoint in DESK_SOURCES, `${page}: ${endpoint} is a real endpoint`);

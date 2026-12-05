@@ -103,7 +103,7 @@ function components(react = React, globals = {}) {
 }
 
 for (const [scenario, titles, actions] of [
-  ["ok", ["平台回读与保存配置不一致", "Schwab refresh token 将在 1 天内到期", "回撤接近限制"], ["检查差异", "打开凭据", "查看策略"]],
+  ["ok", ["平台回读与保存配置不一致", "Schwab 交易授权将在 1 天内到期", "回撤接近限制"], ["检查差异", "打开凭据", "查看策略"]],
   ["degraded", ["平台回读与保存配置不一致", "账户事实已过期 39 小时"], ["检查差异", "打开账户"]],
 ]) {
   test(`${scenario}: Needs-you titles, details and actions render in both languages`, () => {

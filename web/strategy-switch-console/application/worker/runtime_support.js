@@ -1488,6 +1488,24 @@ export async function runtimeInstancesResponse(request, env) {
   return json(await runtimeInstanceCommand(env, command));
 }
 
+const DEFAULT_CONSOLE_TIME_ZONE = "America/New_York";
+
+/**
+ * The console's display zone: an IANA name from CONSOLE_TIME_ZONE, validated with
+ * Intl so a typo cannot reach the UI. Unset, blank or invalid uses the documented
+ * default rather than the device zone.
+ */
+export function consoleTimeZone(env) {
+  const raw = typeof env?.CONSOLE_TIME_ZONE === "string" ? env.CONSOLE_TIME_ZONE.trim() : "";
+  if (!raw || raw.length > 64) return DEFAULT_CONSOLE_TIME_ZONE;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: raw });
+    return raw;
+  } catch {
+    return DEFAULT_CONSOLE_TIME_ZONE;
+  }
+}
+
 export async function sessionPayload(request, env) {
   const session = await readSession(request, env);
   return {
@@ -1496,6 +1514,7 @@ export async function sessionPayload(request, env) {
     allowed: Boolean(session?.allowed),
     admin: Boolean(session?.admin),
     server_time: new Date().toISOString(),
+    time_zone: consoleTimeZone(env),
   };
 }
 

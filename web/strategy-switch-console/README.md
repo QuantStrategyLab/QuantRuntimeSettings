@@ -144,6 +144,7 @@ RUNTIME_SETTINGS_WORKFLOW=manual-strategy-switch.yml
 RUNTIME_SETTINGS_REF=main
 STRATEGY_SWITCH_PLATFORM_REPOSITORIES_JSON={"longbridge":"your-org/LongBridgePlatform","ibkr":"your-org/InteractiveBrokersPlatform","schwab":"your-org/CharlesSchwabPlatform","firstrade":"your-org/FirstradePlatform"}
 STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON=<contents of account-options.example.json>
+CONSOLE_TIME_ZONE=America/New_York
 ```
 
 Forks can also override one platform at a time with `STRATEGY_SWITCH_LONGBRIDGE_REPO`, `STRATEGY_SWITCH_IBKR_REPO`, `STRATEGY_SWITCH_SCHWAB_REPO`, and `STRATEGY_SWITCH_FIRSTRADE_REPO`. The GitHub Actions workflow supports the same mapping with `RUNTIME_SETTINGS_PLATFORM_REPOSITORIES_JSON` or `RUNTIME_SETTINGS_*_REPO` repository variables.
@@ -162,9 +163,12 @@ The login entrypoint is `/login` on the Worker domain. The page header keeps a s
   "authenticated": true,
   "login": "your-github-login",
   "allowed": true,
-  "admin": true
+  "admin": true,
+  "time_zone": "America/New_York"
 }
 ```
+
+`time_zone` is the backend display zone: an IANA name read from `CONSOLE_TIME_ZONE`, validated with `Intl.DateTimeFormat`, and defaulting to `America/New_York` when unset or invalid. The frontend formats every console time in it and never uses the device zone.
 
 `admin=true` means the login or one of its GitHub organizations is listed in `STRATEGY_SWITCH_ADMIN_LOGINS`, `STRATEGY_SWITCH_ADMIN_ORGS`, or the KV-backed admin config. The console has no `/admin` page; that address returns the same 404 as any other unknown page. Login lists, organizations, and account routes stay in those variables and KV.
 

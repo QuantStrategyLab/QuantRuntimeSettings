@@ -3,12 +3,7 @@ import type { DeskPage } from "../router.ts";
 
 /** Phase and contract endpoints each page will read (FE-PLAN.md §4, API-CONTRACT.md §4). */
 export const PAGE_PLAN: Record<DeskPage, { phase: number; endpoints: string[] }> = {
-  overview: { phase: 4, endpoints: ["GET /api/desk/overview", "GET /api/desk/ribbon"] },
-  accounts: { phase: 5, endpoints: ["GET /api/desk/accounts", "GET /api/desk/accounts/{target_id}", "GET /api/desk/targets/{target_id}/readback", "POST /api/desk/readbacks"] },
-  switch: { phase: 6, endpoints: ["GET /api/desk/switch/targets", "POST /api/desk/switch/previews", "POST /api/desk/switch/requests", "GET /api/desk/switch/requests/{request_id}"] },
-  performance: { phase: 7, endpoints: ["GET /api/desk/performance", "GET /api/market-benchmark"] },
-  alerts: { phase: 8, endpoints: ["GET /api/desk/alerts", "GET /api/desk/alerts/delivery"] },
-  logs: { phase: 8, endpoints: ["GET /api/desk/ribbon", "GET /api/desk/logs"] },
+  home: { phase: 9, endpoints: ["GET /api/desk/overview", "GET /api/desk/accounts", "GET /api/desk/performance"] },
 };
 
 /** Phase 1 skeleton: what the page is for, what it will show, where its data comes from. */
