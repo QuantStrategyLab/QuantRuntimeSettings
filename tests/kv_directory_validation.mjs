@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import worker, { __test } from "../web/strategy-switch-console/worker.js";
-import { KvDirectory, directoryCommand, directoryList, directoryStatus, maintainDirectory, MANIFEST_KEY } from "../web/strategy-switch-console/kv_directory.js";
+import { DatabaseSync } from "node:sqlite";
+import worker, { RuntimeInstances, __test } from "../web/strategy-switch-console/worker.js";
+import {
+  DESK_READ_DO_PATH, DIRECTORY_PATH, KvDirectory, directoryCommand, directoryList,
+  directoryStatus, installDirectoryTestAdapter, maintainDirectory, MANIFEST_KEY,
+} from "../web/strategy-switch-console/kv_directory.js";
+import { runtimeInstanceCommand, runtimeInstanceDeskRead } from "../web/strategy-switch-console/application/runtime_instances/command.js";
+import { exactHumanDecisionResponse, readHumanDecisionAuthority } from "../web/strategy-switch-console/application/human_decisions/materials.js";
+import { humanDecisionMaterialSha256 } from "../web/strategy-switch-console/application/human_decisions/helpers.js";
+import { researchPromotionTicketsResponse } from "../web/strategy-switch-console/application/research_promotion/http.js";
+import { loadAccountOptionsConfig, loadStoredAccountFactsMap } from "../web/strategy-switch-console/application/worker/runtime_support.js";
 
 const values = new Map(), metadata = new Map();
 const storage = { async get(key) { return structuredClone(metadata.get(key)); },
@@ -318,3 +327,259 @@ const legacyCacheEnv = { STRATEGY_SWITCH_CONFIG: {
 await __test.writeCurrentStrategiesCache(legacyCacheEnv, cachePayload("old receiver"), 1_800_000_000_000);
 await __test.writeCurrentStrategiesCache(legacyCacheEnv, cachePayload("retry"), 1_800_000_000_001);
 assert.equal(legacyCacheWrites, 1, "older private receivers retain the existing KV comparison");
+
+// --- Desk-read routing & real RuntimeInstances DO handler verification ------
+// 1. directoryCommand test adapters receive `{ path }` so suites can pin routing.
+const adapterCalls = [];
+const adapterEnv = {};
+installDirectoryTestAdapter(adapterEnv, (command, options) => {
+  adapterCalls.push({ action: command.action, path: options?.path });
+  if (command.action === "read") return { ok: true, keys: [], list_complete: true };
+  if (command.action === "status") return { ok: true, status: "complete", complete: true };
+  return { ok: true, complete: true, count: 0, scanned_at: 1 };
+});
+await directoryList(adapterEnv, "research_promotion_ticket:", 10);
+await directoryStatus(adapterEnv);
+await maintainDirectory(adapterEnv);
+assert.deepEqual(adapterCalls, [
+  { action: "read", path: DESK_READ_DO_PATH },
+  { action: "status", path: DIRECTORY_PATH },
+  { action: "maintain", path: DIRECTORY_PATH },
+], "directoryList must route via DESK_READ_DO_PATH while status/maintain stay on DIRECTORY_PATH");
+
+// 2. runtimeInstanceCommand stays on '/' while runtimeInstanceDeskRead hits DESK_READ_DO_PATH.
+const cmdSpyCalls = [];
+const cmdSpyEnv = {
+  STRATEGY_SWITCH_RUNTIME_INSTANCES: {
+    idFromName: name => name,
+    get: name => ({
+      async fetch(url, init = {}) {
+        cmdSpyCalls.push({ name, method: init.method || "GET", pathname: new URL(url).pathname });
+        return Response.json({ ok: true });
+      },
+    }),
+  },
+};
+await runtimeInstanceCommand(cmdSpyEnv, { action: "ping" });
+await runtimeInstanceDeskRead(cmdSpyEnv);
+await runtimeInstanceDeskRead(cmdSpyEnv, { action: "account_facts_list", accounts: [] });
+assert.deepEqual(cmdSpyCalls, [
+  { name: "runtime-instances", method: "POST", pathname: "/" },
+  { name: "runtime-instances", method: "GET", pathname: DESK_READ_DO_PATH },
+  { name: "runtime-instances", method: "POST", pathname: DESK_READ_DO_PATH },
+], "runtimeInstanceDeskRead must hit DESK_READ_DO_PATH while runtimeInstanceCommand stays on /");
+
+// 3. Real RuntimeInstances DO harness (cold empty DB + seeded cold reader) with
+//    write/DDL traps pinning every rerouted call site to /internal/desk-read.
+const SYN_MATERIAL = "a".repeat(64);
+const SYN_BINDING_ID = "b".repeat(64);
+const SYN_OPTION = {
+  key: "syn-acct", target_name: "syn-target", service_name: "syn-service",
+  deployment_selector: "syn-acct", account_selector: "default", account_scope: "live",
+  broker_environment: "live", supported_domains: ["us_equity"],
+};
+const SYN_BINDINGS = {
+  schema_version: "qsl_account_facts_bindings.v1",
+  bindings: [{
+    platform: "firstrade", account_key: "syn-acct", target_name: "syn-target",
+    service_name: "syn-service", deployment_selector: "syn-acct", account_selector: "default",
+    account_scope: "live", broker_account_id: "SYN-FT-01", target_id: "syn-acct",
+    source_binding: { kind: "deployment_runtime_account", id: SYN_BINDING_ID },
+  }],
+};
+const SYN_FACTS_PAYLOAD = {
+  schema_version: "firstrade_account_snapshot_history.v1", snapshot_schema_version: "firstrade_account_snapshot.v1",
+  account_scope: "live", target_id: "syn-acct",
+  source_binding: { kind: "deployment_runtime_account", id: SYN_BINDING_ID, status: "bound" },
+  broker_account_id: "SYN-FT-01", observed_started_at: "2026-01-08T14:57:00.000Z",
+  observed_finished_at: "2026-01-08T14:58:00.000Z", observation_date: "2026-01-08",
+  snapshot_atomic: false, broker_reported_balances: [{ currency: "USD", net_assets: "1234.50" }], cash: [],
+};
+
+async function createDeskReadHarness({ seeded = false } = {}) {
+  const db = new DatabaseSync(":memory:");
+  const cursor = rows => Object.assign(rows.values(), { toArray: () => rows, one: () => rows[0] });
+  const kvStore = new Map([[MANIFEST_KEY, JSON.stringify({
+    schema: "qsl_console_kv_directory.v1", complete: true, scanned_at: 1_800_000_000_000, retry_at: 0,
+    error: null, last_error: null, keys: ["research_promotion_ticket:syn-ticket-1"],
+  })]]);
+  const kvApi = {
+    async get(key) { return kvStore.get(key) ?? null; },
+    async put() { throw new Error("kv_write_trapped"); },
+    async list() { throw new Error("kv_list_trapped"); },
+  };
+  if (seeded) {
+    const rwSql = {
+      exec(statement, ...bindings) {
+        const text = String(statement);
+        if (/^\s*(SELECT|WITH|PRAGMA)/i.test(text)) return cursor(db.prepare(text).all(...bindings));
+        if (bindings.length) { db.prepare(text).run(...bindings); return cursor([]); }
+        db.exec(text);
+        return cursor([]);
+      },
+    };
+    const seeder = new RuntimeInstances({ storage: { sql: rwSql, async get() { return null; }, async put() {} } }, { STRATEGY_SWITCH_CONFIG: kvApi });
+    seeder.initializeStorage();
+    const instances = [{
+      platform: "firstrade", key: "syn-acct", kind: "existing", config: SYN_OPTION,
+      created_at: "2030-01-01T00:00:00Z", updated_at: "2030-01-01T00:00:00Z",
+    }];
+    db.prepare("INSERT INTO instance_state (id, revision, payload) VALUES (1, ?, ?)").run(7, JSON.stringify(instances));
+    db.prepare(`INSERT INTO account_facts_observation
+      (platform, account_key, payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      "firstrade", "syn-acct", JSON.stringify(SYN_FACTS_PAYLOAD),
+      SYN_FACTS_PAYLOAD.observed_finished_at, SYN_FACTS_PAYLOAD.observation_date,
+      "syn-acct", SYN_BINDING_ID, "live", "2030-01-08T14:58:01.000Z",
+    );
+    db.prepare(`INSERT INTO human_decision_material
+      (kind, subject_id, material_key, summary_json, eligible, expires_at_ms, legacy_state, legacy_block, source_id, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      "owner", "syn-cand", SYN_MATERIAL, "{}", 1, Date.parse("2035-01-01T00:00:00Z"), "none", "", "syn-src", "2030-01-08T14:50:00Z",
+    );
+    const ownerDecisionPayload = {
+      schema_version: "qsl_owner_decision_intent.v1", candidate_id: "syn-cand", decision: "keep_parked",
+      decided_by: "syn-owner", decided_at: "2026-01-08T14:55:00Z", candidate_evidence_sha256: SYN_MATERIAL,
+      no_order: true, execution_authority_granted: false,
+    };
+    ownerDecisionPayload.decision_sha256 = await humanDecisionMaterialSha256(ownerDecisionPayload);
+    db.prepare(`INSERT INTO human_decision_record
+      (request_key, kind, subject_id, material_key, action, actor, decided_at, target_json, payload_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      "req-syn-1", "owner", "syn-cand", SYN_MATERIAL, "keep_parked", "syn-owner", "2026-01-08T14:55:00Z",
+      JSON.stringify({ decision: "keep_parked" }),
+      JSON.stringify(ownerDecisionPayload),
+    );
+    db.prepare(`INSERT INTO research_promotion_applications
+      (application_id, ticket_id, status, dispatch_state, claim_token, platform_id, account_key, account_scope,
+       account_selector, service_name, broker_environment, expected_revision, expected_strategy_profile,
+       strategy_profile, candidate_id, config_sha256, source_commit, approved_ues_revision, desired_state,
+       workflow_run_id, workflow_run_attempt, reason_code, readback_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      "app-syn-1", "syn-ticket-1", "pending_review", "not_dispatched", "tok-syn", "firstrade", "syn-acct", "live",
+      "default", "syn-service", "live", 7, "syn_profile", "syn_profile", "syn-cand", "c".repeat(64),
+      "d".repeat(40), "rev-1", "paper", null, null, "", null, "2030-01-08T14:56:00Z", "2030-01-08T14:56:00Z",
+    );
+  }
+  const roStorage = {
+    sql: {
+      exec(statement, ...bindings) {
+        if (!/^\s*SELECT\b/i.test(String(statement))) throw new Error(`unexpected_sql_write: ${statement}`);
+        return cursor(db.prepare(String(statement)).all(...bindings));
+      },
+    },
+    async get() { return null; },
+    async list() { return new Map(); },
+    async put() { throw new Error("do_storage_write_trapped"); },
+  };
+  const doInstances = new Map();
+  const calls = [];
+  const getDo = (name) => {
+    if (!doInstances.has(name)) doInstances.set(name, new RuntimeInstances({ storage: roStorage }, { STRATEGY_SWITCH_CONFIG: kvApi }));
+    return doInstances.get(name);
+  };
+  const env = {
+    SESSION_SECRET: "synthetic-desk-read-session",
+    ALLOWED_GITHUB_LOGINS: "syn-reader",
+    STRATEGY_SWITCH_CONFIG: kvApi,
+    STRATEGY_SWITCH_RUNTIME_INSTANCES: {
+      idFromName: name => name,
+      get: name => ({
+        async fetch(url, init = {}) {
+          const parsedUrl = new URL(url);
+          const body = init.body ? JSON.parse(init.body) : null;
+          calls.push({ name, method: init.method || "GET", pathname: parsedUrl.pathname, action: body?.action ?? null });
+          return getDo(name).fetch(new Request(url, init));
+        },
+      }),
+    },
+  };
+  return { env, calls, getDo };
+}
+
+for (const seeded of [false, true]) {
+  const { env: roEnv, calls, getDo } = await createDeskReadHarness({ seeded });
+
+  // directoryList -> /internal/desk-read on console-kv-directory-v1 (cold DO, zero DDL)
+  const listed = await directoryList(roEnv, "research_promotion_ticket:", 100);
+  assert.deepEqual(listed.keys, [{ name: "research_promotion_ticket:syn-ticket-1" }]);
+  assert.equal(calls.at(-1).name, "console-kv-directory-v1");
+  assert.equal(calls.at(-1).pathname, DESK_READ_DO_PATH);
+  assert.equal(calls.at(-1).action, "read");
+  assert.equal(getDo("console-kv-directory-v1").storageInitialized, false, "directoryList must not initialize DO storage");
+
+  // loadAccountOptionsConfig -> bare GET /internal/desk-read with exact { initialized, account_options, revision } shape
+  const acctCfg = await loadAccountOptionsConfig(roEnv);
+  assert.equal(calls.at(-1).name, "runtime-instances");
+  assert.equal(calls.at(-1).method, "GET");
+  assert.equal(calls.at(-1).pathname, DESK_READ_DO_PATH);
+  if (seeded) {
+    assert.equal(acctCfg.source, "durable_object", "seeded desk-read GET must return initialized account_options without falling back");
+    assert.equal(acctCfg.revision, 7);
+    assert.equal(acctCfg.options.firstrade?.[0]?.key, "syn-acct");
+  } else {
+    assert.notEqual(acctCfg.source, "durable_object", "cold uninitialized DO falls back to legacy account options");
+  }
+
+  // loadStoredAccountFactsMap -> POST /internal/desk-read (account_facts_list)
+  const factsMap = await loadStoredAccountFactsMap(roEnv, { firstrade: [SYN_OPTION] }, SYN_BINDINGS);
+  assert.equal(calls.at(-1).pathname, DESK_READ_DO_PATH);
+  assert.equal(calls.at(-1).action, "account_facts_list");
+  assert.equal(factsMap.has("firstrade:syn-acct"), seeded);
+  if (seeded) assert.equal(factsMap.get("firstrade:syn-acct").broker_reported_balances[0].net_assets, "1234.50");
+
+  // readHumanDecisionAuthority & exactHumanDecisionResponse -> POST /internal/desk-read (owner_read)
+  const authority = await readHumanDecisionAuthority(roEnv, "owner", "syn-cand");
+  assert.equal(calls.at(-1).pathname, DESK_READ_DO_PATH);
+  assert.equal(calls.at(-1).action, "owner_read");
+  assert.equal(authority.ok, true);
+  assert.equal(authority.migrated, seeded);
+  assert.equal(authority.decision?.action ?? null, seeded ? "keep_parked" : null);
+
+  const exactReq = new Request(
+    `https://fixture.invalid/api/owner-decisions?decision_subject_id=syn-cand&decision_material_sha256=${SYN_MATERIAL}`,
+    { headers: { Origin: "https://fixture.invalid" } },
+  );
+  const exactRes = await exactHumanDecisionResponse(exactReq, roEnv, { login: "syn-owner", admin: true }, "owner", {
+    calculateReconciliationRecoveryConfirmationSha256: async () => SYN_MATERIAL,
+  });
+  assert.equal(exactRes.status, 200);
+  const exactBody = await exactRes.json();
+  assert.equal(exactBody.ok, true);
+  assert.equal(exactBody.decision_readback.lookup_status, seeded ? "found" : "not_found");
+  assert.equal(calls.at(-1).pathname, DESK_READ_DO_PATH);
+  assert.equal(calls.at(-1).action, "owner_read");
+
+  // researchPromotionTicketsResponse -> POST /internal/desk-read (application_latest)
+  const promoCookie = `qsl_switch_session=${await __test.makeSession("syn-reader", [], roEnv)}`;
+  const promoReq = new Request("https://fixture.invalid/api/research-promotion-tickets", {
+    headers: { Cookie: promoCookie },
+  });
+  const promoRes = await researchPromotionTicketsResponse(promoReq, roEnv, {
+    exactHumanDecisionResponse: async () => null,
+    collectResearchPromotionTickets: async () => ({
+      tickets: [{
+        ticket_id: "syn-ticket-1", state: "awaiting_human", strategy_profile: "syn_profile",
+        candidate_id: "syn-cand", suggested_risk_profile: "balanced", decision_review_binding: null,
+      }],
+      corrupt_omitted_count: 0, cap: 50, truncated: false,
+    }),
+    loadAccountOptionsConfig,
+    loadStrategyProfilesConfig: async () => [],
+    attachResearchPromotionApplicationPreparation: (ticket) => ({ ticket_id: ticket.ticket_id }),
+    publicResearchPromotionApplication: (app) => app ? { application_id: app.application_id, status: app.status } : null,
+    researchPromotionReviewBinding: async () => ({ binding: "syn" }),
+    researchPromotionMaterialKey: async () => SYN_MATERIAL,
+    promotionReviewBindingsMatch: () => false,
+    ResearchPromotionReviewMaterialError: class extends Error {},
+    RESEARCH_PROMOTION_REVIEW_INVALID: "invalid",
+  });
+  assert.equal(promoRes.status, 200);
+  const promoBody = await promoRes.json();
+  const appCall = calls.find(entry => entry.action === "application_latest");
+  assert.ok(appCall, "researchPromotionTicketsResponse must query application_latest");
+  assert.equal(appCall.pathname, DESK_READ_DO_PATH);
+  assert.equal(promoBody.applications[0].application?.application_id ?? null, seeded ? "app-syn-1" : null);
+  assert.equal(getDo("runtime-instances").storageInitialized, false, "all rerouted desk reads must keep RuntimeInstances cold");
+}
+console.log("desk_read_routing_validation: PASS (cold + seeded RuntimeInstances DO zero-DDL)");

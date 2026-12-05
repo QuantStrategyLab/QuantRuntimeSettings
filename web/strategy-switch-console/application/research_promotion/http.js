@@ -13,7 +13,7 @@ import { hasConfigStore, readConfigJson, writeConfigJson } from "../config_kv.js
 import { HttpError } from "../http_error.js";
 import { json } from "../http_response.js";
 import { attachRiskEnvelopeView } from "../risk_envelope.js";
-import { hasRuntimeInstanceStore, runtimeInstanceCommand } from "../runtime_instances/command.js";
+import { hasRuntimeInstanceStore, runtimeInstanceCommand, runtimeInstanceDeskRead } from "../runtime_instances/command.js";
 import { readSession } from "../auth/session.js";
 import {
   RESEARCH_PROMOTION_MAX_BODY_BYTES,
@@ -291,7 +291,7 @@ export async function researchPromotionTicketsResponse(request, env, deps) {
     let application = null;
     if (hasRuntimeInstanceStore(env)) {
       try {
-        const stored = await runtimeInstanceCommand(env, { action: "application_latest", actor: session.login, ticket_id: ticket.ticket_id });
+        const stored = await runtimeInstanceDeskRead(env, { action: "application_latest", actor: session.login, ticket_id: ticket.ticket_id });
         application = publicResearchPromotionApplication(stored.application);
       } catch {
         // Application storage is optional for the research-only queue view.

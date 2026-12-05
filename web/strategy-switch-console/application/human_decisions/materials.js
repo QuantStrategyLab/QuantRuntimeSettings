@@ -15,7 +15,7 @@ import {
   isOwnerDecisionCandidate,
 } from "../control_plane/helpers.js";
 import { canonicalResearchTaskJson } from "../research_task/helpers.js";
-import { hasRuntimeInstanceStore, runtimeInstanceCommand } from "../runtime_instances/command.js";
+import { hasRuntimeInstanceStore, runtimeInstanceCommand, runtimeInstanceDeskRead } from "../runtime_instances/command.js";
 import {
   humanDecisionAuthorityView,
   humanDecisionReceipt,
@@ -269,7 +269,7 @@ export async function exactHumanDecisionResponse(request, env, session, kind, de
   }
   try {
     if (!hasRuntimeInstanceStore(env)) throw new HttpError("runtime_instances_not_bound", 503);
-    const result = await runtimeInstanceCommand(env, {
+    const result = await runtimeInstanceDeskRead(env, {
       action: `${kind}_read`, actor: session.login, subject_id: subjectId, exact_material_key: material, now_ms: Date.now(),
     });
     if (result.ok !== true || result.exact_material_key !== material || !Object.prototype.hasOwnProperty.call(result, "decision")) {
@@ -289,7 +289,7 @@ export async function exactHumanDecisionResponse(request, env, session, kind, de
 
 export async function readHumanDecisionAuthority(env, kind, subjectId) {
   if (!hasRuntimeInstanceStore(env)) throw new HttpError("runtime_instances_not_bound", 503);
-  return runtimeInstanceCommand(env, { action: `${kind}_read`, actor: `${kind}-decision-read`, subject_id: subjectId });
+  return runtimeInstanceDeskRead(env, { action: `${kind}_read`, actor: `${kind}-decision-read`, subject_id: subjectId });
 }
 
 /**
