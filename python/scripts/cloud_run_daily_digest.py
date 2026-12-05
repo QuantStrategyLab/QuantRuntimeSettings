@@ -37,6 +37,7 @@ SGT = ZoneInfo('Asia/Singapore')
 IDENTITY = adapter.IDENTITY[:4]
 SLOT = re.compile(r'[a-z0-9][a-z0-9_-]{0,40}')
 BINANCE_SNAPSHOT_PATH = '/api/internal/binance-account-facts/digest'
+PORTFOLIO_CONTEXT_PATH = '/api/internal/digest-portfolio-context'
 IBKR_TELEGRAM_BINDING = ('candidate_slot', 'opaque_account_uid', 'target_id')
 
 
@@ -97,6 +98,8 @@ class Configuration:
     deadline_alert_enabled: bool = False
     template_version: str = 'account'
     portfolio_context: dict = field(default_factory=dict)
+    portfolio_context_endpoint: str = ''
+    portfolio_context_token: str = field(default='', repr=False)
 
     def __post_init__(self):
         adapter.validate_expected(self.expected)
@@ -188,7 +191,9 @@ class Configuration:
                                            os.environ.get('QSL_GLOBAL_TELEGRAM_CHAT_ID')),
                    deadline_alert_enabled=(deadline_flag == 'true'),
                    template_version=template_version,
-                   portfolio_context=portfolio_context)
+                   portfolio_context=portfolio_context,
+                   portfolio_context_endpoint=os.environ.get('DIGEST_PORTFOLIO_CONTEXT_ENDPOINT', '').strip(),
+                   portfolio_context_token=os.environ.get('DIGEST_PORTFOLIO_CONTEXT_TOKEN', '').strip())
 
 
 def utc_now():
@@ -298,6 +303,49 @@ def _binance_snapshot(configuration, binding, day, timeout):
             if priced.tzinfo is not None and start <= priced <= observed:
                 wallet = _BinanceWalletObservation(binding['opaque_account_uid'], valuation['amount'], priced.isoformat())
     return snapshot, wallet
+
+
+def _reject_json_constant(value):
+    raise ValueError(f'invalid_json_constant:{value}')
+
+
+def _fetch_portfolio_context(configuration, day, timeout, *, opener=None):
+    """Read live portfolio context; every failure is closed and sanitized."""
+    raw_endpoint = configuration.portfolio_context_endpoint
+    if '?' in raw_endpoint or '#' in raw_endpoint:
+        return None, 'invalid_config'
+    try:
+        endpoint = urllib.parse.urlsplit(raw_endpoint)
+    except ValueError:
+        return None, 'invalid_config'
+    if (endpoint.scheme != 'https' or not endpoint.hostname or endpoint.netloc != endpoint.hostname
+            or endpoint.path != PORTFOLIO_CONTEXT_PATH or endpoint.query or endpoint.fragment
+            or not re.fullmatch(r'[A-Za-z0-9_-]{32,256}', configuration.portfolio_context_token)):
+        return None, 'invalid_config'
+    query = urllib.parse.urlencode({'business_day': day})
+    request = urllib.request.Request(raw_endpoint + '?' + query,
+                                     headers={'Authorization': 'Bearer ' + configuration.portfolio_context_token,
+                                              'Accept': 'application/json',
+                                              'User-Agent': 'QSL-Daily-Digest/1.0'})
+    try:
+        with (opener or urllib.request.build_opener(_NoRedirect())).open(
+                request, timeout=max(1, min(15, timeout))) as response:
+            body = response.read(128 * 1024 + 1)
+    except (HTTPError, HTTPException, OSError):
+        return None, 'read_failed'
+    if len(body) > 128 * 1024:
+        return None, 'invalid'
+    try:
+        data = json.loads(body, parse_constant=_reject_json_constant)
+    except (TypeError, ValueError):
+        return None, 'invalid'
+    if (not isinstance(data, dict)
+            or not set(data) <= {'ok', 'business_day', 'portfolio_context', 'as_of', 'schema_version'}
+            or data.get('ok') is not True
+            or data.get('business_day') != day
+            or not isinstance(data.get('portfolio_context'), dict)):
+        return None, 'invalid'
+    return data['portfolio_context'], 'present'
 
 
 def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
@@ -443,7 +491,9 @@ def _digest_eligible_platforms(config, expected):
 
 
 def _report(configuration, rows, outcomes, day, platform_config, *, stale_observations=(),
-            include_telegram_account_ids=False):
+            include_telegram_account_ids=False, portfolio_context=None):
+    if portfolio_context is None and not configuration.portfolio_context_endpoint:
+        portfolio_context = configuration.portfolio_context
     config = deepcopy(platform_config or aggregator.load_platform_config())
     config['notifications']['quant_sentinel']['daily_digest'].setdefault('aggregator', {})['expected_targets'] = configuration.expected
     failure_reasons = {'read_failed': 'candidate_store_read_failed',
@@ -479,7 +529,7 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
     if configuration.template_version == 'portfolio':
         text = render_portfolio_daily(
             payload, configuration.expected, outcomes, facts=facts,
-            portfolio_context=configuration.portfolio_context,
+            portfolio_context=portfolio_context,
         )
     else:
         text = render_account_daily(payload, configuration.expected, outcomes, facts=facts, known_platforms=platforms,
@@ -603,7 +653,18 @@ def execute_slot(report_date, day, check, schedule_record, configuration, store,
         read_end = now() + timedelta(seconds=120) if preview else stop
         rows, outcomes, stale = _sources(
             configuration, store, day, read_end, now=now, monotonic=monotonic, evidence=evidence)
+        fetched_context = None
+        if configuration.template_version == 'portfolio' and configuration.portfolio_context_endpoint:
+            timeout = min(15, max(0, (read_end - now()).total_seconds()))
+            if timeout <= 0:
+                if evidence is not None:
+                    evidence.append({'source': 'portfolio_context', 'status': 'read_failed'})
+            else:
+                fetched_context, ctx_status = _fetch_portfolio_context(configuration, day, timeout)
+                if evidence is not None:
+                    evidence.append({'source': 'portfolio_context', 'status': ctx_status})
         text, coverage = _report(configuration, rows, outcomes, day, platform_config, stale_observations=stale,
+                                 portfolio_context=fetched_context,
                                  include_telegram_account_ids=(
                                      not preview and schedule_record.get('trigger_provenance') == 'azure_logic_sliding_window'))
     # Recheck after intake/rendering: wall-clock expiry cannot be extended by retries.

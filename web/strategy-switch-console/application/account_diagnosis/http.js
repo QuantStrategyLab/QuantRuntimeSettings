@@ -4,6 +4,7 @@
  */
 
 import { HttpError } from "../http_error.js";
+import { isReadonlyVerifyMutation, READONLY_VERIFY_MUTATION_ERROR } from "../auth/session.js";
 import {
   ACCOUNT_DIAGNOSIS_INTERNAL_PREFIX,
   ACCOUNT_DIAGNOSIS_MAX_BODY_BYTES,
@@ -56,6 +57,7 @@ export async function accountDiagnosisResponse(request, env, url, deps) {
     }
   }
   if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+  if (isReadonlyVerifyMutation(request, session)) return json({ ok: false, error: READONLY_VERIFY_MUTATION_ERROR }, 403);
   try { requireSameOrigin(request, { requireOrigin: true }); } catch (error) { return json({ ok: false, error: error.message }, error.status || 403); }
   let raw;
   try { raw = await readBoundedJson(request, ACCOUNT_DIAGNOSIS_MAX_BODY_BYTES); } catch (error) {
