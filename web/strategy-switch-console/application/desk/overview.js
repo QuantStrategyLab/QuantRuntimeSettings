@@ -14,7 +14,7 @@ import {
 } from "./accounts.js";
 import { DeskError } from "./http.js";
 import { performanceProjection, readPerformanceSources } from "./performance.js";
-import { readbackTargets } from "./readback.js";
+import { isScheduledControlTarget, readbackTargets } from "./readback.js";
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { projectUnifiedOwnerQueue12A } from "../console_api/inbox.js";
 import { configuredAccounts, projectFleetExecutionMode, runRowReadIncomplete, tapeOutcome } from "./ribbon.js";
@@ -120,29 +120,48 @@ function summaryRowFor(summary, target) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+const targetForRole = (target) => (target?.config && typeof target.config === "object"
+  ? target
+  : { platform: target?.platform, config: target || {} });
+
 /**
  * Runs today, in the runtime-daily source business day (America/New_York).
  * No verified schedule source exists, so `expected` and `pending` stay null and
- * the read is never more than partial; `done` counts only covered accounts.
+ * the read is never more than partial; `done` and the denominator count only
+ * scheduled control targets (`observation_role === "active"`). Observation-plane
+ * targets own no runtime-daily slot, so absent rows do not degrade coverage,
+ * while present failed or incomplete observation rows still surface their gap.
  */
 export function runsToday({ targets, summary, businessDate, now }) {
   const source = { source_business_date: businessDate, source_timezone: RUNTIME_DAILY_TIMEZONE };
   if (!targets.length) return known({ done: 0, expected: 0, pending: [], ...source }, now, coverage("verified_empty", 0, 0));
-  if (!summary) return unknown("read_failed", coverage("unavailable", 0, targets.length, ["read_failed"]));
-  const rows = targets.map(target => summaryRowFor(summary, target));
-  const covered = rows.filter(runCovered);
-  const failed = rows.some(row => row?.status === "read_failed");
-  if (!covered.length) {
+  const scheduled = targets.filter(target => isScheduledControlTarget(targetForRole(target)));
+  const observation = targets.filter(target => !isScheduledControlTarget(targetForRole(target)));
+  if (!summary) return unknown("read_failed", coverage("unavailable", 0, scheduled.length, ["read_failed"]));
+  const scheduledRows = scheduled.map(target => summaryRowFor(summary, target));
+  const observationRows = observation.map(target => summaryRowFor(summary, target)).filter(Boolean);
+  const coveredScheduled = scheduledRows.filter(runCovered);
+  const failed = [...scheduledRows, ...observationRows].some(row => row?.status === "read_failed");
+  const incomplete = [...scheduledRows, ...observationRows].some(row => runRowReadIncomplete(row) || row?.status === "partial");
+  if (!scheduled.length) {
+    const reason = failed ? "read_failed" : incomplete ? "coverage_incomplete" : "source_unavailable";
+    return unknown(reason, coverage("unavailable", 0, 0, [reason]));
+  }
+  if (!coveredScheduled.length) {
     // A failed read stays a failure; records that were read but are incomplete are a
     // coverage gap; neither is a missing source.
-    const reason = failed ? "read_failed" : rows.some(runRowReadIncomplete) ? "coverage_incomplete" : "source_unavailable";
-    return unknown(reason, coverage("unavailable", 0, targets.length, [reason]));
+    const reason = failed ? "read_failed" : incomplete ? "coverage_incomplete" : "source_unavailable";
+    return unknown(reason, coverage("unavailable", 0, scheduled.length, [reason]));
   }
-  const done = covered.reduce((count, row) => count + (row.runs || []).filter(run => utcInstant(run.finished_at) !== null).length, 0);
-  const times = covered.map(row => utcInstant(row.as_of)).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b));
-  const reasons = ["not_supported", ...(covered.length < targets.length ? ["coverage_incomplete"] : []), ...(failed ? ["read_failed"] : [])];
+  const done = coveredScheduled.reduce((count, row) => count + (row.runs || []).filter(run => utcInstant(run.finished_at) !== null).length, 0);
+  const times = coveredScheduled.map(row => utcInstant(row.as_of)).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b));
+  const reasons = [
+    "not_supported",
+    ...(coveredScheduled.length < scheduled.length || incomplete ? ["coverage_incomplete"] : []),
+    ...(failed ? ["read_failed"] : []),
+  ];
   return partial({ done, expected: null, pending: null, ...source }, times[0] ?? null,
-    coverage("partial", covered.length, targets.length, reasons));
+    coverage("partial", coveredScheduled.length, scheduled.length, reasons));
 }
 
 const EXCLUDED = {
