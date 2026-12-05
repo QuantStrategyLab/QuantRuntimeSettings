@@ -1,11 +1,14 @@
 """Unit tests for the final-state bilingual portfolio daily digest renderer."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
 import unittest
-from datetime import datetime
+import urllib.error
+from datetime import date, datetime
+from http.client import IncompleteRead
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -16,6 +19,117 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import account_daily_digest as digest  # noqa: E402
 import cloud_run_daily_digest as app  # noqa: E402
+
+JOB = 'projects/example-proj/locations/us-central1/jobs/daily-digest'
+REPORT_DATE = '2026-12-04'
+DAY = '2026-12-03'
+NOW = datetime.fromisoformat('2026-12-04T07:00:00+08:00')
+TOKEN = 'synthetic-read-only-token-for-tests'
+PORTFOLIO_ENDPOINT = 'https://console.example' + app.PORTFOLIO_CONTEXT_PATH
+STALE_CONTEXT = {
+    'risk_tier': 'CAPITAL_PRESERVATION',
+    'exposure_pct': 10,
+    'risk_state': 'halted',
+    'total_equity': 999999,
+    'currency': 'USD',
+    'return_1d_pct': -9.99,
+    'return_30d_pct': -99.0,
+}
+
+
+class _Response:
+    def __init__(self, body=b'', read_error=None):
+        self.body, self.read_error, self.read_amount = body, read_error, None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, amount):
+        self.read_amount = amount
+        if self.read_error is not None:
+            raise self.read_error
+        return self.body[:amount]
+
+
+class _Opener:
+    def __init__(self, *, body=b'', error=None, read_error=None):
+        self.body, self.error, self.read_error = body, error, read_error
+        self.calls, self.response = [], None
+
+    def open(self, request, timeout):
+        self.calls.append((request, timeout))
+        if self.error is not None:
+            raise self.error
+        self.response = _Response(self.body, self.read_error)
+        return self.response
+
+
+class MemoryStore:
+    def __init__(self, rows=None):
+        self.rows, self.records = rows or {}, {}
+
+    def candidate(self, key, timeout):
+        return self.rows.get(key)
+
+    def reserve(self, key, record):
+        if key in self.records:
+            return False, self.records[key]
+        self.records[key] = dict(record)
+        return True, 1
+
+    def finish(self, key, generation, record):
+        self.records[key] = dict(record)
+
+    def delivery(self, key):
+        return self.records.get(key)
+
+
+def _platform_config(expected):
+    return {'strategies': {}, 'notifications': {'quant_sentinel': {'daily_digest': {
+        'aggregator': {'expected_targets': list(expected)},
+    }}}}
+
+
+def _candidate(binding, equity, currency='USD'):
+    return {
+        **{name: binding[name] for name in
+           ('platform_id', 'opaque_account_uid', 'target_id', 'strategy_profile')},
+        'business_day': DAY,
+        'actually_ran': True,
+        'source_run_id': 'synthetic-run',
+        'order_count': 0,
+        'fill_count': 0,
+        'cycle_count': 1,
+        'execution_mode': 'live',
+        'account_daily_facts': {'snapshots': [{
+            'as_of': f'{DAY}T05:00:00+08:00',
+            'equity': equity,
+            'equity_currency': currency,
+            'holdings': [],
+            'holdings_scope': 'account',
+            'holdings_complete': True,
+        }]},
+    }
+
+
+def _configuration(*, endpoint=PORTFOLIO_ENDPOINT, token=TOKEN, **overrides):
+    values = {
+        'expected': [_binding()],
+        'scheduler_job': JOB,
+        'recipient_scope': 'synthetic',
+        'cutover_date': '2026-12-01',
+        'enabled': True,
+        'locale': 'zh',
+        'template_version': 'portfolio',
+        'portfolio_context': dict(STALE_CONTEXT),
+        'portfolio_context_endpoint': endpoint,
+        'portfolio_context_token': token,
+    }
+    values.update(overrides)
+    return app.Configuration(**values)
 
 
 def _binding(platform='ibkr', uid='acct-1', target='target-1', strategy='v2-core', *, snapshot_only=False):
@@ -263,6 +377,241 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertIn('• 1 项执行状态未确认', rendered)
         self.assertNotIn('acct-b', rendered)
         self.assertNotIn('acct-u', rendered)
+
+    def _execute(self, configuration, opener):
+        self.sent = []
+        self.now = getattr(self, 'now', NOW)
+
+        def send(text):
+            self.sent.append(text)
+            return 123
+
+        with patch.object(app.urllib.request, 'build_opener', return_value=opener) as build:
+            status, result = app.execute_slot(
+                date.fromisoformat(REPORT_DATE), DAY, False, {'scheduled_at': NOW.isoformat()},
+                configuration, self.store, send, now=lambda: self.now,
+                platform_config=_platform_config(configuration.expected))
+        return status, result, build
+
+    def test_configuration_reads_dynamic_endpoint_and_defers_validation_to_fetch(self):
+        base = {
+            'QRS_UNIFIED_NOTIFICATION_ENABLED': 'true',
+            'DIGEST_DELIVERY_ENABLED': 'false',
+            'DIGEST_DEADLINE_ALERT_ENABLED': 'true',
+            'DIGEST_EXPECTED_TARGETS_JSON': json.dumps([_binding()]),
+            'DIGEST_SCHEDULER_JOB_NAME': JOB,
+            'DIGEST_RECIPIENT_SCOPE': 'synthetic',
+            'DIGEST_CUTOVER_REPORT_DATE': '2026-12-01',
+            'QSL_NOTIFY_LANG': 'zh',
+            'DIGEST_TEMPLATE_VERSION': 'portfolio',
+        }
+        with patch.dict(os.environ, {
+                **base,
+                'DIGEST_PORTFOLIO_CONTEXT_ENDPOINT': '  ' + PORTFOLIO_ENDPOINT + '  ',
+                'DIGEST_PORTFOLIO_CONTEXT_TOKEN': '  ' + TOKEN + '  '}, clear=True):
+            configuration = app.Configuration.from_environment()
+        self.assertEqual(configuration.portfolio_context_endpoint, PORTFOLIO_ENDPOINT)
+        self.assertEqual(configuration.portfolio_context_token, TOKEN)
+        self.assertNotIn(TOKEN, repr(configuration))
+
+        for endpoint, token in (
+            ('http://console.example' + app.PORTFOLIO_CONTEXT_PATH, TOKEN),
+            ('https://console.example:8443' + app.PORTFOLIO_CONTEXT_PATH, TOKEN),
+            (PORTFOLIO_ENDPOINT + '?business_day=' + DAY, TOKEN),
+            (PORTFOLIO_ENDPOINT, 'too-short'),
+        ):
+            with self.subTest(endpoint=endpoint, token=token):
+                with patch.dict(os.environ, {
+                        **base, 'DIGEST_PORTFOLIO_CONTEXT_ENDPOINT': endpoint,
+                        'DIGEST_PORTFOLIO_CONTEXT_TOKEN': token}, clear=True):
+                    configuration = app.Configuration.from_environment()
+                self.assertEqual(
+                    app._fetch_portfolio_context(configuration, DAY, 5, opener=_Opener()),
+                    (None, 'invalid_config'))
+
+    def test_dynamic_portfolio_context_renders_live_data_in_both_locales_with_evidence(self):
+        expected = [
+            _binding('ibkr', 'acct-usd', 't-1', 'core'),
+            _binding('longbridge', 'acct-hkd', 't-2', 'core'),
+        ]
+        rows = {
+            f'ibkr/{DAY}/ibkr-acct-usd.json': {'runs': [_candidate(expected[0], 100.0, 'USD')]},
+            f'longbridge/{DAY}/longbridge-acct-hkd.json': {'runs': [_candidate(expected[1], 780.0, 'HKD')]},
+        }
+        live_context = {
+            'risk_tier': 'BALANCED_COMPOUNDING',
+            'exposure_pct': 65,
+            'risk_state': 'normal',
+            'return_1d_pct': 0.48,
+            'return_30d_pct': 3.18,
+            'drawdown_pct': -1.2,
+            'base_currency': 'USD',
+            'fx_to_base': {'HKD': 0.128205},
+            'attention_items': [{'kind': 'credential_expiry', 'days_remaining': 10}],
+        }
+        body = json.dumps({
+            'ok': True,
+            'business_day': DAY,
+            'as_of': f'{DAY}T16:00:00Z',
+            'schema_version': 'qsl.digest_portfolio_context.v1',
+            'portfolio_context': live_context,
+        }).encode()
+        cases = (
+            ('zh', [
+                '风险等级  平衡档（有效暴露 65% · 正常）',
+                '总资产    ≈ USD 200.00',
+                '收益率    日 +0.48%｜30日 +3.18%｜回撤 -1.20%',
+                '• 1 项凭据剩余 10 天到期',
+            ], '保守档'),
+            ('en', [
+                'Risk Tier  Balanced (Exposure 65% · Normal)',
+                'Equity     ≈ USD 200.00',
+                'Return     1D +0.48% | 30D +3.18% | Drawdown -1.20%',
+                '• 1 credential expires in 10 days',
+            ], 'Conservative'),
+        )
+        for locale, expected_lines, stale_label in cases:
+            with self.subTest(locale=locale):
+                self.store = MemoryStore(rows)
+                opener = _Opener(body=body)
+                configuration = _configuration(expected=expected, locale=locale)
+                status, result, _ = self._execute(configuration, opener)
+                self.assertEqual((status, result['delivery']), (200, 'accepted'))
+                request, timeout = opener.calls[0]
+                self.assertEqual(request.full_url, PORTFOLIO_ENDPOINT + '?business_day=' + DAY)
+                self.assertEqual(request.get_header('Authorization'), 'Bearer ' + TOKEN)
+                self.assertEqual(request.get_header('Accept'), 'application/json')
+                self.assertEqual(request.get_header('User-agent'), 'QSL-Daily-Digest/1.0')
+                self.assertTrue(1 <= timeout <= 15)
+                self.assertEqual(opener.response.read_amount, 128 * 1024 + 1)
+                text, = self.sent
+                for line in expected_lines:
+                    self.assertIn(line, text)
+                self.assertNotIn(stale_label, text)
+                self.assertNotIn('999,999', text)
+                record = self.store.records[f'synthetic/{REPORT_DATE}.json']
+                self.assertIn({'source': 'portfolio_context', 'status': 'present'}, record['source_evidence'])
+                self.assertNotIn(TOKEN, json.dumps(record))
+                self.assertNotIn(TOKEN, text)
+
+    def test_dynamic_context_failures_fail_closed_without_static_fallback(self):
+        valid = {'ok': True, 'business_day': DAY, 'portfolio_context': {'risk_tier': 'balanced'}}
+        http_500 = urllib.error.HTTPError(
+            PORTFOLIO_ENDPOINT, 500, 'Server Error', {}, io.BytesIO(b'SECRET-RESPONSE-BODY'))
+        redirect_302 = urllib.error.HTTPError(
+            PORTFOLIO_ENDPOINT, 302, 'Found', {'Location': 'https://evil.example/'}, io.BytesIO(b''))
+        cases = (
+            ('http_500', {'error': http_500}, {}, 'read_failed', True),
+            ('network_timeout', {'error': TimeoutError('timed out')}, {}, 'read_failed', True),
+            ('incomplete_read', {'read_error': IncompleteRead(b'{')}, {}, 'read_failed', True),
+            ('redirect_302', {'error': redirect_302}, {}, 'read_failed', True),
+            ('oversized', {'body': b'{' + b' ' * (128 * 1024)}, {}, 'invalid', True),
+            ('invalid_json', {'body': b'not-json'}, {}, 'invalid', True),
+            ('nan_json', {'body': b'{"ok":true,"business_day":"2026-12-03","portfolio_context":{"return_1d_pct":NaN}}'},
+             {}, 'invalid', True),
+            ('infinity_json', {'body': b'{"ok":true,"business_day":"2026-12-03","portfolio_context":{"return_1d_pct":Infinity}}'},
+             {}, 'invalid', True),
+            ('wrong_business_day', {'body': json.dumps({**valid, 'business_day': '2026-12-02'}).encode()},
+             {}, 'invalid', True),
+            ('unexpected_top_level_key', {'body': json.dumps({**valid, 'extra': 1}).encode()},
+             {}, 'invalid', True),
+            ('non_https', {'body': json.dumps(valid).encode()},
+             {'endpoint': 'http://console.example' + app.PORTFOLIO_CONTEXT_PATH}, 'invalid_config', False),
+            ('wrong_path', {'body': json.dumps(valid).encode()},
+             {'endpoint': 'https://console.example/api/internal/other'}, 'invalid_config', False),
+            ('embedded_port', {'body': json.dumps(valid).encode()},
+             {'endpoint': 'https://console.example:8443' + app.PORTFOLIO_CONTEXT_PATH}, 'invalid_config', False),
+            ('malformed_bracket_host', {'body': json.dumps(valid).encode()},
+             {'endpoint': 'https://[bad' + app.PORTFOLIO_CONTEXT_PATH}, 'invalid_config', False),
+            ('trailing_empty_query', {'body': json.dumps(valid).encode()},
+             {'endpoint': PORTFOLIO_ENDPOINT + '?'}, 'invalid_config', False),
+            ('trailing_empty_fragment', {'body': json.dumps(valid).encode()},
+             {'endpoint': PORTFOLIO_ENDPOINT + '#'}, 'invalid_config', False),
+            ('bad_token', {'body': json.dumps(valid).encode()}, {'token': 'too-short'}, 'invalid_config', False),
+        )
+        for name, transport, overrides, expected_status, expect_open in cases:
+            with self.subTest(case=name):
+                self.store = MemoryStore()
+                opener = _Opener(**transport)
+                configuration = _configuration(**overrides)
+                status, result, _ = self._execute(configuration, opener)
+                self.assertEqual((status, result['delivery']), (200, 'accepted'))
+                self.assertEqual(len(opener.calls), 1 if expect_open else 0)
+                if expect_open and opener.response is not None:
+                    self.assertEqual(opener.response.read_amount, 128 * 1024 + 1)
+                record = self.store.records[f'synthetic/{REPORT_DATE}.json']
+                self.assertEqual(
+                    [entry for entry in record['source_evidence'] if entry['source'] == 'portfolio_context'],
+                    [{'source': 'portfolio_context', 'status': expected_status}])
+                text, = self.sent
+                self.assertIn('风险等级  未启用', text)
+                self.assertIn('总资产    未知', text)
+                self.assertNotIn('保守档', text)
+                self.assertNotIn('999,999', text)
+                serialized = json.dumps({'record': record, 'result': result, 'text': text})
+                self.assertNotIn(TOKEN, serialized)
+                self.assertNotIn('SECRET-RESPONSE-BODY', serialized)
+
+    def test_dynamic_fetch_skips_when_time_budget_is_exhausted(self):
+        self.store = MemoryStore()
+        self.now = datetime.fromisoformat('2026-12-04T07:21:00+08:00')
+        opener = _Opener(body=json.dumps({'ok': True, 'business_day': DAY,
+                                          'portfolio_context': {'risk_tier': 'balanced'}}).encode())
+        status, result, _ = self._execute(_configuration(), opener)
+        self.assertEqual((status, result['delivery']), (200, 'accepted'))
+        self.assertEqual(opener.calls, [])
+        record = self.store.records[f'synthetic/{REPORT_DATE}.json']
+        self.assertEqual(
+            [entry for entry in record['source_evidence'] if entry['source'] == 'portfolio_context'],
+            [{'source': 'portfolio_context', 'status': 'read_failed'}])
+        self.assertIn('风险等级  未启用', self.sent[0])
+
+    def test_static_portfolio_context_remains_when_endpoint_is_empty(self):
+        self.store = MemoryStore()
+        opener = _Opener(body=json.dumps({'ok': True, 'business_day': DAY,
+                                          'portfolio_context': {'risk_tier': 'balanced'}}).encode())
+        status, result, _ = self._execute(_configuration(endpoint=''), opener)
+        self.assertEqual((status, result['delivery']), (200, 'accepted'))
+        self.assertEqual(opener.calls, [])
+        text, = self.sent
+        self.assertIn('风险等级  保守档（有效暴露 10% · 熔断停机）', text)
+        self.assertIn('总资产    USD 999,999.00', text)
+        self.assertIn('收益率    日 -9.99%｜30日 -99.00%', text)
+        record = self.store.records[f'synthetic/{REPORT_DATE}.json']
+        self.assertFalse([entry for entry in record['source_evidence']
+                          if entry['source'] == 'portfolio_context'])
+
+    def test_fetch_portfolio_context_clamps_timeout(self):
+        payload = json.dumps({'ok': True, 'business_day': DAY,
+                              'portfolio_context': {'risk_tier': 'balanced'}}).encode()
+        lower, upper = _Opener(body=payload), _Opener(body=payload)
+        configuration = _configuration()
+        self.assertEqual(app._fetch_portfolio_context(configuration, DAY, 0, opener=lower),
+                         ({'risk_tier': 'balanced'}, 'present'))
+        self.assertEqual(lower.calls[0][1], 1)
+        self.assertEqual(app._fetch_portfolio_context(configuration, DAY, 90, opener=upper),
+                         ({'risk_tier': 'balanced'}, 'present'))
+        self.assertEqual(upper.calls[0][1], 15)
+
+    def test_no_redirect_handler_refuses_redirects(self):
+        self.assertIsNone(app._NoRedirect().redirect_request(
+            None, None, 302, 'Found', {}, 'https://evil.example/'))
+
+    def test_fetch_portfolio_context_uses_no_redirect_opener(self):
+        payload = json.dumps({'ok': True, 'business_day': DAY,
+                              'portfolio_context': {'risk_tier': 'balanced'}}).encode()
+        fake = _Opener(body=payload)
+        captured = []
+
+        def fake_build_opener(*handlers):
+            captured.extend(handlers)
+            return fake
+
+        with unittest.mock.patch.object(app.urllib.request, 'build_opener', side_effect=fake_build_opener):
+            result = app._fetch_portfolio_context(_configuration(), DAY, 10)
+        self.assertEqual(result, ({'risk_tier': 'balanced'}, 'present'))
+        self.assertEqual(len(captured), 1)
+        self.assertIsInstance(captured[0], app._NoRedirect)
 
     def test_unavailable_fallback_is_bilingual(self):
         zh = digest.render_portfolio_daily_unavailable('2026-12-04', 'zh')
