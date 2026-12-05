@@ -1140,7 +1140,13 @@ function overlayCase(delta = {}, expected = true, bytes = reviewedMap) {
 }
 // The CPU candidate carries its own exact generated map, never the older overlay.
 {
-  const fixedAsset = spawnSync("git", ["show", `${cpuSource}:${assetPath}`], { cwd: new URL("..", import.meta.url) });
+  // The fixture commit is no longer reachable from any branch after old branches were
+  // deleted, so a fresh clone may lack it. Fetch it by id (GitHub serves any commit).
+  const repoDir = new URL("..", import.meta.url);
+  if (spawnSync("git", ["cat-file", "-e", `${cpuSource}^{commit}`], { cwd: repoDir }).status !== 0) {
+    spawnSync("git", ["fetch", "--no-tags", "--depth=1", "origin", cpuSource], { cwd: repoDir });
+  }
+  const fixedAsset = spawnSync("git", ["show", `${cpuSource}:${assetPath}`], { cwd: repoDir });
   assert.equal(fixedAsset.status, 0, "the CPU candidate asset fixture must be available");
   const asset = fixedAsset.stdout;
   const assetHash = spawnSync("git", ["hash-object", "--stdin"], {input:asset,encoding:"utf8"});
