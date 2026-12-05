@@ -15,7 +15,11 @@ import { verifyBinanceAccountFactsReceiver } from '../scripts/verify_binance_acc
 const require = createRequire(new URL('../web/strategy-switch-console/package.json', import.meta.url));
 const { Miniflare } = require('miniflare');
 
-const now = Date.now();
+const rawNow = Date.now();
+// Keep report (-60s..-30s) and freshWalletReport (-20s..-2s) on the same UTC date
+// even during the first two minutes after 00:00:00Z, within the 10-minute ingest window.
+const msSinceUtcMidnight = rawNow % 86_400_000;
+const now = msSinceUtcMidnight < 120_000 ? rawNow - msSinceUtcMidnight - 5_000 : rawNow;
 const binding = {
   platform: 'binance', account_key: 'synthetic-wallet', account_scope: 'synthetic-scope',
   target_name: 'synthetic-target', service_name: '', deployment_selector: 'synthetic-runtime',

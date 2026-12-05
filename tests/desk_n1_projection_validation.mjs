@@ -27,6 +27,7 @@ import {
   catalogFingerprint, deskSwitchStrategiesResponse, switchStrategiesTargetId,
 } from "../web/strategy-switch-console/application/desk/switch_strategies.js";
 import { rangeStart } from "../web/strategy-switch-console/performance_math.js";
+import { classifySql, createReadOnlyKv, createReadOnlyStorage } from "./helpers/read_only_storage.mjs";
 
 const require = createRequire(new URL("../web/strategy-switch-console/package.json", import.meta.url));
 const ajv = new (require("ajv/dist/2020").default)({ strict: false, allErrors: true });
@@ -1654,6 +1655,84 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(kvPuts, 0, "zero config-store writes");
   assert.equal(outbound, 0, "zero outbound provider/collector fetches");
   assert.deepEqual([...__test.DESK_N1_READ_COMMANDS], ["account_facts_list", "account_facts_history_read", "credential_maintenance_read", "desk_readback_latest"]);
+}
+
+// ------------------------------- worker-level E2E: cold real RuntimeInstances, zero writes on both named objects
+{
+  const { RuntimeInstances } = await import("../web/strategy-switch-console/application/runtime_instances/durable_object.js");
+  const accts = [account(0), account(1)];
+  const config = createReadOnlyKv({
+    account_facts_bindings: JSON.stringify({ schema_version: "qsl_account_facts_bindings.v1", bindings: accts.map(acct => acct.binding) }),
+  });
+  const env = {
+    SESSION_SECRET: "fake-desk-session",
+    ALLOWED_GITHUB_LOGINS: "fake-reader",
+    ACCOUNT_FACTS_READ_MODEL_ENABLED: "true",
+    STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ firstrade: accts.map(acct => acct.option) }),
+    STRATEGY_SWITCH_CONFIG: config.namespace,
+  };
+  const missingTable = query => {
+    const table = /FROM\s+([a-z_]+)/i.exec(query)?.[1];
+    throw new Error(`no such table: ${table || "unknown"}: SQLITE_ERROR`);
+  };
+  // Both named objects are real RuntimeInstances behind read-only traps: every
+  // table is missing, every KV/SQL write and DDL throws and is recorded.
+  const traps = new Map();
+  const instances = new Map();
+  const calls = new Map();
+  const preambles = new Map();
+  for (const name of ["runtime-instances", "console-kv-directory-v1"]) {
+    const trap = createReadOnlyStorage({ sqlRows: missingTable });
+    traps.set(name, trap);
+    instances.set(name, new RuntimeInstances({ storage: trap.storage }, env));
+    calls.set(name, 0);
+    preambles.set(name, new Set());
+  }
+  env.STRATEGY_SWITCH_RUNTIME_INSTANCES = {
+    idFromName: name => name,
+    // A Durable Object stub accepts fetch(url, init); normalize it to the
+    // Request the real RuntimeInstances class receives before dispatch.
+    get: name => {
+      const instance = instances.get(name);
+      assert.ok(instance, `unknown named object ${name}`);
+      return {
+        fetch: (url, init) => {
+          const request = url instanceof Request ? url : new Request(url, init);
+          calls.set(name, calls.get(name) + 1);
+          preambles.get(name).add(new URL(request.url).pathname);
+          return instance.fetch(request);
+        },
+      };
+    },
+  };
+  const cookie = await __test.makeSession("fake-reader", [], env);
+  const headers = { Cookie: `qsl_switch_session=${cookie}` };
+  const paths = {
+    ribbon: "/api/desk/ribbon",
+    overview: "/api/desk/overview",
+    accounts: "/api/desk/accounts",
+    performance: "/api/desk/performance",
+    "switch-strategies": `/api/desk/switch/targets/firstrade%2F${accts[0].option.target_name}/strategies`,
+  };
+  for (const [name, path] of Object.entries(paths)) {
+    const payload = await body(await worker.fetch(get(path, { headers }), env, { waitUntil() {} }));
+    assert.equal(payload.schema_version, `qsl.desk.${name.replace("-", "_")}.v2`, `${path} answers from the cold objects`);
+    conforms(name, payload);
+  }
+  // Both real objects serve the five routes, and every call stays on a
+  // pre-initialization preamble: no N1 read reaches the ordinary `/` dispatch.
+  assert.ok(calls.get("runtime-instances") > 0, "the runtime-instances object serves the routes");
+  assert.ok(calls.get("console-kv-directory-v1") > 0, "the console-kv-directory-v1 object serves the routes");
+  assert.deepEqual([...preambles.get("runtime-instances")].sort(), ["/internal/account-management-read", "/internal/desk-read"],
+    "runtime-instances only sees the two read-only preambles");
+  assert.deepEqual([...preambles.get("console-kv-directory-v1")], ["/internal/desk-read"],
+    "console-kv-directory-v1 only sees the desk-read preamble");
+  for (const [name, trap] of traps) {
+    assert.deepEqual(trap.violations, [], `${name}: cold N1 GET performs no storage write or DDL`);
+    assert.equal(trap.statements.some(statement => classifySql(statement) !== null), false, `${name}: only reads reach SQL`);
+    assert.equal(instances.get(name).storageInitialized, false, `${name}: storage stays uninitialized`);
+  }
+  assert.deepEqual(config.violations, [], "cold N1 GET performs no config-store write");
 }
 
 // The frozen v1 contract stays byte-for-byte recoverable from its indented copy.

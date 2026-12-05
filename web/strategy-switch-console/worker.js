@@ -8,6 +8,7 @@ import { deskAccountsResponse, accountsCredentialCalendarProjection } from "./ap
 import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.js";
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
+import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
 import { deskSwitchStrategiesResponse } from "./application/desk/switch_strategies.js";
 import { todaySummary } from "./application/console_api/operations.js";
@@ -181,7 +182,7 @@ import {
   UX1_JOB_UNKNOWN_AFTER_MS,
 } from "./application/ux1/constants.js";
 import {
-  runtimeInstanceCommand,
+  runtimeInstanceCommand, runtimeInstanceDeskRead,
 } from "./application/runtime_instances/command.js";
 import { readSession, makeSession } from "./application/auth/session.js";
 import { INVENTORY_ROUTE } from "./application/account_identity_inventory/constants.js";
@@ -430,6 +431,7 @@ export default {
       if (url.pathname === "/api/admin/kv-directory") {
         const session = await readSession(request, env);
         if (!session?.allowed) return json({ ok: false, error: "login required" }, 401);
+        if (session.readonlyVerify) return json({ ok: false, error: "admin required" }, 403);
         if (request.method === "GET") {
           try { return json(await directoryStatus(env)); }
           catch { return json({ status: "read_failed", complete: null, last_success: null,
@@ -628,6 +630,9 @@ export default {
       if (url.pathname === "/api/internal/binance-account-facts/digest" && request.method === "GET") {
         return await binanceDigestSnapshotResponse(request, env, url);
       }
+      if (url.pathname === "/api/internal/digest-portfolio-context" && request.method === "GET") {
+        return await digestPortfolioContextResponse(request, env, url, digestPortfolioContextDeps());
+      }
       if (url.pathname === "/api/internal/binance-account-facts" && request.method === "GET") {
         return await binanceAccountFactsReadinessResponse(request, env);
       }
@@ -788,7 +793,7 @@ const DESK_N1_READ_COMMANDS = Object.freeze(["account_facts_list", "account_fact
 
 async function deskN1ReadCommand(env, command) {
   if (!DESK_N1_READ_COMMANDS.includes(command?.action)) throw new HttpError("desk_read_command_not_allowed", 500);
-  return runtimeInstanceCommand(env, command);
+  return runtimeInstanceDeskRead(env, command);
 }
 
 // N1 section 4.A eligibility: only what the saved configuration and the catalog
@@ -848,8 +853,76 @@ function deskN1Deps() {
   };
 }
 
+// Digest portfolio context is read-only over the cold-safe Desk read path
+// (DESK_READ_DO_PATH, before storage initialization). Absent sources omit their
+// fields cleanly; malformed env JSON or configured-DO errors emit sanitized
+// warnings (never raw values) instead of silently pretending the source is empty.
+const DIGEST_CONTEXT_DAY_MS = 86400000;
+
+function digestEnvObject(env, name) {
+  const raw = env?.[name];
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw !== "string") {
+    console.warn("digest_portfolio_context_env_invalid", name);
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+    // Fall through to sanitized warning below.
+  }
+  console.warn("digest_portfolio_context_env_invalid", name);
+  return undefined;
+}
+
+function digestExpiryDays(value, now) {
+  if (typeof value !== "string") return undefined;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? `${value}T00:00:00Z`
+    : /^\d{4}-\d{2}-\d{2}T/.test(value)
+      ? value
+      : null;
+  if (!iso) return undefined;
+  const instant = Date.parse(iso);
+  if (!Number.isFinite(instant)) return undefined;
+  return Math.max(0, Math.ceil((instant - now) / DIGEST_CONTEXT_DAY_MS));
+}
+
+async function digestCredentialExpiryDays(env) {
+  if (env?.STRATEGY_SWITCH_RUNTIME_INSTANCES === undefined || env?.STRATEGY_SWITCH_RUNTIME_INSTANCES === null) {
+    return [];
+  }
+  try {
+    const record = await runtimeInstanceDeskRead(env, { action: "credential_maintenance_read" });
+    const entries = Array.isArray(record) ? record : [record];
+    const now = Date.now();
+    return entries.flatMap((entry) => entry && typeof entry === "object"
+      ? ["expires_at", "token_expires_at"].flatMap((field) => {
+          const days = digestExpiryDays(entry[field], now);
+          return days === undefined ? [] : [days];
+        })
+      : []);
+  } catch (error) {
+    console.warn("digest_portfolio_context_credential_read_failed", error?.status || error?.name || "error");
+    throw error;
+  }
+}
+
+function digestPortfolioContextDeps() {
+  return {
+    readRiskSummary: (env) => digestEnvObject(env, "DIGEST_PORTFOLIO_RISK_JSON"),
+    // No cold-safe stored performance projection is reachable without widening
+    // the Desk N1 read set, so this source stays absent and omits its fields.
+    readPerformanceSummary: () => undefined,
+    readFxToBase: (env) => digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON"),
+    readCredentialExpiryDays: digestCredentialExpiryDays,
+  };
+}
+
 export const __test = {
   deskN1Deps, deskN1ReadCommand, deskStrategyEligibility, DESK_N1_READ_COMMANDS,
+  digestPortfolioContextDeps, digestCredentialExpiryDays,
   splitSelectorValues,
   deskAuth,
   credentialRotationResponse, runtimeInstanceCommand,

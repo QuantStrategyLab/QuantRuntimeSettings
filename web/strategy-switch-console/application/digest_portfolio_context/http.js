@@ -1,0 +1,157 @@
+import { json } from "../http_response.js";
+
+export const DIGEST_PORTFOLIO_CONTEXT_PATH = "/api/internal/digest-portfolio-context";
+export const DIGEST_PORTFOLIO_CONTEXT_SCHEMA = "qsl.digest_portfolio_context.v1";
+
+const READ_TOKEN = "DIGEST_PORTFOLIO_CONTEXT_READ_TOKEN";
+const READ_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,256}$/;
+const OTHER_TOKEN_NAMES = [
+  "BINANCE_DIGEST_READ_TOKEN",
+  "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN",
+  "ACCOUNT_FACTS_SYNC_TOKEN",
+  "IBKR_ACCOUNT_FACTS_SYNC_TOKEN",
+  "SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN",
+  "FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN",
+  "RECONCILIATION_RECOVERY_SYNC_TOKEN",
+  "RECONCILIATION_RECOVERY_CONTROLLER_TOKEN",
+  "STRATEGY_SWITCH_SYNC_TOKEN",
+  "SESSION_SECRET",
+  "RUNTIME_SETTINGS_DISPATCH_TOKEN",
+];
+const RISK_TIERS = new Set([
+  "capital_preservation", "conservative", "balanced_compounding",
+  "balanced", "growth_compounding", "growth",
+]);
+const RISK_STATES = new Set(["normal", "derisking", "halted"]);
+
+function timingSafeEqualStrings(candidate, expected) {
+  const right = String(expected ?? "");
+  const left = String(candidate ?? "");
+  let diff = left.length ^ right.length;
+  for (let index = 0; index < right.length; index += 1) {
+    diff |= (left.charCodeAt(index) || 0) ^ right.charCodeAt(index);
+  }
+  return diff === 0;
+}
+
+function record(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+function finiteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function allowedKey(value, allowed) {
+  return typeof value === "string" && allowed.has(value) ? value : undefined;
+}
+
+function normalizedFx(fx) {
+  const source = record(fx);
+  const hasExplicitBase = Object.hasOwn(source, "base_currency")
+    && source.base_currency !== undefined && source.base_currency !== null;
+  let base = "USD";
+  if (hasExplicitBase) {
+    if (typeof source.base_currency !== "string" || !/^[A-Z]{3}$/.test(source.base_currency)) {
+      return null;
+    }
+    base = source.base_currency;
+  }
+  const map = record(Object.hasOwn(source, "fx_to_base") ? source.fx_to_base : source);
+  const rates = {};
+  for (const [code, rate] of Object.entries(map)) {
+    if (/^[A-Z]{3,4}$/.test(code) && typeof rate === "number" && Number.isFinite(rate) && rate > 0) {
+      rates[code] = rate;
+    }
+  }
+  return Object.keys(rates).length ? { base_currency: base, fx_to_base: rates } : null;
+}
+
+function expiryAttentionItems(entries) {
+  if (!Array.isArray(entries)) return [];
+  const days = entries
+    .filter((value) => Number.isInteger(value) && value >= 0 && value <= 30)
+    .sort((left, right) => left - right)
+    .slice(0, 10);
+  return days.map((value) => ({ kind: "credential_expiry", days_remaining: value }));
+}
+
+export function buildPortfolioContext({ risk, performance, fx, credentialExpiryDays } = {}) {
+  const context = {};
+  const riskSource = record(risk);
+  const performanceSource = record(performance);
+
+  const tier = allowedKey(riskSource.risk_tier, RISK_TIERS);
+  if (tier) context.risk_tier = tier;
+  const exposure = finiteNumber(riskSource.exposure_pct);
+  if (exposure !== undefined && exposure >= 0 && exposure <= 100) context.exposure_pct = exposure;
+  const state = allowedKey(riskSource.risk_state, RISK_STATES);
+  if (state) context.risk_state = state;
+
+  for (const field of ["return_1d_pct", "return_30d_pct", "drawdown_pct"]) {
+    const value = finiteNumber(performanceSource[field]);
+    if (value !== undefined) context[field] = value;
+  }
+
+  const normalized = normalizedFx(fx);
+  if (normalized) {
+    context.base_currency = normalized.base_currency;
+    context.fx_to_base = normalized.fx_to_base;
+  }
+
+  const attention = expiryAttentionItems(credentialExpiryDays);
+  if (attention.length) context.attention_items = attention;
+  return context;
+}
+
+async function readOptional(read, env, day) {
+  if (typeof read !== "function") return undefined;
+  try {
+    return await read(env, day);
+  } catch {
+    return undefined;
+  }
+}
+
+const PRIVATE_NO_STORE = Object.freeze({ "Cache-Control": "private, no-store" });
+
+export async function digestPortfolioContextResponse(request, env, url, deps = {}) {
+  if (request.method !== "GET") {
+    return json({ ok: false, error: "method_not_allowed" }, 405, PRIVATE_NO_STORE);
+  }
+
+  const token = env?.[READ_TOKEN];
+  if (typeof token !== "string" || !READ_TOKEN_PATTERN.test(token)
+      || OTHER_TOKEN_NAMES.some((name) => env?.[name] === token)) {
+    return json({ ok: false, error: "digest_portfolio_context_unavailable" }, 503, PRIVATE_NO_STORE);
+  }
+  if (!timingSafeEqualStrings(request.headers.get("Authorization"), `Bearer ${token}`)) {
+    return json({ ok: false, error: "digest_portfolio_context_unauthorized" }, 401, PRIVATE_NO_STORE);
+  }
+
+  const day = url.searchParams.get("business_day");
+  const start = Date.parse(`${day}T06:00:00+08:00`);
+  const injectedNow = typeof deps.now === "function" ? deps.now() : undefined;
+  const nowMs = injectedNow ?? Date.now();
+  const end = start + 86400000;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || "") || !Number.isFinite(start)
+      || new Date(start + 8 * 3600000).toISOString().slice(0, 10) !== day
+      || !Number.isFinite(nowMs) || !(end <= nowMs)) {
+    return json({ ok: false, error: "digest_portfolio_context_window_invalid" }, 400, PRIVATE_NO_STORE);
+  }
+
+  const [risk, performance, fx, credentialExpiryDays] = await Promise.all([
+    readOptional(deps.readRiskSummary, env, day),
+    readOptional(deps.readPerformanceSummary, env, day),
+    readOptional(deps.readFxToBase, env, day),
+    readOptional(deps.readCredentialExpiryDays, env, day),
+  ]);
+
+  return json({
+    ok: true,
+    schema_version: DIGEST_PORTFOLIO_CONTEXT_SCHEMA,
+    business_day: day,
+    as_of: new Date(nowMs).toISOString(),
+    portfolio_context: buildPortfolioContext({ risk, performance, fx, credentialExpiryDays }),
+  }, 200, PRIVATE_NO_STORE);
+}
