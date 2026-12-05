@@ -3,10 +3,11 @@ import type { Language } from "../../lib/prefs";
 import type { N1BookRow, N1Overview, N1Ribbon } from "../contract/n1";
 import { readValue } from "../api/n1.ts";
 import type { Alerts, CredentialItem, Logs, NeedsYouItem } from "../contract/types";
-import { deskText } from "../i18n/index.ts";
+import { deskText, deskTranslator } from "../i18n/index.ts";
 import { formatMoney, formatRatio, formatZonedHm, formatZonedTime, resolveTimeZone, zoneLabel } from "../format.ts";
 import { accountName, isTrading, strategyDisplayName, RISK_TIERS, tierById, type RiskTierId } from "./model";
 import { Drawer, ConfirmDialog } from "./Drawer";
+import { calendarState, renewalLine } from "./calendar";
 
 const PLATFORM_LABEL: Record<string, { zh: string; en: string }> = {
   ibkr: { zh: "IBKR", en: "IBKR" },
@@ -24,14 +25,6 @@ function platformName(platform: string): string {
 function percentText(value: string | null | undefined, digits = 1): string {
   const formatted = formatRatio(value, digits, false);
   return formatted ? formatted.text : "—";
-}
-
-/** The fixture's English renewal error, shown in the UI language. */
-function renewalError(error: string, zh: boolean): string {
-  if (!zh) return error;
-  if (/token refresh failed/i.test(error)) return "令牌刷新失败";
-  if (/[一-鿿]/.test(error)) return error;
-  return "自动续期失败";
 }
 
 /** Synthetic fixture log lines (operational text from a real server passes through). */
@@ -117,6 +110,7 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, onC
   onClose: () => void;
 }) {
   const zh = language === "zh";
+  const t = deskTranslator(language);
   const zone = resolveTimeZone(timeZone);
   const fmt = (iso: string) => formatZonedTime(iso, language, zone) ?? "—";
   const groups = [...new Set(items.map(item => item.platform))];
@@ -138,14 +132,19 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, onC
               const left = item.expiry.status === "known" ? days(item.expiry.at) : null;
               const expired = left !== null && left <= 0;
               const tone = expired || item.phase === "expired" ? "blk" : left !== null && left <= 30 ? "attn" : "";
+              const state = calendarState(item, t, language);
+              const renewal = renewalLine(item, t, language);
+              const badge = state ? state.label : item.expiry.status === "none" ? (zh ? "不会过期" : "Does not expire") : item.expiry.status === "unknown" ? (zh ? "未知" : "Unknown") : expired || item.phase === "expired" ? (zh ? "已过期" : "Expired") : left !== null ? (zh ? `${left} 天` : `${left} days`) : (zh ? "未知" : "Unknown");
               return (
                 <article key={item.id} className="mrd-v5cred" data-credential-id={item.id}>
                   <div className="mrd-v5cred-top">
                     <span><b>{item.label}</b><small>{kindLabel(item.kind)}{item.expiry.status === "known" ? ` · ${zh ? "到期" : "Expires"} ${fmt(item.expiry.at)}` : ""}</small></span>
-                    <span className={tone ? `mrd-v5${tone}` : "mrd-v5ok"}>{item.expiry.status === "none" ? (zh ? "不会过期" : "Does not expire") : item.expiry.status === "unknown" ? (zh ? "未知" : "Unknown") : expired || item.phase === "expired" ? (zh ? "已过期" : "Expired") : left !== null ? (zh ? `${left} 天` : `${left} days`) : (zh ? "未知" : "Unknown")}</span>
+                    <span className={state?.tone === "unknown" ? "mrd-v5unk" : tone ? `mrd-v5${tone}` : "mrd-v5ok"}>{badge}</span>
                   </div>
-                  {item.renewal?.mode === "auto" ? <p className="mrd-v5note">{item.renewal.last_error ? (zh ? `自动续期失败：${renewalError(item.renewal.last_error, true)}` : `Automatic renewal failed: ${renewalError(item.renewal.last_error, false)}`) : (zh ? "自动续期正常" : "Renews automatically")}</p> : null}
-                  {item.links?.broker_portal ? <a className="mrd-v5pill" href={item.links.broker_portal} target="_blank" rel="noopener noreferrer">{zh ? "去券商后台重置" : "Reset at broker"}</a> : null}
+                  {state?.note ? <p className="mrd-v5note">{state.note}</p> : null}
+                  {renewal ? <p className={renewal.tone === "error" ? "mrd-v5note mrd-v5dn" : "mrd-v5note"}>{renewal.text}</p> : null}
+                  {item.links?.broker_portal && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={item.links.broker_portal} target="_blank" rel="noopener noreferrer">{zh ? "去券商后台重置" : "Reset at broker"}</a> : null}
+                  {item.links?.secret_version && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={item.links.secret_version} target="_blank" rel="noopener noreferrer">{zh ? "打开密钥版本" : "Open secret version"}</a> : null}
                 </article>
               );
             })}

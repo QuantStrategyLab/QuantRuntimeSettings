@@ -100,14 +100,22 @@ assert.equal(payload.items[0].platform, "ibkr");
 assert.equal(payload.items[0].kind, "flex_token");
 assert.equal(payload.items[0].expiry.at, "2030-01-09T12:00:00.000Z");
 assert.equal(payload.items[0].rotation.supported, true);
-// The legacy item list carries no database revision or delivery bookkeeping.
-assert.ok(!JSON.stringify(payload.items).includes("metadata_revision"));
-assert.ok(!JSON.stringify(payload.items).includes("not_reserved"));
+// Neither the legacy list nor the additive calendar carries database revision
+// or delivery bookkeeping: the whole payload is checked, not just `items`.
+assert.ok(!JSON.stringify(payload).includes("metadata_revision"), "no database revision in the whole payload");
+assert.ok(!JSON.stringify(payload).includes("typed_metadata"), "no storage metadata in the whole payload");
+assert.ok(!JSON.stringify(payload).includes("not_reserved"));
 // The additive calendar surfaces all six registered types on the same read.
 assert.equal(payload.credential_calendar.schema_version, "qsl.credential_calendar.v1");
 assert.deepEqual(payload.credential_calendar.records.map(record => record.credential_id).sort(), [
   "cred_binance_live_dormant", "cred_firstrade_live_main", "cred_ibkr_flex_live_a1",
   "cred_longbridge_live_sg", "cred_longbridge_paper_pilot_90d", "cred_schwab_live_main",
 ]);
+// Display facts ride the same record so the UI never re-encodes the registry.
+for (const record of payload.credential_calendar.records) {
+  assert.ok(record.label && !record.label.includes(record.credential_type), `${record.credential_id}: label is public copy`);
+  assert.ok(record.kind && record.kind !== "other", `${record.credential_id}: desk kind is projected`);
+}
+assert.equal(payload.items[0].credential_id, "cred_ibkr_flex_live_a1", "the legacy item carries the stable calendar id");
 
 console.log("desk_credentials_validation: PASS");

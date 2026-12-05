@@ -171,7 +171,6 @@ export default function DeskApp() {
   const gateway: GatewayChip = ribbonReady ? { kind: "read", read: ribbonReady.console_state.gateways }
     : { kind: ribbon.state === "failed" ? "failed" : "loading" };
   const modeRead = ribbonReady ? ribbonReady.console_state.mode : null;
-  const modeUnknown = modeRead !== null && modeRead.status !== "known";
   const nextRun = ribbonReady ? ribbonReady.next_run : null;
   const exposure = fixtureExposure("home", scenario);
   const mock = exposure === "none" ? null : (scenario ?? "ok");
@@ -190,7 +189,6 @@ export default function DeskApp() {
       theme={theme}
       gateway={gateway}
       mode={modeRead}
-      modeUnknown={modeUnknown}
       nextRun={lock ? null : nextRun}
       nowIso={nowIso}
       serverClock={serverClock}

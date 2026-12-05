@@ -129,10 +129,6 @@ assert.match(deskApp, /access === "open" \? \(/);
 assert.match(deskApp, /access === "loading" \?/);
 assert.match(deskApp, /<HomePage api=\{api\}/, "the home page is the only page");
 
-// Action-level 403 stays in the page, and a switch that is not allowed cannot confirm.
-const strategies = source("pages/StrategiesPage.tsx");
-assert.match(strategies, /!admin \|\| flow\.forbidden \? <InlineForbidden/);
-assert.match(strategies, /disabled=\{!admin \|\| switchable\?\.allowed !== true\}/);
 
 // ---------------------------------------------------- credential needs-you rules
 const t = en;
@@ -162,9 +158,8 @@ assert.equal(REMINDER_PHASES.includes("14"), false);
 assert.deepEqual(reminderCounts([{ phase: "14" }, { phase: "30" }]), { not_due: 0, "30": 2, "7": 0, "1": 0, expired: 0, unknown: 0 });
 assert.equal(normalizeCredentialPhase("14"), "30");
 assert.equal(normalizeCredentialPhase("15"), "unknown");
-const strip = source("components/CredentialsReminderStrip.tsx");
-assert.match(strip, /REMINDER_PHASES\.map/);
-assert.doesNotMatch(strip, /["'`]14["'`]/, "the strip has no 14 segment");
+const homeCards = source("home/SideCards.tsx");
+assert.doesNotMatch(homeCards, /["'`]14["'`]/, "the single page has no 14-day segment");
 for (const language of ["zh", "en"]) {
   assert.equal(Object.keys(DESK_MESSAGES[language]).includes("credentials.reminder.14"), false, language);
 }
@@ -186,7 +181,7 @@ assert.equal(DESK_MESSAGES.en["access.denied"], "This sign-in does not have acce
 assert.match(DESK_MESSAGES.zh["access.denied"], /当前登录身份/);
 assert.doesNotMatch(DESK_MESSAGES.zh["access.denied"], /这个账号|此账户|该账户|该帐号|此账号/);
 assert.match(DESK_MESSAGES.en["access.denied"], /sign-in/);
-for (const file of ["pages/AuthPage.tsx", "pages/StrategiesPage.tsx", "DeskApp.tsx", "shell/DeskShell.tsx"]) {
+for (const file of ["pages/AuthPage.tsx", "DeskApp.tsx", "shell/DeskShell.tsx"]) {
   assert.doesNotMatch(source(file), /this account/i, file);
 }
 

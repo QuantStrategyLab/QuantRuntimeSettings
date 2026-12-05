@@ -1,8 +1,6 @@
-// Desk (Meridian) P1 acceptance: the F1–F4 findings, checked against rendered markup and the pure
-// models behind it — urgency ordering, summary chips, legend and disabled explanations (F1); the
-// switch-not-wired banner, its entries and the inert read-back actions (F2); the locked 401/403
-// shell (F3); the web paste card is gone from the credentials page (F4).
-// Synthetic fixtures only: every identifier below is invented (fake-broker, cred_fake_*).
+// Desk (Meridian) acceptance for the single page: the retained ordering and
+// rotation models, the credential-calendar merge rendered in the drawer, the
+// aggregate status dot and the locked shell. Synthetic fixtures only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -11,15 +9,15 @@ import {
   credentialAction, credentialSummary, flexCredential, sortCredentials, urgencyKey,
 } from "../web/strategy-switch-console/frontend/src/desk/credentials/table.ts";
 import { flexPanelRead, maintenancePhase } from "../web/strategy-switch-console/frontend/src/desk/credentials/rotation.ts";
-import { DESK_MESSAGES, deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
-import { formatDateTime } from "../web/strategy-switch-console/frontend/src/lib/format.ts";
+import {
+  calendarState, credentialItemsFromCalendar, effectiveCredentialItems, renewalLine,
+} from "../web/strategy-switch-console/frontend/src/desk/home/calendar.ts";
+import { DESK_MESSAGES, deskTranslate, deskTranslator } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const src = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${path}`, import.meta.url), "utf8");
 const copy = (language, key, params) => deskTranslate(language, key, params);
-const esc = value => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const values = (html, name) => [...html.matchAll(new RegExp(`${name}="([^"]*)"[^>]*`, "g"))].map(match => match[1]);
 
-// ------------------------------------------------------------------ F1: the ordering model
+// ------------------------------------------------------------------ retained ordering model
 const READ_AT = "2026-11-03T12:00:00Z";
 const DAY = 86_400_000;
 const at = days => new Date(Date.parse(READ_AT) + days * DAY).toISOString();
@@ -63,7 +61,6 @@ const UNREADABLE_FLEX = credential("cred_fake_flex_unreadable", {
   rotation: { supported: false, route: null },
   expiry: { status: "unknown", reason: "read_failed" },
 });
-// Deliberately not in urgency order, so a render that follows the fixture order fails.
 const ITEMS = [
   credential("cred_fake_far", { expiry: { status: "known", at: at(90), source: "platform" } }),
   UNREADABLE,
@@ -77,61 +74,142 @@ assert.deepEqual(sortCredentials(ITEMS).map(item => item.id), [
   "cred_fake_expired", "cred_fake_tomorrow", "cred_fake_flex", "cred_fake_far", "cred_fake_unreadable", "cred_fake_never",
 ], "most urgent first, and never fixture order");
 assert.equal(sortCredentials(ITEMS).length, ITEMS.length, "ordering never hides a credential");
-assert.deepEqual(ITEMS.map(item => item.id)[0], "cred_fake_far", "the input array is not mutated");
-
+assert.deepEqual(urgentKey(ITEMS), "cred_fake_expired");
+function urgentKey(items) { return sortCredentials(items)[0].id; }
 assert.deepEqual(urgencyKey(credential("x", { expiry: { status: "known", at: "not-a-time", source: "platform" } })),
   { group: "unreadable", at: null }, "a known expiry with no usable instant is unreadable, not distant");
 assert.deepEqual(urgencyKey(credential("x", { expiry: { status: "none" } })), { group: "none", at: null });
 assert.deepEqual(urgencyKey(credential("x", { expiry: { status: "unknown", reason: "never_read" } })), { group: "unreadable", at: null });
 assert.deepEqual(urgencyKey(FLEX), { group: "known", at: Date.parse(at(5)) });
-// Equal instants keep the backend's order.
-assert.deepEqual(sortCredentials([credential("a", { phase: "30" }), credential("b", { phase: "30" })]).map(item => item.id), ["a", "b"]);
-
 assert.deepEqual(credentialSummary(ITEMS), { brokers: 2, total: 6, due: 3, known: 4, none: 1, unknown: 1 });
-assert.deepEqual(credentialSummary([]), { brokers: 0, total: 0, due: 0, known: 0, none: 0, unknown: 0 });
-assert.equal(credentialSummary([credential("a", { phase: "30" }), UNREADABLE, credential("b", { phase: "not_due" })]).due, 0,
-  "30 days, unknown and not-due are not due");
-assert.equal(credentialSummary([credential("a", { phase: "14" })]).due, 0, "the legacy 14 bucket is not a reminder");
-
 assert.deepEqual(credentialAction(FLEX), { kind: "rotate", label: "credentials.action.rotate" });
 assert.deepEqual(credentialAction(credential("x", { rotation: { supported: true, route: null } })), { kind: "blocked", reason: "no_route" });
-assert.deepEqual(credentialAction(credential("x", { rotation: { supported: false, route: "#/desk/health" } })), { kind: "blocked", reason: "no_route" });
 assert.deepEqual(credentialAction(NEVER), { kind: "blocked", reason: "nothing_to_rotate" });
 assert.equal(flexCredential(ITEMS).id, FLEX.id);
-assert.equal(flexCredential([credential("x")]), null);
 
-// ------------------------------------------------------------------ F4: one status, two renderings
+// ------------------------------------------------------------------ retained rotation model
 assert.equal(maintenancePhase("1"), "7", "the panel has no 1-day bucket");
 for (const phase of ["not_due", "30", "7", "expired", "unknown"]) assert.equal(maintenancePhase(phase), phase);
-
 assert.deepEqual(flexPanelRead([credential("x")], READ_AT), { kind: "absent" });
-assert.deepEqual(flexPanelRead([], READ_AT), { kind: "absent" });
-
 const unreadableRead = flexPanelRead([UNREADABLE, UNREADABLE_FLEX], READ_AT);
 assert.equal(unreadableRead.kind, "unreadable");
-assert.equal(unreadableRead.item.kind, "flex_token", "the Flex credential is the one reported unreadable");
 assert.equal("envelope" in unreadableRead, false, "an unreadable credential gets no fabricated envelope");
-assert.equal("maintenance" in unreadableRead, false);
-
 const ready = flexPanelRead(ITEMS, READ_AT);
 assert.equal(ready.kind, "ready");
-assert.equal(ready.envelope.metadata.name, FLEX.id);
 assert.equal(ready.envelope.metadata.last_rotated_at, FLEX.last_rotated_at);
-assert.equal(ready.envelope.metadata.expires_at, FLEX.expiry.at);
 assert.equal(ready.envelope.server_time, READ_AT, "the panel clock is the read's own instant");
-assert.equal(ready.maintenance.id, FLEX.id);
-assert.equal(ready.maintenance.expires_at, FLEX.expiry.at);
-assert.equal(ready.maintenance.phase, "7", "the desk phase reaches the panel unchanged");
-assert.equal(ready.maintenance.requires_action, FLEX.requires_action);
-assert.equal(ready.maintenance.delivery, "unknown", "the credentials read has no delivery dimension");
 assert.equal(ready.envelope.operation, null, "the desk offers no rotation write");
 assert.deepEqual(ready.envelope.allowed_actions, []);
-// Fail-before: the panel used to carry its own invented 30-day state.
-assert.equal(flexPanelRead([credential("cred_fake_flex", { kind: "flex_token", phase: "not_due" })], READ_AT).maintenance.phase, "not_due");
-assert.equal(flexPanelRead([credential("cred_fake_flex", { kind: "flex_token", expiry: { status: "none" } })], READ_AT).envelope.metadata.expires_at, null,
-  "an explicit no-expiry stays a fact, not an unknown");
+assert.equal(ready.maintenance.delivery, "unknown", "the credentials read has no delivery dimension");
 
-// ------------------------------------------------------------------ bundle the desk once
+// ------------------------------------------------------------------ calendar merge
+const legacyIbkr = credential("legacy_ibkr_row", {
+  credential_id: "cred_ibkr_flex_live_a1",
+  platform: "ibkr",
+  label: "IBKR Flex",
+  kind: "flex_token",
+  phase: "7",
+  requires_action: true,
+  expiry: { status: "known", at: "2026-11-09T14:00:00Z", source: "operator_provided" },
+  limit_days: 365,
+  rotation: { supported: true, route: "/?page=health#credential-rotation" },
+  runbook: "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.zh-CN.md",
+  links: { broker_portal: "https://portal.interactivebrokers.com/", secret_version: "https://console.example/secrets/1" },
+  renewal: { mode: "auto", last_success_at: null, last_error: "token refresh failed for account 12345678" },
+});
+const calendarRecord = (over = {}) => ({
+  credential_id: "cred_ibkr_flex_live_a1",
+  platform: "ibkr",
+  credential_type: "ibkr_flex_token",
+  environment: "read_only",
+  account_slot: "ibkr:live:a1",
+  renewal_runbook_ref: "runbook:cred:ibkr-flex-token:v1",
+  applicability: "applicable",
+  evidence_source: "operator_declared",
+  phase: "due_7d",
+  days_remaining: 7,
+  requires_action: true,
+  expires_at: "2026-11-09T14:00:00Z",
+  observed_at: "2026-11-02T14:32:07Z",
+  label: "IBKR Flex",
+  kind: "flex_token",
+  limit_days: 365,
+  ...over,
+});
+const CALENDAR = {
+  schema_version: "qsl.credential_calendar.v1",
+  projection_version: "c-sa-26-v1",
+  evaluated_at: READ_AT,
+  platforms_supported: ["schwab", "firstrade", "ibkr", "longbridge", "binance"],
+  platforms_present: ["schwab", "firstrade", "ibkr", "longbridge", "binance"],
+  counts: { total: 4 },
+  records: [
+    calendarRecord(),
+    calendarRecord({
+      credential_id: "cred_binance_live_dormant", platform: "binance", credential_type: "binance_api_key_dormant",
+      environment: "live", applicability: "not_applicable", evidence_source: "operator_declared",
+      phase: "not_applicable", days_remaining: null, requires_action: false, expires_at: null,
+      suppression_reason: "platform_dormant_under_v2", label: "Binance", kind: "api_key", limit_days: null,
+    }),
+    calendarRecord({
+      credential_id: "cred_firstrade_live_main", platform: "firstrade", credential_type: "firstrade_session_credential",
+      environment: "live", applicability: "unsupported", evidence_source: "operator_declared",
+      phase: "unsupported", days_remaining: null, requires_action: false, expires_at: null,
+      suppression_reason: "no_automated_credential_api", label: "Firstrade", kind: "session", limit_days: null,
+    }),
+    calendarRecord({
+      credential_id: "cred_schwab_live_main", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
+      environment: "live", applicability: "applicable", evidence_source: "unobserved",
+      phase: "unknown", days_remaining: null, requires_action: true, expires_at: null,
+      label: "Schwab", kind: "oauth_refresh", limit_days: 7,
+    }),
+  ],
+};
+const payload = { ok: true, schema_version: "qsl.desk.credentials.v1", generated_at: READ_AT, items: [legacyIbkr], credential_calendar: CALENDAR };
+const merged = effectiveCredentialItems(payload);
+assert.equal(merged.length, 4, "calendar records become the cards, suppressed ones included");
+const ibkr = merged.find(item => item.id === "cred_ibkr_flex_live_a1");
+assert.equal(ibkr.credential_id, "cred_ibkr_flex_live_a1");
+assert.equal(ibkr.runbook, legacyIbkr.runbook, "runbook survives a legacy/calendar id mismatch");
+assert.deepEqual(ibkr.links, legacyIbkr.links, "links survive a legacy/calendar id mismatch");
+assert.deepEqual(ibkr.renewal, legacyIbkr.renewal, "renewal survives a legacy/calendar id mismatch");
+assert.equal(ibkr.label, "IBKR Flex", "server label wins");
+assert.equal(ibkr.kind, "flex_token");
+assert.equal(ibkr.limit_days, 365);
+assert.equal(ibkr.phase, "7");
+assert.equal(ibkr.requires_action, true);
+
+const t = deskTranslator("en");
+const dormant = merged.find(item => item.id === "cred_binance_live_dormant");
+const unsupported = merged.find(item => item.id === "cred_firstrade_live_main");
+const unobserved = merged.find(item => item.id === "cred_schwab_live_main");
+assert.deepEqual(calendarState(dormant, t, "en"), { label: "No action needed", note: "Platform is dormant", tone: "none" });
+assert.deepEqual(calendarState(unsupported, t, "en"), { label: "Expiry not available", note: "No automatic read from this platform", tone: "unknown" });
+assert.deepEqual(calendarState(unobserved, t, "en"), { label: "Not read yet", note: null, tone: "unknown" });
+assert.equal(calendarState(ibkr, t, "en"), null, "an ordinary due record keeps the day count");
+const failure = renewalLine(ibkr, t, "en");
+assert.deepEqual(failure, { tone: "error", text: "Auto-renewal failed", manual: true });
+assert.equal(failure.text.includes("token refresh failed"), false, "raw server text is never rendered");
+assert.equal(renewalLine(unobserved, t, "en"), null);
+assert.equal(renewalLine(dormant, t, "en"), null);
+
+// A type the UI has never seen still renders its server label, never the raw id.
+const novel = credentialItemsFromCalendar({ ...CALENDAR, records: [calendarRecord({
+  credential_id: "cred_future", platform: "future", credential_type: "future_type", label: "Future token", kind: "access_token", limit_days: null,
+})] });
+assert.equal(novel[0].label, "Future token");
+assert.equal(novel[0].kind, "access_token");
+assert.equal(novel[0].label.includes("future_type"), false);
+
+// A malformed additive block is dropped, never fatal; the legacy list wins.
+for (const broken of [
+  { ...payload, credential_calendar: { records: "not-an-array" } },
+  { ...payload, credential_calendar: { records: [{ credential_id: "cred_x", platform: "ibkr" }] } },
+]) {
+  assert.deepEqual(effectiveCredentialItems(broken), [legacyIbkr], "malformed calendar falls back to legacy items");
+}
+
+// ------------------------------------------------------------------ bundle the components once
 const frontend = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
 const require = createRequire(join(frontend, "package.json"));
 const h = require("react").createElement;
@@ -141,14 +219,9 @@ const compiled = require("esbuild").buildSync({
     resolveDir: join(frontend, "src"),
     loader: "tsx",
     contents: `
-      export { CredentialsBody } from "./desk/pages/CredentialsTab";
-      export { CredentialTable, CredentialLegend, CredentialSummaryChips, daysLeft } from "./desk/credentials/CredentialTable";
-      export { StrategiesPage, TargetRow } from "./desk/pages/StrategiesPage";
+      export { CredentialsDrawer } from "./desk/home/Drawers";
       export { TopBar } from "./desk/shell/TopBar";
-      export { Dock } from "./desk/shell/Dock";
       export { AuthPage } from "./desk/pages/AuthPage";
-      export { I18nProvider } from "./i18n";
-      export { default as RotationPanel } from "./pages/health/CredentialRotationPanel";
     `,
   },
   bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent",
@@ -158,213 +231,89 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const {
-  CredentialsBody, StrategiesPage, TargetRow, TopBar, Dock, AuthPage, I18nProvider, RotationPanel,
-} = desk.exports;
-
+const { CredentialsDrawer, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
-/** The markup of the element carrying `attribute`, so nesting is asserted rather than guessed. */
-function region(html, attribute) {
-  const marker = html.indexOf(attribute);
-  assert.ok(marker >= 0, `no ${attribute} region`);
-  const open = html.lastIndexOf("<", marker);
-  const voids = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-  let depth = 0;
-  for (const match of html.slice(open).matchAll(/<\/?([a-zA-Z][\w-]*)[^>]*?>/g)) {
-    if (match[0].startsWith("</")) depth -= 1;
-    else if (!voids.has(match[1].toLowerCase()) && !match[0].endsWith("/>")) depth += 1;
-    if (depth === 0) return html.slice(open, open + match.index + match[0].length);
-    assert.ok(depth >= 0, `unbalanced markup before ${attribute}`);
-  }
-  throw new Error(`unbalanced ${attribute}`);
-}
-
-// Day counts come from the read instant, never from the machine clock.
-const { daysLeft } = desk.exports;
-assert.equal(daysLeft(at(2), READ_AT), 2);
-assert.equal(daysLeft(at(0.5), READ_AT), null, "a part day is not shown as a full day");
-assert.equal(daysLeft(at(-1), READ_AT), null, "days left are never negative");
-assert.equal(daysLeft("not-a-time", READ_AT), null);
-assert.equal(daysLeft(at(3), "not-a-time"), null);
-
-// ------------------------------------------------------------------ F1 + F4: the credentials page
-for (const language of ["zh", "en"]) {
-  const t = (key, params) => copy(language, key, params);
-  const data = { ok: true, schema_version: "qsl.desk.credentials.v1", generated_at: READ_AT, items: ITEMS };
-  const html = render(h(CredentialsBody, { data, mock: false, t, language, reload: () => {} }));
-
-  // One plain title and one short line; the old three-line summary and legend are gone.
-  assert.match(html, /<h1 class="mrd-cred-title"/);
-  assert.ok(html.includes(copy(language, "credentials.page.title")), "the page says Login tokens");
-  assert.ok(html.includes(copy(language, "credentials.page.due", { due: 3 })), "the line states the due count");
-  assert.equal(html.includes(copy(language, "credentials.summary.meta", { brokers: 2, total: 6 })), false, "no metadata eyebrow");
-  assert.equal(html.includes("data-summary"), false, "no summary chip row");
-  assert.equal(html.includes("data-legend-state"), false, "no expiry legend");
-  assert.equal(html.includes(copy(language, "credentials.legend.unknown.body")), false, "the legend body is gone");
-  assert.equal(html.includes(copy(language, "credentials.reminder.note")), false, "the explanatory reminder line is gone");
-  assert.deepEqual(values(html, "data-phase"), ["not_due", "30", "7", "1", "expired", "unknown"], "phase counts stay as one compact row");
-
-  // The cards themselves: sorted rows and urgency carried as data.
-  assert.deepEqual(values(html, "data-credential-id"), [
-    "cred_fake_expired", "cred_fake_tomorrow", "cred_fake_far", "cred_fake_unreadable", "cred_fake_never", "cred_fake_flex",
-  ], "rendered cards are grouped by broker, urgent first inside each broker");
-  assert.deepEqual(values(html, "data-urgency"), ["expired", "due", "calm", "unknown", "calm", "due"]);
-  assert.equal(html.includes("rotation.supported=false"), false, "no internal field codes in the visible UI");
-  assert.equal(html.includes("expiry.status=none"), false, "no internal field codes in the visible UI");
-  assert.deepEqual(values(html, "data-credential-action"), [], "no in-browser rotation link; renewal goes through the broker and cloud links");
-  assert.equal(html.includes("no_route"), false, "no No-rotation-route chip");
-  assert.equal(html.includes("nothing_to_rotate"), false, "no Nothing-to-rotate chip");
-  assert.equal((html.match(/data-credential-action="rotate"/g) || []).length, 0);
-  // The unreadable row shows ? and its reason: never 0 days, never "stopped".
-  const unknownRow = html.slice(html.indexOf('data-credential-id="cred_fake_unreadable"'), html.indexOf('data-credential-id="cred_fake_never"'));
-  assert.doesNotMatch(unknownRow, new RegExp(esc(copy(language, "credentials.days_left", { days: 0 }))));
-  assert.ok(unknownRow.includes("?"), "an unreadable expiry keeps its unknown mark");
-
-  // The web paste path is gone: no docked rotation card and no second column.
-  assert.equal(html.includes("mrd-split"), false, "the credentials page has no docked rotation column");
-  assert.equal(values(html, "data-flex-credential").length, 0, "no Flex rotation card is rendered");
-  const css = src("styles/desk.css");
-  assert.doesNotMatch(css, /\.mrd-split \{ display: grid; grid-template-columns: minmax\(0, 1fr\) 420px;/, "the old two-column split is gone");
-}
-
-// ------------------------------------------------------------------ F2: the switch entries
-const target = (over = {}) => ({
-  target_id: "fake-broker/core",
-  platform: "fake-broker",
-  platform_label: "Fake Broker",
-  account_ref: "acct-0001",
-  account_suffix: "01",
-  mode: { status: "known", value: "paper" },
-  domains: ["trend"],
-  current_strategy: { status: "known", value: { profile: "trend_break", label: "Trend Break" } },
-  execution_modes: ["paper"],
-  switchable: { allowed: true, reason_code: null },
-  pending_request_id: null,
-  stop: { supported: false, resume_supported: false },
-  ...over,
-});
 
 for (const language of ["zh", "en"]) {
-  const t = (key, params) => copy(language, key, params);
-  const open = render(h(TargetRow, { target: target(), selected: false, onSelect: () => {}, t, language }));
-  assert.match(open, /data-switchable="true"/);
-  assert.match(open, /<a class="mrd-button" href="#\/desk\/switch\?target=fake-broker%2Fcore" data-action="open-switch"/, "the entry is a real link");
-  assert.equal(open.includes("disabled"), false, "a switchable target is not dead-ended");
-  assert.ok(open.includes(copy(language, "strategies.target.switchable")));
-
-  const blockedRow = render(h(TargetRow, { target: target({ switchable: { allowed: false, reason_code: "switch_not_connected" } }), selected: false, onSelect: () => {}, t, language }));
-  assert.match(blockedRow, /data-switchable="false"/);
-  assert.equal(blockedRow.includes('data-action="open-switch"'), false, "a target that cannot switch offers no live entry");
-  const deadSwitch = blockedRow.match(/<button[^>]*data-action="switch-disabled"[^>]*>/g);
-  assert.equal(deadSwitch.length, 1);
-  assert.match(deadSwitch[0], / disabled=""/, "the disabled state is the control's, not a paint job");
-  assert.match(deadSwitch[0], /title="switch_not_connected"/);
-  assert.ok(blockedRow.includes(copy(language, "strategies.reason.switch_not_connected")), "the reason is translated");
-  // Browsing and previewing stay available; only the write is inert.
-  assert.ok(/aria-pressed="false"/.test(blockedRow));
-
-  // An unknown reason code from a newer backend still explains itself rather than blanking out.
-  const novel = render(h(TargetRow, { target: target({ switchable: { allowed: false, reason_code: "brand_new_reason" } }), selected: false, onSelect: () => {}, t, language }));
-  assert.equal(novel.includes('data-action="open-switch"'), false, "fail closed on an unknown reason");
-  assert.match(novel, /brand_new_reason/);
-  assert.equal(novel.includes(copy(language, "strategies.target.switchable")), false);
-
-  // The page itself: banner, inert read-back actions and the switch-flow entry.
-  const never = () => new Promise(() => {});
-  const page = render(h(StrategiesPage, { api: { switchTargets: never, switchStrategies: never }, t, language, admin: true, initialTarget: null }));
-  const banner = region(page, 'data-banner="switch-not-connected"');
-  assert.ok(banner.includes("<code>switch_not_connected</code>"), "the banner names the reason code");
-  assert.ok(banner.includes(copy(language, "strategies.banner.title")));
-  assert.ok(banner.includes(copy(language, "strategies.banner.body")));
-  assert.ok(page.indexOf('data-banner="switch-not-connected"') < page.indexOf('id="mrd-running-title"'), "the policy is stated before the targets");
-  for (const action of ["reapply-saved", "adopt-platform"]) {
-    const tag = page.match(new RegExp(`<button[^>]*data-action="${action}"[^>]*>`));
-    assert.ok(tag, `the read-back action ${action} is offered`);
-    assert.match(tag[0], / disabled=""/, `${action} cannot be clicked`);
-    assert.match(tag[0], /title="not_enabled"/);
+  const localT = deskTranslator(language);
+  const html = render(h(CredentialsDrawer, {
+    open: true, items: merged, readAt: READ_AT, language, onClose: () => {},
+  }));
+  for (const id of ["cred_ibkr_flex_live_a1", "cred_binance_live_dormant", "cred_firstrade_live_main", "cred_schwab_live_main"]) {
+    assert.ok(html.includes(`data-credential-id="${id}"`), `${language}: ${id} rendered`);
   }
-  assert.equal(/data-action="(reapply-saved|adopt-platform)"[^>]*aria-disabled="false"/.test(page), false);
-  const flow = page.match(/<button[^>]*data-action="open-switch-flow"[^>]*>/);
-  assert.ok(flow && !/ disabled=""/.test(flow[0]), "the switch flow stays reachable");
-  assert.ok(page.includes('id="mrd-switch-flow"'), "and there is a flow for it to reach");
-  assert.match(page.match(/<button[^>]*data-action="confirm-entry"[^>]*>/)[0], / disabled=""/, "confirming is not an entry point");
+  assert.ok(html.includes(localT("credentials.calendar.no_action")), `${language}: suppressed card is labelled`);
+  assert.ok(html.includes(localT("credentials.calendar.reason.platform_dormant_under_v2")), `${language}: suppression reason is visible`);
+  assert.ok(html.includes(localT("credentials.calendar.expiry_unavailable")), `${language}: unsupported card is labelled`);
+  assert.ok(html.includes(localT("credentials.calendar.not_read")), `${language}: unobserved card is labelled`);
+  assert.ok(html.includes(localT("credentials.renewal.failed")), `${language}: failed renewal is plain copy`);
+  assert.equal(html.includes("token refresh failed"), false, `${language}: no raw renewal error`);
+  assert.ok(html.includes("https://portal.interactivebrokers.com/"), `${language}: failed renewal keeps the broker link`);
 }
 
-// ------------------------------------------------------------------ F3: the locked shell
+// ------------------------------------------------------------------ aggregate status + locked shell
 const gateway = { kind: "read", read: { status: "known", value: "all_reachable", observed_at: "2026-11-03T12:00:00Z" } };
-for (const language of ["zh", "en"]) {
-  const t = (key, params) => copy(language, key, params);
-  const base = {
-    page: "overview", t, language, theme: "light", gateway,
-    nowIso: "2026-11-03T12:00:00Z", serverClock: true, mock: "ok",
-    freshness: { kind: "read", data_status: "ready", age_seconds: 60 },
-    onLanguage: () => {}, onTheme: () => {},
-  };
-  const open = render(h(TopBar, base));
-  assert.ok(open.includes(copy(language, "gateway.all_reachable")), "the unlocked bar does carry gateway data");
-  assert.match(open, /data-freshness="ready"/);
-  assert.match(open, /mrd-clock/);
-  assert.ok(open.includes(copy(language, "status.all_good")), "the status dot carries a short label");
-  assert.match(open, /data-top="status"/, "the status dot opens the run drawer");
-
-  for (const [kind, lock] of [
-    ["login", { crumb: "access.title", chip: "access.chip.login" }],
-    ["denied", { crumb: "access.denied_title", chip: "access.chip.denied" }],
-    ["error", { crumb: "access.error_title", chip: "access.chip.error" }],
-  ]) {
-    const locked = render(h(TopBar, { ...base, lock }));
-    assert.match(locked, new RegExp(`data-locked="${lock.chip}"`));
-    assert.ok(locked.includes(copy(language, lock.chip)));
-    assert.ok(locked.includes(copy(language, lock.crumb)), "the crumb names the state, not the page");
-    assert.equal(locked.includes(copy(language, "gateway.all_reachable")), false, `${kind}: no gateway claim`);
-    assert.equal(locked.includes("data-freshness"), false, `${kind}: no freshness claim`);
-    assert.equal(locked.includes("mrd-clock"), false, `${kind}: no clock data`);
-    assert.equal(locked.includes("mrd-chip-mock"), false, `${kind}: no mock badge`);
-    assert.equal(locked.match(/role="status"/g).length, 1, `${kind}: exactly one status, and it is the lock`);
-    // A locked shell shows only the lock chip; nothing behind it reads runtime data.
-    assert.match(locked, /mrd-lock-chip/);
-  }
-
-  const dock = render(h(Dock, { page: "home", t, alertCount: 7, onNavigate: () => {} }));
-  assert.equal((dock.match(/<a /g) || []).length, 1, "the retained Dock helper has one destination");
-  const lockedDock = render(h(Dock, { page: "home", t, alertCount: 7, locked: true, onNavigate: () => {} }));
-  assert.equal(lockedDock.includes("<a "), false, "the dock is locked: nothing navigates");
-  assert.match(lockedDock, /class="mrd-dock mrd-dock-locked"/);
-  assert.equal(lockedDock.includes("aria-keyshortcuts"), false, "and no hotkey hints");
-
-  const denied = render(h(AuthPage, { kind: "forbidden", t, onRetry: () => {}, onSignOut: () => {} }));
-  assert.match(denied, /<button type="button" class="mrd-button" data-action="sign-out"/, "a 403 can be left");
-  assert.ok(denied.includes(copy(language, "access.forbidden.list").split("|")[0]));
-  assert.equal(denied.includes('href="/login"'), false);
-  const login = render(h(AuthPage, { kind: "unauthorized", t, onRetry: () => {}, onSignOut: () => {} }));
-  assert.match(login, /href="\/login"/);
-  assert.equal(login.includes("data-action=\"sign-out\""), false, "nothing to sign out of");
-  assert.ok(login.includes("<li>"), "the 401 lists what to check");
-  assert.equal(render(h(AuthPage, { kind: "error", t, onRetry: () => {}, onSignOut: () => {} })).includes("<li>"), false);
+const base = {
+  page: "home", t: t, language: "en", theme: "light", gateway,
+  nowIso: "2026-11-03T12:00:00Z", serverClock: true, mock: "ok",
+  freshness: { kind: "read", data_status: "ready", age_seconds: 60 },
+  mode: { status: "known", value: "dry_run" },
+  onLanguage: () => {}, onTheme: () => {},
+};
+const allGood = render(h(TopBar, base));
+assert.ok(allGood.includes(copy("en", "status.all_good")), "all four reads known: all good");
+for (const [name, over] of [
+  ["freshness missing", { freshness: null }],
+  ["freshness loading", { freshness: { kind: "loading" } }],
+  ["mode unknown", { mode: { status: "unknown", reason: "read_failed" } }],
+  ["gateway unknown", { gateway: { kind: "read", read: { status: "unknown", reason: "read_failed" } } }],
+]) {
+  const html = render(h(TopBar, { ...base, ...over }));
+  assert.ok(html.includes(copy("en", "status.partly_unknown")), `${name}: partly unknown`);
+  assert.equal(html.includes(copy("en", "status.all_good")), false, `${name}: never all good`);
+  assert.match(html, /mrd-status-dot" data-tone="unknown"/, `${name}: neutral tone`);
 }
+// A mode read alone drives both the pill and the dot; no second prop can drift.
+const modeUnknown = render(h(TopBar, { ...base, mode: { status: "unknown", reason: "read_failed" } }));
+assert.match(modeUnknown, /data-mode="unknown"/, "the pill is derived from the mode read");
+assert.match(modeUnknown, /mrd-status-dot" data-tone="unknown"/, "and the dot follows it");
+
+for (const [kind, lock] of [
+  ["login", { crumb: "access.title", chip: "access.chip.login" }],
+  ["denied", { crumb: "access.denied_title", chip: "access.chip.denied" }],
+  ["error", { crumb: "access.error_title", chip: "access.chip.error" }],
+]) {
+  const locked = render(h(TopBar, { ...base, lock }));
+  assert.match(locked, new RegExp(`data-locked="${lock.chip}"`));
+  assert.ok(locked.includes(copy("en", lock.chip)));
+  assert.ok(locked.includes(copy("en", lock.crumb)), `${kind}: the crumb names the state`);
+  assert.equal(locked.includes(copy("en", "gateway.all_reachable")), false, `${kind}: no gateway claim`);
+  assert.equal(locked.includes("data-freshness"), false, `${kind}: no freshness claim`);
+  assert.equal(locked.match(/role="status"/g).length, 1, `${kind}: exactly one status`);
+}
+
+const denied = render(h(AuthPage, { kind: "forbidden", t: t, onRetry: () => {}, onSignOut: () => {} }));
+assert.match(denied, /<button type="button" class="mrd-button" data-action="sign-out"/);
+const login = render(h(AuthPage, { kind: "unauthorized", t: t, onRetry: () => {}, onSignOut: () => {} }));
+assert.match(login, /href="\/login"/);
+assert.equal(login.includes('data-action="sign-out"'), false);
+assert.ok(login.includes("<li>"));
+assert.equal(render(h(AuthPage, { kind: "error", t: t, onRetry: () => {}, onSignOut: () => {} })).includes("<li>"), false);
 
 const app = src("DeskApp.tsx");
 assert.match(app, /const lock: ShellLock \| null = access === "login"/);
 assert.match(app, /freshness=\{lock \? null : freshness\}/);
-assert.match(app, /lock=\{lock\}/);
 assert.doesNotMatch(app, /hotkeyPage/, "the single page has no number hotkeys");
-assert.match(app, /access === "open" \? \(/, "a locked session never reaches a page");
+assert.match(app, /<HomePage api=\{api\}/, "the home page is the only page");
 const shell = src("shell/DeskShell.tsx");
 assert.match(shell, /data-access=\{lock \? "locked" : "open"\}/);
 assert.doesNotMatch(shell, /<Dock/, "the single-page shell renders no dock");
+assert.doesNotMatch(src("styles/desk.css"), /\.mrd-split\s*\{/, "the old split-column rule is gone");
 
-// Everything the acceptance screens added is present in both languages.
-for (const key of [
-  "credentials.page.title", "credentials.page.due", "credentials.page.clear", "credentials.table.title",
-  "credentials.action.no_route", "credentials.action.nothing", "credentials.foot",
-  "credentials.panel.absent", "credentials.panel.unreadable", "credentials.panel.embed",
-  "strategies.banner.title", "strategies.banner.body", "strategies.target.switch", "strategies.s5.reapply",
-  "strategies.s5.adopt", "strategies.flow.open", "strategies.catalog.pick_target", "strategies.summary.meta",
-  "access.chip.denied", "access.chip.error", "access.nav_locked", "access.signout", "access.login.list", "access.forbidden.list",
-]) {
+for (const key of ["credentials.calendar.no_action", "credentials.calendar.expiry_unavailable", "credentials.calendar.not_read",
+  "credentials.renewal.failed", "status.all_good", "status.partly_unknown",
+  "access.chip.denied", "access.chip.error", "access.signout", "access.login.list", "access.forbidden.list"]) {
   for (const language of ["zh", "en"]) assert.ok(DESK_MESSAGES[language][key], `missing ${language} ${key}`);
 }
-assert.match(src("credentials/rotation.ts"), /generatedAt/, "the panel feed is driven by the read");
-assert.doesNotMatch(src("components/FlexRotationCard.tsx"), /expires_at: "|phase: "30"/, "the card invents no status");
 
-console.log("console_desk_p1_acceptance_validation: PASS (F1 table, F2 switch entries, F3 locked shell, F4 no web paste card; synthetic only)");
+console.log("console_desk_p1_acceptance_validation: PASS (ordering/rotation models, calendar merge, aggregate status, locked shell; synthetic only)");

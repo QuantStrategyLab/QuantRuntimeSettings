@@ -259,12 +259,4 @@ for (const key of keys) {
 }
 assert.doesNotMatch(en["alerts.delivery.sender.delivered"], /receiv|deliver(?:ed)? to/i, "sender copy never claims receipt");
 
-// ---------------------------------------------------------------- page source rules
-const page = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/pages/AlertsPage.tsx", import.meta.url), "utf8");
-assert.match(page, /mock\.badge_partial/, "a page mixing a live read with fixtures is labelled partial");
-assert.doesNotMatch(page, /postJson|fetch\(|XMLHttpRequest|dangerouslySetInnerHTML/, "the page only reads through the desk api");
-assert.doesNotMatch(page, /recipients \?\? 0|targets \?\? 0|runs \?\? 0/, "no zero-count defaults");
-assert.match(page, /mrd-delivery-source-error[\s\S]*alerts\.delivery\.read_error/, "source diagnostic reuses the existing copy");
-assert.match(page, /readErrorCode === "unknown" \? t\("alerts\.delivery\.unknown"\)/, "unknown renders as the unknown label");
-
 console.log("console_desk_alert_delivery_validation: PASS (live client→router→adapter→guard chain, 401, partial/no_data/not_connected/read_failed/unknown/stale, source read_error_code allowlist + unknown fallback, fail-closed source guard, schema parity, fixture labels, zh-CN/en copy; synthetic only)");

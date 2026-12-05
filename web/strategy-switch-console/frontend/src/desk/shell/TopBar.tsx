@@ -34,7 +34,6 @@ interface TopBarProps {
   freshness?: FreshnessChipState | null;
   lock?: ShellLock | null;
   mode?: N1Read<Mode> | null;
-  modeUnknown?: boolean;
   nextRun?: NextRunRead | null;
   userLogin?: string | null;
   masked?: boolean;
@@ -58,8 +57,9 @@ function gatewayView(chip: GatewayChip | undefined): { key: DeskKey; tone: strin
   return { key: `gateway.${read.value}` as DeskKey, tone };
 }
 
-function freshnessTone(freshness: FreshnessChipState | null | undefined): string | null {
-  if (!freshness) return null;
+function freshnessTone(freshness: FreshnessChipState | null | undefined): string {
+  // A missing freshness read is unknown, never "all good".
+  if (!freshness) return "unknown";
   if (freshness.kind !== "read") return "unknown";
   if (freshness.data_status === "unavailable") return "block";
   if (freshness.data_status === "stale") return "attn";
@@ -80,7 +80,7 @@ const STATUS_LABEL: Record<string, DeskKey> = {
   ok: "status.all_good",
   attn: "status.attention",
   block: "status.blocked",
-  unknown: "status.unknown",
+  unknown: "status.partly_unknown",
 };
 
 /** A stored UTC instant as "HH:MM", with its UTC date label in front on another day. */
@@ -106,16 +106,17 @@ export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate,
  * There is no page navigation; every control opens a drawer or toggles amounts only.
  */
 export function TopBar({
-  t, gateway, nowIso = "", language = "zh", mode = null, modeUnknown = false, nextRun = null,
+  t, gateway, nowIso = "", language = "zh", mode = null, nextRun = null,
   masked = false, approvals = null, lock, mock, freshness = null, userLogin = null, onSignOut, onToggleMask, onOpenApprovals, onOpenRun, onOpenSettings,
 }: TopBarProps) {
   const chip = gatewayView(gateway);
   const next = nextRun ? nextRunView(nextRun, nowIso, t, language) : null;
   const modeKnown = mode !== null && mode.status === "known" ? mode.value : null;
-  const freshnessRead = freshnessTone(undefined);
+  // Derive the unknown flag from the single mode read; a second prop can drift.
+  const modeUnknown = modeKnown === null;
   const tone = worstTone([
-    chip.tone === "muted" ? "ok" : chip.tone,
-    freshnessRead,
+    chip.tone,
+    freshnessTone(freshness),
     modeUnknown ? "unknown" : null,
     next?.tone === "unknown" ? "unknown" : null,
   ]);

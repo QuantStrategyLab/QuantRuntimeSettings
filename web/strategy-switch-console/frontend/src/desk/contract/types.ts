@@ -750,6 +750,12 @@ export interface CredentialRenewal {
 /** One `qsl.credential_calendar.v1` record, as the Worker projects it. */
 export interface CredentialCalendarRecord {
   credential_id: string;
+  /** Server-projected display label; never an internal type id. */
+  label?: string;
+  /** Server-projected desk kind, so the UI does not re-encode the registry. */
+  kind?: CredentialKind;
+  /** Server-projected rotation scale, so the bar never guesses. */
+  limit_days?: number | null;
   platform: string;
   credential_type: string;
   environment: string;
@@ -789,6 +795,8 @@ export interface CredentialCalendarView {
 
 export interface CredentialItem {
   id: string;
+  /** Stable calendar credential id; differs from the legacy row id. */
+  credential_id?: string;
   platform: string;
   label: string;
   kind: CredentialKind;

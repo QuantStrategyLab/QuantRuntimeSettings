@@ -5,7 +5,11 @@
  * stored IBKR record the desk can read today. It never reads a broker and never
  * turns an unobserved credential into a known expiry.
  */
-import { REGISTERED_CREDENTIALS } from "./registry.js";
+import {
+  CREDENTIAL_TYPE_KINDS,
+  CREDENTIAL_TYPE_LABELS,
+  REGISTERED_CREDENTIALS,
+} from "./registry.js";
 import { projectCredentialCalendar } from "./projector.js";
 
 export function defaultCredentialCalendarProjection({ ibkrRecord = null, overrides = [], evaluatedAt } = {}) {
@@ -81,5 +85,16 @@ export function defaultCredentialCalendarProjection({ ibkrRecord = null, overrid
       typed_metadata: { supports_auto_refresh: false },
     },
   ];
-  return projectCredentialCalendar(defaults, { evaluated_at: evalIso });
+  const calendar = projectCredentialCalendar(defaults, { evaluated_at: evalIso });
+  // Additive desk facts: the UI renders server labels/kinds/limits instead of
+  // re-encoding the registry. The canonical calendar schema allows them too.
+  return {
+    ...calendar,
+    records: calendar.records.map((record) => ({
+      ...record,
+      label: CREDENTIAL_TYPE_LABELS[record.credential_type],
+      kind: CREDENTIAL_TYPE_KINDS[record.credential_type],
+      limit_days: REGISTERED_CREDENTIALS[record.credential_id]?.expected_ttl_days ?? null,
+    })),
+  };
 }

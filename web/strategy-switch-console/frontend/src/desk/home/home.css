@@ -26,6 +26,7 @@
 .mrd-v5note { margin: 0; color: var(--mrd-ink-3); font-size: 13px; }
 .mrd-v5up { color: var(--qsl-ok); }
 .mrd-v5dn { color: var(--qsl-block); }
+.mrd-v5unk { color: var(--qsl-unknown); }
 .mrd-v5warn { color: var(--qsl-attn); }
 .mrd-v5blk { color: var(--qsl-block); }
 .mrd-v5attn { color: var(--qsl-attn); }

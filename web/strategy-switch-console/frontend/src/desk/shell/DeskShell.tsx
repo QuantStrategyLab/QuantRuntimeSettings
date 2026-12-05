@@ -16,7 +16,6 @@ export interface DeskShellProps {
   alertCount?: number | null;
   alertUnknown?: boolean;
   mode?: N1Read<Mode> | null;
-  modeUnknown?: boolean;
   nextRun?: NextRunRead | null;
   nowIso: string;
   serverClock: boolean;

@@ -306,21 +306,4 @@ DESK_SOURCES.overview = "mock";
 assert.equal(fixtureExposure("overview", null), "partial", "overview fixture with a live ribbon");
 Object.assign(DESK_SOURCES, originalSources);
 
-// Each fixture-backed page names the fixtures it renders, in both dictionaries.
-const pageLabels = [
-  ["LogsPage.tsx", /mock\.badge/],
-  ["AlertsPage.tsx", /delivery\.state === "ready"[\s\S]*mock\.badge/],
-  ["StrategiesPage.tsx", /catalogMock[\s\S]*catalog_mock_note/],
-];
-for (const [file, pattern] of pageLabels) {
-  const source = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/pages/${file}`, import.meta.url), "utf8");
-  assert.match(source, pattern, `${file} keeps an explicit fixture label`);
-}
-for (const file of ["zh-CN.ts", "en.ts"]) {
-  const messages = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/i18n/${file}`, import.meta.url), "utf8");
-  for (const key of ["mock.badge_partial", "mock.title_partial", "strategies.catalog_mock_note"]) {
-    assert.ok(messages.includes(`"${key}"`), `${file} has ${key}`);
-  }
-}
-
 console.log("console_desk_mock_validation: PASS (session/ribbon/overview/accounts/credentials/switch fixtures vs schemas/desk, guards, totals, gaps, mock switch, per-page fixture exposure; synthetic only)");

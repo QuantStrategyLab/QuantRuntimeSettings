@@ -1,15 +1,17 @@
 /**
- * Maps the Worker's `qsl.credential_calendar.v1` projection onto the round-1
- * credential cards. The calendar is an additive field on the same credentials
- * read; when it is absent the legacy `items` list stays authoritative.
+ * Maps the Worker's `qsl.credential_calendar.v1` projection onto the single
+ * page's credential cards. The calendar is an additive field on the same
+ * credentials read; when it is absent, empty or malformed the legacy `items`
+ * list stays authoritative.
  */
 import type { Language } from "../../lib/prefs";
 import type {
-  CredentialCalendar, CredentialCalendarRecord, CredentialItem, CredentialKind, CredentialPhase,
+  CredentialCalendar, CredentialCalendarRecord, CredentialItem, CredentialPhase,
   Credentials,
 } from "../contract/types";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
-import { formatCredentialAt } from "./model.ts";
+import { deskTranslate } from "../i18n/index.ts";
+import { formatCredentialAt } from "../credentials/model.ts";
 
 /** The desk has no 14-day bucket: a due_14d record stays visible in the 30-day band. */
 const CALENDAR_TO_DESK_PHASE: Record<CredentialCalendarRecord["phase"], CredentialPhase> = {
@@ -23,32 +25,55 @@ const CALENDAR_TO_DESK_PHASE: Record<CredentialCalendarRecord["phase"], Credenti
   unsupported: "not_due",
 };
 
-const TYPE_LABEL: Record<string, string> = {
-  ibkr_flex_token: "IBKR Flex",
-  longbridge_live_access_token: "LongBridge SG",
-  longbridge_paper_access_token_90d: "LongBridge HK",
-  schwab_oauth_refresh_token: "Schwab",
-  binance_api_key_dormant: "Binance",
-  firstrade_session_credential: "Firstrade",
+/** Public platform names only; a credential type id is never rendered as a label. */
+const PLATFORM_LABEL: Record<string, string> = {
+  ibkr: "IBKR",
+  longbridge: "LongBridge",
+  schwab: "Schwab",
+  binance: "Binance",
+  firstrade: "Firstrade",
 };
 
-const TYPE_KIND: Record<string, CredentialKind> = {
-  ibkr_flex_token: "flex_token",
-  longbridge_live_access_token: "access_token",
-  longbridge_paper_access_token_90d: "access_token",
-  schwab_oauth_refresh_token: "oauth_refresh",
-  binance_api_key_dormant: "api_key",
-  firstrade_session_credential: "session",
-};
+const CALENDAR_PHASES = new Set<CredentialCalendarRecord["phase"]>([
+  "expired", "due_7d", "due_14d", "due_30d", "not_due", "unknown", "not_applicable", "unsupported",
+]);
+const APPLICABILITIES = new Set(["applicable", "not_applicable", "unsupported", "undetermined"]);
+const EVIDENCE_SOURCES = new Set(["operator_declared", "platform_metadata", "unobserved"]);
 
-const TYPE_LIMIT_DAYS: Record<string, number | null> = {
-  ibkr_flex_token: 365,
-  longbridge_live_access_token: 90,
-  longbridge_paper_access_token_90d: 90,
-  schwab_oauth_refresh_token: 7,
-  binance_api_key_dormant: null,
-  firstrade_session_credential: null,
-};
+/** A dev-only breadcrumb: a bad additive block is dropped, never fatal. */
+function devWarn(message: string): void {
+  const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } };
+  if (meta.env?.DEV) console.warn(`[desk credentials] ${message}`);
+}
+
+function isRecord(value: unknown): value is CredentialCalendarRecord {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return typeof record.credential_id === "string" && record.credential_id.length > 0
+    && typeof record.platform === "string"
+    && typeof record.credential_type === "string"
+    && APPLICABILITIES.has(String(record.applicability))
+    && EVIDENCE_SOURCES.has(String(record.evidence_source))
+    && CALENDAR_PHASES.has(record.phase as CredentialCalendarRecord["phase"])
+    && (record.days_remaining === null || record.days_remaining === undefined
+      || (Number.isInteger(record.days_remaining) && (record.days_remaining as number) >= 0));
+}
+
+/** The calendar when it is safe to render, otherwise null (the legacy read wins). */
+export function usableCalendar(data: Credentials): CredentialCalendar | null {
+  const calendar = data.credential_calendar;
+  if (calendar === undefined || calendar === null) return null;
+  if (typeof calendar !== "object" || !Array.isArray(calendar.records)) {
+    devWarn("credential_calendar is not an object with records; falling back to items");
+    return null;
+  }
+  if (calendar.records.length === 0) return null;
+  if (!calendar.records.every(isRecord)) {
+    devWarn("credential_calendar has a malformed record; falling back to items");
+    return null;
+  }
+  return calendar;
+}
 
 /** A calendar record never invents an expiry it did not receive. */
 function recordExpiry(record: CredentialCalendarRecord): CredentialItem["expiry"] {
@@ -61,23 +86,40 @@ function recordExpiry(record: CredentialCalendarRecord): CredentialItem["expiry"
   return { status: "unknown", reason: record.evidence_source === "unobserved" ? "never_read" : "source_unavailable" };
 }
 
-/** The six registered credential types, as cards with their calendar facts attached. */
+/**
+ * The legacy row and the calendar row carry different ids today. Match on the
+ * stable credential id first, then on the one legacy row for that platform, so
+ * runbook / links / renewal are never dropped just because ids differ.
+ */
+function baseItemFor(record: CredentialCalendarRecord, baseItems: readonly CredentialItem[]): CredentialItem | undefined {
+  const stable = baseItems.find(item => item.credential_id === record.credential_id || item.id === record.credential_id);
+  if (stable) return stable;
+  const samePlatform = baseItems.filter(item => item.platform === record.platform);
+  if (samePlatform.length === 1) return samePlatform[0];
+  const kind = record.kind;
+  return kind ? samePlatform.find(item => item.kind === kind) : undefined;
+}
+
+/** The registered credentials, as cards with their calendar facts attached. */
 export function credentialItemsFromCalendar(
   calendar: CredentialCalendar,
   baseItems: readonly CredentialItem[] = [],
 ): CredentialItem[] {
-  const baseById = new Map(baseItems.map(item => [item.id, item]));
   return calendar.records.map(record => {
-    const base = baseById.get(record.credential_id);
+    const base = baseItemFor(record, baseItems);
     const suppressed = record.applicability === "not_applicable" || record.applicability === "unsupported";
     const phase = CALENDAR_TO_DESK_PHASE[record.phase] ?? "unknown";
     return {
       id: record.credential_id,
+      credential_id: record.credential_id,
       platform: record.platform,
-      label: base?.label ?? TYPE_LABEL[record.credential_type] ?? record.credential_type,
-      kind: base?.kind ?? TYPE_KIND[record.credential_type] ?? "other",
+      // Server-projected labels/kinds/limits are authoritative; the fallback is
+      // a public platform name, never the internal type id.
+      label: base?.label ?? record.label ?? PLATFORM_LABEL[record.platform] ?? "Login token",
+      kind: base?.kind ?? record.kind ?? "other",
       expiry: recordExpiry(record),
-      limit_days: base?.limit_days ?? TYPE_LIMIT_DAYS[record.credential_type] ?? null,
+      // An explicit null from the server (never expires) is a fact, not a gap.
+      limit_days: record.limit_days !== undefined ? record.limit_days : (base?.limit_days ?? null),
       phase,
       requires_action: !suppressed && (phase === "30" || phase === "7" || phase === "1" || phase === "expired"),
       rotation: suppressed ? { supported: false, route: null } : (base?.rotation ?? { supported: false, route: null }),
@@ -97,12 +139,10 @@ export function credentialItemsFromCalendar(
   });
 }
 
-/** Cards to render: the multi-platform calendar when present, otherwise the legacy items. */
+/** Cards to render: the multi-platform calendar when usable, otherwise the legacy items. */
 export function effectiveCredentialItems(data: Credentials): CredentialItem[] {
-  const calendar = data.credential_calendar;
-  if (calendar && Array.isArray(calendar.records) && calendar.records.length > 0) {
-    return credentialItemsFromCalendar(calendar, data.items);
-  }
+  const calendar = usableCalendar(data);
+  if (calendar) return credentialItemsFromCalendar(calendar, data.items);
   return data.items;
 }
 
@@ -158,11 +198,11 @@ export interface RenewalLine {
   manual: boolean;
 }
 
-/** Automatic renewal is one quiet line; a failure is red and keeps the manual links. */
+/** Automatic renewal is one quiet line; a failure is plain copy, never the raw server text. */
 export function renewalLine(item: CredentialItem, t: DeskTranslate, language: Language): RenewalLine | null {
   const renewal = item.renewal;
   if (!renewal || renewal.mode !== "auto") return null;
-  if (renewal.last_error) return { tone: "error", text: t("credentials.renewal.failed", { error: renewal.last_error }), manual: true };
+  if (renewal.last_error) return { tone: "error", text: t("credentials.renewal.failed"), manual: true };
   const at = renewal.last_success_at ? formatCredentialAt(renewal.last_success_at, language) : null;
   return { tone: "ok", text: at ? t("credentials.renewal.auto", { at }) : t("credentials.renewal.auto_unknown"), manual: false };
 }
@@ -170,4 +210,9 @@ export function renewalLine(item: CredentialItem, t: DeskTranslate, language: La
 /** True when the card must not offer a bar or any action. */
 export function renewalHidesControls(item: CredentialItem): boolean {
   return item.renewal?.mode === "auto" && !item.renewal.last_error;
+}
+
+/** Convenience for components that only hold a language. */
+export function calendarText(language: Language, key: DeskKey, params?: Record<string, string | number>): string {
+  return deskTranslate(language, key, params);
 }

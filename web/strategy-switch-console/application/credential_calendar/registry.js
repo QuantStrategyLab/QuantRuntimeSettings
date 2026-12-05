@@ -48,6 +48,28 @@ export const CREDENTIAL_TYPES = Object.freeze([
 ]);
 export const CREDENTIAL_TYPE_SET = new Set(CREDENTIAL_TYPES);
 
+/**
+ * Display facts the desk projection carries so the frontend never re-encodes
+ * the registry's type -> label / kind / expected-ttl knowledge.
+ */
+export const CREDENTIAL_TYPE_LABELS = deepFreeze({
+  ibkr_flex_token: "IBKR Flex",
+  longbridge_paper_access_token_90d: "LongBridge HK",
+  longbridge_live_access_token: "LongBridge SG",
+  schwab_oauth_refresh_token: "Schwab",
+  binance_api_key_dormant: "Binance",
+  firstrade_session_credential: "Firstrade",
+});
+
+export const CREDENTIAL_TYPE_KINDS = deepFreeze({
+  ibkr_flex_token: "flex_token",
+  longbridge_paper_access_token_90d: "access_token",
+  longbridge_live_access_token: "access_token",
+  schwab_oauth_refresh_token: "oauth_refresh",
+  binance_api_key_dormant: "api_key",
+  firstrade_session_credential: "session",
+});
+
 export const CREDENTIAL_APPLICABILITIES = Object.freeze([
   "applicable",
   "not_applicable",

@@ -15,6 +15,11 @@
 import { DeskError, deskResponse, deskErrorResponse } from "./http.js";
 import { projectCredentialCalendar } from "../credential_calendar/projector.js";
 import { defaultCredentialCalendarProjection } from "../credential_calendar/defaults.js";
+import {
+  CREDENTIAL_TYPE_KINDS,
+  CREDENTIAL_TYPE_LABELS,
+  REGISTERED_CREDENTIALS,
+} from "../credential_calendar/registry.js";
 
 const PLATFORM = "ibkr";
 const LABEL = "IBKR Flex";
@@ -23,6 +28,8 @@ const LIMIT_DAYS = 30;
 // The console already exposes rotation for this credential; point at the page
 // that owns it instead of inventing a new route.
 const ROTATION_ROUTE = "/?page=health#credential-rotation";
+// The stable calendar id for the one stored IBKR row, taken from the registry.
+const IBKR_CREDENTIAL_ID = REGISTERED_CREDENTIALS.cred_ibkr_flex_live_a1.credential_id;
 const PHASES = new Set(["unknown", "not_due", "30", "7", "1", "expired"]);
 const DUE = new Set(["30", "7", "1", "expired"]);
 
@@ -53,6 +60,8 @@ export function credentialItems(record) {
   const phase = credentialPhase(record.phase);
   return [{
     id: record.id,
+    // Stable identity for the calendar merge; the legacy `id` stays the row id.
+    credential_id: IBKR_CREDENTIAL_ID,
     platform: PLATFORM,
     label: LABEL,
     kind: KIND,
@@ -77,12 +86,39 @@ export async function deskCredentialsResponse(request, env, deps) {
     catch { throw new DeskError("read_failed", 502); }
     const now = typeof deps.now === "function" ? deps.now() : Date.now();
     // Additive C-SA-26 read on the same route: all registered platforms, no new endpoint.
-    const credentialCalendar = defaultCredentialCalendarProjection({
+    const credentialCalendar = deskCredentialCalendar(defaultCredentialCalendarProjection({
       ibkrRecord: record,
       evaluatedAt: new Date(now).toISOString(),
-    });
+    }));
     return deskResponse("credentials", { items: credentialItems(record), credential_calendar: credentialCalendar }, { now });
   } catch (error) { return deskErrorResponse(error); }
+}
+
+/**
+ * Desk projection of the calendar: keeps the facts the UI renders, drops the
+ * database bookkeeping. The read promise is that no database revision (or other
+ * storage metadata) reaches the console payload.
+ */
+export function deskCredentialCalendar(calendar) {
+  if (!calendar || typeof calendar !== "object" || !Array.isArray(calendar.records)) return calendar;
+  return {
+    ...calendar,
+    records: calendar.records.map((record) => {
+      const {
+        metadata_revision: _metadataRevision,
+        attestation_version: _attestationVersion,
+        typed_metadata: _typedMetadata,
+        remaining_ms: _remainingMs,
+        ...rest
+      } = record;
+      return {
+        ...rest,
+        label: record.label ?? CREDENTIAL_TYPE_LABELS[record.credential_type],
+        kind: record.kind ?? CREDENTIAL_TYPE_KINDS[record.credential_type],
+        limit_days: record.limit_days ?? REGISTERED_CREDENTIALS[record.credential_id]?.expected_ttl_days ?? null,
+      };
+    }),
+  };
 }
 
 /**

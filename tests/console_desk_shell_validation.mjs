@@ -91,8 +91,8 @@ for (const [lang, table] of Object.entries(DESK_MESSAGES)) {
   }
 }
 
-// 4d. Base .mrd-badge stays inline (for Alerts/Logs pills); floating counter is scoped to .mrd-dock-item .mrd-badge.
-assert.match(src("desk/styles/desk.css"), /\.mrd-dock-item\s+\.mrd-badge\s*\{[^}]*position:\s*absolute;/, "floating badge must be scoped to dock item");
+// 4d. The old dock is gone, and no orphaned dock counter rule survives.
+assert.doesNotMatch(src("desk/styles/desk.css"), /\.mrd-dock\b/, "the deleted dock leaves no CSS");
 assert.doesNotMatch(src("desk/styles/desk.css"), /(?:^|\n)\.mrd-badge\s*\{[^}]*position:\s*absolute;/, "base .mrd-badge must not be absolute-positioned");
 
 // 5. Copy: zh-CN primary, en complete, same keys and placeholders, nothing empty.
@@ -145,6 +145,8 @@ try {
     export const render = (language, gateway) => renderToStaticMarkup(h(TopBar, {
       page: 'overview', language, gateway, t: (key, params) => deskTranslate(language, key, params),
       theme: 'light', nowIso: '2026-11-03T00:00:00Z', serverClock: true, mock: null,
+      freshness: { kind: 'read', data_status: 'ready', age_seconds: 60 },
+      mode: { status: 'known', value: 'dry_run' },
       onLanguage() {}, onTheme() {},
     }));
   ` }, bundle: true, platform: "node", format: "cjs", outfile, jsx: "automatic", logLevel: "silent" });
@@ -191,7 +193,10 @@ const gatewayStatus = (gateway, language) => {
   const html = renderToStaticMarkup(React.createElement(component.exports.TopBar, {
     page: "overview", t: (key, values) => deskTranslate(language, key, values), language,
     theme: "light", gateway, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
-    mock: null, onLanguage() {}, onTheme() {},
+    mock: null,
+    freshness: { kind: "read", data_status: "ready", age_seconds: 60 },
+    mode: { status: "known", value: "dry_run" },
+    onLanguage() {}, onTheme() {},
   }));
   return html.match(/role="status"[^>]*>([\s\S]*?)<\/span>/)?.[1].replace(/<[^>]*>/g, "");
 };

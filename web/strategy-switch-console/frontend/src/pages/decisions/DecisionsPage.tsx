@@ -767,15 +767,6 @@ export default function DecisionsPage({ decision }: { decision: string | null })
                   >
                     {busyIntent ? t("decisions.submitting") : t("decisions.action.decline")}
                   </button>
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    data-decision-action="defer"
-                    disabled
-                    title={t("decisions.action.not_connected")}
-                  >
-                    {t("decisions.action.defer")}
-                  </button>
                   {options.length === 0 ? (
                     <p className="decision-note">{t("decisions.no_account_options")}</p>
                   ) : (
@@ -824,15 +815,6 @@ export default function DecisionsPage({ decision }: { decision: string | null })
                 onClick={() => void onDecide(item, "decline")}
               >
                 {busyIntent ? t("decisions.submitting") : t("decisions.action.decline")}
-              </button>
-              <button
-                type="button"
-                className="button button-secondary"
-                data-decision-action="defer"
-                disabled
-                title={t("decisions.action.not_connected")}
-              >
-                {t("decisions.action.defer")}
               </button>
               <button
                 type="button"

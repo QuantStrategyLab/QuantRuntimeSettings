@@ -8,6 +8,7 @@ import { readValue } from "../api/n1.ts";
 import type { Alerts, Credentials, Logs } from "../contract/types";
 import { deskText, type DeskTranslate } from "../i18n/index.ts";
 import { useDeskLoad } from "../components/useDeskLoad.ts";
+import { effectiveCredentialItems } from "./calendar.ts";
 import { CaseLoading } from "./Loading";
 import { parseBenchmarks, PORTFOLIO_COLOR } from "./benchmarks.ts";
 import { Hero, BENCHMARKS } from "./Hero";
@@ -74,7 +75,7 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   const ribbonData = ribbon.load.state === "ready" ? ribbon.load.result.data : null;
   const book: N1BookRow[] = overviewData ? (readValue(overviewData.book) ?? []) : [];
   const mock = overview.load.state === "ready" && overview.load.result.source === "mock";
-  const items = credentialsData?.items ?? [];
+  const items = credentialsData ? effectiveCredentialItems(credentialsData) : [];
   const approvalCount = overviewData ? (readValue(overviewData.needs_you) ?? []).length : 0;
   useEffect(() => { onApprovals(approvalCount); }, [approvalCount, onApprovals]);
 

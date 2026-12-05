@@ -180,7 +180,7 @@ const isCalendarRecord = (value: unknown): boolean => {
     (value.observed_at === undefined || value.observed_at === null || isIso(value.observed_at));
 };
 
-const isCredentialCalendar = (value: unknown): boolean => {
+export const isCredentialCalendar = (value: unknown): boolean => {
   if (!isObject(value) || value.schema_version !== "qsl.credential_calendar.v1") return false;
   return isString(value.projection_version) && isIso(value.evaluated_at) &&
     Array.isArray(value.platforms_supported) && value.platforms_supported.every(isString) &&
@@ -212,8 +212,9 @@ const isCredentialItem = (value: unknown): boolean => {
 };
 
 export function isCredentials(value: unknown): value is Credentials {
-  return envelope(value, "qsl.desk.credentials.v1") && Array.isArray(value.items) && value.items.every(isCredentialItem) &&
-    (value.credential_calendar === undefined || isCredentialCalendar(value.credential_calendar));
+  // `credential_calendar` is additive: a malformed optional block must never
+  // fail the whole credentials read. The desk drops it and keeps `items`.
+  return envelope(value, "qsl.desk.credentials.v1") && Array.isArray(value.items) && value.items.every(isCredentialItem);
 }
 
 // ---------------------------------------------------------------- switch targets / catalog
