@@ -167,6 +167,9 @@ export const INTERNAL_OPERATIONS = Object.freeze({
   // RuntimeInstances.fetch: the fixed management read path, dispatched before
   // storage initialization through a SELECT-only facade; it is one observation.
   "action:account_management_read": { effect: "observation", scope: MANAGEMENT },
+  // RuntimeInstances.fetch: the fixed Desk N1 read path, served cold before
+  // storage initialization through the same SELECT-only facade.
+  "action:desk_n1_read": { effect: "observation", scope: "command" },
   // RuntimeInstances.fetch: GET and the instance-state transaction.
   "action:instance_state:GET": read(),
   "action:instance_state:initialize": write(),

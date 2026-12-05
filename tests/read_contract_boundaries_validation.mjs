@@ -882,6 +882,133 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
   assert.deepEqual([alarmed.storageInitialized, desk], [true, ["alarm", "cold alarm"]], "initialization: the cold alarm initialized once and ran the Desk alarm");
 }
 
+// 3a-2. The Desk N1 read path is served cold, before initialization, with the
+// trap armed before construction: GET and every allowed POST action, an
+// unknown action, an unsupported method and invalid JSON, with no write and no
+// schema DDL. Every table is missing, as on an object whose storage was never
+// initialized.
+{
+  const { RuntimeInstances } = await importConsole("application/runtime_instances/durable_object.js");
+  const { DESK_READ_DO_PATH } = await importConsole("application/runtime_instances/desk_n1_readback.js");
+  const missingTable = query => {
+    const table = /FROM\s+([a-z_]+)/i.exec(query)?.[1];
+    throw new Error(`no such table: ${table || "unknown"}: SQLITE_ERROR`);
+  };
+  const directory = {
+    keys: ["runtime_daily:synthetic"], complete: true, cursor: null, retry_at: 0,
+    scanned_at: Date.parse("2030-01-01T00:00:00Z"), error: null,
+  };
+  const trap = createReadOnlyStorage({ sqlRows: missingTable, kv: { "console-kv-directory-v1": directory } });
+  const instance = new RuntimeInstances({ storage: trap.storage }, {});
+  const call = async init => {
+    const response = await instance.fetch(new Request(`https://runtime-instances.invalid${DESK_READ_DO_PATH}`, init));
+    return [response.status, await response.json()];
+  };
+  const [getStatus, get] = await call({});
+  assert.deepEqual(
+    [getStatus, get.ok, get.revision, get.instances, get.initialized, get.account_options, get.history, get.no_order, get.execution_authority_granted],
+    [200, true, 0, [], false, {}, [], true, false],
+    "cold desk read: GET is an empty uninitialized state",
+  );
+  const factsContext = { platform: "ibkr", account_key: "synthetic-account", account_scope: "synthetic-scope",
+    account_selector: "U0000000", target_id: "synthetic-target", source_binding_id: "a".repeat(64) };
+  const emptyHumanDecision = body => body.ok === true && body.migrated === false && body.blocked === false
+    && body.eligible === false && body.expired === false && body.expires_at === null
+    && body.material_key === null && body.decision === null;
+  const cases = [
+    ["account_facts_list", { action: "account_facts_list", accounts: [factsContext] },
+      (status, body) => status === 200 && body.ok === true && Array.isArray(body.observations) && body.observations.length === 0],
+    ["account_facts_history_read", { action: "account_facts_history_read", ...factsContext },
+      (status, body) => status === 200 && body.ok === true && Array.isArray(body.days) && body.days.length === 0 && body.externalFlow === null],
+    ["account_facts_history_read:external-flow-coverage", { action: "account_facts_history_read", projection: "external-flow-coverage", ...factsContext },
+      (status, body) => status === 200 && body.ok === true && body.read_status === "absent"],
+    ["credential_maintenance_read", { action: "credential_maintenance_read" },
+      (status, body) => status === 200 && body.id === "ibkr_flex" && body.metadata_revision === 0 && body.phase === "unknown"],
+    ["desk_readback_latest", { action: "desk_readback_latest", owner: "synthetic-owner", actor: "synthetic-actor" },
+      (status, body) => status === 200 && body.readbacks && Object.keys(body.readbacks).length === 0],
+    ["owner_read", { action: "owner_read", actor: "synthetic-actor", subject_id: "synthetic-subject" },
+      (status, body) => status === 200 && emptyHumanDecision(body)],
+    ["recovery_read", { action: "recovery_read", actor: "synthetic-actor", subject_id: "synthetic-subject" },
+      (status, body) => status === 200 && emptyHumanDecision(body)],
+    ["promotion_read", { action: "promotion_read", actor: "synthetic-actor", subject_id: "synthetic-subject" },
+      (status, body) => status === 200 && emptyHumanDecision(body)],
+    ["application_latest", { action: "application_latest", actor: "synthetic-actor", ticket_id: "synthetic-ticket" },
+      (status, body) => status === 200 && body.ok === true && body.application === null],
+    ["read", { action: "read", prefix: "runtime_daily:" },
+      (status, body) => status === 200 && body.ok === true && Array.isArray(body.keys)
+        && body.keys.length === 1 && body.keys[0].name === "runtime_daily:synthetic" && body.list_complete === true],
+  ];
+  for (const [action, command, matches] of cases) {
+    const [status, body] = await call({ method: "POST", body: JSON.stringify(command) });
+    assert.ok(matches(status, body), `cold desk read: ${action} answers on missing tables`);
+  }
+  const [unknownStatus, unknown] = await call({ method: "POST", body: JSON.stringify({ action: "account_facts_put" }) });
+  assert.deepEqual([unknownStatus, unknown], [400, { ok: false, error: "unsupported_desk_read_action" }], "cold desk read: a write action is rejected");
+  const [methodStatus, method] = await call({ method: "PUT" });
+  assert.deepEqual([methodStatus, method], [405, { ok: false, error: "method_not_allowed" }], "cold desk read: an unsupported method is rejected");
+  const [jsonStatus, json] = await call({ method: "POST", body: "{" });
+  assert.deepEqual([jsonStatus, json], [400, { ok: false, error: "invalid_runtime_instance_request" }], "cold desk read: invalid JSON is rejected");
+  const [badPrefixStatus, badPrefix] = await call({ method: "POST", body: JSON.stringify({ action: "read", prefix: "not_indexed:" }) });
+  assert.deepEqual([badPrefixStatus, badPrefix], [400, { ok: false, error: "kv_directory_invalid_request" }], "cold desk read: invalid directory prefix is rejected");
+  // Directory reads on DESK_READ_DO_PATH must serialize behind in-flight KvDirectory queue work.
+  let releasePublish;
+  const events = [];
+  instance.directory.queue = new Promise(resolve => { releasePublish = resolve; }).then(() => { events.push("publish_done"); });
+  const queuedRead = call({ method: "POST", body: JSON.stringify({ action: "read", prefix: "runtime_daily:" }) }).then(result => {
+    events.push("read_done");
+    return result;
+  });
+  await Promise.resolve();
+  assert.deepEqual(events, [], "cold desk read: directory read waits behind in-flight directory publish");
+  releasePublish();
+  const [queuedStatus, queuedBody] = await queuedRead;
+  assert.deepEqual([queuedStatus, queuedBody.ok, events], [200, true, ["publish_done", "read_done"]], "cold desk read: directory read completes after queued publish");
+  assert.deepEqual(trap.violations, [], "cold desk read: no storage write");
+  assert.equal(trap.statements.some(statement => classifySql(statement) !== null), false, "cold desk read: only reads reach SQL");
+  assert.equal(instance.storageInitialized, false, "cold desk read: storage is not initialized");
+  // Existing empty table (no matching row) and corrupt GET payload return structured JSON envelopes.
+  const emptyTableTrap = createReadOnlyStorage({
+    sqlRows: query => (/FROM\s+instance_state/i.test(query) ? [{ revision: 1, payload: "{bad-json" }] : []),
+  });
+  const emptyTableDo = new RuntimeInstances({ storage: emptyTableTrap.storage }, {});
+  const appResp = await emptyTableDo.fetch(new Request(`https://runtime-instances.invalid${DESK_READ_DO_PATH}`, {
+    method: "POST", body: JSON.stringify({ action: "application_latest", actor: "synthetic-actor", ticket_id: "missing-ticket" }),
+  }));
+  assert.deepEqual([appResp.status, await appResp.json()], [200, { ok: true, application: null }], "cold desk read: application_latest returns null when table exists with no row");
+  const corruptGetResp = await emptyTableDo.fetch(new Request(`https://runtime-instances.invalid${DESK_READ_DO_PATH}`));
+  assert.deepEqual([corruptGetResp.status, await corruptGetResp.json()], [500, { ok: false, error: "desk_read_failed" }], "cold desk read: GET catches corrupt payload inside error envelope");
+  assert.deepEqual(emptyTableTrap.violations, [], "cold desk read: empty/corrupt cases perform no storage write");
+  // Seeded desk_readback_latest verifies owner/expiry filtering, read_at latest selection,
+  // and exact parity with DeskReadbackStore without initializing storage.
+  const { DeskReadbackStore } = await importConsole("application/desk/readback.js");
+  const futureExpiry = Date.now() + 3_600_000;
+  const pastExpiry = Date.now() - 3_600_000;
+  const seededReadbacks = {
+    "desk:readbacks:record:rb_old": { owner: "synthetic-owner", expires: futureExpiry, payload: { readback_id: "rb_old", target_id: "t1", read_at: "2026-10-15T01:00:00Z", state: "ok" } },
+    "desk:readbacks:record:rb_new": { owner: "synthetic-owner", expires: futureExpiry, payload: { readback_id: "rb_new", target_id: "t1", read_at: "2026-10-15T02:00:00Z", state: "ok" } },
+    "desk:readbacks:record:rb_other_owner": { owner: "other-owner", expires: futureExpiry, payload: { readback_id: "rb_other", target_id: "t2", read_at: "2026-10-15T03:00:00Z" } },
+    "desk:readbacks:record:rb_expired": { owner: "synthetic-owner", expires: pastExpiry, payload: { readback_id: "rb_exp", target_id: "t3", read_at: "2026-10-15T03:00:00Z" } },
+    "desk:readbacks:record:rb_no_target": { owner: "synthetic-owner", expires: futureExpiry, payload: { readback_id: "rb_none", read_at: "2026-10-15T03:00:00Z" } },
+  };
+  const warmTrap = createReadOnlyStorage({ sqlRows: missingTable, kv: seededReadbacks });
+  const warmDo = new RuntimeInstances({ storage: warmTrap.storage }, {});
+  const unauthResp = await warmDo.fetch(new Request(`https://runtime-instances.invalid${DESK_READ_DO_PATH}`, {
+    method: "POST", body: JSON.stringify({ action: "desk_readback_latest", owner: "synthetic-owner" }),
+  }));
+  assert.deepEqual([unauthResp.status, await unauthResp.json()], [401, { ok: false, error: "login_required" }], "cold desk read: desk_readback_latest requires actor and owner");
+  const warmResp = await warmDo.fetch(new Request(`https://runtime-instances.invalid${DESK_READ_DO_PATH}`, {
+    method: "POST", body: JSON.stringify({ action: "desk_readback_latest", owner: "synthetic-owner", actor: "synthetic-actor" }),
+  }));
+  const warmBody = await warmResp.json();
+  const storeParity = await new DeskReadbackStore(warmTrap.storage, async () => { throw new Error("unexpected"); })
+    .command({ action: "desk_readback_latest", owner: "synthetic-owner", actor: "synthetic-actor" });
+  assert.equal(warmResp.status, 200);
+  assert.deepEqual(warmBody, { readbacks: { t1: seededReadbacks["desk:readbacks:record:rb_new"].payload } }, "cold desk read: desk_readback_latest filters owner/expiry and picks latest read_at");
+  assert.deepEqual(warmBody, storeParity, "cold desk read: desk_readback_latest matches DeskReadbackStore");
+  assert.deepEqual(warmTrap.violations, [], "cold desk read: seeded desk_readback_latest performs no storage write");
+  assert.equal(warmDo.storageInitialized, false, "cold desk read: seeded desk_readback_latest does not initialize storage");
+}
+
 // 3b. Indirect edges behind registered exceptions. Dependency injection and
 // callbacks hide these from name matching, so each one is pinned here: the
 // anchors must still be in the code, and the register must still attribute
@@ -1731,8 +1858,8 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     const HTTP_FILE = "application/account_identity_inventory/http.js";
     const CONSTANTS_FILE = "application/account_identity_inventory/constants.js";
     const HELPERS_FILE = "application/account_identity_inventory/helpers.js";
-    // The inventory dispatch, then the fixed management read dispatch; both run before storage initialization.
-    const DISPATCH = "if (new URL(request.url).pathname === INVENTORY_DO_PATH) return inventoryResponse(request, this.inventory);\n    if (new URL(request.url).pathname === MANAGEMENT_READ_DO_PATH) return managementReadResponse(request, this.managementRead);";
+    // The inventory dispatch, then the fixed management and Desk read dispatches; all run before storage initialization.
+    const DISPATCH = "if (new URL(request.url).pathname === INVENTORY_DO_PATH) return inventoryResponse(request, this.inventory);\n    if (new URL(request.url).pathname === MANAGEMENT_READ_DO_PATH) return managementReadResponse(request, this.managementRead);\n    if (new URL(request.url).pathname === DESK_READ_DO_PATH) return deskReadResponse(request, this.deskRead);";
     const PREAMBLE = `${DISPATCH}\n    this.initializeStorage();\n    try {`;
     const DO_CONSTANTS_IMPORT = 'import { INVENTORY_DO_PATH } from "../account_identity_inventory/constants.js";';
     const DO_IMPORT = 'import { inventoryCapability, inventoryResponse } from "../account_identity_inventory/http.js";';
