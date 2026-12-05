@@ -318,24 +318,30 @@ readbacks, credentials and alert-delivery routes intact.
   partial read, never a known empty. Unexpected failures use the fixed
   `read_failed`/502 response.
 - The five handlers call no PUT/POST/write/dispatch/scheduler/readback-create or
-  provider-collection function. The only Durable Object commands they can
-  reach are the existing read-only `account_facts_list`,
-  `account_facts_history_read`, `credential_maintenance_read`,
-  `desk_readback_latest` (existing POST RPC transport), and the physically
-  read-only preamble path `account_management_read` (`/internal/account-management-read`,
-  dispatched before `initializeStorage`); the Worker wrapper rejects any other
-  command. Tests inject fakes that throw on any write and assert zero such
-  calls.
-- Baseline delta ([ADR 0002](adr/0002-observation-and-identity-boundaries.md)):
-  the boundary above is the Worker's command allowlist, not the full request
-  lifecycle. Each of the five routes reaches the `RuntimeInstances` Durable
-  Object via its ordinary RPC `fetch` path (unlike the two read-only preamble
-  paths `/internal/account-identity-inventory` and
-  `/internal/account-management-read`), where `initializeStorage()` lazily runs
-  schema DDL/ALTER once per cold instance before command dispatch (exception B0
-  in `tests/fixtures/read-contract-exceptions.json`; construction itself runs no
-  SQL). These routes are therefore not yet no-write under rule R1; their
-  deadline is consolidated with full B0 on 2027-03-14. Their responses are
+  provider-collection function. Their Durable Object reads are limited to
+  read-only operations: `deskN1ReadCommand` enforces the closed allowlist
+  (`account_facts_list`, `account_facts_history_read`,
+  `credential_maintenance_read`, `desk_readback_latest`), `GET` instance state,
+  human-decision / `application_latest` reads, and `console-kv-directory-v1`
+  `read` directory listings (called by `ribbon` and `overview`) all route
+  through the fixed `DESK_READ_DO_PATH` (`/internal/desk-read`) preamble, and
+  management views route through the physically read-only
+  `account_management_read` (`/internal/account-management-read`). Both
+  preambles are dispatched before `RuntimeInstances.initializeStorage()`;
+  `deskN1ReadCommand` rejects any other command. Tests inject fakes that throw
+  on any write and assert zero such calls.
+- B0 closure ([ADR 0002](adr/0002-observation-and-identity-boundaries.md)):
+  all five Desk N1 read projections now dispatch their Durable Object reads
+  through `DESK_READ_DO_PATH` (`/internal/desk-read`) before
+  `RuntimeInstances.initializeStorage()`. On a cold object with missing SQL
+  tables, all five Worker routes return HTTP 200 projections (with cold
+  directory `read` calls from `ribbon`/`overview` degrading cleanly on 503
+  uninitialized directory responses), both named objects (`runtime-instances`
+  and `console-kv-directory-v1`) perform zero storage writes and zero DDL, and
+  `storageInitialized` stays `false`; the N1 cases are therefore
+  `observation` in `read_contracts.js` and no longer appear in exception B0 in
+  `tests/fixtures/read-contract-exceptions.json`. The remaining B0 debt is the
+  ordinary dispatch and alarm path of other routes. Their responses are
   unchanged, and this contract is the declared scope/completeness contract the
   operation registry cites for them.
 
