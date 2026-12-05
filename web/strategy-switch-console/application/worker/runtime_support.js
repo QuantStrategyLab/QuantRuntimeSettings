@@ -615,7 +615,7 @@ import {
   readCurrentM0ResearchLedgerRecord,
 } from "../m0_research/http.js";
 import { startLogin, finishLogin } from "../auth/login.js";
-import { readSession, makeSession } from "../auth/session.js";
+import { readSession, makeSession, isReadonlyVerifyMutation, READONLY_VERIFY_MUTATION_ERROR } from "../auth/session.js";
 import {
   AUTH_CONFIG_KEY,
   OAUTH_STATE_COOKIE,
@@ -2554,6 +2554,7 @@ export async function dispatchSwitch(request, env) {
   requireSameOrigin(request, { requireOrigin: true });
   const session = await readSession(request, env);
   if (!session?.allowed) return json({ ok: false, error: "login required" }, 401);
+  if (isReadonlyVerifyMutation(request, session)) return json({ ok: false, error: READONLY_VERIFY_MUTATION_ERROR }, 403);
 
   const rawInput = await request.json();
   const inputs = normalizeSwitchInputs(rawInput);

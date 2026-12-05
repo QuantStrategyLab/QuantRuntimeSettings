@@ -67,3 +67,39 @@ fixed historical #946 test candidate after classification. Its
 `candidate_runtime_passed` result does not validate the later main release's
 runtime behavior or its live configuration. This baseline grants no release,
 rollback, configuration-change or trading authorization.
+
+## Ephemeral Live Read-Only Verification (`__readonly_verify`)
+
+For credential-free headless browser UI inspection against deployed Workers,
+[`.github/workflows/live-readonly-verify.yml`](../.github/workflows/live-readonly-verify.yml)
+checks out pinned `CodeGovernanceLab/CloudDeployKit` helper scripts inside a
+job scoped to `environment: runtime-strategy-switch` to mint a short-lived
+(`<= 600` seconds) HMAC-SHA256 verification cookie (`__readonly_verify`) backed
+by `VERIFY_SESSION_SECRET`:
+
+- **Session contract**: `readReadonlyVerifySession` in
+  [`application/auth/session.js`](../web/strategy-switch-console/application/auth/session.js)
+  only activates when no primary GitHub OAuth session exists and
+  `VERIFY_SESSION_SECRET` (>= 16 characters) is configured on the Worker.
+- **Claims**: requires `iss: "cloud-deploy-kit"`, `role: "readonly_verify"`,
+  exact two-segment `<payload>.<sig>` cookie formatting, strict
+  `aud === new URL(request.url).origin` match (no cross-origin fallback),
+  valid `iat` (`<= now + 60s`), and bounded `0 < exp - iat <= 600`. Because the
+  Worker holds no per-token `jti` state, a valid token is bearer-replayable
+  solely against that origin within its bounded TTL.
+- **Identity & fail-closed boundaries**: resolves to
+  `{ login: "readonly-verify", orgs: [], allowed: true, admin: false, readonlyVerify: true }`.
+  All `/api/admin/*` GET and mutation routes (including `/api/admin/kv-directory`)
+  fail with `403`, non-admin user mutation paths (`dispatchSwitch`,
+  `requireUx1Session`, `accountDiagnosisResponse`, `credentialRotationResponse`,
+  and `createDeskAuth` writes) fail closed with `403` via
+  `isReadonlyVerifyMutation`, and
+  `tests/readonly_verify_session_validation.mjs` asserts all `/api/admin/*`
+  GET routes return `403`, user POST routes in `PUBLIC_ROUTES` reject
+  `__readonly_verify` with `401` or `403`, and token/feature-gated
+  `/api/internal/*` or `*/sync` routes fail closed (`401`/`403`/`404`/`503`,
+  `ok: false`).
+- **Secret placement**: store identical `VERIFY_SESSION_SECRET` values in the
+  Cloudflare Worker (`runtime-strategy-switch` deployment) and strictly inside
+  the `runtime-strategy-switch` GitHub Environment in `QuantRuntimeSettings`
+  (never as a repository-wide secret).
