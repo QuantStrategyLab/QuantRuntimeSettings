@@ -99,6 +99,7 @@ for template_version in ('account', 'portfolio'):
     assert late_status == 200 and late_body['delivery'] == 'accepted' and late_body['late'] is True and len(late_sent) == 1
 assert 'daily_digest_delivery_axes' not in sys.modules
 assert 'daily_digest_deadline' not in sys.modules
+assert 'digest_github_collector' not in sys.modules
 print('bundle_render_verified')
 '''
             result = subprocess.run([sys.executable, '-I', '-c', script, str(bundle / 'app/python/scripts')],
@@ -106,6 +107,7 @@ print('bundle_render_verified')
                                     text=True, capture_output=True, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), 'bundle_render_verified')
+            self.assertFalse((bundle / 'app/python/scripts/digest_github_collector.py').exists())
             for obsolete in ('send_daily_digest_telegram.py', 'daily_digest_resend_guard.py',
                              'daily_digest_deadline.py', 'daily_digest_delivery_axes.py'):
                 self.assertFalse((bundle / 'app/python/scripts' / obsolete).exists())
