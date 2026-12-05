@@ -5,6 +5,7 @@
 import type { Language } from "../../lib/prefs";
 import { formatAge } from "../format.ts";
 import type { DeskKey } from "../i18n/index.ts";
+import type { N1Ribbon } from "../contract/n1";
 
 export type FreshnessChipState =
   | { kind: "loading" }
@@ -71,4 +72,13 @@ export function deskRoute(route: string): string {
   const [rawPath, query = ""] = route.replace(/^#?\/?/, "").split("?", 2);
   const page = ["overview", "accounts", "switch", "performance", "alerts", "logs"].includes(rawPath) ? rawPath : "overview";
   return `#/desk/${page}${query ? `?${query}` : ""}`;
+}
+
+/**
+ * The upcoming run of a next-run read: null when the read is unknown or its `due_at` is not after `nowIso`.
+ * A past or missing time is unknown, never "no run"; the top bar and the run drawer share this rule.
+ */
+export function upcomingRun(read: N1Ribbon["next_run"], nowIso: string) {
+  const value = read.status === "unknown" ? null : read.value;
+  return value && Date.parse(value.due_at) > Date.parse(nowIso) ? value : null;
 }

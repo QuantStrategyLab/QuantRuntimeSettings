@@ -3,9 +3,9 @@ import type { GatewayState, Mode, Read } from "../contract/types";
 import type { N1Read } from "../contract/n1";
 import type { N1Ribbon } from "../contract/n1";
 import type { MockScenario } from "../api/mock.ts";
-import { freshnessView, type FreshnessChipState } from "../components/stateModel.ts";
+import { freshnessView, upcomingRun, type FreshnessChipState } from "../components/stateModel.ts";
 import { coverageText } from "../api/n1.ts";
-import { formatAge, formatUtcDayLabel, formatUtcHm, formatZonedDay, formatZonedHm, zoneLabel } from "../format.ts";
+import { formatAge, formatUtcDayLabel, formatUtcHm, formatZonedDay, formatZonedHm, formatZonedTime, zoneLabel } from "../format.ts";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
 import { Icon } from "./icons";
 
@@ -102,8 +102,8 @@ export function utcWhen(iso: string, nowIso: string, language: Language, timeZon
 
 /** Next scheduled run chip; a past or null value is unknown, never "no run". */
 export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate, language: Language, timeZone?: string): { text: string; tone: string; state: string } {
-  const value = read.status === "unknown" ? null : read.value;
-  if (!value || !(Date.parse(value.due_at) > Date.parse(nowIso))) return { text: t("next_run.unknown"), tone: "unknown", state: "unknown" };
+  const value = upcomingRun(read, nowIso);
+  if (!value) return { text: t("next_run.unknown"), tone: "unknown", state: "unknown" };
   const params = { time: utcWhen(value.due_at, nowIso, language, timeZone) ?? "--:--", zone: timeZone === undefined ? "UTC" : zoneLabel(timeZone, language), target: value.target_id };
   if (read.status === "partial") return { text: t("next_run.partial", { ...params, coverage: coverageText(read.coverage) }), tone: "unknown", state: "partial" };
   if (read.status === "stale") return { text: t("next_run.stale", { ...params, age: formatAge(read.age_seconds, language) ?? "—" }), tone: "unknown", state: "stale" };
@@ -174,7 +174,7 @@ export function TopBar({
             <i className="mrd-v5geardot" data-tone={tone} aria-hidden="true" />
           </button>
           {freshness ? (() => { const view = freshnessView(freshness, language); return <span className="mrd-v5sr" data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(view.key, { age: view.age ?? "—" })}</span>; })() : null}
-          <span className="mrd-v5sr mrd-clock">{nowIso}</span>
+          <span className="mrd-v5sr mrd-clock">{timeZone === undefined ? nowIso : formatZonedTime(nowIso, language, timeZone) ?? ""}</span>
           {next ? <span className="mrd-v5sr" data-next-run={next.state}>{next.text}</span> : null}
           <a className="mrd-v5sr" href="/?page=decisions">{t("nav.governance")}</a>
           {userLogin ? <span className="mrd-v5sr">{userLogin}</span> : null}

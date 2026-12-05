@@ -213,6 +213,7 @@ const compiled = require("esbuild").buildSync({
     contents: `
       export { BookCard, brokerBadge } from "./desk/overview/BookGrid";
       export { Hero } from "./desk/home/Hero";
+      export { AccountDrawer } from "./desk/home/Drawers";
     `,
   },
   bundle: true,
@@ -226,7 +227,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const mod = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, mod, mod.exports);
-const { BookCard, brokerBadge, Hero } = mod.exports;
+const { BookCard, brokerBadge, Hero, AccountDrawer } = mod.exports;
 const tr = language => (key, params) => deskTranslate(language, key, params);
 const card = (row, over = {}) => render(h(BookCard, {
   row, displayCurrency: "USD", usdRates: rates, hideAmounts: false, selected: false,
@@ -282,6 +283,23 @@ assert.ok(render(h(Hero, heroProps({ freshness: { data_status: "stale", age_seco
 const zeroDay = structuredClone(fullCurveOverview.totals);
 zeroDay.day_change = { amount: "0", ratio: "0" };
 assert.ok(render(h(Hero, heroProps({ totals: zeroDay }))).includes("0.00%"), "known zero day change renders 0.00%, never unknown");
+
+// The components the single page renders: the single-account Hero discloses a stale NAV, and the
+// account drawer masks the NAV when amounts are hidden.
+{
+  const staleSelected = structuredClone(fullCurveOverview.book.value[0]);
+  staleSelected.nav = { status: "stale", amount: "50000.00", currency: "USD", usd: "50000.00", observed_at: "2030-07-01T10:00:00Z", age_seconds: 18000 };
+  const staleHero = render(h(Hero, heroProps({ book: [staleSelected], selected: staleSelected.target_id, menuOpen: false })));
+  assert.ok(staleHero.includes("Data is not current"), "a selected account with stale NAV is disclosed in the hero");
+  const knownSelected = structuredClone(staleSelected);
+  knownSelected.nav = { status: "known", amount: "50000.00", currency: "USD", usd: "50000.00", observed_at: "2030-07-01T10:00:00Z" };
+  assert.equal(render(h(Hero, heroProps({ book: [knownSelected], selected: knownSelected.target_id, menuOpen: false, freshness: { data_status: "stale", age_seconds: 9000 } }))).includes("Data is not current"), false, "a known selected NAV is not flagged by the all-accounts freshness");
+  const drawer = (hideAmounts, language = "en") => render(h(AccountDrawer, { open: true, row: knownSelected, credentials: [], readAt: "2030-07-01T10:00:00Z", language, hideAmounts, onClose() {}, onOpenCred() {} }));
+  assert.ok(drawer(false).includes("50,000"), "the account drawer shows the NAV when amounts are visible");
+  const maskedDrawer = drawer(true);
+  assert.equal(maskedDrawer.includes("50,000"), false, "the masked account drawer never prints the NAV");
+  assert.ok(maskedDrawer.includes("••••"), "the masked account drawer shows the mask");
+}
 
 // createDeskApi().overviewFx() integration test: mock mode, fail-closed on non-2xx / HTML / wrong base / network error, and valid payload.
 const endpointsCompiled = require("esbuild").buildSync({

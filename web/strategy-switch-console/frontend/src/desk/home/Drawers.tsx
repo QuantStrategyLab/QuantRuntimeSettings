@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Language } from "../../lib/prefs";
+import { parseRoute } from "../../app/router";
 import type { N1BookRow, N1Overview, N1Ribbon } from "../contract/n1";
 import { readValue } from "../api/n1.ts";
 import type { Alerts, CredentialItem, Logs, NeedsYouItem } from "../contract/types";
@@ -9,6 +10,7 @@ import { accountName, isTrading, strategyDisplayName, RISK_TIERS, tierById, type
 import { Drawer, ConfirmDialog } from "./Drawer";
 import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
+import { upcomingRun } from "../components/stateModel.ts";
 
 /** Only an https: URL becomes an external button; anything else (javascript:, data:, http:) renders none. */
 export function safeHttpsUrl(value: unknown): string | null {
@@ -62,7 +64,7 @@ function zoneSubtitle(language: Language, timeZone: string | undefined): string 
   return language === "zh" ? `时间为${zoneLabel(zone, "zh")}` : `Times in ${zoneLabel(zone, "en")}`;
 }
 
-export function AccountDrawer({ open, row, credentials, readAt, language, timeZone, onClose, onOpenCred }: {
+export function AccountDrawer({ open, row, credentials, readAt, language, timeZone, hideAmounts = false, onClose, onOpenCred }: {
   open: boolean;
   row: N1BookRow | null;
   credentials: readonly CredentialItem[];
@@ -70,6 +72,8 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
   readAt: string;
   language: Language;
   timeZone?: string;
+  /** The amount mask: NAV renders as •••• while it is on. */
+  hideAmounts?: boolean;
   onClose: () => void;
   onOpenCred: () => void;
 }) {
@@ -97,7 +101,7 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
       subtitle={`${isTrading(row) ? (zh ? "可下单" : "Trading") : (zh ? "只看不下单" : "View only")}${paused ? ` · ${zh ? "已暂停" : "Paused"}` : ""} · ${zoneSubtitle(language, zone)}`}
       onClose={onClose}
       footer={<><button type="button" className="mrd-v5pill" onClick={onOpenCred}>{zh ? "登录令牌" : "Login tokens"}</button><button type="button" className="mrd-v5pill mrd-v5solid" onClick={onClose}>{zh ? "关闭" : "Close"}</button></>}>
-      <p className="mrd-v5drawer-value">{row.nav.status === "unknown" ? "—" : formatMoney(row.nav.amount, row.nav.currency, { digits: 2 })}</p>
+      <p className="mrd-v5drawer-value">{hideAmounts ? "••••" : row.nav.status === "unknown" ? "—" : formatMoney(row.nav.amount, row.nav.currency, { digits: 2 })}</p>
       <div className="mrd-v5tags">
         <span className="mrd-v5tag">{isTrading(row) ? (zh ? "可下单" : "Trading") : (zh ? "只看不下单" : "View only")}</span>
         {paused ? <span className="mrd-v5tag">{zh ? "已暂停" : "Paused"}</span> : null}
@@ -166,8 +170,23 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, onC
   );
 }
 
-export function ApprovalsDrawer({ open, needs, language, onClose, onOpenCred }: {
+/**
+ * The decision id the decisions page would resolve for a needs-you item: the `decision` the item's own link
+ * carries, read with the app router's parser (the id the page then matches against its inbox). The item id is
+ * an alert id and never stands in for it. Only a pending decision with such a link can be declined.
+ */
+export function decisionIdOf(item: Pick<NeedsYouItem, "kind" | "action">): string | null {
+  if (item.kind !== "decision_pending") return null;
+  const route = item.action.route;
+  const query = route.includes("?") ? route.slice(route.indexOf("?")) : "";
+  const parsed = parseRoute(query);
+  return parsed.page === "decisions" && parsed.decision ? parsed.decision : null;
+}
+
+export function ApprovalsDrawer({ open, needs, sample = false, language, onClose, onOpenCred }: {
   open: boolean;
+  /** True when `needs` came from the sample fixtures; the marker then sits inside the drawer. */
+  sample?: boolean;
   needs: readonly NeedsYouItem[];
   language: Language;
   onClose: () => void;
@@ -177,22 +196,22 @@ export function ApprovalsDrawer({ open, needs, language, onClose, onOpenCred }: 
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
   const items = (needs ?? []).filter(item => !done.has(item.id));
   // Confirm and Decline both go to the existing decision flow, which asks for its own confirmation.
-  const decide = (item: { id: string; action: { route: string } }) => {
-    if (item.action.route.includes("credential")) onOpenCred();
-    else window.location.assign(`/?page=decisions&decision=${encodeURIComponent(item.id)}`);
+  const decide = (item: { id: string; action: { route: string } }, decisionId?: string) => {
+    if (!decisionId && item.action.route.includes("credential")) onOpenCred();
+    else window.location.assign(`/?page=decisions&decision=${encodeURIComponent(decisionId ?? item.id)}`);
   };
   return (
     <Drawer open={open} language={language} title={zh ? "审批" : "Approvals"} subtitle={zh ? "需要你决定的事都在这里" : "Everything that needs your decision"} onClose={onClose}>
+      {sample ? <p className="mrd-v5sample" data-sample="true">{zh ? "示例数据 / Sample data" : "Sample data"}</p> : null}
       {items.length === 0 ? <p className="mrd-v5note">{zh ? "现在没有等你决定的事。" : "Nothing is waiting for your decision."}</p> : null}
       {items.map(item => {
-        const canDecline = !item.action.route.includes("credential") && item.kind !== "data_stale";
+        const decisionId = decisionIdOf(item);
         return (
           <article key={item.id} className="mrd-v5decision" data-kind={item.kind}>
             <div className="mrd-v5decision-head"><b>{deskText(language, item.title)}</b><span className="mrd-v5tag">{item.severity === "critical" ? (zh ? "重要" : "Critical") : (zh ? "待处理" : "Open")}</span></div>
             <p>{deskText(language, item.detail)}</p>
             <div className="mrd-v5decision-actions">
-              <button type="button" className="mrd-v5pill mrd-v5decline" disabled={!canDecline} title={!canDecline ? (zh ? "这项没有可用的拒绝操作。" : "No decline action is wired for this item.") : undefined}
-                onClick={() => decide(item)}>{zh ? "拒绝" : "Decline"}</button>
+              {decisionId ? <button type="button" className="mrd-v5pill mrd-v5decline" onClick={() => decide(item, decisionId)}>{zh ? "拒绝" : "Decline"}</button> : null}
               <button type="button" className="mrd-v5pill" title={zh ? "只在本页暂时隐藏，重新加载后会再次出现。" : "Hidden on this page only; it reappears after a reload."}
                 onClick={() => setDone(prev => new Set(prev).add(item.id))}>{zh ? "暂时隐藏" : "Hide for now"}</button>
               <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => decide(item)}>{zh ? "确认" : "Confirm"}</button>
@@ -204,13 +223,18 @@ export function ApprovalsDrawer({ open, needs, language, onClose, onOpenCred }: 
   );
 }
 
-export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, language, timeZone, onClose }: {
+export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertsMock = false, logsMock = false, nowIso = "", language, timeZone, onClose }: {
   open: boolean;
   ribbon: N1Ribbon | null;
   totals: N1Overview["totals"] | null;
   accounts: N1BookRow[];
   alerts: Alerts | null;
   logs: Logs | null;
+  /** True when that list came from the sample fixtures; its rows then carry the sample marker. */
+  alertsMock?: boolean;
+  logsMock?: boolean;
+  /** The console clock; a next run at or before it is unknown, as in the top bar. */
+  nowIso?: string;
   language: Language;
   timeZone?: string;
   onClose: () => void;
@@ -218,11 +242,11 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, langua
   const zh = language === "zh";
   const zone = resolveTimeZone(timeZone);
   const mode = ribbon?.console_state.mode.status === "known" ? ribbon.console_state.mode.value : null;
-  const next = ribbon?.next_run.status === "known" || ribbon?.next_run.status === "stale" ? ribbon.next_run.value : null;
+  const next = ribbon && (ribbon.next_run.status === "known" || ribbon.next_run.status === "stale") ? upcomingRun(ribbon.next_run, nowIso) : null;
   const drift = totals?.config_drift;
   const activity = [
-    ...(alerts?.items ?? []).slice(0, 4).map(item => ({ at: item.last_seen_at, text: deskText(language, item.title), tone: item.severity === "critical" ? "attn" : "ok" })),
-    ...(logs?.items ?? []).slice(0, 4).map(item => ({ at: item.at, text: logText(item.message, zh), tone: item.level === "error" ? "attn" : "ok" })),
+    ...(alerts?.items ?? []).slice(0, 4).map(item => ({ at: item.last_seen_at, text: deskText(language, item.title), tone: item.severity === "critical" ? "attn" : "ok", sample: alertsMock })),
+    ...(logs?.items ?? []).slice(0, 4).map(item => ({ at: item.at, text: logText(item.message, zh), tone: item.level === "error" ? "attn" : "ok", sample: logsMock })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
   const nextWho = next ? accounts.find(item => item.target_id === next.target_id) : null;
   return (
@@ -238,7 +262,7 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, langua
       {activity.length === 0 ? <p className="mrd-v5note">{zh ? "还没有可显示的动态。" : "No activity to show yet."}</p> : (
         <ol className="mrd-v5feed">
           {activity.map((item, index) => (
-            <li key={index}><time>{formatZonedHm(item.at, zone) ?? "—"}</time><span><i className={item.tone === "attn" ? "mrd-v5attn-dot" : "mrd-v5ok-dot"} />{item.text}</span></li>
+            <li key={index}><time>{formatZonedHm(item.at, zone) ?? "—"}</time><span><i className={item.tone === "attn" ? "mrd-v5attn-dot" : "mrd-v5ok-dot"} />{item.text}{item.sample ? <small className="mrd-v5sample" data-sample="true"> · {zh ? "示例数据 / Sample data" : "Sample data"}</small> : null}</span></li>
           ))}
         </ol>
       )}

@@ -10,7 +10,7 @@ import { deskText, type DeskTranslate } from "../i18n/index.ts";
 import { useDeskLoad } from "../components/useDeskLoad.ts";
 import { effectiveCredentialItems } from "./calendar.ts";
 import { CaseLoading } from "./Loading";
-import { benchmarkReadAllowed, parseBenchmarks, PORTFOLIO_COLOR } from "./benchmarks.ts";
+import { loadHomeBenchmarks, parseBenchmarks, PORTFOLIO_COLOR } from "./benchmarks.ts";
 import { Hero, BENCHMARKS } from "./Hero";
 import { AccountsList } from "./AccountsList";
 import { RiskCard, TokensCard } from "./SideCards";
@@ -31,7 +31,7 @@ type RiskState = {
   error: string | null;
 };
 
-export function HomePage({ api, t, language, masked, drawer, drawerAccount, timeZone, onDrawer, onCloseDrawer, onTheme, onLanguage, onApprovals }: {
+export function HomePage({ api, t, language, masked, drawer, drawerAccount, timeZone, nowIso, onDrawer, onCloseDrawer, onTheme, onLanguage, onApprovals }: {
   api: DeskApi;
   t: DeskTranslate;
   language: Language;
@@ -39,6 +39,7 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
   drawer: HomeDrawer;
   drawerAccount: string | null;
   timeZone?: string;
+  nowIso?: string;
   onDrawer: (drawer: HomeDrawer, account?: string | null) => void;
   onCloseDrawer: () => void;
   onTheme: (theme: "light" | "dark") => void;
@@ -88,11 +89,10 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
     const equity = performanceData ? readValue(performanceData.equity) : null;
     const source = performance.load.state === "ready" ? performance.load.result.source : null;
     const scenario = performance.load.state === "ready" ? performance.load.result.scenario : null;
-    if (!equity || equity.dates.length < 2 || !benchmarkReadAllowed(source)) { setBenchmarkModel(null); return; }
     let alive = true;
-    api.benchmarks({ start: equity.dates[0], end: equity.dates[equity.dates.length - 1] }, source, scenario).then(raw => {
-      if (alive) setBenchmarkModel(parseBenchmarks(raw, { start: equity.dates[0], end: equity.dates[equity.dates.length - 1] }));
-    }, () => { if (alive) setBenchmarkModel(null); });
+    loadHomeBenchmarks(api, equity, source, scenario).then(result => {
+      if (alive) setBenchmarkModel(result.phase === "ready" ? result.model : null);
+    });
     return () => { alive = false; };
   }, [api, performance.load.state, performanceData]);
 
@@ -262,14 +262,17 @@ export function HomePage({ api, t, language, masked, drawer, drawerAccount, time
         </div>
       </div>
 
-      <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} language={language} timeZone={timeZone}
+      <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} language={language} timeZone={timeZone} hideAmounts={masked}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} language={language} timeZone={timeZone} onClose={onCloseDrawer} />
-      <ApprovalsDrawer open={drawer === "appr"} needs={approvalNeeds} language={language}
+      <ApprovalsDrawer open={drawer === "appr"} needs={approvalNeeds} sample={mock} language={language}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <RunDrawer open={drawer === "run"} ribbon={ribbonData} totals={overviewData.totals} accounts={book}
         alerts={alerts.load.state === "ready" ? alerts.load.result.data : null}
         logs={logs.load.state === "ready" ? logs.load.result.data : null}
+        alertsMock={alerts.load.state === "ready" && alerts.load.result.source === "mock"}
+        logsMock={logs.load.state === "ready" && logs.load.result.source === "mock"}
+        nowIso={nowIso}
         language={language} timeZone={timeZone} onClose={onCloseDrawer} />
       <SettingsDrawer open={drawer === "pref"} language={language} theme={document.documentElement.dataset.theme === "dark" ? "dark" : "light"}
         onLanguage={onLanguage} onTheme={onTheme} onClose={onCloseDrawer} />

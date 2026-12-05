@@ -233,7 +233,14 @@ for (const broken of [
 
 // An empty but well-formed calendar must not blank the drawer: the legacy items still show.
 {
-  const emptyCalendar = { ...payload, credential_calendar: { ...CALENDAR, records: [] } };
+  const deskRequire = createRequire(new URL("../web/strategy-switch-console/package.json", import.meta.url));
+  const ajv = new (deskRequire("ajv/dist/2020").default)({ strict: false });
+  deskRequire("ajv-formats")(ajv);
+  for (const name of ["common", "credentials", "error"]) ajv.addSchema(JSON.parse(readFileSync(new URL(`../schemas/desk/${name}.json`, import.meta.url), "utf8")));
+  const check = ajv.getSchema("https://schemas.example.invalid/qsl/desk/credentials.json");
+  const counts = Object.fromEntries(["total", "expired", "due_7d", "due_14d", "due_30d", "not_due", "unknown", "not_applicable", "unsupported", "action_required", "investigation_required"].map(key => [key, 0]));
+  const emptyCalendar = { ...payload, credential_calendar: { ...CALENDAR, counts, records: [] } };
+  assert.ok(check(emptyCalendar), `the empty calendar is well-formed: ${ajv.errorsText(check.errors)}`);
   assert.deepEqual(effectiveCredentialItems(emptyCalendar), [legacyIbkr], "an empty calendar falls back to the legacy items");
   assert.deepEqual(effectiveCredentialItems({ ...payload, credential_calendar: { records: [] } }), [legacyIbkr], "a bare empty records block falls back too");
 }
@@ -259,7 +266,7 @@ const compiled = require("esbuild").buildSync({
     resolveDir: join(frontend, "src"),
     loader: "tsx",
     contents: `
-      export { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
+      export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
       export { Drawer } from "./desk/home/Drawer";
       export { TopBar } from "./desk/shell/TopBar";
       export { AuthPage } from "./desk/pages/AuthPage";
@@ -272,7 +279,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, SettingsDrawer, safeHttpsUrl, Drawer, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, SettingsDrawer, safeHttpsUrl, Drawer, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 
 for (const language of ["zh", "en"]) {
@@ -334,17 +341,36 @@ for (const language of ["zh", "en"]) {
   assert.equal(drawer([cred(at(5))], "not-a-time").includes("NaN"), false, "an unparseable read instant never renders NaN");
 }
 
-// Approvals: Decline goes through the decision flow; Defer is a labelled local hide.
+// Approvals: Decline only for an item with a resolvable decision id, and it routes with that id; Defer is a labelled local hide.
 for (const language of ["zh", "en"]) {
-  const needs = [{ id: "need-1", kind: "decision", severity: "open", target_id: null, title: "Item", detail: "Detail", action: { label: "Go", route: "#/decision" } }];
-  const html = render(h(ApprovalsDrawer, { open: true, needs, language, onClose: () => {}, onOpenCred: () => {} }));
+  const decline = language === "zh" ? "拒绝" : "Decline";
+  // The item id is an alert id; only the link carries the decision id the decisions page resolves.
+  const decision = { id: "alr_demo_0001", kind: "decision_pending", severity: "warning", target_id: null, title: "Item", detail: "Detail", action: { label: "Go", route: "/?page=decisions&decision=decision-42" } };
+  const noLink = { ...decision, id: "alr_demo_0009", action: { label: "Go", route: "#/decision" } };
+  const alert = { id: "alr_demo_0001", kind: "config_drift", severity: "critical", target_id: null, title: "Alert", detail: "Detail", action: { label: "Go", route: "/accounts" } };
+  const credential = { id: "credential:ibkr:flex_token", kind: "credential_expiring", severity: "warning", target_id: null, title: "Cred", detail: "Detail", action: { label: "Go", route: "#/desk/accounts?tab=credentials" } };
+  const card = item => render(h(ApprovalsDrawer, { open: true, needs: [item], language, onClose: () => {}, onOpenCred: () => {} })).match(new RegExp(`<article[^>]*data-kind="${item.kind}"[\\s\\S]*?</article>`))?.[0] ?? "";
+  assert.ok(card(decision).includes(`>${decline}<`), `${language}: a pending decision can be declined`);
+  for (const item of [alert, credential, noLink]) {
+    const html = card(item);
+    assert.ok(html.includes(language === "zh" ? "确认" : "Confirm") && html.includes(language === "zh" ? "暂时隐藏" : "Hide for now"), `${language}: ${item.kind} keeps Confirm and Hide`);
+    assert.equal(html.includes(`>${decline}<`), false, `${language}: ${item.kind} has no id the decisions page resolves, so no Decline`);
+  }
+  const html = render(h(ApprovalsDrawer, { open: true, needs: [decision], language, onClose: () => {}, onOpenCred: () => {} }));
   assert.ok(html.includes(language === "zh" ? "暂时隐藏" : "Hide for now"), `${language}: Defer is labelled as a local hide`);
   assert.ok(html.includes(language === "zh" ? "重新加载后会再次出现" : "reappears after a reload"), `${language}: the tooltip says it comes back`);
   assert.equal(html.includes(language === "zh" ? "暂缓" : ">Defer<"), false);
 }
 {
+  const link = { label: "Go", route: "/?page=decisions&decision=decision-42" };
+  assert.equal(decisionIdOf({ id: "alr_demo_0001", kind: "decision_pending", action: link }), "decision-42", "the decision id comes from the link, not the item id");
+  assert.equal(decisionIdOf({ id: "alr_demo_0001", kind: "decision_pending", action: { label: "Go", route: "#/decision" } }), null, "no decision id in the link means no Decline");
+  assert.equal(decisionIdOf({ id: "alr_demo_0001", kind: "decision_pending", action: { label: "Go", route: "/?page=accounts&decision=decision-42" } }), null, "a link to another page is not a decision");
+  for (const kind of ["config_drift", "credential_expiring", "drawdown_near_limit", "data_stale", "run_missed", "other"]) {
+    assert.equal(decisionIdOf({ id: "alr_demo_0001", kind, action: link }), null, `${kind}: only a pending decision can be declined`);
+  }
   const drawers = src("home/Drawers.tsx");
-  assert.match(drawers, /onClick=\{\(\) => decide\(item\)\}>\{zh \? "拒绝" : "Decline"\}/, "Decline is routed like Confirm");
+  assert.match(drawers, /\{decisionId \? <button[^>]*mrd-v5decline"[^>]*onClick=\{\(\) => decide\(item, decisionId\)\}>\{zh \? "拒绝" : "Decline"\}/, "Decline renders only with a decision id and routes with it");
   assert.doesNotMatch(drawers, /setDone\(prev => new Set\(prev\)\.add\(item\.id\)\)\}>\{zh \? "拒绝"/, "Decline no longer only hides the row");
 }
 

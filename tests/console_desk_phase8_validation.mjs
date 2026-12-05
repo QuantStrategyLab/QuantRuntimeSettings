@@ -125,7 +125,7 @@ assert.doesNotMatch(drawers, /\?\? 0/, "no zero default for an unknown count");
     observed_at: "2030-01-08T14:30:00Z", coverage: status === "partial" ? cover("partial", 1, 2, ["coverage_incomplete"]) : cover("complete", 2, 2), ...extra });
   const view = (next_run, language, timeZone, extra = {}) => render(h(RunDrawer, {
     open: true, ribbon: { ...structuredClone(ribbonGolden), next_run }, totals: null, accounts: [], alerts: null, logs: null,
-    language, timeZone, onClose() {}, ...extra,
+    nowIso: "2030-01-08T14:30:00Z", language, timeZone, onClose() {}, ...extra,
   }));
   for (const language of ["zh", "en"]) {
     const unknown = language === "zh" ? "未知" : "Unknown";
@@ -140,6 +140,18 @@ assert.doesNotMatch(drawers, /\?\? 0/, "no zero default for an unknown count");
     assert.equal(partial.includes("14:30"), false, `${language}: a partial candidate is not the next run`);
     assert.ok(partial.includes(unknown), `${language}: partial next run reads as unknown`);
     assert.ok(view({ status: "unknown", reason: "coverage_incomplete", observed_at: null, coverage: cover("unavailable", 0, null, ["coverage_incomplete"]) }, language, "UTC").includes(unknown));
+    // The due boundary matches the top bar: just before is shown, at or after is unknown.
+    for (const status of ["known", "stale"]) {
+      const extra = status === "stale" ? { age_seconds: 7200 } : {};
+      const due = "2030-01-08T19:30:00Z";
+      assert.ok(view(read(status, due, extra), language, "UTC", { nowIso: "2030-01-08T19:29:59Z" }).includes("19:30"), `${language}: ${status} run one second before due is shown`);
+      for (const nowIso of ["2030-01-08T19:30:00Z", "2030-01-08T19:30:01Z"]) {
+        const past = view(read(status, due, extra), language, "UTC", { nowIso });
+        assert.equal(past.includes("19:30"), false, `${language}: ${status} run at or after due is not listed (${nowIso})`);
+        const field = past.match(/<dt>(?:下次运行|Next run)<\/dt><dd>(.*?)<\/dd>/)?.[1];
+        assert.equal(field, unknown, `${language}: the next-run field of a ${status} run at or after due reads as unknown`);
+      }
+    }
     // Across midnight the date is part of the label (zone-local date).
     const dated = view(read("known", "2030-01-09T03:30:00Z"), language, "America/New_York");
     assert.ok(dated.includes(language === "zh" ? "1月8日 22:30" : "Jan 8, 22:30"), `${language}: the zone-local date is shown`);

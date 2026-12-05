@@ -318,6 +318,91 @@ Object.assign(DESK_SOURCES, originalSources);
     }
   }
 }
+// Live overview with mock logs/alerts: the sample marker sits on each mock activity row, not only on the page.
+{
+  const frontendDir = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
+  const feRequire = createRequire(frontendDir + "package.json");
+  const h = feRequire("react").createElement;
+  const compiled = feRequire("esbuild").buildSync({
+    stdin: { resolveDir: frontendDir + "src", loader: "tsx", contents: `export { RunDrawer } from "./desk/home/Drawers";` },
+    bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent", loader: { ".css": "empty" },
+    external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"], write: false,
+  }).outputFiles[0].text;
+  const mod = { exports: {} };
+  new Function("require", "module", "exports", compiled)(feRequire, mod, mod.exports);
+  const logsFixture = await import("../web/strategy-switch-console/frontend/src/desk/api/fixtures/logs.ts");
+  const logsData = { ...structuredClone(logsFixture.ok), items: [{ id: "l1", at: "2030-01-07T14:30:03Z", level: "info", source: "binance/spot", run_id: "r", message: "DCA order filled: 1 fill, 0.0012 BTC" }] };
+  const view = (extra, language = "en") => feRequire("react-dom/server").renderToStaticMarkup(h(mod.exports.RunDrawer, {
+    open: true, ribbon: null, totals: null, accounts: [], alerts: null, logs: logsData, language, timeZone: "UTC", onClose() {}, ...extra,
+  }));
+  for (const language of ["zh", "en"]) {
+    const marker = language === "zh" ? "示例数据 / Sample data" : "Sample data";
+    const mockRow = view({ logsMock: true }, language).match(/<li>.*?<\/li>/s)?.[0] ?? "";
+    assert.ok(mockRow.includes(language === "zh" ? "定投订单已成交" : "DCA order filled"), `${language}: the mock activity row renders`);
+    assert.ok(mockRow.includes(marker) && mockRow.includes('data-sample="true"'), `${language}: the marker is inside the mock activity row`);
+    const liveRow = view({ logsMock: false }, language).match(/<li>.*?<\/li>/s)?.[0] ?? "";
+    assert.ok(liveRow.includes(language === "zh" ? "定投订单已成交" : "DCA order filled") && !liveRow.includes("Sample data"), `${language}: live activity carries no marker`);
+  }
+  const home = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/HomePage.tsx", import.meta.url), "utf8");
+  assert.match(home, /logsMock=\{logs\.load\.state === "ready" && logs\.load\.result\.source === "mock"\}/, "HomePage passes the logs source, independent of overview");
+  assert.match(home, /alertsMock=\{alerts\.load\.state === "ready" && alerts\.load\.result\.source === "mock"\}/, "HomePage passes the alerts source");
+}
+// The real HomePage wiring: a live overview with mock logs marks the run drawer's activity row, and a mock
+// overview marks the approvals drawer. useDeskLoad is replaced by a synchronous stub so the page renders in SSR.
+{
+  const frontendDir = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
+  const feRequire = createRequire(frontendDir + "package.json");
+  const h = feRequire("react").createElement;
+  const stubLoad = { name: "stub-use-desk-load", setup(build) {
+    build.onResolve({ filter: /useDeskLoad\.ts$/ }, () => ({ path: "useDeskLoad", namespace: "stub" }));
+    build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ loader: "js", contents: `
+      let call = 0;
+      export function useDeskLoad() {
+        const result = globalThis.__deskResults[call++ % 6];
+        return { load: { state: "ready", result }, reload() {} };
+      }` }));
+  } };
+  const compiled = (await feRequire("esbuild").build({
+    stdin: { resolveDir: frontendDir + "src", loader: "tsx", contents: `export { HomePage } from "./desk/home/HomePage";` },
+    bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent", loader: { ".css": "empty" },
+    plugins: [stubLoad], external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"], write: false,
+  })).outputFiles[0].text;
+  const mod = { exports: {} };
+  new Function("require", "module", "exports", compiled)(feRequire, mod, mod.exports);
+  const fixture = name => JSON.parse(readFileSync(new URL(`./fixtures/desk/${name}.json`, import.meta.url), "utf8"));
+  const logsFixture = await import("../web/strategy-switch-console/frontend/src/desk/api/fixtures/logs.ts");
+  const logsData = { ...structuredClone(logsFixture.ok), items: [{ id: "l1", at: "2030-01-07T14:30:03Z", level: "info", source: "binance/spot", run_id: "r", message: "DCA order filled: 1 fill, 0.0012 BTC" }] };
+  const needs = { id: "alr_demo_0001", kind: "config_drift", severity: "critical", target_id: null, title: "Alert title", detail: "Alert detail", action: { label: "Go", route: "/accounts" } };
+  const overviewData = structuredClone(fixture("n1-overview.ok"));
+  overviewData.needs_you = { ...overviewData.needs_you, status: "known", value: [needs] };
+  const page = ({ overviewSource, logsSource, drawer }) => {
+    globalThis.__deskResults = [
+      { data: overviewData, source: overviewSource, scenario: overviewSource === "mock" ? "ok" : null },
+      { data: { ok: true, schema_version: "qsl.desk.credentials.v1", generated_at: "2030-01-08T15:00:00Z", items: [] }, source: "live", scenario: null },
+      { data: fixture("n1-performance.ok"), source: "live", scenario: null },
+      { data: fixture("n1-ribbon.ok"), source: "live", scenario: null },
+      { data: { ok: true, items: [] }, source: "live", scenario: null },
+      { data: logsData, source: logsSource, scenario: logsSource === "mock" ? "ok" : null },
+    ];
+    globalThis.document = { documentElement: { dataset: {} } };
+    return feRequire("react-dom/server").renderToStaticMarkup(h(mod.exports.HomePage, {
+      api: {}, t: (key) => key, language: "en", masked: false, drawer, drawerAccount: null, timeZone: "UTC", nowIso: "2030-01-08T15:00:00Z",
+      onDrawer() {}, onCloseDrawer() {}, onTheme() {}, onLanguage() {}, onApprovals() {},
+    }));
+  };
+  const row = html => html.match(/<li>.*?<\/li>/s)?.[0] ?? "";
+  const mockLogs = row(page({ overviewSource: "live", logsSource: "mock", drawer: "run" }));
+  assert.ok(mockLogs.includes("DCA order filled"), "the live-overview page renders the mock activity row");
+  assert.ok(mockLogs.includes("Sample data") && mockLogs.includes('data-sample="true"'), "the marker sits inside the mock activity row although the overview is live");
+  const liveLogs = row(page({ overviewSource: "live", logsSource: "live", drawer: "run" }));
+  assert.ok(liveLogs.includes("DCA order filled") && !liveLogs.includes("Sample data"), "live logs carry no marker");
+  const mockApprovals = page({ overviewSource: "mock", logsSource: "live", drawer: "appr" });
+  assert.ok(mockApprovals.includes("Alert title"), "the approvals drawer lists the mock need");
+  assert.ok(mockApprovals.includes('data-sample="true"'), "the approvals drawer carries its own sample marker for mock needs");
+  const liveApprovals = page({ overviewSource: "live", logsSource: "live", drawer: "appr" });
+  assert.ok(liveApprovals.includes("Alert title") && !liveApprovals.includes('data-sample="true"'), "live needs carry no marker");
+  delete globalThis.document;
+}
 // Rendered credential links are https only; the fixtures obey the same rule as the schema.
 for (const scenario of ["ok", "degraded"]) {
   for (const item of credentials[scenario].items) {

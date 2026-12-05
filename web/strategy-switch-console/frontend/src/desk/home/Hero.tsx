@@ -114,7 +114,7 @@ export function Hero(props: HeroProps) {
           <p className="mrd-v5big">
             <span>{valueText === "—" ? "—" : valueText.replace(/\.\d+$/, "")}</span>
             {!hideAmounts && parts?.cents ? <small>{parts.cents}</small> : null}
-            {!row && freshness.data_status === "stale" ? <span className="mrd-v5warn">{zh ? "数据不是最新的" : "Data is not current"}</span> : null}
+            {(row ? row.nav.status === "stale" : freshness.data_status === "stale") ? <span className="mrd-v5warn">{zh ? "数据不是最新的" : "Data is not current"}</span> : null}
           </p>
           <p className="mrd-v5chg">
             <span>{zh ? "今天" : "Today"} <b className={day && Number(day.ratio) >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{day ? `${hideAmounts ? "••••" : dayAmount ?? "—"} (${signedRatio(day.ratio)})` : "—"}</b></span>

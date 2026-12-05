@@ -158,16 +158,34 @@ for (const key of ["read.reason.coverage_incomplete", "read.reason.mixed_currenc
   assert.equal(benchmarkReadAllowed("mock"), true, "fixture pages keep their synthetic comparison");
   assert.equal(benchmarkReadAllowed(null), false);
   const home = readFileSync(new URL("home/HomePage.tsx", root), "utf8");
-  assert.equal(home.match(/api\.benchmarks\(/g)?.length, 1, "the only benchmark call");
-  assert.match(home, /!benchmarkReadAllowed\(source\)\) \{ setBenchmarkModel\(null\); return; \}/, "the benchmark call sits behind the gate");
-  // Through the real API object nothing reaches the benchmark route unless the caller asks for it,
-  // and the caller only asks for a mock source.
+  const benchmarkSource = readFileSync(new URL("home/benchmarks.ts", root), "utf8");
+  assert.equal(home.match(/api\.benchmarks\(/g), null, "the page never calls the benchmark route itself");
+  assert.match(home, /loadHomeBenchmarks\(api, equity, source, scenario\)/, "the page loads benchmarks through the gated loader");
+  assert.equal(benchmarkSource.match(/api\.benchmarks\(/g)?.length, 1, "the only benchmark call");
+  // Exercise the real loading path with a live source and a valid curve: no request, state not_requested.
+  const { loadHomeBenchmarks } = await import("../web/strategy-switch-console/frontend/src/desk/home/benchmarks.ts");
+  // A curve that passes the live performance guard, derived from the repo fixture.
+  const perfFixture = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-performance.ok.json", import.meta.url), "utf8"));
+  const livePerformance = { ...perfFixture, equity: { status: "known", observed_at: perfFixture.generated_at,
+    coverage: { state: "complete", included: 2, total: 2, reasons: [] },
+    value: { dates: ["2030-01-02", "2030-01-03", "2030-01-04"], portfolio_indexed: ["100.00", "101.00", "102.00"], drawdown_ratio: ["0", "0", "0"], gap_dates: [], gap_semantics: "break_before_observation" } } };
+  assert.equal(isN1Performance(livePerformance), true, "the curve is a valid N1 performance read");
+  const curve = livePerformance.equity.value;
+  const calls = [];
+  const spy = { benchmarks: async (...args) => { calls.push(args); throw Error("must not be requested"); } };
+  assert.deepEqual(await loadHomeBenchmarks(spy, curve, "live", null), { phase: "not_requested" }, "a live read is not_requested, never failed");
+  assert.deepEqual(await loadHomeBenchmarks(spy, curve, null, null), { phase: "not_requested" });
+  assert.deepEqual(await loadHomeBenchmarks(spy, { dates: ["2030-01-02"] }, "mock", "ok"), { phase: "not_requested" }, "a curve without a window requests nothing");
+  assert.deepEqual(calls, [], "the benchmark API is not called on the live path");
+  const mockResult = await loadHomeBenchmarks(spy, curve, "mock", "ok");
+  assert.equal(calls.length, 1, "a mock source does request the synthetic benchmark");
+  assert.deepEqual(calls[0].slice(0, 1), [{ start: "2030-01-02", end: "2030-01-04" }]);
+  assert.deepEqual(mockResult, { phase: "failed" }, "a failed synthetic read is failed");
+  // Through the real API object nothing reaches the benchmark route on the live path either.
   const outbound = [];
   const liveApi = createDeskApi({ forcedScenario: null, delayMs: 0, sources: liveSources, fetchJson: async url => { outbound.push(url); throw Error("no network"); } });
-  for (const source of ["live", "mock"]) {
-    if (benchmarkReadAllowed(source)) continue;
-    await liveApi.overview().catch(() => {});
-  }
+  assert.deepEqual(await loadHomeBenchmarks(liveApi, curve, "live", null), { phase: "not_requested" });
+  await liveApi.overview().catch(() => {});
   assert.equal(outbound.some(url => String(url).includes("market-benchmark")), false, "no request to the benchmark route on the live path");
 }
 
@@ -238,6 +256,14 @@ for (const language of ["zh", "en"]) {
 
   // Unknown mode is named; a known mode never shows the unknown chip; stale freshness without an age has no placeholder.
   const modeBar = { t, language, theme: "light", gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, nowIso: at, serverClock: true, mock: null };
+  // The screen-reader clock follows the console time zone, not raw UTC.
+  {
+    const clockOf = extra => barRender(barH(TopBar, { ...modeBar, nowIso: "2030-01-08T15:00:00Z", ...extra })).match(/<span class="mrd-v5sr mrd-clock">(.*?)<\/span>/)?.[1] ?? null;
+    const ny = clockOf({ timeZone: "America/New_York" });
+    assert.ok(ny !== null && ny.includes("10:00"), "the clock shows New York local time (15:00Z is 10:00)");
+    assert.equal(ny.includes("15:00") || ny.includes("2030-01-08T"), false, "no raw UTC clock when a zone is set");
+    assert.ok(clockOf({ timeZone: "UTC" })?.includes("15:00"), "UTC zone shows the UTC clock");
+  }
   assert.ok(barRender(barH(TopBar, { ...modeBar, mode: null })).includes(t("mode.unknown_chip")));
   assert.equal(barRender(barH(TopBar, { ...modeBar, mode: { status: "known", value: "paper" } })).includes(t("mode.unknown_chip")), false, "a known mode is not unknown");
   const staleNoAge = barRender(barH(TopBar, { ...modeBar, freshness: { kind: "read", data_status: "stale", age_seconds: null } }));
