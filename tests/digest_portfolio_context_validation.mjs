@@ -1,0 +1,367 @@
+import assert from "node:assert/strict";
+import {
+  DIGEST_PORTFOLIO_CONTEXT_PATH,
+  DIGEST_PORTFOLIO_CONTEXT_SCHEMA,
+  buildPortfolioContext,
+  digestPortfolioContextResponse,
+} from "../web/strategy-switch-console/application/digest_portfolio_context/http.js";
+import { DESK_READ_DO_PATH } from "../web/strategy-switch-console/kv_directory.js";
+import worker, { RuntimeInstances, __test } from "../web/strategy-switch-console/worker.js";
+
+const TOKEN = "synthetic_digest_portfolio_context_read_token_0001";
+const NOW = Date.parse("2026-12-04T12:00:00.000Z");
+const DAY = "2026-12-03";
+const OTHER_TOKEN_NAMES = [
+  "BINANCE_DIGEST_READ_TOKEN", "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", "ACCOUNT_FACTS_SYNC_TOKEN",
+  "IBKR_ACCOUNT_FACTS_SYNC_TOKEN", "SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN", "FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN",
+  "RECONCILIATION_RECOVERY_SYNC_TOKEN", "RECONCILIATION_RECOVERY_CONTROLLER_TOKEN",
+  "STRATEGY_SWITCH_SYNC_TOKEN", "SESSION_SECRET", "RUNTIME_SETTINGS_DISPATCH_TOKEN",
+];
+const BASE_ENV = Object.freeze({
+  DIGEST_PORTFOLIO_CONTEXT_READ_TOKEN: TOKEN,
+  SESSION_SECRET: "synthetic_session_secret_000000000000000001",
+  BINANCE_DIGEST_READ_TOKEN: "synthetic_binance_digest_read_token_0000001",
+});
+
+assert.match(TOKEN, /^[A-Za-z0-9_-]{32,256}$/);
+assert.equal(DIGEST_PORTFOLIO_CONTEXT_PATH, "/api/internal/digest-portfolio-context");
+assert.equal(DIGEST_PORTFOLIO_CONTEXT_SCHEMA, "qsl.digest_portfolio_context.v1");
+
+function happyDeps(overrides = {}) {
+  return {
+    now: () => NOW,
+    readRiskSummary: () => ({
+      risk_tier: "balanced_compounding", exposure_pct: 65, risk_state: "normal",
+      account_id: "acct-secret", broker_name: "SecretBroker", email: "secret@example.com",
+    }),
+    readPerformanceSummary: () => ({ return_1d_pct: 0.48, return_30d_pct: 3.18, drawdown_pct: -1.2 }),
+    readFxToBase: () => ({ base_currency: "USD", fx_to_base: { HKD: 0.128205, USDT: 1, EUR: 0.92 } }),
+    readCredentialExpiryDays: () => [45, 10, 2, 2, -1],
+    ...overrides,
+  };
+}
+
+function makeRequest({ day = DAY, method = "GET", authorization = `Bearer ${TOKEN}` } = {}) {
+  const url = new URL(`https://console.example${DIGEST_PORTFOLIO_CONTEXT_PATH}`);
+  if (day !== null) url.searchParams.set("business_day", day);
+  return new Request(url, { method, headers: authorization === null ? {} : { Authorization: authorization } });
+}
+
+async function call(options = {}, overrides = {}) {
+  const request = makeRequest(options);
+  const response = await digestPortfolioContextResponse(
+    request, overrides.env ?? BASE_ENV, new URL(request.url), overrides.deps ?? happyDeps(),
+  );
+  const text = await response.text();
+  return { response, text, body: JSON.parse(text) };
+}
+
+function expectError(result, status, error) {
+  assert.equal(result.response.status, status, result.text);
+  assert.equal(result.response.headers.get("Cache-Control"), "private, no-store");
+  assert.deepEqual(result.body, { ok: false, error });
+}
+
+// Method guard.
+expectError(await call({ method: "POST" }), 405, "method_not_allowed");
+expectError(await call({ method: "DELETE" }), 405, "method_not_allowed");
+
+// Dedicated token isolation: missing, weak, non-string and every reused privileged token.
+for (const [label, env] of [
+  ["missing", { SESSION_SECRET: BASE_ENV.SESSION_SECRET }],
+  ["weak", { DIGEST_PORTFOLIO_CONTEXT_READ_TOKEN: "too-short" }],
+  ["non-string", { DIGEST_PORTFOLIO_CONTEXT_READ_TOKEN: 12345678901234567890123456789012 }],
+  ...OTHER_TOKEN_NAMES.map((name) => [`reused:${name}`, {
+    DIGEST_PORTFOLIO_CONTEXT_READ_TOKEN: TOKEN, [name]: TOKEN,
+  }]),
+]) {
+  const result = await call({}, { env });
+  expectError(result, 503, "digest_portfolio_context_unavailable");
+  assert.equal(result.text.includes(TOKEN), false, label);
+}
+
+// Bearer header must match exactly; comparisons are constant time.
+for (const [label, authorization] of [
+  ["missing", null],
+  ["wrong", "Bearer synthetic_wrong_read_token_000000000000000001"],
+  ["no-prefix", TOKEN],
+  ["extra-space", `Bearer  ${TOKEN}`],
+]) {
+  const result = await call({ authorization });
+  expectError(result, 401, "digest_portfolio_context_unauthorized");
+  assert.equal(result.text.includes(TOKEN), false, label);
+}
+
+// Strict SGT business-day window.
+for (const day of [null, "", "2026-2-3", "20261203", "2026-02-30", "2025-13-01", "2026-12-04"]) {
+  expectError(await call({ day }), 400, "digest_portfolio_context_window_invalid");
+}
+
+// Happy path: closed shape, sanitized projection, private caching and no leakage.
+{
+  const result = await call();
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(Object.keys(result.body).sort(),
+    ["as_of", "business_day", "ok", "portfolio_context", "schema_version"]);
+  assert.deepEqual(result.body, {
+    ok: true,
+    schema_version: DIGEST_PORTFOLIO_CONTEXT_SCHEMA,
+    business_day: DAY,
+    as_of: "2026-12-04T12:00:00.000Z",
+    portfolio_context: {
+      risk_tier: "balanced_compounding",
+      exposure_pct: 65,
+      risk_state: "normal",
+      return_1d_pct: 0.48,
+      return_30d_pct: 3.18,
+      drawdown_pct: -1.2,
+      base_currency: "USD",
+      fx_to_base: { HKD: 0.128205, USDT: 1, EUR: 0.92 },
+      attention_items: [
+        { kind: "credential_expiry", days_remaining: 2 },
+        { kind: "credential_expiry", days_remaining: 2 },
+        { kind: "credential_expiry", days_remaining: 10 },
+      ],
+    },
+  });
+  assert.equal(result.response.headers.get("Content-Type"), "application/json; charset=utf-8");
+  assert.equal(result.response.headers.get("Cache-Control"), "private, no-store");
+  for (const secret of [TOKEN, BASE_ENV.SESSION_SECRET, BASE_ENV.BINANCE_DIGEST_READ_TOKEN,
+    "acct-secret", "SecretBroker", "secret@example.com"]) {
+    assert.equal(result.text.includes(secret), false, `leaked ${secret}`);
+  }
+}
+
+// One failing source omits only its fields; the rest of the projection survives.
+{
+  const result = await call({}, { deps: happyDeps({
+    readPerformanceSummary: () => { throw new Error("raw SECRET performance failure"); },
+  }) });
+  assert.equal(result.response.status, 200);
+  const context = result.body.portfolio_context;
+  assert.equal(context.risk_tier, "balanced_compounding");
+  assert.equal(context.base_currency, "USD");
+  assert.equal(context.attention_items.length, 3);
+  for (const field of ["return_1d_pct", "return_30d_pct", "drawdown_pct"]) {
+    assert.equal(field in context, false, field);
+  }
+  assert.equal(result.text.includes("raw SECRET performance failure"), false);
+}
+
+// NaN, Infinity, unknown/non-exact enums, invalid FX base_currency, non-int expiry and oversized countdowns fail closed.
+{
+  const result = await call({}, { deps: happyDeps({
+    readRiskSummary: () => ({ risk_tier: "not_a_tier", exposure_pct: Infinity, risk_state: "HALTED" }),
+    readPerformanceSummary: () => ({ return_1d_pct: NaN, return_30d_pct: Infinity, drawdown_pct: true }),
+    readFxToBase: () => ({
+      base_currency: "eur",
+      fx_to_base: { GBP: 1.18, JPY: 0.0068 },
+    }),
+    readCredentialExpiryDays: () => [31, -1, 1.5, { days_remaining: 3 }, 0],
+  }) });
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.body.portfolio_context, {
+    attention_items: [{ kind: "credential_expiry", days_remaining: 0 }],
+  });
+}
+
+// Every source unavailable still returns the closed empty context.
+{
+  const fail = () => { throw new Error("raw SECRET unavailable"); };
+  const result = await call({}, { deps: {
+    now: () => NOW, readRiskSummary: fail, readPerformanceSummary: fail,
+    readFxToBase: fail, readCredentialExpiryDays: fail,
+  } });
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.body.portfolio_context, {});
+  assert.equal(result.text.includes("raw SECRET unavailable"), false);
+}
+
+// Pure helper: strict field types, direct FX map support, sorted and capped attention.
+assert.deepEqual(buildPortfolioContext(), {});
+assert.deepEqual(buildPortfolioContext({
+  risk: { risk_tier: "growth", exposure_pct: true, risk_state: "halted" },
+  performance: { return_1d_pct: "1", return_30d_pct: 0, drawdown_pct: -0 },
+  fx: { HKD: 0.13, USD: -1, EUR: 0, US: 1, USDT: "1" },
+  credentialExpiryDays: [30, 0, { days_remaining: 5 }],
+}), {
+  risk_tier: "growth",
+  risk_state: "halted",
+  return_30d_pct: 0,
+  drawdown_pct: -0,
+  base_currency: "USD",
+  fx_to_base: { HKD: 0.13 },
+  attention_items: [
+    { kind: "credential_expiry", days_remaining: 0 },
+    { kind: "credential_expiry", days_remaining: 30 },
+  ],
+});
+assert.deepEqual(buildPortfolioContext({
+  risk: { risk_tier: " growth ", risk_state: "HALTED" },
+  fx: { base_currency: "eur", fx_to_base: { GBP: 1.18 } },
+}), {});
+assert.deepEqual(buildPortfolioContext({
+  risk: { exposure_pct: 100 }, performance: {}, fx: {}, credentialExpiryDays: [],
+}), { exposure_pct: 100 });
+assert.deepEqual(buildPortfolioContext({ risk: { exposure_pct: 101 }, fx: { USD: 0 } }), {});
+const capped = buildPortfolioContext({
+  credentialExpiryDays: Array.from({ length: 15 }, (_, index) => 29 - index),
+});
+assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
+  [15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
+
+// Worker-level E2E: the real route over a cold RuntimeInstances read-only
+// trap. The credential read must reach only DESK_READ_DO_PATH and never
+// initialize storage or issue DDL/writes.
+{
+  const statements = [];
+  const writes = [];
+  const fetchedPaths = [];
+  const cursor = (rows = []) => Object.assign(rows, { toArray: () => rows, one: () => rows[0] });
+  const coldRuntime = (credentialRow = null) => {
+    const sql = {
+      exec(statement, ...bindings) {
+        statements.push(statement);
+        if (typeof statement !== "string" || !/^\s*SELECT\b/i.test(statement) || statement.includes(";")) {
+          writes.push(statement);
+          throw new Error("cold_runtime_write_blocked");
+        }
+        if (credentialRow && /FROM\s+credential_maintenance_metadata\b/i.test(statement)) {
+          return cursor([credentialRow]);
+        }
+        return cursor();
+      },
+    };
+    const trapWrite = (op) => async () => { writes.push(op); throw new Error("cold_runtime_storage_blocked"); };
+    const storage = {
+      sql,
+      get: trapWrite("storage.get"),
+      list: trapWrite("storage.list"),
+      put: trapWrite("storage.put"),
+      delete: trapWrite("storage.delete"),
+      deleteAll: trapWrite("storage.deleteAll"),
+      setAlarm: trapWrite("storage.setAlarm"),
+      deleteAlarm: trapWrite("storage.deleteAlarm"),
+      transaction: trapWrite("storage.transaction"),
+      transactionSync() { writes.push("storage.transactionSync"); throw new Error("cold_runtime_storage_blocked"); },
+    };
+    const instance = new RuntimeInstances({ storage, id: { toString: () => "runtime-instances" } }, {});
+    return {
+      instance,
+      namespace: {
+        idFromName: () => ({ name: "runtime-instances" }),
+        get: () => ({
+          fetch: (url, init) => {
+            fetchedPaths.push(new URL(url).pathname);
+            return instance.fetch(new Request(url, init));
+          },
+        }),
+      },
+    };
+  };
+
+  const runtime = coldRuntime();
+  const env = {
+    ...BASE_ENV,
+    DIGEST_PORTFOLIO_RISK_JSON: JSON.stringify({
+      risk_tier: "balanced_compounding", exposure_pct: 40, risk_state: "normal",
+    }),
+    DIGEST_FX_TO_BASE_JSON: JSON.stringify({ base_currency: "USD", fx_to_base: { HKD: 0.128205 } }),
+    STRATEGY_SWITCH_RUNTIME_INSTANCES: runtime.namespace,
+  };
+  const callRoute = (authorization, targetEnv = env) => worker.fetch(new Request(
+    `https://console.example${DIGEST_PORTFOLIO_CONTEXT_PATH}?business_day=2026-12-03`,
+    { headers: authorization === null ? {} : { Authorization: authorization } },
+  ), targetEnv, {});
+
+  const authorized = await callRoute(`Bearer ${TOKEN}`);
+  assert.equal(authorized.status, 200, await authorized.clone().text());
+  assert.equal(authorized.headers.get("Cache-Control"), "private, no-store");
+  const body = await authorized.json();
+  assert.deepEqual(Object.keys(body).sort(),
+    ["as_of", "business_day", "ok", "portfolio_context", "schema_version"]);
+  assert.equal(body.ok, true);
+  assert.equal(body.schema_version, DIGEST_PORTFOLIO_CONTEXT_SCHEMA);
+  assert.equal(body.business_day, DAY);
+  assert.deepEqual(body.portfolio_context, {
+    risk_tier: "balanced_compounding",
+    exposure_pct: 40,
+    risk_state: "normal",
+    base_currency: "USD",
+    fx_to_base: { HKD: 0.128205 },
+  });
+  assert.equal(runtime.instance.storageInitialized, false, "cold storage stays uninitialized");
+  assert.deepEqual(writes, [], "no storage writes or DDL");
+  assert.deepEqual(fetchedPaths, [DESK_READ_DO_PATH], "credential read must hit DESK_READ_DO_PATH");
+  assert.ok(statements.length > 0 && statements.every(statement => /^\s*SELECT\b/i.test(statement)),
+    "cold reads issue SELECT only");
+
+  // Seeded credential expiry row surfaces attention_items via DESK_READ_DO_PATH with zero writes.
+  const tenDaysIso = new Date(Date.now() + 10 * 86400000 - 30000).toISOString();
+  const seededRuntime = coldRuntime({ revision: 2, expires_at: tenDaysIso, last_rotated_at: null });
+  const seededRes = await callRoute(`Bearer ${TOKEN}`, { ...env, STRATEGY_SWITCH_RUNTIME_INSTANCES: seededRuntime.namespace });
+  assert.equal(seededRes.status, 200);
+  const seededBody = await seededRes.json();
+  assert.deepEqual(seededBody.portfolio_context.attention_items, [{ kind: "credential_expiry", days_remaining: 10 }]);
+  assert.equal(seededRuntime.instance.storageInitialized, false, "seeded cold read keeps storage uninitialized");
+  assert.deepEqual(writes, [], "seeded cold read performs zero writes");
+  assert.equal(fetchedPaths.at(-1), DESK_READ_DO_PATH);
+
+  const unauthorized = await callRoute("Bearer synthetic_wrong_read_token_000000000000000001");
+  assert.equal(unauthorized.status, 401);
+  assert.equal(unauthorized.headers.get("Cache-Control"), "private, no-store");
+  assert.deepEqual(await unauthorized.json(), { ok: false, error: "digest_portfolio_context_unauthorized" });
+
+  const unavailable = await callRoute(`Bearer ${TOKEN}`, { STRATEGY_SWITCH_RUNTIME_INSTANCES: runtime.namespace });
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(await unavailable.json(), { ok: false, error: "digest_portfolio_context_unavailable" });
+
+  assert.equal(runtime.instance.storageInitialized, false, "rejected requests never initialize storage");
+  assert.deepEqual(writes, [], "rejected requests never write");
+
+  // Error & edge-case coverage: unbound DO vs configured DO error, malformed env JSON, date-only expiry.
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    assert.deepEqual(await __test.digestCredentialExpiryDays({}), []);
+    assert.equal(warnings.length, 0, "unbound DO binding must not warn");
+
+    const failingEnv = {
+      ...env,
+      DIGEST_PORTFOLIO_RISK_JSON: "{bad-json-secret-value",
+      DIGEST_FX_TO_BASE_JSON: "[]",
+      STRATEGY_SWITCH_RUNTIME_INSTANCES: {
+        idFromName: () => "runtime-instances",
+        get: () => ({ fetch: async () => { throw new Error("synthetic_do_outage"); } }),
+      },
+    };
+    await assert.rejects(__test.digestCredentialExpiryDays(failingEnv), /runtime_instances_unavailable/);
+    assert.ok(warnings.some((entry) => entry[0] === "digest_portfolio_context_credential_read_failed"));
+
+    warnings.length = 0;
+    const degradedRes = await callRoute(`Bearer ${TOKEN}`, failingEnv);
+    assert.equal(degradedRes.status, 200);
+    const degradedBody = await degradedRes.json();
+    assert.deepEqual(degradedBody.portfolio_context, {});
+    assert.ok(warnings.some((entry) => entry[0] === "digest_portfolio_context_env_invalid" && entry[1] === "DIGEST_PORTFOLIO_RISK_JSON"));
+    assert.ok(warnings.some((entry) => entry[0] === "digest_portfolio_context_env_invalid" && entry[1] === "DIGEST_FX_TO_BASE_JSON"));
+    assert.ok(warnings.some((entry) => entry[0] === "digest_portfolio_context_credential_read_failed"));
+    assert.equal(warnings.flat().some((part) => String(part).includes("bad-json-secret-value")), false,
+      "warnings must never leak raw env values");
+
+    const dateOnlyIso = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const dateOnlyDays = await __test.digestCredentialExpiryDays({
+      STRATEGY_SWITCH_RUNTIME_INSTANCES: {
+        idFromName: () => "runtime-instances",
+        get: () => ({ fetch: async () => Response.json({ expires_at: dateOnlyIso }) }),
+      },
+    });
+    assert.equal(dateOnlyDays.length, 1);
+    assert.ok(dateOnlyDays[0] >= 6 && dateOnlyDays[0] <= 7);
+  } finally {
+    console.warn = originalWarn;
+  }
+}
+
+console.log("digest_portfolio_context_validation: PASS");

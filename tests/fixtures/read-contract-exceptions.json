@@ -6,18 +6,13 @@
       "id": "B0",
       "kind": "effect",
       "title": "Shared RuntimeInstances lazy initialization writes schema before ordinary dispatch",
-      "effect_type": "SQL DDL/ALTER and index drop/recreate in initializeStorage(), run once per instance at the start of the ordinary fetch path and of alarm on both named objects (runtime-instances, console-kv-directory-v1), before fetch selects an operation; construction runs no SQL and the account-identity inventory path is dispatched before initialization",
+      "effect_type": "SQL DDL/ALTER and index drop/recreate in initializeStorage(), run once per instance at the start of the ordinary fetch path and of alarm on both named objects (runtime-instances, console-kv-directory-v1), before fetch selects an operation; construction runs no SQL, the account-identity inventory path is dispatched before initialization, and the five Desk N1 read projections dispatch through DESK_READ_DO_PATH (/internal/desk-read) before initializeStorage() with zero DDL and zero writes",
       "reachable_operations": [
         "route:/api/admin/kv-directory#GET",
         "route:/api/performance/#GET",
         "route:console api group#GET",
         "route:/api/desk/credentials#GET",
         "route:/api/desk/switch/targets#GET",
-        "route:/api/desk/ribbon#GET",
-        "route:/api/desk/overview#GET",
-        "route:/api/desk/accounts#GET",
-        "route:/api/desk/performance#GET",
-        "route:/api/desk/switch/targets/:id/strategies#GET",
         "route:/api/desk/readbacks#GET",
         "route:/api/market-benchmark/performance#GET",
         "route:/api/market-benchmark/performance#HEAD",
@@ -152,18 +147,12 @@
       "acceptance_test": "Real Worker/DO suite with read-only trap installed before construction: cold, old, partial and current schemas; every operation listed here accounted for; write and alarm initialization still covered",
       "expires_on": "2027-03-14",
       "expiry_basis": "Owner-approved 2026-12-01 (E8)",
-      "interim_deadlines": [
-        {
-          "due_on": "2027-03-14",
-          "scope": "N1 projections and other declared no-write paths: route:/api/desk/ribbon#GET, route:/api/desk/overview#GET, route:/api/desk/accounts#GET, route:/api/desk/performance#GET, route:/api/desk/switch/targets/:id/strategies#GET"
-        }
-      ],
       "replan": {
         "approved_by": "Owner",
         "approved_on": "2026-12-01",
         "previous_expires_on": "2027-01-13",
         "scope": "Bounded replan beyond the 60-day window; no new dependencies on this exception.",
-        "follow_up": "By 2027-03-14, route the five N1 projections before initializeStorage() with read-only missing-table handling across all N1 backing tables, update docs/desk-n1-read-projection-contract.md, and split N1 from full B0 if an earlier partial close is wanted."
+        "follow_up": "By 2027-03-14, close the remaining ordinary-dispatch initialization debt; the five N1 projections now dispatch through DESK_READ_DO_PATH (/internal/desk-read) before initializeStorage() with read-only missing-table handling, so keep them on that path and their documentation current."
       }
     },
     {
@@ -457,6 +446,7 @@
         "route:/api/binance-private-scope#GET",
         "route:/api/internal/binance-account-facts/archive#GET",
         "route:/api/internal/binance-account-facts/digest#GET",
+        "route:/api/internal/digest-portfolio-context#GET",
         "route:/api/internal/binance-account-facts#GET",
         "route:/api/binance-account-facts#GET",
         "route:/api/binance-account-facts/history#GET",

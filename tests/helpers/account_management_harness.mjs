@@ -15,6 +15,7 @@ export const { RuntimeInstances } = await import(new URL("worker.js", CONSOLE));
 export const { accountSettingsIdentity } = await import(new URL("application/account_settings/helpers.js", CONSOLE));
 export const management = await import(new URL("application/runtime_instances/account_management.js", CONSOLE));
 export const readback = await import(new URL("application/runtime_instances/account_management_readback.js", CONSOLE));
+const deskRead = await import(new URL("application/runtime_instances/desk_n1_readback.js", CONSOLE));
 const fixture = JSON.parse(await readFile(new URL("tests/fixtures/account-mapping-roster.synthetic.json", ROOT), "utf8"));
 
 export const PROVISIONER = "account-mapping-policy-provisioner";
@@ -92,6 +93,7 @@ export function createStore({ file = ":memory:", seed = true, init = true, insta
   object.sqlStorage = storage.sql;
   object.storageInitialized = false;
   object.managementRead = readback.managementReadCapability(storage);
+  object.deskRead = deskRead.deskReadCapability(storage, {});
   object.deskReadbacks = { alarm: async () => {} };
   if (init) object.initializeStorage();
   if (seed) db.prepare("INSERT OR IGNORE INTO instance_state (id, revision, payload) VALUES (1, ?, ?)").run(revision, JSON.stringify(instances));

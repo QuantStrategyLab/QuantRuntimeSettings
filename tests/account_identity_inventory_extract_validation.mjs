@@ -120,8 +120,8 @@ assert.match(workerText, /^import \{ accountIdentityInventoryResponse \} from "\
 assert.match(workerText, /if \(url\.pathname === INVENTORY_ROUTE\) return await accountIdentityInventoryResponse\(request, env, \{ readSession \}\);/, "Worker forward unchanged");
 assert.match(doText, /^import \{ INVENTORY_DO_PATH \} from "\.\.\/account_identity_inventory\/constants\.js";$/m, "DO: path from constants.js");
 assert.match(doText, /^import \{ inventoryCapability, inventoryResponse \} from "\.\.\/account_identity_inventory\/http\.js";$/m, "DO: capability and delegate from http.js");
-assert.match(doText, /if \(new URL\(request\.url\)\.pathname === INVENTORY_DO_PATH\) return inventoryResponse\(request, this\.inventory\);\n {4}if \(new URL\(request\.url\)\.pathname === MANAGEMENT_READ_DO_PATH\) return managementReadResponse\(request, this\.managementRead\);\n {4}this\.initializeStorage\(\);/,
-  "DO: inventory and management readback dispatches precede storage initialization");
+assert.match(doText, /if \(new URL\(request\.url\)\.pathname === INVENTORY_DO_PATH\) return inventoryResponse\(request, this\.inventory\);\n {4}if \(new URL\(request\.url\)\.pathname === MANAGEMENT_READ_DO_PATH\) return managementReadResponse\(request, this\.managementRead\);\n {4}if \(new URL\(request\.url\)\.pathname === DESK_READ_DO_PATH\) return deskReadResponse\(request, this\.deskRead\);\n {4}this\.initializeStorage\(\);/,
+  "DO: inventory, management, and desk readback dispatches precede storage initialization");
 for (const [file, owners] of [["tests/account_identity_inventory_validation.mjs", ["constants", "helpers"]], ["tests/helpers/read_contract_child.mjs", ["constants"]],
   ["tests/read_contract_boundaries_validation.mjs", ["constants"]]]) {
   const text = source(new URL(`../${file}`, import.meta.url));
