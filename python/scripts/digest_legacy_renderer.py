@@ -231,5 +231,3 @@ def render_daily_digest_sections(payload: Any, *, max_units: int = 3900, digest_
     if coverage is not None and coverage.candidate_failures:
         lines.append(digest._t(locale, "candidate_source_failures").format(count=len(coverage.candidate_failures)))
     return digest._append_routine_observations("\n".join(lines), runs, locale, max_units=max_units)
-
-
