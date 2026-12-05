@@ -14,7 +14,8 @@ import { spawnSync } from "node:child_process";
   const ids = [...new Set(readFileSync(fileURLToPath(import.meta.url), "utf8").match(/\b[0-9a-f]{40}\b/g) || [])];
   for (const id of ids) {
     if (spawnSync("git", ["cat-file", "-e", `${id}^{commit}`], { cwd: repoDir }).status === 0) continue;
-    spawnSync("git", ["fetch", "--quiet", "--no-tags", "--depth=1", "origin", id], { cwd: repoDir });
+    const fetched = spawnSync("git", ["fetch", "--quiet", "--no-tags", "--depth=1", "origin", id], { cwd: repoDir, timeout: 60_000 });
+    if (fetched.status !== 0) console.warn(`console_deploy_safety_validation: could not fetch pinned commit ${id}`);
   }
 }
 
