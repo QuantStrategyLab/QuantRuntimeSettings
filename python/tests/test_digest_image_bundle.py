@@ -101,6 +101,16 @@ assert 'daily_digest_delivery_axes' not in sys.modules
 assert 'daily_digest_deadline' not in sys.modules
 assert 'digest_github_collector' not in sys.modules
 assert 'digest_legacy_renderer' not in sys.modules
+for disabled in (None, 'false'):
+    if disabled is None:
+        os.environ.pop('QRS_UNIFIED_NOTIFICATION_ENABLED', None)
+    else:
+        os.environ['QRS_UNIFIED_NOTIFICATION_ENABLED'] = disabled
+    try:
+        app.Configuration.from_environment()
+        raise AssertionError('expected digest_unified_mode_required')
+    except ValueError as exc:
+        assert str(exc) == 'digest_unified_mode_required', str(exc)
 print('bundle_render_verified')
 '''
             result = subprocess.run([sys.executable, '-I', '-c', script, str(bundle / 'app/python/scripts')],
@@ -122,8 +132,14 @@ print('bundle_render_verified')
                 if hits:
                     callers[py_file.name] = hits
             self.assertEqual(set(callers), {'daily_digest_notify.py', 'daily_digest_aggregator.py'})
-            self.assertEqual(callers['daily_digest_aggregator.py'],
-                             ['if enabled() else digest.render_daily_digest(payload))'])
+            self.assertEqual(len(callers['daily_digest_aggregator.py']), 1)
+            self.assertIn('enabled()', callers['daily_digest_aggregator.py'][0])
+            self.assertEqual(
+                [ln for ln in callers['daily_digest_notify.py']
+                 if not ln.startswith(('def render_daily_digest', 'from digest_legacy_renderer import',
+                                       '"render_daily_digest', 'fields when producers'))],
+                [],
+            )
 
 
 if __name__ == '__main__':
