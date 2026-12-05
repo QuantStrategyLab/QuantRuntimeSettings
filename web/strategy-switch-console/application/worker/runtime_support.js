@@ -1496,7 +1496,7 @@ const DEFAULT_CONSOLE_TIME_ZONE = "America/New_York";
  * Intl so a typo cannot reach the UI. Unset, blank or invalid uses the documented
  * default rather than the device zone.
  */
-export function consoleTimeZone(env) {
+function consoleTimeZone(env) {
   const raw = typeof env?.CONSOLE_TIME_ZONE === "string" ? env.CONSOLE_TIME_ZONE.trim() : "";
   if (!raw || raw.length > 64) return DEFAULT_CONSOLE_TIME_ZONE;
   try {
