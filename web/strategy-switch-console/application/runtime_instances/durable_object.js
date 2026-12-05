@@ -109,6 +109,10 @@ import {
   CYCLE_HEALTH_SUMMARY_SCHEMA_VERSION,
 } from '../worker/runtime_support.js';
 
+function isMissingSqlTableError(error, table) {
+  return new RegExp(`no such table:\\s*${table}\\b`, "i").test(String(error?.message || error));
+}
+
 export class RuntimeInstances {
   // The constructor records references and builds side-effect-free adapters
   // only. Storage initialization runs on the ordinary fetch and alarm paths,
@@ -1266,12 +1270,20 @@ export class RuntimeInstances {
     return { ...row, payload };
   }
 
-  readAccountFactsRow(platform, accountKey, context = null) {
-    const row = this.sql.exec(
-      "SELECT payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope FROM account_facts_observation WHERE platform = ? AND account_key = ?",
-      platform,
-      accountKey,
-    ).toArray()[0];
+  readAccountFactsRow(platform, accountKey, context = null, { allowMissingTable = false } = {}) {
+    let row;
+    try {
+      row = this.sql.exec(
+        "SELECT payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope FROM account_facts_observation WHERE platform = ? AND account_key = ?",
+        platform,
+        accountKey,
+      ).toArray()[0];
+    } catch (error) {
+      if (allowMissingTable && isMissingSqlTableError(error, "account_facts_observation")) {
+        return null;
+      }
+      throw error;
+    }
     if (!row) return null;
     let payload;
     try { payload = JSON.parse(row.payload_json); } catch { throw new HttpError("account_facts_stored_invalid", 409); }
@@ -1496,12 +1508,18 @@ export class RuntimeInstances {
         throw new HttpError("invalid_account_facts_identity_query", 400);
       }
       // Deliberately exclude payload_json: identity inspection must not read assets.
-      const rows = this.sql.exec(
-        `SELECT observation_date, observed_finished_at, target_id, source_binding_id, account_scope
-         FROM account_facts_daily WHERE platform = ? AND account_key = ?
-         AND observation_date >= ? AND observation_date <= ? ORDER BY observation_date ASC`,
-        platform, accountKey, dates[0], dates.at(-1),
-      ).toArray();
+      let rows;
+      try {
+        rows = this.sql.exec(
+          `SELECT observation_date, observed_finished_at, target_id, source_binding_id, account_scope
+           FROM account_facts_daily WHERE platform = ? AND account_key = ?
+           AND observation_date >= ? AND observation_date <= ? ORDER BY observation_date ASC`,
+          platform, accountKey, dates[0], dates.at(-1),
+        ).toArray();
+      } catch (error) {
+        if (isMissingSqlTableError(error, "account_facts_daily")) rows = [];
+        else throw error;
+      }
       const same = (value, expected) => typeof value === "string" && value.length > 0 && value.length <= 512
         ? value === expected : null;
       return { ok: true, records: dates.map(date => {
@@ -1521,12 +1539,18 @@ export class RuntimeInstances {
         };
       }) };
     }
-    const rows = this.sql.exec(
-      `SELECT payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope
-       FROM account_facts_daily WHERE platform = ? AND account_key = ? ORDER BY observation_date ASC`,
-      platform,
-      accountKey,
-    ).toArray();
+    let rows;
+    try {
+      rows = this.sql.exec(
+        `SELECT payload_json, observed_finished_at, observation_date, target_id, source_binding_id, account_scope
+         FROM account_facts_daily WHERE platform = ? AND account_key = ? ORDER BY observation_date ASC`,
+        platform,
+        accountKey,
+      ).toArray();
+    } catch (error) {
+      if (isMissingSqlTableError(error, "account_facts_daily")) rows = [];
+      else throw error;
+    }
     const days = [];
     for (const row of rows) {
       // Same-account history may use an explicitly qualified prior source.
@@ -1547,13 +1571,13 @@ export class RuntimeInstances {
       });
     }
     return { ok: true, days,
-      externalFlow: readExternalFlow(this.sql, context, { dateOnly: !this.externalFlowEnabled }),
+      externalFlow: readExternalFlow(this.sql, context, { dateOnly: !this.externalFlowEnabled, allowMissingTable: true }),
     };
   }
 
   readAccountFactsObservation(command) {
     const context = this.accountFactsStorageContext(command);
-    const row = this.readAccountFactsRow(context.platform, context.account_key, context);
+    const row = this.readAccountFactsRow(context.platform, context.account_key, context, { allowMissingTable: true });
     return { ok: true, observation: row };
   }
 
@@ -1564,7 +1588,7 @@ export class RuntimeInstances {
       if (!item || typeof item.platform !== "string" || typeof item.account_key !== "string") continue;
       const context = this.accountFactsStorageContext(item);
       try {
-        const row = this.readAccountFactsRow(context.platform, context.account_key, context);
+        const row = this.readAccountFactsRow(context.platform, context.account_key, context, { allowMissingTable: true });
         if (row) observations.push(row);
       } catch (error) {
         // A trusted binding rotation makes older rows ineligible for display.
@@ -2817,18 +2841,32 @@ export class RuntimeInstances {
     });
   }
 
-  humanDecisionMaterialRow(kind, subjectId) {
-    return this.sql.exec(
-      "SELECT * FROM human_decision_material WHERE kind = ? AND subject_id = ?",
-      kind, subjectId,
-    ).toArray()[0] || null;
+  humanDecisionMaterialRow(kind, subjectId, { allowMissingTable = false } = {}) {
+    try {
+      return this.sql.exec(
+        "SELECT * FROM human_decision_material WHERE kind = ? AND subject_id = ?",
+        kind, subjectId,
+      ).toArray()[0] || null;
+    } catch (error) {
+      if (allowMissingTable && isMissingSqlTableError(error, "human_decision_material")) {
+        return null;
+      }
+      throw error;
+    }
   }
 
-  humanDecisionTerminalRow(kind, subjectId, materialKey) {
-    return this.sql.exec(
-      "SELECT * FROM human_decision_record WHERE kind = ? AND subject_id = ? AND material_key = ? ORDER BY decided_at ASC LIMIT 1",
-      kind, subjectId, materialKey,
-    ).toArray()[0] || null;
+  humanDecisionTerminalRow(kind, subjectId, materialKey, { allowMissingTable = false } = {}) {
+    try {
+      return this.sql.exec(
+        "SELECT * FROM human_decision_record WHERE kind = ? AND subject_id = ? AND material_key = ? ORDER BY decided_at ASC LIMIT 1",
+        kind, subjectId, materialKey,
+      ).toArray()[0] || null;
+    } catch (error) {
+      if (allowMissingTable && isMissingSqlTableError(error, "human_decision_record")) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   humanDecisionRecordPayload(row) {
@@ -3112,7 +3150,7 @@ export class RuntimeInstances {
   readHumanDecision(command, kind) {
     const subjectId = String(command.subject_id || "");
     const now = Number.isFinite(Number(command.now_ms)) ? Number(command.now_ms) : Date.now();
-    const row = this.humanDecisionMaterialRow(kind, subjectId);
+    const row = this.humanDecisionMaterialRow(kind, subjectId, { allowMissingTable: true });
     const expiry = (material) => material.expires_at_ms == null ? null : new Date(Number(material.expires_at_ms)).toISOString();
     const expired = (material) => material.expires_at_ms != null && now >= Number(material.expires_at_ms);
     // Historical receipt lookup deliberately does not substitute the current material.
@@ -3122,7 +3160,7 @@ export class RuntimeInstances {
       if (!/^[0-9a-f]{64}$/.test(materialKey) || !subjectId || subjectId.length > 256) {
         throw new HttpError("human_decision_lookup_invalid", 400);
       }
-      const terminal = this.humanDecisionTerminalRow(kind, subjectId, materialKey);
+      const terminal = this.humanDecisionTerminalRow(kind, subjectId, materialKey, { allowMissingTable: true });
       return {
         ok: true,
         exact_material_key: materialKey,
@@ -3138,7 +3176,7 @@ export class RuntimeInstances {
       };
     }
     if (!row) return { ok: true, migrated: false, blocked: false, eligible: false, expired: false, expires_at: null, material_key: null, decision: null };
-    const terminal = this.humanDecisionTerminalRow(kind, subjectId, row.material_key);
+    const terminal = this.humanDecisionTerminalRow(kind, subjectId, row.material_key, { allowMissingTable: true });
     return {
       ok: true,
       migrated: true,
