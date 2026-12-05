@@ -181,7 +181,7 @@ import {
   UX1_JOB_UNKNOWN_AFTER_MS,
 } from "./application/ux1/constants.js";
 import {
-  runtimeInstanceCommand,
+  runtimeInstanceCommand, runtimeInstanceDeskRead,
 } from "./application/runtime_instances/command.js";
 import { readSession, makeSession } from "./application/auth/session.js";
 import { INVENTORY_ROUTE } from "./application/account_identity_inventory/constants.js";
@@ -789,7 +789,7 @@ const DESK_N1_READ_COMMANDS = Object.freeze(["account_facts_list", "account_fact
 
 async function deskN1ReadCommand(env, command) {
   if (!DESK_N1_READ_COMMANDS.includes(command?.action)) throw new HttpError("desk_read_command_not_allowed", 500);
-  return runtimeInstanceCommand(env, command);
+  return runtimeInstanceDeskRead(env, command);
 }
 
 // N1 section 4.A eligibility: only what the saved configuration and the catalog
