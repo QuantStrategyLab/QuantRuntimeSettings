@@ -1,8 +1,7 @@
-// Cold-safe Desk N1 readback path (`/internal/desk-read`). Every action is a
-// read of the RuntimeInstances SQLite store or of the object's KV; none of them
-// initializes, creates, caches or repairs anything. It is dispatched before
-// `initializeStorage`, like the management readback, and its SQL facade admits
-// SELECT statements only.
+// Cold-safe Desk N1 readback path (`/internal/desk-read`) and shared pure-read
+// SQL helpers reused by RuntimeInstances. Every action here reads SQLite or KV
+// without initializing, creating, caching, or repairing anything; `/internal/desk-read`
+// is dispatched before `initializeStorage`, and its SQL facade admits SELECT only.
 import { accountFactsIdentityDates } from "../account_facts/read.js";
 import { externalFlowEnabled, readExternalFlow, readExternalFlowCoverage } from "../account_facts/external_flow.js";
 import {
@@ -11,21 +10,29 @@ import {
   FIRSTRADE_ACCOUNT_FACTS_PLATFORM,
   IBKR_ACCOUNT_FACTS_PLATFORM,
   SCHWAB_ACCOUNT_FACTS_PLATFORM,
+  normalizeAccountFactsHistoricalPayload,
   normalizeAccountFactsHistoryPayload,
   validFirstradeAccountId,
 } from "../../account_facts.js";
 import { CredentialMaintenanceError, credentialMaintenanceCommand } from "../../credentialMaintenance.js";
 import { promotionMaterialReviewBinding } from "../human_decisions/helpers.js";
 import { HttpError } from "../http_error.js";
-import { indexedKey, MANIFEST_KEY } from "../../kv_directory.js";
+import { indexedKey } from "../../kv_directory.js";
 import { runtimeInstanceAccountOptions } from "./command.js";
 import { researchPromotionApplicationFromRow } from "./promotion_application_row.js";
 
 export const DESK_READ_DO_PATH = "/internal/desk-read";
 
-const DIRECTORY_STATE_KEY = "console-kv-directory-v1";
-const DIRECTORY_SCHEMA = "qsl_console_kv_directory.v1";
 const DESK_READBACK_PREFIX = "desk:readbacks:record:";
+const ACCOUNT_FACTS_HISTORY_SOURCE_ACTIONS = Object.freeze([
+  "account_facts_history_read",
+  "account_facts_history_put",
+  "account_period_return_read",
+  "account_period_return_put",
+  "account_daily_native_return_research_read",
+  "account_executions_read",
+  "account_executions_put",
+]);
 const DESK_READ_ACTIONS = Object.freeze([
   "account_facts_list",
   "account_facts_history_read",
@@ -38,13 +45,13 @@ const DESK_READ_ACTIONS = Object.freeze([
   "read",
 ]);
 
-function isMissingSqlTableError(error, table) {
+export function isMissingSqlTableError(error, table) {
   return new RegExp(`no such table:\\s*${table}\\b`, "i").test(String(error?.message || error));
 }
 
 // The only storage surface this path can reach: SELECT statements, KV reads and
-// the optional read-only config mirror. Nothing here can write.
-export function deskReadCapability(storage, env, directory = null) {
+// a read-only directory delegate serialized through KvDirectory.command.
+export function deskReadCapability(storage, env, directoryRead = null) {
   const sql = storage.sql;
   return Object.freeze({
     sql: Object.freeze({
@@ -57,15 +64,10 @@ export function deskReadCapability(storage, env, directory = null) {
       get: key => storage.get(key),
       list: options => storage.list(options),
     }),
-    configStore: env?.STRATEGY_SWITCH_CONFIG
-      ? Object.freeze({ get: key => env.STRATEGY_SWITCH_CONFIG.get(key) })
-      : null,
     externalFlowEnabled: externalFlowEnabled(env),
-    enqueueDirectoryRead(fn) {
-      if (!directory) return fn();
-      const work = directory.queue.then(fn);
-      directory.queue = work.catch(() => {});
-      return work;
+    readDirectory(prefix, limit) {
+      if (typeof directoryRead !== "function") throw Error("kv_directory_unavailable");
+      return directoryRead(prefix, limit);
     },
   });
 }
@@ -73,11 +75,6 @@ export function deskReadCapability(storage, env, directory = null) {
 const respond = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "private, no-store" },
 });
-
-const bounded = (value, fallback, min, max) => {
-  const number = Number(value);
-  return Number.isInteger(number) && number >= min && number <= max ? number : fallback;
-};
 
 // --- Instance state ---------------------------------------------------------
 
@@ -115,7 +112,7 @@ function readInstanceState(sql) {
 
 // --- Account facts ----------------------------------------------------------
 
-function accountFactsStorageContext(command) {
+export function accountFactsStorageContext(command) {
   if (!ACCOUNT_FACTS_SUPPORTED_PLATFORMS.includes(command?.platform)
       || typeof command.account_key !== "string" || !command.account_key
       || typeof command.account_scope !== "string"
@@ -125,7 +122,7 @@ function accountFactsStorageContext(command) {
     throw new HttpError("invalid_account_facts_account", 400);
   }
   const historyIds = command.history_source_binding_ids;
-  if (historyIds !== undefined && (!["account_facts_history_read", "account_facts_history_put", "account_period_return_read", "account_period_return_put", "account_daily_native_return_research_read", "account_executions_read", "account_executions_put"].includes(command.action)
+  if (historyIds !== undefined && (!ACCOUNT_FACTS_HISTORY_SOURCE_ACTIONS.includes(command.action)
       || !Array.isArray(historyIds) || historyIds.length < 1 || historyIds.length > 64
       || new Set(historyIds).size !== historyIds.length
       || historyIds.some(id => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id)
@@ -156,9 +153,10 @@ function accountFactsStorageContext(command) {
   };
 }
 
-function validateAccountFactsPayload(payload, context) {
+export function validateAccountFactsStoragePayload(payload, context, { historical = false } = {}) {
   try {
-    return normalizeAccountFactsHistoryPayload(payload, {
+    const normalize = historical ? normalizeAccountFactsHistoricalPayload : normalizeAccountFactsHistoryPayload;
+    return normalize(payload, {
       expectedPlatform: context.platform,
       expectedTargetId: context.target_id,
       expectedBindingId: context.source_binding_id,
@@ -178,7 +176,7 @@ function validateAccountFactsPayload(payload, context) {
   }
 }
 
-function readAccountFactsRow(sql, platform, accountKey, context) {
+export function readAccountFactsRow(sql, platform, accountKey, context = null, { allowMissingTable = false } = {}) {
   let row;
   try {
     row = sql.exec(
@@ -187,7 +185,7 @@ function readAccountFactsRow(sql, platform, accountKey, context) {
       accountKey,
     ).toArray()[0];
   } catch (error) {
-    if (isMissingSqlTableError(error, "account_facts_observation")) return null;
+    if (allowMissingTable && isMissingSqlTableError(error, "account_facts_observation")) return null;
     throw error;
   }
   if (!row) return null;
@@ -200,7 +198,7 @@ function readAccountFactsRow(sql, platform, accountKey, context) {
         || row.account_scope !== context.account_scope) {
       throw new HttpError("account_facts_identity_mismatch", 409);
     }
-    payload = validateAccountFactsPayload(payload, context);
+    payload = validateAccountFactsStoragePayload(payload, context);
   }
   return {
     platform,
@@ -214,25 +212,25 @@ function readAccountFactsRow(sql, platform, accountKey, context) {
   };
 }
 
-function listAccountFactsObservations(sql, command) {
+export function listAccountFactsObservations(sql, command) {
   const wanted = Array.isArray(command.accounts) ? command.accounts : [];
   const observations = [];
   for (const item of wanted) {
     if (!item || typeof item.platform !== "string" || typeof item.account_key !== "string") continue;
     const context = accountFactsStorageContext(item);
     try {
-      const row = readAccountFactsRow(sql, context.platform, context.account_key, context);
+      const row = readAccountFactsRow(sql, context.platform, context.account_key, context, { allowMissingTable: true });
       if (row) observations.push(row);
     } catch (error) {
-      // A binding rotation makes older rows ineligible for display; absent is
-      // the same answer `listAccountFactsObservations` gives.
+      // A trusted binding rotation makes older rows ineligible for display.
+      // Keep them stored for audit, but treat them as absent until refreshed.
       if (!(error instanceof HttpError) || error.message !== "account_facts_identity_mismatch") throw error;
     }
   }
   return { ok: true, observations };
 }
 
-function readAccountFactsHistory(sql, command, externalFlowOn) {
+export function readAccountFactsHistory(sql, command, externalFlowOn) {
   const context = accountFactsStorageContext(command);
   const { platform, account_key: accountKey } = context;
   if (command.projection === "external-flow-coverage") {
@@ -295,7 +293,7 @@ function readAccountFactsHistory(sql, command, externalFlowOn) {
         || row.account_scope !== context.account_scope) continue;
     let payload;
     try { payload = JSON.parse(row.payload_json); } catch { throw new HttpError("account_facts_stored_invalid", 409); }
-    payload = validateAccountFactsPayload(payload, { ...context, source_binding_id: row.source_binding_id });
+    payload = validateAccountFactsStoragePayload(payload, { ...context, source_binding_id: row.source_binding_id });
     days.push({
       observation_date: row.observation_date,
       payload,
@@ -333,7 +331,7 @@ async function latestDeskReadbacks(cap, command) {
 
 // --- Human decisions --------------------------------------------------------
 
-function humanDecisionRecordPayload(row) {
+export function humanDecisionRecordPayload(row) {
   let payload = {};
   try {
     payload = JSON.parse(row.payload_json);
@@ -353,42 +351,44 @@ function humanDecisionRecordPayload(row) {
   };
 }
 
-function humanDecisionMaterialRow(sql, kind, subjectId) {
+export function humanDecisionMaterialRow(sql, kind, subjectId, { allowMissingTable = false } = {}) {
   try {
     return sql.exec(
       "SELECT * FROM human_decision_material WHERE kind = ? AND subject_id = ?",
       kind, subjectId,
     ).toArray()[0] || null;
   } catch (error) {
-    if (isMissingSqlTableError(error, "human_decision_material")) return null;
+    if (allowMissingTable && isMissingSqlTableError(error, "human_decision_material")) return null;
     throw error;
   }
 }
 
-function humanDecisionTerminalRow(sql, kind, subjectId, materialKey) {
+export function humanDecisionTerminalRow(sql, kind, subjectId, materialKey, { allowMissingTable = false } = {}) {
   try {
     return sql.exec(
       "SELECT * FROM human_decision_record WHERE kind = ? AND subject_id = ? AND material_key = ? ORDER BY decided_at ASC LIMIT 1",
       kind, subjectId, materialKey,
     ).toArray()[0] || null;
   } catch (error) {
-    if (isMissingSqlTableError(error, "human_decision_record")) return null;
+    if (allowMissingTable && isMissingSqlTableError(error, "human_decision_record")) return null;
     throw error;
   }
 }
 
-function readHumanDecision(sql, command, kind) {
+export function readHumanDecision(sql, command, kind) {
   const subjectId = String(command.subject_id || "");
   const now = Number.isFinite(Number(command.now_ms)) ? Number(command.now_ms) : Date.now();
-  const row = humanDecisionMaterialRow(sql, kind, subjectId);
+  const row = humanDecisionMaterialRow(sql, kind, subjectId, { allowMissingTable: true });
   const expiry = (material) => material.expires_at_ms == null ? null : new Date(Number(material.expires_at_ms)).toISOString();
   const expired = (material) => material.expires_at_ms != null && now >= Number(material.expires_at_ms);
+  // Historical receipt lookup deliberately does not substitute the current material.
+  // It grants no eligibility or authority to act on the current material.
   if (command.exact_material_key !== undefined) {
     const materialKey = command.exact_material_key;
     if (!/^[0-9a-f]{64}$/.test(materialKey) || !subjectId || subjectId.length > 256) {
       throw new HttpError("human_decision_lookup_invalid", 400);
     }
-    const terminal = humanDecisionTerminalRow(sql, kind, subjectId, materialKey);
+    const terminal = humanDecisionTerminalRow(sql, kind, subjectId, materialKey, { allowMissingTable: true });
     return {
       ok: true,
       exact_material_key: materialKey,
@@ -404,7 +404,7 @@ function readHumanDecision(sql, command, kind) {
     };
   }
   if (!row) return { ok: true, migrated: false, blocked: false, eligible: false, expired: false, expires_at: null, material_key: null, decision: null };
-  const terminal = humanDecisionTerminalRow(sql, kind, subjectId, row.material_key);
+  const terminal = humanDecisionTerminalRow(sql, kind, subjectId, row.material_key, { allowMissingTable: true });
   return {
     ok: true,
     migrated: true,
@@ -420,7 +420,7 @@ function readHumanDecision(sql, command, kind) {
 
 // --- Promotion applications -------------------------------------------------
 
-function readApplicationLatest(sql, command) {
+export function readApplicationLatest(sql, command) {
   let row;
   try {
     row = sql.exec(
@@ -431,37 +431,7 @@ function readApplicationLatest(sql, command) {
     if (isMissingSqlTableError(error, "research_promotion_applications")) return { ok: true, application: null };
     throw error;
   }
-  return { ok: true, application: researchPromotionApplicationFromRow(row) };
-}
-
-// --- KV directory -----------------------------------------------------------
-
-async function sharedManifest(store) {
-  if (!store?.get) return null;
-  const text = await store.get(MANIFEST_KEY);
-  if (!text) return null;
-  let state;
-  try { state = JSON.parse(text); } catch { throw Error("kv_directory_unavailable"); }
-  if (state.schema !== DIRECTORY_SCHEMA || !Array.isArray(state.keys) || !state.keys.every(indexedKey)
-    || typeof state.complete !== "boolean" || !Number.isFinite(state.retry_at)
-    || (state.complete && !Number.isFinite(state.scanned_at))) throw Error("kv_directory_unavailable");
-  return state;
-}
-
-async function readDirectory(cap, command) {
-  if (command.action !== "read" || !indexedKey(command.prefix)) throw Error("kv_directory_invalid_request");
-  return cap.enqueueDirectoryRead(async () => {
-    const stored = await cap.storage.get(DIRECTORY_STATE_KEY) || await sharedManifest(cap.configStore);
-    const state = stored || { keys: [], complete: false, cursor: null, retry_at: 0, failures: 0 };
-    if (!state.complete) {
-      return { ok: false, complete: false, error: state.error || "kv_directory_uninitialized",
-        retry_after: Math.max(60, Math.ceil(((state.retry_at || 0) - Date.now()) / 1000)) };
-    }
-    const keys = state.keys.filter(key => key.startsWith(command.prefix)).sort();
-    const limit = bounded(command.limit, 100, 1, 100000);
-    if (keys.length > limit) return { ok: false, error: "kv_directory_truncated", retry_after: 300 };
-    return { ok: true, keys: keys.map(name => ({ name })), list_complete: true };
-  });
+  return { ok: true, application: row ? researchPromotionApplicationFromRow(row) : null };
 }
 
 // --- Dispatch ---------------------------------------------------------------
@@ -473,19 +443,19 @@ function requireActor(command) {
 // RuntimeInstances.fetch preamble delegate for the fixed Desk read path,
 // served before storage initialization.
 export async function deskReadResponse(request, cap) {
-  if (request.method === "GET") return respond(readInstanceState(cap.sql));
-  if (request.method !== "POST") return respond({ ok: false, error: "method_not_allowed" }, 405);
-  let command;
   try {
-    command = await request.json();
-  } catch {
-    return respond({ ok: false, error: "invalid_runtime_instance_request" }, 400);
-  }
-  if (!command || typeof command !== "object" || Array.isArray(command)
-      || !DESK_READ_ACTIONS.includes(command.action)) {
-    return respond({ ok: false, error: "unsupported_desk_read_action" }, 400);
-  }
-  try {
+    if (request.method === "GET") return respond(readInstanceState(cap.sql));
+    if (request.method !== "POST") return respond({ ok: false, error: "method_not_allowed" }, 405);
+    let command;
+    try {
+      command = await request.json();
+    } catch {
+      return respond({ ok: false, error: "invalid_runtime_instance_request" }, 400);
+    }
+    if (!command || typeof command !== "object" || Array.isArray(command)
+        || !DESK_READ_ACTIONS.includes(command.action)) {
+      return respond({ ok: false, error: "unsupported_desk_read_action" }, 400);
+    }
     if (command.action === "account_facts_list") return respond(listAccountFactsObservations(cap.sql, command));
     if (command.action === "account_facts_history_read") return respond(readAccountFactsHistory(cap.sql, command, cap.externalFlowEnabled));
     if (command.action === "credential_maintenance_read") return respond(credentialMaintenanceCommand(cap.sql, command));
@@ -503,7 +473,9 @@ export async function deskReadResponse(request, cap) {
       return respond(readApplicationLatest(cap.sql, command));
     }
     if (command.action === "read") {
-      const result = await readDirectory(cap, command);
+      if (!indexedKey(command.prefix)) throw Error("kv_directory_invalid_request");
+      const result = await cap.readDirectory(command.prefix, command.limit);
+      if (!result || typeof result !== "object") throw Error("kv_directory_unavailable");
       return respond(result, result.ok ? 200 : 503);
     }
     return respond({ ok: false, error: "unsupported_desk_read_action" }, 400);
@@ -512,6 +484,7 @@ export async function deskReadResponse(request, cap) {
     if (error instanceof CredentialMaintenanceError) return respond({ ok: false, error: error.message }, error.status);
     if (error?.message === "kv_directory_invalid_request") return respond({ ok: false, error: "kv_directory_invalid_request" }, 400);
     if (error?.message === "kv_directory_unavailable") return respond({ ok: false, error: "kv_directory_unavailable" }, 503);
+    console.error("desk_read_failed", error?.name || "Error");
     return respond({ ok: false, error: "desk_read_failed" }, 500);
   }
 }

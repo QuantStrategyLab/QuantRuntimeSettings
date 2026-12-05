@@ -946,6 +946,8 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
   assert.deepEqual([methodStatus, method], [405, { ok: false, error: "method_not_allowed" }], "cold desk read: an unsupported method is rejected");
   const [jsonStatus, json] = await call({ method: "POST", body: "{" });
   assert.deepEqual([jsonStatus, json], [400, { ok: false, error: "invalid_runtime_instance_request" }], "cold desk read: invalid JSON is rejected");
+  const [badPrefixStatus, badPrefix] = await call({ method: "POST", body: JSON.stringify({ action: "read", prefix: "not_indexed:" }) });
+  assert.deepEqual([badPrefixStatus, badPrefix], [400, { ok: false, error: "kv_directory_invalid_request" }], "cold desk read: invalid directory prefix is rejected");
   // Directory reads on DESK_READ_DO_PATH must serialize behind in-flight KvDirectory queue work.
   let releasePublish;
   const events = [];
@@ -962,6 +964,18 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
   assert.deepEqual(trap.violations, [], "cold desk read: no storage write");
   assert.equal(trap.statements.some(statement => classifySql(statement) !== null), false, "cold desk read: only reads reach SQL");
   assert.equal(instance.storageInitialized, false, "cold desk read: storage is not initialized");
+  // Existing empty table (no matching row) and corrupt GET payload return structured JSON envelopes.
+  const emptyTableTrap = createReadOnlyStorage({
+    sqlRows: query => (/FROM\s+instance_state/i.test(query) ? [{ revision: 1, payload: "{bad-json" }] : []),
+  });
+  const emptyTableDo = new RuntimeInstances({ storage: emptyTableTrap.storage }, {});
+  const appResp = await emptyTableDo.fetch(new Request(`https://runtime-instances.invalid${DESK_READ_DO_PATH}`, {
+    method: "POST", body: JSON.stringify({ action: "application_latest", actor: "synthetic-actor", ticket_id: "missing-ticket" }),
+  }));
+  assert.deepEqual([appResp.status, await appResp.json()], [200, { ok: true, application: null }], "cold desk read: application_latest returns null when table exists with no row");
+  const corruptGetResp = await emptyTableDo.fetch(new Request(`https://runtime-instances.invalid${DESK_READ_DO_PATH}`));
+  assert.deepEqual([corruptGetResp.status, await corruptGetResp.json()], [500, { ok: false, error: "desk_read_failed" }], "cold desk read: GET catches corrupt payload inside error envelope");
+  assert.deepEqual(emptyTableTrap.violations, [], "cold desk read: empty/corrupt cases perform no storage write");
 }
 
 // 3b. Indirect edges behind registered exceptions. Dependency injection and
