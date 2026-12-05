@@ -1,6 +1,6 @@
 // One existing Durable Object owns the discovery manifest. KV remains the
 // record store; the manifest contains names only and grants no authority.
-import { DESK_READ_DO_PATH } from "./application/runtime_instances/desk_n1_readback.js";
+import { DESK_READ_DO_PATH } from "./application/runtime_instances/desk_read_constants.js";
 
 export const DIRECTORY_PATH = "/kv-directory";
 const CACHE_WRITE_KEY = "console-current-strategies-write-v1";

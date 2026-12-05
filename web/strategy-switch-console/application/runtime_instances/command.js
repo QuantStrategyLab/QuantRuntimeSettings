@@ -1,5 +1,5 @@
 import { HttpError } from "../http_error.js";
-import { DESK_READ_DO_PATH } from "./desk_n1_readback.js";
+import { DESK_READ_DO_PATH } from "./desk_read_constants.js";
 
 export function hasRuntimeInstanceStore(env) {
   return env.STRATEGY_SWITCH_RUNTIME_INSTANCES !== undefined && env.STRATEGY_SWITCH_RUNTIME_INSTANCES !== null;

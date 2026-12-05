@@ -22,7 +22,8 @@ import { indexedKey } from "../../kv_directory.js";
 import { runtimeInstanceAccountOptions } from "./command.js";
 import { researchPromotionApplicationFromRow } from "./promotion_application_row.js";
 
-export const DESK_READ_DO_PATH = "/internal/desk-read";
+import { DESK_READ_DO_PATH } from "./desk_read_constants.js";
+export { DESK_READ_DO_PATH };
 
 const ACCOUNT_FACTS_HISTORY_SOURCE_ACTIONS = Object.freeze([
   "account_facts_history_read",
