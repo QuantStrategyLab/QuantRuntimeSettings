@@ -18,6 +18,8 @@
   "devDependencies": {
     "@types/react": "19.1.10",
     "@types/react-dom": "19.1.7",
+    "dependency-cruiser": "18.9.0",
+    "knip": "5.88.1",
     "typescript": "5.9.2",
     "vite": "7.3.7"
   }
