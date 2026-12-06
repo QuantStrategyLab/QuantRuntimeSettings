@@ -52,7 +52,17 @@ export function defaultCredentialCalendarProjection({ ibkrRecord = null, overrid
       observed_at: null,
       evaluated_at: evalIso,
       evidence_source: "unobserved",
-      typed_metadata: { token_ttl_days: 90 },
+      typed_metadata: { token_ttl_days: 14, supports_auto_refresh: true },
+    },
+    byId.get("cred_longbridge_live_hk") || {
+      ...pickBase(REGISTERED_CREDENTIALS.cred_longbridge_live_hk),
+      environment: "live",
+      applicability: "applicable",
+      expires_at: null,
+      observed_at: null,
+      evaluated_at: evalIso,
+      evidence_source: "unobserved",
+      typed_metadata: { token_ttl_days: 14, supports_auto_refresh: true },
     },
     byId.get("cred_schwab_live_main") || {
       ...pickBase(REGISTERED_CREDENTIALS.cred_schwab_live_main),

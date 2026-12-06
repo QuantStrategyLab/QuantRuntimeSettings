@@ -156,9 +156,6 @@ export function TopBar({
             {approvals === null ? <b className="mrd-v5count" data-unknown="true">—</b> : approvals > 0 ? <b className="mrd-v5count">{approvals}</b> : null}
           </button>
           {mock ? <span className="mrd-v5pill mrd-v5mockbadge" data-mock={mockPartial ? "partial" : "all"} title={t(mockPartial ? "mock.title_partial" : "mock.title")}>{t(mockPartial ? "mock.badge_partial" : "mock.badge")}</span> : null}
-          <span className="mrd-v5pill mrd-v5mode" data-mode={modeKnown ?? "unknown"} title={t("mode.pill_title")}>
-            {modeKnown ? t(`mode.${modeKnown}` as DeskKey) : t("mode.unknown_chip")}
-          </span>
           <button type="button" className="mrd-v5pill mrd-v5status" onClick={onOpenRun} data-top="status">
             <i className="mrd-status-dot" data-tone={tone} aria-hidden="true" />
             <span role="status">{shortLabel}<span className="mrd-sr-only"> · {detail}</span></span>
@@ -174,6 +171,9 @@ export function TopBar({
             <Icon name="settings" />
             <i className="mrd-v5geardot" data-tone={tone} aria-hidden="true" />
           </button>
+          <span className="mrd-v5sr" data-mode={modeKnown ?? "unknown"}>
+            {modeKnown ? t(`mode.${modeKnown}` as DeskKey) : t("mode.unknown_chip")}
+          </span>
           {freshness ? (() => { const view = freshnessView(freshness, language); return <span className="mrd-v5sr" data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(view.key, { age: view.age ?? "—" })}</span>; })() : null}
           <span className="mrd-v5sr mrd-clock">{clockText(nowIso, language, timeZone)}</span>
           {next ? <span className="mrd-v5sr" data-next-run={next.state}>{next.text}</span> : null}

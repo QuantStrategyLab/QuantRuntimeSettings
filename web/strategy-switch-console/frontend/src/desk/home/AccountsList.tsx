@@ -46,10 +46,8 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
           const when = relative(snapshot, zh);
           const paused = String(row.scheduler_state ?? "").toLowerCase() === "paused" ? (zh ? "已暂停" : "Paused") : null;
           const base = trading
-            ? (zh ? "可下单" : "Trading")
-            : role.kind === "paper"
-              ? (zh ? `只看不下单 · ${paused ?? "只读快照"}` : `View only · ${paused ?? "Snapshot only"}`)
-              : (paused ?? (zh ? "只读快照" : "Snapshot only"));
+            ? (zh ? "实盘运行" : "Live")
+            : (paused ?? (zh ? "只读快照" : "Snapshot only"));
           const credential = credentialByPlatform.get(row.platform);
           const credDays = credential && credential.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, credentialsReadAt) : null;
           const stale = row.nav.status === "stale";

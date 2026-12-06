@@ -5,6 +5,7 @@ import {
   runtimeDailyRunIssue,
   runtimeDailyTarget,
 } from "../../runtime_daily_contract.js";
+import { platformDailyProjectionPolicy } from "../../platform_adapters.js";
 import { HttpError } from "../http_error.js";
 import { canonicalResearchTaskJson } from "../research_task/helpers.js";
 import {
@@ -232,11 +233,12 @@ export function normalizeRuntimeDailyRun(run, observedMs, target) {
     runtimeDailyReject("invalid_runtime_daily_run");
   }
   if (typeof run.run_time_known !== "boolean") runtimeDailyReject("invalid_runtime_daily_run");
+  const strictReceipts = platformDailyProjectionPolicy(target.platform).strictReceiptValidation;
   const evidenceKeys = [
     "execution_status", "broker_submission_done", "action_done", "orders_pending_count", "errors_present",
     "receipt_outcome", "receipt_broker_confirmation",
   ];
-  if (target.platform === "schwab") evidenceKeys.push("receipt_state", "receipt_id");
+  if (strictReceipts) evidenceKeys.push("receipt_state", "receipt_id");
   if (!runtimeDailyExactKeys(run.evidence, evidenceKeys)) runtimeDailyReject("invalid_runtime_daily_run");
   const evidence = run.evidence;
   if (evidence.execution_status !== null && !runtimeDailyBoundedText(evidence.execution_status, 64)) runtimeDailyReject("invalid_runtime_daily_run");
@@ -250,7 +252,7 @@ export function normalizeRuntimeDailyRun(run, observedMs, target) {
   for (const field of ["receipt_outcome", "receipt_broker_confirmation"]) {
     if (evidence[field] !== null && !runtimeDailyBoundedText(evidence[field], 64)) runtimeDailyReject("invalid_runtime_daily_run");
   }
-  if (target.platform === "schwab") validateSchwabRuntimeDailyRun(run, observedMs, started, finished);
+  if (strictReceipts) validateSchwabRuntimeDailyRun(run, observedMs, started, finished);
   return {
     run_id: run.run_id,
     source_object: run.source_object,
@@ -270,6 +272,7 @@ function normalizeExcludedReports(rawExcluded, target) {
   if (!Array.isArray(rawExcluded) || rawExcluded.length > RUNTIME_DAILY_MAX_LIST) {
     runtimeDailyReject("invalid_runtime_daily_projection");
   }
+  const strictReceipts = platformDailyProjectionPolicy(target.platform).strictReceiptValidation;
   return rawExcluded.map((item) => {
     const keys = Object.keys(item || {});
     const allowed = keys.length === 3 ? ["run_id", "reason", "business_date"] : ["run_id", "reason"];
@@ -282,7 +285,7 @@ function normalizeExcludedReports(rawExcluded, target) {
     if (allowed.length === 3 && runtimeDailyCalendarDate(item.business_date) === null) {
       runtimeDailyReject("invalid_runtime_daily_date");
     }
-    if (target.platform === "schwab" && (allowed.length !== 2
+    if (strictReceipts && (allowed.length !== 2
       || !runtimeDailyChoice(item.reason, ["missing_run_time", "invalid_run_time", "inverted_run_time", "future_run_time", "other_business_date"])
       || (item.run_id !== null && !SCHWAB_RUN_ID_RE.test(item.run_id)))) {
       runtimeDailyReject("invalid_runtime_daily_projection");
@@ -294,8 +297,9 @@ function normalizeExcludedReports(rawExcluded, target) {
 }
 
 function normalizeUnmatchedReports(rawUnmatched, target) {
+  const strictReceipts = platformDailyProjectionPolicy(target.platform).strictReceiptValidation;
   return rawUnmatched.map((item) => {
-    if (target.platform === "schwab") {
+    if (strictReceipts) {
       if (!runtimeDailyExactKeys(item, ["reason"])
         || !runtimeDailyChoice(item.reason, ["invalid_report", "wrong_platform", "wrong_target", "invalid_source_object"])) {
         runtimeDailyReject("invalid_runtime_daily_projection");
@@ -348,9 +352,10 @@ export function normalizeRuntimeDailyProjection(raw, now = Date.now(), registere
   if (record.target.service !== target.service || record.target.strategy_profile !== target.strategy_profile || record.target.account_scope !== target.account_scope) {
     runtimeDailyReject("invalid_runtime_daily_target");
   }
+  const strictReceipts = platformDailyProjectionPolicy(target.platform).strictReceiptValidation;
   const businessDate = runtimeDailyCalendarDate(record.business_date);
   if (!businessDate || businessDate > runtimeDailyToday(now)) runtimeDailyReject("invalid_runtime_daily_date");
-  if (target.platform === "schwab" && businessDate > runtimeDailyToday(observedMs)) runtimeDailyReject("invalid_runtime_daily_date");
+  if (strictReceipts && businessDate > runtimeDailyToday(observedMs)) runtimeDailyReject("invalid_runtime_daily_date");
   if (record.observed_at !== raw.observed_at) runtimeDailyReject("invalid_runtime_daily_time");
   if (!runtimeDailyChoice(record.status, RUNTIME_DAILY_STATUSES) || !runtimeDailyChoice(record.kind, RUNTIME_DAILY_KINDS)) {
     runtimeDailyReject("invalid_runtime_daily_projection");
@@ -374,7 +379,7 @@ export function normalizeRuntimeDailyProjection(raw, now = Date.now(), registere
     runtimeDailyReject("invalid_runtime_daily_projection");
   }
   if (schedule.reason !== null && !runtimeDailyBoundedText(schedule.reason, 120)) runtimeDailyReject("invalid_runtime_daily_projection");
-  if (target.platform === "schwab") validateSchwabRuntimeDailySchedule(schedule, observedMs);
+  if (strictReceipts) validateSchwabRuntimeDailySchedule(schedule, observedMs);
   if (!Array.isArray(record.runs) || record.runs.length > RUNTIME_DAILY_MAX_RUNS) runtimeDailyReject("runtime_daily_run_limit");
   const runs = record.runs.map((run) => normalizeRuntimeDailyRun(run, observedMs, target));
   const excluded = normalizeExcludedReports(record.excluded_reports, target);
@@ -389,7 +394,7 @@ export function normalizeRuntimeDailyProjection(raw, now = Date.now(), registere
     runtimeDailyReject("invalid_runtime_daily_fills");
   }
   const unmatched = normalizeUnmatchedReports(raw.unmatched_reports, target);
-  if (target.platform === "schwab") {
+  if (strictReceipts) {
     if (raw.read_errors.some((item) => !["report_read_error", "coverage_unconfirmed", "report_rejected"].includes(item))
       || record.conflicts.some((item) => !SCHWAB_RUN_ID_RE.test(item))
       || record.execution_lane === "paper") runtimeDailyReject("invalid_runtime_daily_projection");
@@ -424,13 +429,14 @@ export function normalizeRuntimeDailyProjection(raw, now = Date.now(), registere
 }
 
 export function runtimeDailyStoredProjection(raw, target, binding) {
-  if (target.platform === "longbridge" && !binding.fingerprint) return raw;
+  if (platformDailyProjectionPolicy(target.platform).allowUnboundLegacyRecord && !binding.fingerprint) return raw;
   if (!runtimeDailyExactKeys(raw, ["binding_fingerprint", "projection"])) throw new HttpError("runtime_daily_record_invalid", 503);
   if (raw.binding_fingerprint !== binding.fingerprint) throw new HttpError("runtime_daily_binding_changed", 409);
   return raw.projection;
 }
 
 export function runtimeDailyPublicRecord(record) {
+  const strictReceipts = platformDailyProjectionPolicy(record.platform).strictReceiptValidation;
   return {
     target_key: record.target_key,
     service: record.target.service,
@@ -452,7 +458,7 @@ export function runtimeDailyPublicRecord(record) {
       grace_ends_at: record.schedule.grace_ends_at,
       publication_grace_ended: record.schedule.publication_grace_ended,
       expected_window: record.schedule.expected_window,
-      ...(record.platform === "schwab" && ["no_cron_on_business_date", "market_closed"].includes(record.schedule.reason)
+      ...(strictReceipts && ["no_cron_on_business_date", "market_closed"].includes(record.schedule.reason)
         ? { reason: record.schedule.reason } : {}),
     },
     runs: record.runs.map((run) => ({
@@ -462,7 +468,7 @@ export function runtimeDailyPublicRecord(record) {
       activity: run.activity,
       execution_lane: run.execution_lane,
       errors_present: run.evidence.errors_present,
-      ...(record.platform === "schwab" ? { issue: runtimeDailyRunIssue(run) } : {}),
+      ...(strictReceipts ? { issue: runtimeDailyRunIssue(run) } : {}),
     })),
     conflict_count: record.conflicts.length,
     excluded_count: record.excluded_reports.length,

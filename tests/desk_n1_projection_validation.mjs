@@ -17,7 +17,9 @@ import {
   buildObservedCurves, deskPerformanceResponse, performanceProjection, performanceQuery, performanceWindow, decimal,
 } from "../web/strategy-switch-console/application/desk/performance.js";
 import {
-  getPlatformDescriptor, platformDefaultObservationRole, platformExternalFlowSource, platformLabel, platformShortCode, platformSupportsHistory,
+  getPlatformDescriptor, isPlatformPaperAccountId, platformDailyProjectionPolicy, platformDefaultObservationRole,
+  platformExternalFlowSource, platformHasStoredCredentialMaintenance, platformLabel, platformShortCode,
+  platformSupportsHistory, platformUsesBrokerAccountId, validatePlatformAccountId,
 } from "../web/strategy-switch-console/platform_adapters.js";
 import {
   deskRibbonResponse, nextScheduledRun, projectFleetExecutionMode, ribbonBusinessDates, ribbonDate, ribbonTape, tapeOutcome,
@@ -1866,6 +1868,26 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(malformed.longbridge[0].observation_role, undefined, "malformed KV payload fails closed without breaking config read");
   const missingRoles = (await loadAccountOptionsConfig(envWithKv(null))).options;
   assert.equal(missingRoles.longbridge[0].observation_role, undefined, "absent KV key leaves options unchanged");
+}
+
+// Platform adapter capability helpers: single source of truth for broker ID rules,
+// stored credential maintenance, and runtime-daily projection policy.
+{
+  assert.equal(platformUsesBrokerAccountId("ibkr"), true);
+  assert.equal(platformUsesBrokerAccountId("longbridge"), false);
+  assert.equal(platformUsesBrokerAccountId("unknown"), false);
+  assert.equal(validatePlatformAccountId("ibkr", "U18308207"), "U18308207");
+  assert.equal(validatePlatformAccountId("ibkr", "DU123456"), "DU123456");
+  assert.equal(validatePlatformAccountId("ibkr", "bad-id"), null);
+  assert.equal(validatePlatformAccountId("schwab", "U18308207"), null);
+  assert.equal(isPlatformPaperAccountId("ibkr", "DU123456"), true);
+  assert.equal(isPlatformPaperAccountId("ibkr", "U18308207"), false);
+  assert.equal(isPlatformPaperAccountId("longbridge", "DU123456"), false);
+  assert.equal(platformHasStoredCredentialMaintenance("ibkr"), true);
+  assert.equal(platformHasStoredCredentialMaintenance("schwab"), false);
+  assert.deepEqual(platformDailyProjectionPolicy("schwab"), { strictReceiptValidation: true, allowUnboundLegacyRecord: false });
+  assert.deepEqual(platformDailyProjectionPolicy("longbridge"), { strictReceiptValidation: false, allowUnboundLegacyRecord: true });
+  assert.deepEqual(platformDailyProjectionPolicy("unknown"), { strictReceiptValidation: false, allowUnboundLegacyRecord: false });
 }
 
 console.log("Desk N1 projection validation passed: five read routes, golden payloads, read allowlist and zero writes");

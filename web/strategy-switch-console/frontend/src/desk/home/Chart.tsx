@@ -158,11 +158,12 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
           const isPrimary = line.id === "me";
           const dotX = x(last.date);
           const dotY = y(last.value);
+          const separated = labelX - dotX > 14 || Math.abs(ly - dotY) > 6;
           return (
             <g key={`label-${line.id}`}>
               {labelX - dotX > 14 ? <line x1={dotX + 5} y1={dotY} x2={narrow ? labelX - 8 : labelX - 4} y2={ly} className="mrd-v5leader" /> : null}
-              {narrow ? <circle cx={labelX - 3} cy={ly} r={2.8} fill={`var(${line.color})`} /> : null}
-              <text x={narrow ? labelX + 3 : labelX} y={ly + 4} className={isPrimary ? "mrd-v5end mrd-v5end-me" : "mrd-v5end"}>
+              {narrow && separated ? <circle cx={labelX - 3} cy={ly} r={2.8} fill={`var(${line.color})`} /> : null}
+              <text x={narrow && separated ? labelX + 3 : labelX} y={ly + 4} className={isPrimary ? "mrd-v5end mrd-v5end-me" : "mrd-v5end"}>
                 {narrow ? "" : `${line.label} `}{formatPct(last.value - 100)}
               </text>
             </g>
