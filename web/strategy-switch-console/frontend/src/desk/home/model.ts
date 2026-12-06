@@ -189,6 +189,15 @@ function isPaperBookRow(row: N1BookRow): boolean {
     || row.account_ref.trim().toLowerCase() === "paper";
 }
 
+export type AccountRoleKind = "managed" | "paper" | "observe";
+
+/** Clear user-facing classification badge for each account row. */
+export function accountRoleBadge(row: N1BookRow, zh: boolean): { kind: AccountRoleKind; label: string } {
+  if (isPaperBookRow(row)) return { kind: "paper", label: zh ? "模拟账户" : "Paper" };
+  if (isTrading(row)) return { kind: "managed", label: zh ? "量化管理" : "Quant-managed" };
+  return { kind: "observe", label: zh ? "只看不下单" : "View only" };
+}
+
 /**
  * Exclude retired unobserved live rows from the displayed Hero account denominator
  * without altering the underlying BFF totals contract. Relies on the BFF N1 overview

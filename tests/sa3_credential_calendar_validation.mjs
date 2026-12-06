@@ -119,3 +119,4 @@ assert.ok(
 );
 
 console.log(`sa3_credential_calendar_validation: PASS (${matrix.valid_cases.length} valid + ${matrix.negative_cases.length} negative cases verified)`);
+await import("./credential_calendar_autosync_validation.mjs");

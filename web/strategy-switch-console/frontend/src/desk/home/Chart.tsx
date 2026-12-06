@@ -22,7 +22,7 @@ interface ChartProps {
 // Phones draw on a narrow canvas instead of shrinking the desktop one, so axis
 // text keeps its size; end labels then show only the change.
 const WIDE = { W: 1000, H: 300, PAD: { top: 18, right: 152, bottom: 28, left: 50 } };
-const NARROW = { W: 360, H: 240, PAD: { top: 14, right: 64, bottom: 26, left: 44 } };
+const NARROW = { W: 360, H: 240, PAD: { top: 14, right: 72, bottom: 26, left: 44 } };
 
 function shortDayLabel(iso: string): string {
   const parts = iso.split("-");
@@ -143,21 +143,26 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
         {xTicks.map(tick => (
           <text key={tick.date} x={x(tick.date)} y={H - 4} textAnchor="middle" className="mrd-v5axis">{tick.text}</text>
         ))}
-        {visible.map(line => (
-          <g key={line.id} data-series={line.id}>
-            {line.dash ? null : <path d={`${line.points.map((point, index) => `${index ? "L" : "M"}${x(point.date).toFixed(1)} ${y(point.value).toFixed(1)}`).join("")} L${x(line.points[line.points.length - 1].date).toFixed(1)} ${H - PAD.bottom} L${x(line.points[0].date).toFixed(1)} ${H - PAD.bottom}Z`} fill={`url(#${gradId})`} />}
-            <path d={line.points.map((point, index) => `${index ? "L" : "M"}${x(point.date).toFixed(1)} ${y(point.value).toFixed(1)}`).join("")}
-              fill="none" stroke={`var(${line.color})`} strokeWidth={line.dash ? 1.6 : 2.6} strokeDasharray={line.dash || undefined} strokeLinejoin="round" strokeLinecap="round" />
-            <circle cx={x(line.points[line.points.length - 1].date)} cy={y(line.points[line.points.length - 1].value)} r={line.dash ? 3 : 4.5} fill={`var(${line.color})`} className="mrd-v5dot" />
-          </g>
-        ))}
+        {visible.map(line => {
+          const isPrimary = line.id === "me";
+          return (
+            <g key={line.id} data-series={line.id}>
+              {isPrimary ? <path d={`${line.points.map((point, index) => `${index ? "L" : "M"}${x(point.date).toFixed(1)} ${y(point.value).toFixed(1)}`).join("")} L${x(line.points[line.points.length - 1].date).toFixed(1)} ${H - PAD.bottom} L${x(line.points[0].date).toFixed(1)} ${H - PAD.bottom}Z`} fill={`url(#${gradId})`} /> : null}
+              <path d={line.points.map((point, index) => `${index ? "L" : "M"}${x(point.date).toFixed(1)} ${y(point.value).toFixed(1)}`).join("")}
+                fill="none" stroke={`var(${line.color})`} strokeWidth={isPrimary ? 2.6 : 1.6} strokeDasharray={line.dash || undefined} strokeLinejoin="round" strokeLinecap="round" />
+              <circle cx={x(line.points[line.points.length - 1].date)} cy={y(line.points[line.points.length - 1].value)} r={isPrimary ? 4.5 : 3} fill={`var(${line.color})`} className="mrd-v5dot" />
+            </g>
+          );
+        })}
         {labels.map(({ line, last, ly }) => {
+          const isPrimary = line.id === "me";
           const dotX = x(last.date);
           const dotY = y(last.value);
           return (
             <g key={`label-${line.id}`}>
-              {labelX - dotX > 14 ? <line x1={dotX + 5} y1={dotY} x2={labelX - 4} y2={ly} className="mrd-v5leader" /> : null}
-              <text x={labelX} y={ly + 4} className={line.dash ? "mrd-v5end" : "mrd-v5end mrd-v5end-me"}>
+              {labelX - dotX > 14 ? <line x1={dotX + 5} y1={dotY} x2={narrow ? labelX - 8 : labelX - 4} y2={ly} className="mrd-v5leader" /> : null}
+              {narrow ? <circle cx={labelX - 3} cy={ly} r={2.8} fill={`var(${line.color})`} /> : null}
+              <text x={narrow ? labelX + 3 : labelX} y={ly + 4} className={isPrimary ? "mrd-v5end mrd-v5end-me" : "mrd-v5end"}>
                 {narrow ? "" : `${line.label} `}{formatPct(last.value - 100)}
               </text>
             </g>
@@ -167,7 +172,7 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
           <g>
             <line x1={x(activeDate)} x2={x(activeDate)} y1={PAD.top} y2={H - PAD.bottom} className="mrd-v5cross" />
             {readout.map(({ line, point }) => point ? (
-              <circle key={`hover-${line.id}`} cx={x(point.date)} cy={y(point.value)} r={line.dash ? 3.5 : 5} fill={`var(${line.color})`} className="mrd-v5dot" />
+              <circle key={`hover-${line.id}`} cx={x(point.date)} cy={y(point.value)} r={line.id === "me" ? 5 : 3.5} fill={`var(${line.color})`} className="mrd-v5dot" />
             ) : null)}
           </g>
         ) : null}

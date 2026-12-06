@@ -148,7 +148,9 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
 
   const lines = useMemo<ChartSeries[]>(() => {
     if (!curve) return [];
-    const out: ChartSeries[] = [{ id: "me", label: zh ? "组合" : "Portfolio", color: PORTFOLIO_COLOR, points: curve.dates.map((date, index) => ({ date, value: curve.values[index] })) }];
+    const activeRow = selected ? book.find(item => item.target_id === selected) ?? null : null;
+    const primaryLabel = activeRow ? accountName(activeRow, language) : (zh ? "我的组合" : "Portfolio");
+    const out: ChartSeries[] = [{ id: "me", label: primaryLabel, color: PORTFOLIO_COLOR, points: curve.dates.map((date, index) => ({ date, value: curve.values[index] })) }];
     if (benchmarkModel) {
       for (const option of BENCHMARKS) {
         if (!benchmarks.includes(option.id) || !(option.id in benchmarkModel.series)) continue;
@@ -163,13 +165,13 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
       }
     }
     return out;
-  }, [curve, benchmarkModel, benchmarks, zh]);
+  }, [curve, benchmarkModel, benchmarks, zh, selected, book, language]);
 
   const historyNote = (() => {
     if (displaySeries?.unadjusted && curve) {
       const totalDays = displaySeries.dates.length;
       const startPart = curve.clippedByHistory
-        ? (zh ? `当前共 ${totalDays} 个观测日（始于 ${historyStartText(curve.historyStart, true)}），所选区间已展示全部数据；` : `${totalDays} observed days since ${historyStartText(curve.historyStart, false)}; showing all available records; `)
+        ? (zh ? `当前共 ${totalDays} 个观测日（${historyStartText(curve.historyStart, true)}），所选区间已展示全部数据；` : `${totalDays} observed days since ${historyStartText(curve.historyStart, false)}; showing all available records; `)
         : "";
       return zh
         ? `${startPart}净值变化走势（基期 100，未剔除出入金）；年化收益、夏普比率待满 1 年后显示。`
