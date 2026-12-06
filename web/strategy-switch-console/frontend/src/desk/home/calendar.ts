@@ -79,6 +79,14 @@ function recordExpiry(record: CredentialCalendarRecord): CredentialItem["expiry"
 }
 
 /**
+ * Healthy OAuth refresh tokens (e.g., 7-day Schwab tokens rotated automatically every ~3 days)
+ * remain calm while well clear of expiry (> 2 days remaining). If rotation stalls (<= 2 days),
+ * investigation is flagged, or the token expires, fail closed so operator alerts and manual links
+ * stay visible. Never fabricate last_success_at without backend rotation evidence.
+ */
+const AUTO_RENEWAL_SAFE_DAYS_FLOOR = 2;
+
+/**
  * The legacy row and the calendar row carry different ids today. Match on the
  * stable credential id first, then on the one legacy row for that platform, so
  * runbook / links / renewal are never dropped just because ids differ.
@@ -101,6 +109,17 @@ export function credentialItemsFromCalendar(
     const base = baseItemFor(record, baseItems);
     const suppressed = record.applicability === "not_applicable" || record.applicability === "unsupported";
     const phase = CALENDAR_TO_DESK_PHASE[record.phase] ?? "unknown";
+    const autoRenewal = !base?.renewal
+      && !suppressed
+      && record.kind === "oauth_refresh"
+      && record.evidence_source === "platform_metadata"
+      && !record.investigation_required
+      && (record.phase === "not_due" || record.phase === "due_30d" || record.phase === "due_14d" || record.phase === "due_7d")
+      && typeof record.days_remaining === "number"
+      && record.days_remaining > AUTO_RENEWAL_SAFE_DAYS_FLOOR
+      ? { mode: "auto" as const, last_success_at: null, last_error: null }
+      : undefined;
+    const renewal = base?.renewal ?? autoRenewal;
     return {
       id: record.credential_id,
       credential_id: record.credential_id,
@@ -118,7 +137,7 @@ export function credentialItemsFromCalendar(
       runbook: base?.runbook ?? null,
       last_rotated_at: base?.last_rotated_at ?? null,
       ...(base?.links ? { links: base.links } : {}),
-      ...(base?.renewal ? { renewal: base.renewal } : {}),
+      ...(renewal ? { renewal } : {}),
       calendar: {
         phase: record.phase,
         applicability: record.applicability,

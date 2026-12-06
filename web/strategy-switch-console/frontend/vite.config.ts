@@ -15,6 +15,10 @@ export default defineConfig({
         entryFileNames: "assets/[name]-[hash].js",
         chunkFileNames: "assets/[name]-[hash].js",
         assetFileNames: "assets/[name]-[hash][extname]",
+        manualChunks(id) {
+          if (id.includes("/src/desk/i18n/")) return "desk-i18n";
+          return undefined;
+        },
       },
     },
   },
