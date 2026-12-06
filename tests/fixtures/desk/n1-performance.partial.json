@@ -40,6 +40,55 @@
       ]
     }
   },
+  "observed_curves": {
+    "portfolio": {
+      "basis": "nav_change_unadjusted",
+      "currency": "USD",
+      "dates": [
+        "2030-01-02",
+        "2030-01-03",
+        "2030-01-04",
+        "2030-01-07"
+      ],
+      "indexed": [
+        "100",
+        "101",
+        "100.5",
+        "102"
+      ],
+      "included": 1,
+      "total": 2,
+      "history_starts": "2030-01-02",
+      "day_change": {
+        "amount": "15",
+        "ratio": "0.014925"
+      }
+    },
+    "by_target": {
+      "firstrade/target0": {
+        "basis": "nav_change_unadjusted",
+        "currency": "USD",
+        "dates": [
+          "2030-01-02",
+          "2030-01-03",
+          "2030-01-04",
+          "2030-01-07"
+        ],
+        "indexed": [
+          "100",
+          "101",
+          "100.5",
+          "102"
+        ],
+        "history_starts": "2030-01-02",
+        "day_change": {
+          "amount": "15",
+          "ratio": "0.014925",
+          "currency": "USD"
+        }
+      }
+    }
+  },
   "risk": {
     "return_ratio": {
       "status": "unknown",

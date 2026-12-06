@@ -8,6 +8,7 @@
  */
 
 import { externalFlowEnabled, normalizeExternalFlow } from "./external_flow.js";
+import { platformExternalFlowSource } from "../../platform_adapters.js";
 import {
   ACCOUNT_FACTS_MAX_BODY_BYTES,
   ACCOUNT_FACTS_RETURN_UNAVAILABLE,
@@ -98,8 +99,8 @@ export async function syncAccountFactsResponse(request, env, deps, { historical 
     if (!externalFlowEnabled(env)) return json({ ok: false, error: "external_flow_disabled" }, 409);
     try {
       externalFlow = normalizeExternalFlow(raw.externalFlow);
-      const source = { ibkr: "ibkr_flex", schwab: "schwab_transactions", longbridge: "longbridge_cashflow" }[authorizedPlatform];
-      if (externalFlow.windows.some(w => w.source !== source)) throw new Error("external_flow_source_mismatch");
+      const source = platformExternalFlowSource(authorizedPlatform);
+      if (!source || externalFlow.windows.some(w => w.source !== source)) throw new Error("external_flow_source_mismatch");
     } catch (error) {
       return accountFactsErrorResponse(error);
     }

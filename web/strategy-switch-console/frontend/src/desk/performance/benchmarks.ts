@@ -105,13 +105,18 @@ function parsePoints(raw: unknown, baseDate: string, lastDate: string): Point[] 
  * Validates the response against the window that was requested. Returns null when the
  * envelope itself cannot be trusted (wrong schema, wrong window, no usable series list).
  */
-export function parseBenchmarks(raw: unknown, requested: { start: string; end: string }): BenchmarkModel | null {
+export function parseBenchmarks(
+  raw: unknown,
+  requested: { start: string; end: string },
+  options: { allowInteriorWindow?: boolean } = {},
+): BenchmarkModel | null {
   if (!isObject(raw) || raw.schema_version !== "qsl.performance_benchmarks.v1") return null;
   // Envelope first: an error flag or non-contract coverage status invalidates every nested series.
   if (raw.ok !== true || (raw.status !== "available" && raw.status !== "partial")) return null;
   const window = raw.window;
   if (!isObject(window) || window.start !== requested.start || window.end !== requested.end) return null;
   if (typeof raw.return_basis !== "string" || raw.return_basis === "" || !Array.isArray(raw.series)) return null;
+  const allowInterior = options.allowInteriorWindow === true;
   const series = emptySeries();
   const seen = new Set<BenchKey>();
   for (const item of raw.series) {
@@ -126,10 +131,12 @@ export function parseBenchmarks(raw: unknown, requested: { start: string; end: s
     const baseDate = isIsoDate(item.base_date) ? item.base_date : null;
     const lastDate = isIsoDate(item.last_date) ? item.last_date : null;
     if (!baseDate || !lastDate) continue;
-    const covers = item.status === "available" && baseDate === requested.start && lastDate === requested.end;
+    const covers = allowInterior
+      ? item.status === "available" && baseDate >= requested.start && lastDate <= requested.end && baseDate < lastDate
+      : item.status === "available" && baseDate === requested.start && lastDate === requested.end;
     if (!covers) { series[key] = unavailable(key, "partial", baseDate, lastDate); continue; }
     const points = parsePoints(item.points, baseDate, lastDate);
-    series[key] = points ? { key, coverage: "full", baseDate, lastDate, points } : unavailable(key);
+    series[key] = points && points.length >= 2 ? { key, coverage: "full", baseDate, lastDate, points } : unavailable(key);
   }
   return { window: { start: requested.start, end: requested.end }, returnBasis: raw.return_basis, series };
 }

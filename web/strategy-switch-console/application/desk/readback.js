@@ -3,6 +3,7 @@ import { DeskError, deskResponse, deskJson, deskErrorResponse } from "./http.js"
 import { withIdempotency } from "./idempotency.js";
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { OBSERVATION_ROLES } from "../strategy_and_account_normalizers/constants.js";
+import { platformDefaultObservationRole } from "../../platform_adapters.js";
 
 export const READBACK_KEYS = Object.freeze(["strategy_profile", "broker_environment", "income_layer_enabled",
   "option_overlay_enabled", "reserved_cash_floor", "reserved_cash_ratio", "dca_mode",
@@ -42,8 +43,8 @@ export function targetObservationRole(target) {
     // platforms (including Binance) so a typo cannot silently shrink coverage.
     return "active";
   }
-  if (target?.config?.snapshot_only === true || target?.platform === "binance") return "snapshot_only";
-  return "active";
+  if (target?.config?.snapshot_only === true) return "snapshot_only";
+  return platformDefaultObservationRole(target?.platform);
 }
 
 /** True only for targets that own a runtime-daily schedule and control-plane slot. */

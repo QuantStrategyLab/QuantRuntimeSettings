@@ -12,10 +12,13 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
 import { coverage, freshness, known, partial, unknown, utcInstant } from "../web/strategy-switch-console/application/desk/n1.js";
 import { IBKR_ACCOUNT_ID_UNAVAILABLE, accountsProjection, deskAccountsResponse } from "../web/strategy-switch-console/application/desk/accounts.js";
-import { bookSparkline, deskOverviewResponse, lastRun, overviewTotals, runsToday } from "../web/strategy-switch-console/application/desk/overview.js";
+import { bookSparkline, deskOverviewResponse, lastRun, overviewProjection, overviewTotals, runsToday } from "../web/strategy-switch-console/application/desk/overview.js";
 import {
-  deskPerformanceResponse, performanceProjection, performanceQuery, performanceWindow, decimal,
+  buildObservedCurves, deskPerformanceResponse, performanceProjection, performanceQuery, performanceWindow, decimal,
 } from "../web/strategy-switch-console/application/desk/performance.js";
+import {
+  getPlatformDescriptor, platformDefaultObservationRole, platformExternalFlowSource, platformLabel, platformShortCode, platformSupportsHistory,
+} from "../web/strategy-switch-console/platform_adapters.js";
 import {
   deskRibbonResponse, nextScheduledRun, projectFleetExecutionMode, ribbonBusinessDates, ribbonDate, ribbonTape, tapeOutcome,
 } from "../web/strategy-switch-console/application/desk/ribbon.js";
@@ -1017,6 +1020,32 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(unknownFlow.equity.status, "unknown");
   assert.equal(unknownFlow.risk.return_ratio.status, "unknown", "no UI-side fallback source exists");
 
+  // Platform adapter registry & matched-pair observed curve chaining (late-joining account never spikes index).
+  assert.equal(platformLabel("ibkr"), "IBKR");
+  assert.equal(platformLabel("longbridge"), "LongBridge");
+  assert.equal(platformShortCode("firstrade"), "FT");
+  assert.equal(platformExternalFlowSource("schwab"), "schwab_transactions");
+  assert.equal(platformExternalFlowSource("firstrade"), null);
+  assert.equal(platformSupportsHistory("binance"), false);
+  assert.equal(platformDefaultObservationRole("binance"), "snapshot_only");
+  assert.equal(getPlatformDescriptor("ibkr")?.identityStyle, "account_id");
+  const lateJoin = buildObservedCurves([
+    { target_id: "ibkr/a", platform: "ibkr", failure: null, series: [{ currency: "USD", points: [
+      { date: "2030-01-02", value: 100 }, { date: "2030-01-03", value: 110 }, { date: "2030-01-04", value: 110 },
+    ] }] },
+    { target_id: "firstrade/b", platform: "firstrade", failure: null, series: [{ currency: "USD", points: [
+      { date: "2030-01-03", value: 500 }, { date: "2030-01-04", value: 550 },
+    ] }] },
+  ]);
+  assert.ok(lateJoin?.portfolio, "matched-pair observed portfolio curve built");
+  assert.deepEqual(lateJoin.portfolio.dates, ["2030-01-02", "2030-01-03", "2030-01-04"]);
+  // Day 2->3 matches A only (100->110 = +10%, index 110); Day 3->4 matches A+B (610->660, +8.1967%, index 119.0164).
+  assert.equal(lateJoin.portfolio.indexed[0], "100");
+  assert.equal(lateJoin.portfolio.indexed[1], "110");
+  assert.equal(lateJoin.portfolio.indexed[2], "119.0164");
+  assert.equal(lateJoin.by_target["firstrade/b"].day_change.amount, "50");
+  assert.equal(lateJoin.by_target["firstrade/b"].day_change.ratio, "0.1");
+
   // The last qualified day's observation is the chronologically newest instant
   // across members, never the lexically last string. Two identity-distinct
   // synthetic members with known zero flows enter the qualified branch.
@@ -1212,7 +1241,43 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.deepEqual(second.sparkline_30d, { points: [], dates_from: null, dates_to: null, gap_dates: [] }, "one stored day is not a curve");
   assert.equal(calls.filter(call => call === "account_facts_history_read").length, 2, "one stored history read per account, shared with the curve");
   assert.equal(withHistory.equity_curve.status, "unknown", "a sparkline never turns asset change into a return curve");
+  assert.deepEqual(withHistory.book.value[0].day_change, { amount: "14.5", ratio: "0.014421", currency: "USD" }, "per-row observed day_change projected when currency matches nav");
+  assert.equal(withHistory.book.value[0].return_basis, "nav_change_unadjusted");
+  assert.equal(withHistory.book.value[1].day_change, null, "single-point account has no day_change");
+  assert.deepEqual(withHistory.totals.day_change, { amount: "14.5", ratio: "0.014421" }, "portfolio observed day_change projected");
   assertNoPrivate(withHistory);
+
+  // Freshness stays populated when bound fresh rows are shown even under management_status_unknown.
+  const uninitOverview = overviewProjection({
+    config: { ok: true, value: { options: { firstrade: [account(0).option] } } },
+    facts: {
+      ok: true,
+      model: {
+        asset_coverage: { management_scope: "managed_non_paper" },
+        totals: { status: "unavailable", reason: "management_status_unknown", by_currency: [] },
+        accounts: [{
+          platform: "firstrade", account_key: "fake-0", binding_status: "bound", identity_mismatch: false,
+          data_status: "fresh", observed_finished_at: "2030-01-08T14:58:00Z", management_status: "unknown",
+          evidence_state: "unknown", balances: [{ currency: "USD", net_assets: "1000" }],
+        }],
+      },
+    },
+    credential: { ok: false },
+    summary: null,
+    businessDate: "2030-01-08",
+    performance: {
+      range: "6M", history: { first_date: null }, return_basis: { kind: "unavailable", per_target: {} },
+      equity: unknown("source_unavailable", coverage("unavailable", 0, 1, ["source_unavailable"])),
+      observed_curves: {
+        portfolio: null,
+        by_target: { "firstrade/target0": { basis: "nav_change_unadjusted", currency: "HKD", dates: ["2030-01-07", "2030-01-08"], indexed: ["100", "101"], history_starts: "2030-01-07", day_change: { amount: "10", ratio: "0.01", currency: "HKD" } } },
+      },
+    },
+    now: NOW,
+  });
+  assert.equal(uninitOverview.freshness.data_status, "ready", "bound fresh rows keep freshness even when management policy is uninitialized");
+  assert.equal(uninitOverview.freshness.age_seconds, 120);
+  assert.equal(uninitOverview.book.value[0].day_change, null, "currency-mismatched day_change fails closed to null");
 
   const empty = { points: [], dates_from: null, dates_to: null, gap_dates: [] };
   const usd = { status: "known", currency: "USD", amount: "1020" };
