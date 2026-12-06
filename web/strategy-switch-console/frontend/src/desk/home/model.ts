@@ -42,7 +42,7 @@ const EXPLICIT_LIVE_SCOPES = new Set(["live", "main", "default", "spot"]);
 
 /**
  * Single canonical account identifier for both card titles and the Account drawer,
- * dispatched by each platform's `identityStyle` from `platform_registry.js`:
+ * dispatched by each platform's `identityStyle` from `platform_adapters.js`:
  * - account_id (IBKR): validated U/DU numeric broker ID (uppercase), "Paper", or explicit unavailable;
  *   raw slugs ("live-u...") and strategy aliases ("soxl", "tqqq") never pass through.
  * - region_or_env (LongBridge): normalized scope token ("SG" | "HK" | "Paper" | "Live"); unrecognized

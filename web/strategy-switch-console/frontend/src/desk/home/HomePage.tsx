@@ -240,7 +240,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         freshness={overviewData.freshness} range={range} onRange={setRange}
         selectedBenchmarks={benchmarks}
         onToggleBenchmark={id => setBenchmarks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])}
-        lines={lines} yearPct={yearPct} historyNote={historyNote}
+        lines={lines} yearPct={yearPct} unadjustedCurve={Boolean(displaySeries?.unadjusted)} historyNote={historyNote}
         hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} language={language} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />
       <div className="mrd-v5cols">

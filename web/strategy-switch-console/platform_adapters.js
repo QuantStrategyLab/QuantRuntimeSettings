@@ -13,6 +13,7 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     label: "IBKR",
     shortCode: "IB",
     identityStyle: "account_id",
+    sourceKinds: Object.freeze(["deployment_runtime_account"]),
     externalFlowSource: "ibkr_flex",
     capabilities: Object.freeze({
       history: true,
@@ -26,6 +27,7 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     label: "LongBridge",
     shortCode: "LB",
     identityStyle: "region_or_env",
+    sourceKinds: Object.freeze(["deployment_scope_token_version", "deployment_scope_stable"]),
     externalFlowSource: "longbridge_cashflow",
     capabilities: Object.freeze({
       history: true,
@@ -39,6 +41,7 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     label: "Schwab",
     shortCode: "SC",
     identityStyle: "live_or_paper",
+    sourceKinds: Object.freeze(["deployment_runtime_account"]),
     externalFlowSource: "schwab_transactions",
     capabilities: Object.freeze({
       history: true,
@@ -52,6 +55,7 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     label: "Firstrade",
     shortCode: "FT",
     identityStyle: "live_or_paper",
+    sourceKinds: Object.freeze(["deployment_runtime_account"]),
     externalFlowSource: null,
     capabilities: Object.freeze({
       history: true,
@@ -65,6 +69,7 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     label: "Binance",
     shortCode: "BN",
     identityStyle: "dormant",
+    sourceKinds: Object.freeze([]),
     externalFlowSource: null,
     capabilities: Object.freeze({
       history: false,
@@ -109,6 +114,11 @@ export function platformShortCode(platform) {
 /** Qualified external cash-flow source name for a platform, or null if unsupported. */
 export function platformExternalFlowSource(platform) {
   return getPlatformDescriptor(platform)?.externalFlowSource ?? null;
+}
+
+/** Allowed account-facts source_binding.kind values for a platform. */
+export function platformSourceKinds(platform) {
+  return getPlatformDescriptor(platform)?.sourceKinds ?? [];
 }
 
 /** Whether daily account-facts history series are supported for this platform. */

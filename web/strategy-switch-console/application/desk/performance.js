@@ -215,7 +215,7 @@ export function buildObservedCurves(members) {
       indexed.push(nextText);
       const amount = decimal(sumCurr - sumPrev, 2);
       const ratio = decimal((sumCurr - sumPrev) / sumPrev, 6);
-      lastDayChange = amount !== null && ratio !== null ? { amount, ratio } : null;
+      lastDayChange = matched === usdMaps.length && amount !== null && ratio !== null ? { amount, ratio } : null;
     }
     if (dates.length >= 2) {
       portfolio = {

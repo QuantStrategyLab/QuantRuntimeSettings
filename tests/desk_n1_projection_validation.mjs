@@ -12,7 +12,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
 import { coverage, freshness, known, partial, unknown, utcInstant } from "../web/strategy-switch-console/application/desk/n1.js";
 import { IBKR_ACCOUNT_ID_UNAVAILABLE, accountsProjection, deskAccountsResponse } from "../web/strategy-switch-console/application/desk/accounts.js";
-import { bookSparkline, deskOverviewResponse, lastRun, overviewTotals, runsToday } from "../web/strategy-switch-console/application/desk/overview.js";
+import { bookSparkline, deskOverviewResponse, lastRun, overviewProjection, overviewTotals, runsToday } from "../web/strategy-switch-console/application/desk/overview.js";
 import {
   buildObservedCurves, deskPerformanceResponse, performanceProjection, performanceQuery, performanceWindow, decimal,
 } from "../web/strategy-switch-console/application/desk/performance.js";
@@ -1241,7 +1241,43 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.deepEqual(second.sparkline_30d, { points: [], dates_from: null, dates_to: null, gap_dates: [] }, "one stored day is not a curve");
   assert.equal(calls.filter(call => call === "account_facts_history_read").length, 2, "one stored history read per account, shared with the curve");
   assert.equal(withHistory.equity_curve.status, "unknown", "a sparkline never turns asset change into a return curve");
+  assert.deepEqual(withHistory.book.value[0].day_change, { amount: "14.5", ratio: "0.014421", currency: "USD" }, "per-row observed day_change projected when currency matches nav");
+  assert.equal(withHistory.book.value[0].return_basis, "nav_change_unadjusted");
+  assert.equal(withHistory.book.value[1].day_change, null, "single-point account has no day_change");
+  assert.deepEqual(withHistory.totals.day_change, { amount: "14.5", ratio: "0.014421" }, "portfolio observed day_change projected");
   assertNoPrivate(withHistory);
+
+  // Freshness stays populated when bound fresh rows are shown even under management_status_unknown.
+  const uninitOverview = overviewProjection({
+    config: { ok: true, value: { options: { firstrade: [account(0).option] } } },
+    facts: {
+      ok: true,
+      model: {
+        asset_coverage: { management_scope: "managed_non_paper" },
+        totals: { status: "unavailable", reason: "management_status_unknown", by_currency: [] },
+        accounts: [{
+          platform: "firstrade", account_key: "fake-0", binding_status: "bound", identity_mismatch: false,
+          data_status: "fresh", observed_finished_at: "2030-01-08T14:58:00Z", management_status: "unknown",
+          evidence_state: "unknown", balances: [{ currency: "USD", net_assets: "1000" }],
+        }],
+      },
+    },
+    credential: { ok: false },
+    summary: null,
+    businessDate: "2030-01-08",
+    performance: {
+      range: "6M", history: { first_date: null }, return_basis: { kind: "unavailable", per_target: {} },
+      equity: unknown("source_unavailable", coverage("unavailable", 0, 1, ["source_unavailable"])),
+      observed_curves: {
+        portfolio: null,
+        by_target: { "firstrade/target0": { basis: "nav_change_unadjusted", currency: "HKD", dates: ["2030-01-07", "2030-01-08"], indexed: ["100", "101"], history_starts: "2030-01-07", day_change: { amount: "10", ratio: "0.01", currency: "HKD" } } },
+      },
+    },
+    now: NOW,
+  });
+  assert.equal(uninitOverview.freshness.data_status, "ready", "bound fresh rows keep freshness even when management policy is uninitialized");
+  assert.equal(uninitOverview.freshness.age_seconds, 120);
+  assert.equal(uninitOverview.book.value[0].day_change, null, "currency-mismatched day_change fails closed to null");
 
   const empty = { points: [], dates_from: null, dates_to: null, gap_dates: [] };
   const usd = { status: "known", currency: "USD", amount: "1020" };
