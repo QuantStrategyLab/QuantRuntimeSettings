@@ -354,27 +354,34 @@ function summarizeLiveAdvancedRow(
   id: string,
   live: SettingsLiveContext,
   zh: boolean,
+  masked = false,
 ): { value: string; note: string; unknown: boolean } {
   const scopeRows = live.selectedTarget
     ? live.book.filter(row => row.target_id === live.selectedTarget)
     : live.book;
-  const loadedEntries = scopeRows
-    .map(row => ({ row, cfg: live.settingsByTarget[row.target_id] ?? null }))
-    .filter(item => item.cfg !== null);
   if (id === "cash") {
-    if (!loadedEntries.length) {
-      return { value: zh ? "未读取" : "Not loaded", note: zh ? "账户设置尚未返回" : "Settings not loaded yet", unknown: true };
+    const knownEntries = scopeRows
+      .map(row => live.settingsByTarget[row.target_id] ?? null)
+      .filter((cfg): cfg is AccountAdvancedSettings => cfg !== null
+        && (cfg.reservedCashRatio.status === "known" || cfg.reservedCashFloor.status === "known"));
+    if (!knownEntries.length) {
+      return { value: zh ? "状态未读取" : "Not read", note: zh ? "账户预留现金尚未读取" : "Cash reserve setting not read yet", unknown: true };
     }
-    const labels = [...new Set(loadedEntries.map(({ cfg }) => {
+    const labels = [...new Set(knownEntries.map(cfg => {
       const parts: string[] = [];
-      if (cfg!.reservedCashRatio) {
-        const pct = Number(cfg!.reservedCashRatio);
-        parts.push(Number.isFinite(pct) ? `${Number((pct * 100).toFixed(2))}%` : cfg!.reservedCashRatio);
+      if (cfg.reservedCashRatio.status === "known") {
+        const pct = Number(cfg.reservedCashRatio.value);
+        parts.push(Number.isFinite(pct) ? `${Number((pct * 100).toFixed(2))}%` : cfg.reservedCashRatio.value);
       }
-      if (cfg!.reservedCashFloor && Number(cfg!.reservedCashFloor) > 0) {
-        parts.push(formatMoney(cfg!.reservedCashFloor, "USD", { digits: 0 }) ?? `$${cfg!.reservedCashFloor}`);
+      if (cfg.reservedCashFloor.status === "known") {
+        const floorVal = Number(cfg.reservedCashFloor.value);
+        if (Number.isFinite(floorVal) && floorVal > 0) {
+          parts.push(masked ? "••••" : (formatMoney(cfg.reservedCashFloor.value, "USD", { digits: 0 }) ?? `$${cfg.reservedCashFloor.value}`));
+        } else if (parts.length === 0) {
+          parts.push(masked ? "••••" : "$0");
+        }
       }
-      return parts.length ? parts.join(" · ") : (zh ? "未设置" : "Not set");
+      return parts.join(" · ");
     }))];
     if (labels.length === 1) {
       return { value: labels[0], note: zh ? "来自账户设置（只读）" : "From account settings (read-only)", unknown: false };
@@ -392,48 +399,49 @@ function summarizeLiveAdvancedRow(
     let liveOn = 0;
     let paperOn = 0;
     let pausedOrReadOnly = 0;
+    let unknownCount = 0;
     for (const row of scopeRows) {
-      const cfg = live.settingsByTarget[row.target_id];
-      const trading = isTrading(row);
       const mode = row.mode.status === "known" ? row.mode.value : null;
-      const enabled = cfg?.enabled ?? row.runtime_enabled;
-      if (enabled === false || !trading || String(row.scheduler_state ?? "").toLowerCase() === "paused") {
+      const schedulerPaused = String(row.scheduler_state ?? "").toLowerCase() === "paused";
+      if (row.runtime_enabled === false || schedulerPaused) {
         pausedOrReadOnly += 1;
-      } else if (mode === "paper" || row.execution_mode === "paper" || row.account_ref.trim().toLowerCase() === "paper") {
+      } else if (mode === "paper") {
         paperOn += 1;
-      } else if (mode === "live" || enabled === true) {
+      } else if (mode === "live") {
         liveOn += 1;
-      } else {
+      } else if (mode === "dry_run") {
         pausedOrReadOnly += 1;
+      } else {
+        unknownCount += 1;
       }
     }
     if (scopeRows.length === 1) {
+      if (unknownCount === 1) {
+        return { value: zh ? "状态未读取" : "Not read", note: zh ? "尚未读到该账户运行状态" : "Runtime state not read yet", unknown: true };
+      }
       const text = liveOn ? (zh ? "实盘已开启" : "Live enabled")
         : paperOn ? (zh ? "模拟盘开启" : "Paper enabled")
           : (zh ? "只读 / 已暂停" : "Read-only / paused");
       return { value: text, note: zh ? "由安全门禁与审批流程控制" : "Controlled via safety gates & approvals", unknown: false };
     }
+    if (liveOn === 0 && paperOn === 0 && pausedOrReadOnly === 0) {
+      return { value: zh ? "状态未读取" : "Not read", note: zh ? "尚未读到账户运行状态" : "Runtime state not read yet", unknown: true };
+    }
     const summaryParts: string[] = [];
     if (liveOn) summaryParts.push(zh ? `${liveOn} 实盘` : `${liveOn} live`);
     if (paperOn) summaryParts.push(zh ? `${paperOn} 模拟` : `${paperOn} paper`);
     if (pausedOrReadOnly) summaryParts.push(zh ? `${pausedOrReadOnly} 只读/暂停` : `${pausedOrReadOnly} view-only/paused`);
+    if (unknownCount) summaryParts.push(zh ? `${unknownCount} 未读取` : `${unknownCount} unread`);
     return {
-      value: summaryParts.join(" · ") || (zh ? "已读取" : "Loaded"),
+      value: summaryParts.join(" · "),
       note: zh ? "按账户实时状态汇总（只读）" : "Live per-account summary (read-only)",
       unknown: false,
     };
   }
-  if (id === "band") {
-    return {
-      value: zh ? "跟随策略默认" : "Strategy default",
-      note: zh ? "由已冻结 V2 策略参数控制（只读）" : "Managed by frozen V2 strategy policy (read-only)",
-      unknown: false,
-    };
-  }
   return {
-    value: zh ? "默认关闭" : "Off by default",
-    note: zh ? "由已冻结 V2 策略参数控制（只读）" : "Managed by frozen V2 strategy policy (read-only)",
-    unknown: false,
+    value: zh ? NOT_CONNECTED_ZH : NOT_CONNECTED_EN,
+    note: zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN,
+    unknown: true,
   };
 }
 
@@ -495,7 +503,7 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
       <h3 className="mrd-v5drawer-sec">{zh ? "高级设置" : "Advanced settings"}</h3>
       <p className="mrd-v5note mrd-v5caution">{zh ? ADVANCED_CAUTION_ZH : ADVANCED_CAUTION_EN}</p>
       {ADVANCED_ROWS.map(row => {
-        const resolved = liveSettings ? summarizeLiveAdvancedRow(row.id, liveSettings, zh) : null;
+        const resolved = liveSettings ? summarizeLiveAdvancedRow(row.id, liveSettings, zh, Boolean(masked)) : null;
         return (
           <div key={row.id} className="mrd-v5adv" data-readonly="true"
             title={`${zh ? row.tipZh : row.tipEn} · ${resolved ? resolved.note : (zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN)}`}>

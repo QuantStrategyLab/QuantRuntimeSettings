@@ -255,12 +255,23 @@ export function credentialsUnknownLabel(zh: boolean): string {
   return zh ? "凭据状态未知" : "Credential status unknown";
 }
 
+export type KnownSetting<T> = { status: "known"; value: T } | { status: "unknown" };
+
 export interface AccountAdvancedSettings {
-  enabled: boolean | null;
-  reservedCashRatio: string | null;
-  reservedCashFloor: string | null;
-  brokerEnvironment: string | null;
-  strategyProfile: string | null;
+  reservedCashRatio: KnownSetting<string>;
+  reservedCashFloor: KnownSetting<string>;
+  brokerEnvironment: KnownSetting<string>;
+  strategyProfile: KnownSetting<string>;
+}
+
+function readKnownSettingString(field: unknown): KnownSetting<string> {
+  if (!field || typeof field !== "object" || Array.isArray(field)) return { status: "unknown" };
+  const record = field as Record<string, unknown>;
+  if (record.status !== "known") return { status: "unknown" };
+  const raw = record.value;
+  if (raw === null || raw === undefined) return { status: "unknown" };
+  const text = String(raw).trim();
+  return text ? { status: "known", value: text } : { status: "unknown" };
 }
 
 /** What each account's own settings say about its risk preference; an unreadable account allows nothing. */
@@ -276,22 +287,14 @@ export function readRiskSettings(results: ReadonlyArray<readonly [string, Record
     if (typeof payload.risk?.preference === "string") saved[target] = payload.risk.preference;
     if (Number.isSafeInteger(payload.risk?.revision)) revision[target] = payload.risk.revision;
     if (payload.identity && typeof payload.identity === "object") identity[target] = payload.identity;
-    const raw = (payload.settings && typeof payload.settings === "object") ? payload.settings
-      : (payload.current && typeof payload.current === "object") ? payload.current
-        : payload;
-    const ratio = raw?.reserved_cash_ratio ?? payload.cash?.reserved_cash_ratio ?? null;
-    const floor = raw?.reserved_cash_floor ?? raw?.min_reserved_cash_usd ?? payload.cash?.reserved_cash_floor ?? null;
-    const enabled = typeof raw?.enabled === "boolean" ? raw.enabled
-      : typeof payload.enabled === "boolean" ? payload.enabled : null;
-    const brokerEnv = typeof raw?.broker_environment === "string" ? raw.broker_environment : null;
-    const profile = typeof raw?.strategy_profile === "string" ? raw.strategy_profile : null;
-    settings[target] = {
-      enabled,
-      reservedCashRatio: ratio !== null && ratio !== undefined && String(ratio).trim() !== "" ? String(ratio).trim() : null,
-      reservedCashFloor: floor !== null && floor !== undefined && String(floor).trim() !== "" ? String(floor).trim() : null,
-      brokerEnvironment: brokerEnv,
-      strategyProfile: profile,
-    };
+    if (payload.effective && typeof payload.effective === "object" && !Array.isArray(payload.effective)) {
+      settings[target] = {
+        reservedCashRatio: readKnownSettingString(payload.effective.reserved_cash_ratio),
+        reservedCashFloor: readKnownSettingString(payload.effective.reserved_cash_floor),
+        brokerEnvironment: readKnownSettingString(payload.effective.broker_environment),
+        strategyProfile: readKnownSettingString(payload.effective.strategy_profile),
+      };
+    }
   }
   return { saved, revision, allowed, identity, settings };
 }

@@ -68,6 +68,7 @@ import {
 import { assertLiveSwitchAllowed, catalogVersionMetadata, isLiveSwitchAllowed } from "../../catalog.js";
 import {
   BROKER_ENVIRONMENTS,
+  OBSERVATION_ROLES,
   normalizeAccountOptionsPayload as normalizeAccountOptionsSchemaPayload,
   parseAccountOptionsJson as parseAccountOptionsSchemaJson,
 } from "../../account_options_schema.js";
@@ -6770,12 +6771,15 @@ export async function fetchGithubOrgLogins(token, timeoutMs = GITHUB_API_TIMEOUT
   return uniqueStrings(orgs);
 }
 
-async function applyOptionalObservationRoleOverrides(env, options) {
+const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
+
+export async function applyOptionalObservationRoleOverrides(env, options) {
   if (!options || typeof options !== "object" || !hasConfigStore(env)) return options;
-  let overrides;
+  let overrides = null;
   try {
     overrides = await readConfigJson(env, "account_observation_roles");
-  } catch {
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof ReferenceError) throw error;
     return options;
   }
   if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return options;
@@ -6791,7 +6795,7 @@ async function applyOptionalObservationRoleOverrides(env, options) {
       const rawRole = Object.hasOwn(overrides, targetId) ? overrides[targetId] : undefined;
       if (typeof rawRole !== "string") return item;
       const normalized = rawRole.trim().toLowerCase();
-      if (!["active", "paused", "snapshot_only", "archived"].includes(normalized)) return item;
+      if (!OBSERVATION_ROLE_SET.has(normalized)) return item;
       if (normalized === "active" && item.snapshot_only === true) return item;
       return { ...item, observation_role: normalized };
     });

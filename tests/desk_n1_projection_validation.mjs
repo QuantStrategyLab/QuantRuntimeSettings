@@ -1809,4 +1809,40 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
     "45e5b9f79ad623425becc6b506b6b082086f2e98a905a6c7e7193cab948a91fe", "frozen v1 contract bytes changed");
 }
 
+// Observation-role KV overlay: whitelist, snapshot_only guard, explicit DO precedence, malformed KV fail-closed.
+{
+  const { applyOptionalObservationRoleOverrides } = await import("../web/strategy-switch-console/application/worker/runtime_support.js");
+  const baseOptions = {
+    longbridge: [
+      { key: "sg", label: "LongBridge SG", target_name: "sg", supported_domains: ["us_equity"] },
+      { key: "hk", label: "LongBridge HK", target_name: "hk", supported_domains: ["hk_equity"], observation_role: "active" },
+      { key: "snap", label: "LongBridge Snap", target_name: "snap", supported_domains: ["us_equity"], snapshot_only: true },
+    ],
+    ibkr: [
+      { key: "live", label: "IBKR", target_name: "live", supported_domains: ["us_equity"] },
+    ],
+  };
+  const kvWith = payload => ({
+    STRATEGY_SWITCH_CONFIG: {
+      async get(key) { return key === "account_observation_roles" ? payload : null; },
+      async put() { throw new Error("read-only"); },
+    },
+  });
+  const overlaid = await applyOptionalObservationRoleOverrides(kvWith(JSON.stringify({
+    "longbridge/sg": "PAUSED",
+    "longbridge/hk": "paused",
+    "longbridge/snap": "active",
+    "ibkr/live": "not_a_role",
+  })), baseOptions);
+  assert.equal(overlaid.longbridge[0].observation_role, "paused", "valid KV role applies when target omits observation_role");
+  assert.equal(overlaid.longbridge[1].observation_role, "active", "explicit DO observation_role takes precedence over KV");
+  assert.equal(overlaid.longbridge[2].observation_role, undefined, "snapshot_only target rejects active KV override");
+  assert.equal(overlaid.ibkr[0].observation_role, undefined, "invalid role is ignored");
+  assert.equal(baseOptions.longbridge[0].observation_role, undefined, "overlay does not mutate input options");
+  const malformed = await applyOptionalObservationRoleOverrides(kvWith("{bad json"), baseOptions);
+  assert.deepEqual(malformed, baseOptions, "malformed KV payload fails closed without breaking config read");
+  const missingKv = await applyOptionalObservationRoleOverrides({}, baseOptions);
+  assert.deepEqual(missingKv, baseOptions, "missing KV binding returns options unchanged");
+}
+
 console.log("Desk N1 projection validation passed: five read routes, golden payloads, read allowlist and zero writes");

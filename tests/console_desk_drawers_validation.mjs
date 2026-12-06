@@ -478,18 +478,47 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     open: true,
     language: "zh",
     theme: "light",
+    masked: false,
     onLanguage: () => {},
     onTheme: () => {},
     onClose: () => {},
     liveSettings: {
       selectedTarget: null,
-      book: [sgdRow],
+      book: [{ ...sgdRow, runtime_enabled: false }],
       settingsByTarget: {
-        "longbridge/sg": { reservedCashFloor: "0", reservedCashRatio: "0.05", enabled: false, dcaMode: null },
+        "longbridge/sg": {
+          reservedCashFloor: { status: "known", value: "500" },
+          reservedCashRatio: { status: "known", value: "0.05" },
+          brokerEnvironment: { status: "known", value: "live" },
+          strategyProfile: { status: "unknown" },
+        },
       },
     },
   }));
-  assert.ok(!liveSettingsHtml.includes("未接入") && liveSettingsHtml.includes("5%") && liveSettingsHtml.includes("只读"), "SettingsDrawer renders live read-only values when liveSettings is provided");
+  assert.ok(liveSettingsHtml.includes("5%") && liveSettingsHtml.includes("$500") && liveSettingsHtml.includes("只读"), "SettingsDrawer renders live read-only values when liveSettings is provided");
+  const maskedSettingsHtml = render(h(SettingsDrawer, {
+    open: true,
+    language: "zh",
+    theme: "light",
+    masked: true,
+    onLanguage: () => {},
+    onTheme: () => {},
+    onClose: () => {},
+    liveSettings: {
+      selectedTarget: null,
+      book: [unobsRow],
+      settingsByTarget: {
+        [unobsRow.target_id]: {
+          reservedCashFloor: { status: "known", value: "500" },
+          reservedCashRatio: { status: "unknown" },
+          brokerEnvironment: { status: "unknown" },
+          strategyProfile: { status: "unknown" },
+        },
+      },
+    },
+  }));
+  assert.ok(maskedSettingsHtml.includes("••••") && !maskedSettingsHtml.includes("$500"), "SettingsDrawer masks reservedCashFloor when masked=true");
+  assert.ok(maskedSettingsHtml.includes("状态未读取") && !maskedSettingsHtml.includes("只读 / 已暂停"), "unobserved switch state renders unknown instead of paused/read-only");
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");
