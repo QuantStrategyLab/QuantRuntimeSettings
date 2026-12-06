@@ -459,6 +459,10 @@
                   },
                   "ttl_seconds": {
                     "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/NullableNonNegInt"
+                  },
+                  "broker_account_type": {
+                    "type": ["string", "null"],
+                    "enum": ["cash", "margin", null]
                   }
                 },
                 "required": [

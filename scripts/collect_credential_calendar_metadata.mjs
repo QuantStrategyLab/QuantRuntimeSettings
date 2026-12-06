@@ -12,6 +12,7 @@ export const AUTOSYNC_CREDENTIAL_SOURCE_TYPES = Object.freeze({
   cred_longbridge_paper_pilot_90d: "gcp_secret_version_ttl",
   cred_longbridge_live_sg: "gcs_oauth2_expires_at",
   cred_longbridge_live_hk: "gcs_oauth2_expires_at",
+  cred_firstrade_live_main: "gcs_object_updated_ttl",
 });
 
 const DAY_MS = 86_400_000;
@@ -21,6 +22,7 @@ const SAFE_PROJECT_RE = /^[a-z][a-z0-9-]{4,30}$/;
 const SAFE_SECRET_RE = /^[A-Za-z0-9_-]{1,255}$/;
 const SAFE_BUCKET_RE = /^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$/;
 const SAFE_OBJECT_RE = /^oauth2\/[A-Za-z0-9._-]+\.json$/;
+const SAFE_SESSION_OBJECT_RE = /^firstrade-platform\/sessions\/[a-f0-9]{8,64}\/latest\.json$/;
 const ALLOWED_OVERRIDE_KEYS = new Set([
   "credential_id",
   "expires_at",
@@ -84,6 +86,29 @@ export function parseOauth2Expiry(objectPayload, observedAt) {
   }
   if (!Number.isFinite(expiresMs) || expiresMs <= 0) return null;
   const expiresAt = toIso(expiresMs);
+  if (!expiresAt) return null;
+  return {
+    expires_at: expiresAt,
+    observed_at: observedAt,
+    evidence_source: "platform_metadata",
+    applicability: "applicable",
+  };
+}
+
+/**
+ * Compute rolling session expiry from GCS object metadata (`updated` or `timeCreated` + ttlDays).
+ * Uses GCS JSON metadata API without `?alt=media`, so zero session/cookie payload bytes are read.
+ */
+export function parseGcsObjectUpdatedExpiry(metadataPayload, ttlDays, observedAt) {
+  if (!metadataPayload || typeof metadataPayload !== "object" || Array.isArray(metadataPayload)) return null;
+  const ttl = Number(ttlDays);
+  if (!Number.isFinite(ttl) || ttl <= 0 || ttl > 3650) return null;
+  const raw = typeof metadataPayload.updated === "string" && metadataPayload.updated.trim()
+    ? metadataPayload.updated.trim()
+    : (typeof metadataPayload.timeCreated === "string" ? metadataPayload.timeCreated.trim() : "");
+  const updatedMs = raw ? Date.parse(raw) : NaN;
+  if (!Number.isFinite(updatedMs) || updatedMs <= 0) return null;
+  const expiresAt = toIso(updatedMs + ttl * DAY_MS);
   if (!expiresAt) return null;
   return {
     expires_at: expiresAt,
@@ -227,6 +252,19 @@ function validateSourceEntry(entry) {
     }
     return { credentialId, sourceType: "gcs_oauth2_expires_at", bucket: entry.bucket, object: entry.object };
   }
+  if (entry.source_type === "gcs_object_updated_ttl") {
+    if (typeof entry.bucket !== "string" || !SAFE_BUCKET_RE.test(entry.bucket)) {
+      throw new Error(`invalid bucket for ${credentialId}`);
+    }
+    if (typeof entry.object !== "string" || !SAFE_SESSION_OBJECT_RE.test(entry.object)) {
+      throw new Error(`invalid session object path for ${credentialId}`);
+    }
+    const ttlDays = Number(entry.ttl_days);
+    if (!Number.isFinite(ttlDays) || ttlDays <= 0 || ttlDays > 3650) {
+      throw new Error(`invalid ttl_days for ${credentialId}`);
+    }
+    return { credentialId, sourceType: "gcs_object_updated_ttl", bucket: entry.bucket, object: entry.object, ttlDays };
+  }
   throw new Error(`unsupported source_type for ${credentialId}`);
 }
 
@@ -276,6 +314,24 @@ export async function collectCredentialMetadata(sources, { accessToken, fetchImp
           continue;
         }
         const parsed = parseSecretVersionExpiry(res.payload, source.ttlDays, nowIso);
+        if (!parsed) {
+          errors.push({ credential_id: source.credentialId, reason: "invalid_expiry_metadata" });
+          continue;
+        }
+        records.push({ credential_id: source.credentialId, ...parsed });
+      } else if (source.sourceType === "gcs_object_updated_ttl") {
+        const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(source.bucket)}/o/${encodeURIComponent(source.object)}`;
+        const response = await fetchImpl(url, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        });
+        if (!response.ok) {
+          errors.push({ credential_id: source.credentialId, reason: `http_${response.status}` });
+          continue;
+        }
+        const payload = await response.json();
+        const parsed = parseGcsObjectUpdatedExpiry(payload, source.ttlDays, nowIso);
         if (!parsed) {
           errors.push({ credential_id: source.credentialId, reason: "invalid_expiry_metadata" });
           continue;

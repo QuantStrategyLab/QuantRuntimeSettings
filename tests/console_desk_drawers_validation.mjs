@@ -466,6 +466,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   const rolesListHtml = render(h(AccountsList, {
     book: [
       { ...sgdRow, target_id: "ibkr/u1", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U1" },
+      { ...sgdRow, target_id: "schwab/live", platform: "schwab", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "live", broker_account_type: "cash" },
       { ...sgdRow, target_id: "longbridge/paper", platform: "longbridge", execution_mode: "paper", runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
       { ...sgdRow, target_id: "longbridge/sg", platform: "longbridge", execution_mode: "live", runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "sg" },
       { ...sgdRow, target_id: "longbridge/hk", platform: "longbridge", execution_mode: "paper", mode: { status: "known", value: "paper" }, runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "hk" },
@@ -479,21 +480,22 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     onOpen: () => {},
   }));
   assert.ok(
-    rolesListHtml.includes("量化托管")
-      && rolesListHtml.includes("模拟账户")
-      && rolesListHtml.includes("只读观测")
+    rolesListHtml.includes('data-role="paper">模拟账户</span>')
+      && rolesListHtml.includes('data-role="cash">现金</span>')
       && rolesListHtml.includes("实盘运行")
+      && !rolesListHtml.includes("量化托管")
+      && !rolesListHtml.includes("只读观测")
       && !rolesListHtml.includes("只看不下单")
       && !rolesListHtml.includes("可下单"),
-    "AccountsList renders formal, non-repetitive role badges and status copy for managed, paper, and observe-only accounts",
+    "AccountsList highlights only paper accounts and API-reported cash/margin types without redundant role badges",
   );
   const hkRowStart = rolesListHtml.indexOf('data-target="longbridge/hk"');
   assert.ok(hkRowStart >= 0, "longbridge/hk row is rendered");
   const nextRowStart = rolesListHtml.indexOf("data-target=", hkRowStart + 1);
   const hkRowSlice = rolesListHtml.slice(hkRowStart, nextRowStart >= 0 ? nextRowStart : undefined);
   assert.ok(
-    hkRowSlice.includes('data-role="observe"') && !hkRowSlice.includes('data-role="paper"'),
-    "live observe-only HK account running dry-run/paper execution mode renders observe-only badge instead of paper badge",
+    !hkRowSlice.includes('data-role="paper"') && hkRowSlice.includes("只读快照"),
+    "live observe-only HK account running dry-run/paper execution mode never renders paper badge",
   );
   const maskedListHtml = render(h(AccountsList, {
     book: [sgdRow],
@@ -520,15 +522,15 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(
     sgdDrawerHtml.includes("≈ $300")
       && sgdDrawerHtml.includes("SGD 390")
-      && sgdDrawerHtml.includes("只读观测")
       && sgdDrawerHtml.includes("只读快照")
+      && !sgdDrawerHtml.includes("只读观测")
       && !sgdDrawerHtml.includes("只看不下单")
       && !sgdDrawerHtml.includes("可下单"),
-    "AccountDrawer displays unified USD equivalent and formal observe-only copy without legacy phrasing",
+    "AccountDrawer displays unified USD equivalent and concise snapshot-only copy without redundant role badge",
   );
   const managedDrawerHtml = render(h(AccountDrawer, {
     open: true,
-    row: { ...sgdRow, target_id: "ibkr/u0", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000000" },
+    row: { ...sgdRow, target_id: "schwab/live", platform: "schwab", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "live", broker_account_type: "margin" },
     credentials: [],
     readAt: READ_AT,
     language: "zh",
@@ -538,10 +540,11 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     onOpenCred: () => {},
   }));
   assert.ok(
-    managedDrawerHtml.includes("量化托管")
-      && managedDrawerHtml.includes("实盘运行")
+    managedDrawerHtml.includes("实盘运行")
+      && managedDrawerHtml.includes("保证金")
+      && !managedDrawerHtml.includes("量化托管")
       && !managedDrawerHtml.includes("可下单"),
-    "AccountDrawer displays formal managed live copy",
+    "AccountDrawer displays live status and API-reported margin badge without redundant managed badge",
   );
   const liveSettingsHtml = render(h(SettingsDrawer, {
     open: true,
@@ -752,6 +755,14 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
         phase: "due_7d", days_remaining: 5, requires_action: true, investigation_required: false,
         reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
       },
+      {
+        credential_id: "cred_firstrade_live_main", platform: "firstrade", credential_type: "firstrade_session_credential",
+        label: "Firstrade", kind: "session", limit_days: 7, environment: "live", account_slot: "firstrade:live:main",
+        renewal_runbook_ref: "runbook:cred:firstrade-manual-review:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: READ_AT, evaluated_at: READ_AT, expires_at: at(6),
+        phase: "due_7d", days_remaining: 6, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
+      },
     ],
   }, [], READ_AT);
   assert.equal(autoItems[0].renewal?.mode, "auto", "freshly verified oauth_refresh token in fresh half of cycle gets auto-renewal status");
@@ -763,6 +774,8 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.equal(attentionCredentials([autoItems[2]], READ_AT).length, 1, "stale metadata still alerts operator");
   assert.equal(autoItems[3].renewal, undefined, "manual 90-day access token never gets auto-renewal suppression");
   assert.equal(attentionCredentials([autoItems[3]], READ_AT).length, 1, "manual expiring token still triggers attention");
+  assert.equal(autoItems[4].renewal?.mode, "auto", "freshly verified rolling session credential gets auto-renewal status");
+  assert.equal(attentionCredentials([autoItems[4]], READ_AT).length, 0, "healthy rolling session does not nag operator");
   const staleCalendarItems = credentialItemsFromCalendar({
     ...CALENDAR,
     evaluated_at: staleObservedAt,
