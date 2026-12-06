@@ -467,6 +467,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       { ...sgdRow, target_id: "ibkr/u1", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U1" },
       { ...sgdRow, target_id: "longbridge/paper", platform: "longbridge", execution_mode: "paper", runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
       { ...sgdRow, target_id: "longbridge/sg", platform: "longbridge", execution_mode: "live", runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "sg" },
+      { ...sgdRow, target_id: "longbridge/hk", platform: "longbridge", execution_mode: "live", mode: { status: "known", value: "paper" }, runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "hk" },
     ],
     credentials: [],
     credentialsReadAt: READ_AT,
@@ -479,6 +480,12 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(
     rolesListHtml.includes("量化管理") && rolesListHtml.includes("模拟账户") && rolesListHtml.includes("只看不下单"),
     "AccountsList renders clear role badges for managed, paper, and observe-only accounts",
+  );
+  const hkRowStart = rolesListHtml.indexOf('data-target="longbridge/hk"');
+  const hkRowSlice = rolesListHtml.slice(hkRowStart, hkRowStart + 450);
+  assert.ok(
+    hkRowSlice.includes('data-role="observe"') && !hkRowSlice.includes('data-role="paper"'),
+    "live observe-only account in dry-run/paper mode renders observe-only badge instead of paper badge",
   );
   const maskedListHtml = render(h(AccountsList, {
     book: [sgdRow],
