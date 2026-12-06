@@ -68,10 +68,10 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
                   {drift ? <> · <em className="mrd-v5warn">{zh ? "设置与券商不一致" : "Settings differ from broker"}</em></> : null}
                 </small>
               </span>
-              <span className="mrd-v5value">
+              <span className="mrd-v5value" title={usdText && nativeText ? (zh ? `按实时参考汇率折算为美元 · 原币种 ${nativeText}` : `Converted to USD at reference FX · Native ${nativeText}`) : undefined}>
                 {hideAmounts ? "••••" : usdText ? (
                   <>
-                    <span>≈ {usdText}</span>
+                    <span>{usdText}</span>
                     {nativeText ? <small className="mrd-v5value-sub">{nativeText}</small> : null}
                   </>
                 ) : (nativeText ?? "—")}

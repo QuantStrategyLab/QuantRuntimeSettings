@@ -78,6 +78,14 @@ function recordExpiry(record: CredentialCalendarRecord): CredentialItem["expiry"
   return { status: "unknown", reason: record.evidence_source === "unobserved" ? "never_read" : "source_unavailable" };
 }
 
+// Credentials whose backing runtime rotates tokens automatically (e.g., Schwab OAuth2 refresh
+// worker and LongBridge OAuth2 PKCE store). Manual tokens such as IBKR Flex or LongBridge Paper
+// 90-day static tokens stay manual so expiring alerts are never suppressed.
+const AUTO_RENEWED_CREDENTIAL_IDS = new Set([
+  "cred_schwab_live_main",
+  "cred_longbridge_live_sg",
+]);
+
 /**
  * The legacy row and the calendar row carry different ids today. Match on the
  * stable credential id first, then on the one legacy row for that platform, so
@@ -101,6 +109,14 @@ export function credentialItemsFromCalendar(
     const base = baseItemFor(record, baseItems);
     const suppressed = record.applicability === "not_applicable" || record.applicability === "unsupported";
     const phase = CALENDAR_TO_DESK_PHASE[record.phase] ?? "unknown";
+    const autoRenewal = !base?.renewal
+      && !suppressed
+      && AUTO_RENEWED_CREDENTIAL_IDS.has(record.credential_id)
+      && record.evidence_source === "platform_metadata"
+      && phase !== "expired"
+      ? { mode: "auto" as const, last_success_at: record.observed_at ?? null, last_error: null }
+      : undefined;
+    const renewal = base?.renewal ?? autoRenewal;
     return {
       id: record.credential_id,
       credential_id: record.credential_id,
@@ -118,7 +134,7 @@ export function credentialItemsFromCalendar(
       runbook: base?.runbook ?? null,
       last_rotated_at: base?.last_rotated_at ?? null,
       ...(base?.links ? { links: base.links } : {}),
-      ...(base?.renewal ? { renewal: base.renewal } : {}),
+      ...(renewal ? { renewal } : {}),
       calendar: {
         phase: record.phase,
         applicability: record.applicability,

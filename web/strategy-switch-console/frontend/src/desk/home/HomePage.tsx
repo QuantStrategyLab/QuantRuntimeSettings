@@ -15,7 +15,7 @@ import { Hero, BENCHMARKS } from "./Hero";
 import { AccountsList } from "./AccountsList";
 import { RiskCard, TokensCard } from "./SideCards";
 import { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer } from "./Drawers";
-import { accountName, historyStartText, pendingApprovals, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
+import { accountName, historyStartText, observedDrawdownPercent, pendingApprovals, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
 import { isPlatformRetired } from "../../../../platform_adapters.js";
 import type { ChartSeries } from "./Chart";
 import type { HomeDrawer } from "../router";
@@ -131,6 +131,33 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   }, [book.length, mock, book.map(row => row.target_id).join(",")]);
 
   const curve = displaySeries ? windowCurve(displaySeries, range) : null;
+  const observedDrawdownPct = useMemo(() => observedDrawdownPercent(displaySeries?.portfolio_indexed), [displaySeries]);
+  const retiredUnobservedLive = useMemo(() => rawBook.filter(row => {
+    if (!isPlatformRetired(row.platform)) return false;
+    const isPaper = row.execution_mode === "paper"
+      || (row.mode.status === "known" && row.mode.value === "paper")
+      || row.account_ref.trim().toLowerCase() === "paper";
+    return !isPaper && row.nav.status === "unknown";
+  }).length, [rawBook]);
+  const displayTotals = useMemo<N1Overview["totals"] | null>(() => {
+    if (!overviewData) return null;
+    if (retiredUnobservedLive <= 0) return overviewData.totals;
+    const t = overviewData.totals;
+    const obs = t.observed_live;
+    return {
+      ...t,
+      coverage: {
+        ...t.coverage,
+        total: t.coverage.total !== null ? Math.max(t.coverage.included, t.coverage.total - retiredUnobservedLive) : null,
+      },
+      ...(obs ? {
+        observed_live: {
+          ...obs,
+          eligible: Math.max(obs.included, obs.eligible - retiredUnobservedLive),
+        },
+      } : {}),
+    };
+  }, [overviewData, retiredUnobservedLive]);
   const yearPct = useMemo(() => {
     if (!displaySeries || displaySeries.dates.length < 2) return null;
     const lastDate = displaySeries.dates[displaySeries.dates.length - 1];
@@ -162,8 +189,9 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
 
   const historyNote = (() => {
     if (displaySeries?.unadjusted && curve) {
+      const totalDays = displaySeries.dates.length;
       const startPart = curve.clippedByHistory
-        ? (zh ? `记录始于 ${historyStartText(curve.historyStart, true)}；` : `Records start ${historyStartText(curve.historyStart, false)}; `)
+        ? (zh ? `当前共 ${totalDays} 个观测日（始于 ${historyStartText(curve.historyStart, true)}），所选区间已展示全部数据；` : `${totalDays} observed days since ${historyStartText(curve.historyStart, false)}; showing all available records; `)
         : "";
       return zh
         ? `${startPart}净值变化走势（基期 100，未剔除出入金）；年化收益、夏普比率待满 1 年后显示。`
@@ -238,7 +266,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
       ) : null}
       <Hero
         book={book} selected={selected} onSelect={setSelected}
-        totals={overviewData.totals} reportingCurrency={overviewData.reporting_currency}
+        totals={displayTotals ?? overviewData.totals} reportingCurrency={overviewData.reporting_currency}
         freshness={overviewData.freshness} range={range} onRange={setRange}
         selectedBenchmarks={benchmarks}
         onToggleBenchmark={id => setBenchmarks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])}
@@ -253,7 +281,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         <div className="mrd-v5side">
           <h2 className="mrd-v5sec mrd-v5side-sec">{zh ? "风险与设置" : "Risk and settings"}</h2>
           <RiskCard book={book} selected={selected} tiers={risk.saved} gateOpen={Object.values(risk.allowed).some(Boolean) && !risk.loading && !mock} blockedReason={blockedReason} notice={selected ? risk.notices[selected] ?? null : null}
-            totals={overviewData.totals} language={language} onPick={pickTier} />
+            totals={overviewData.totals} observedDrawdownPct={observedDrawdownPct} language={language} onPick={pickTier} />
           <TokensCard items={items} readAt={readAt} language={language} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onOpen={() => onDrawer("cred")} />
         </div>
       </div>

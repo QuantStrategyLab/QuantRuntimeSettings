@@ -124,9 +124,10 @@ export function isTrading(row: N1BookRow): boolean {
   return bookGroup(row) === "trading";
 }
 
-export type RangeId = "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
+export type RangeId = "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
 
 export const RANGES: readonly { id: RangeId; zh: string; en: string }[] = [
+  { id: "1W", zh: "1 周", en: "1W" },
   { id: "1M", zh: "1 月", en: "1M" },
   { id: "3M", zh: "3 月", en: "3M" },
   { id: "6M", zh: "半年", en: "6M" },
@@ -137,18 +138,20 @@ export const RANGES: readonly { id: RangeId; zh: string; en: string }[] = [
   { id: "ALL", zh: "全部", en: "All" },
 ];
 
-/** The performance read supports every range the client shows; 3Y/5Y/10Y use ALL then clip. */
+/** The performance read supports every range the client shows; 1W uses 1M then clips; 3Y/5Y/10Y use ALL then clip. */
 export function requestRange(range: RangeId): "1M" | "3M" | "6M" | "YTD" | "1Y" | "ALL" {
+  if (range === "1W") return "1M";
   if (range === "3Y" || range === "5Y" || range === "10Y") return "ALL";
   return range;
 }
 
-/** Month offset from the last observation; null keeps every point. */
+/** Calendar offset from the last observation; null keeps every point. */
 export function rangeStart(range: RangeId, end: string): string | null {
   const endDate = new Date(`${end}T00:00:00Z`);
   if (!Number.isFinite(endDate.getTime())) return null;
   if (range === "ALL") return null;
-  if (range === "1Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 1);
+  if (range === "1W") endDate.setUTCDate(endDate.getUTCDate() - 7);
+  else if (range === "1Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 1);
   else if (range === "3Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 3);
   else if (range === "5Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 5);
   else if (range === "10Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 10);
@@ -156,6 +159,21 @@ export function rangeStart(range: RangeId, end: string): string | null {
   else if (range === "3M") endDate.setUTCMonth(endDate.getUTCMonth() - 3);
   else if (range === "6M") endDate.setUTCMonth(endDate.getUTCMonth() - 6);
   return endDate.toISOString().slice(0, 10);
+}
+
+/** Observed peak-to-latest drawdown percentage (>= 0) from an indexed curve, or null when unavailable. */
+export function observedDrawdownPercent(indexedValues: readonly (string | number)[] | null | undefined): number | null {
+  if (!indexedValues || indexedValues.length < 2) return null;
+  let peak = 0;
+  let latest = NaN;
+  for (const raw of indexedValues) {
+    const val = Number(raw);
+    if (!Number.isFinite(val) || val <= 0) continue;
+    if (val > peak) peak = val;
+    latest = val;
+  }
+  if (peak <= 0 || !Number.isFinite(latest)) return null;
+  return Math.max(0, ((peak - latest) / peak) * 100);
 }
 
 export interface CurveWindow {

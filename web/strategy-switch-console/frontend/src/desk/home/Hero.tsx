@@ -124,7 +124,7 @@ export function Hero(props: HeroProps) {
                       ? convertOverviewAmount(navAmt, navCur, null, "USD", usdRates)
                       : null;
                     const labelValue = usdConv?.value
-                      ? `≈ ${formatMoney(usdConv.value, "USD", { digits: 0 })}`
+                      ? (formatMoney(usdConv.value, "USD", { digits: 0 }) ?? "—")
                       : formatMoney(navAmt, navCur, { digits: 0 }) ?? "—";
                     return (
                       <button key={item.target_id} type="button" role="menuitemradio" aria-checked={selected === item.target_id}

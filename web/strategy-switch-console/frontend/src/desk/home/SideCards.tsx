@@ -15,11 +15,13 @@ interface RiskCardProps {
   /** A status that stays on the page after the drawer closes (e.g. saved but not re-read). */
   notice?: RiskNotice | null;
   totals: N1Overview["totals"];
+  /** Observed peak-to-latest drawdown % from the active curve when 1-year TWR drawdown is unavailable. */
+  observedDrawdownPct?: number | null;
   language: Language;
   onPick: (tier: RiskTierId, target: string | null) => void;
 }
 
-export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null, notice = null, totals, language, onPick }: RiskCardProps) {
+export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null, notice = null, totals, observedDrawdownPct = null, language, onPick }: RiskCardProps) {
   const zh = language === "zh";
   const trading = book.filter(row => row.runtime_enabled !== false);
   const current = selected ? tiers[selected] ?? null : (() => {
@@ -32,6 +34,22 @@ export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null
   const used = ratio !== null && limit !== null && Number(limit) !== 0
     ? Math.max(0, Math.min(100, Math.round((Number(ratio) / Number(limit)) * 100)))
     : null;
+  const activeBudgetPct = (() => {
+    const t = tierById(current);
+    const parsed = t ? Number.parseFloat(t.budget) : NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 30;
+  })();
+  const observedFill = used === null && observedDrawdownPct !== null && Number.isFinite(observedDrawdownPct)
+    ? Math.max(0, Math.min(100, Math.round((observedDrawdownPct / activeBudgetPct) * 100)))
+    : null;
+  const meterLabel = used !== null
+    ? (zh ? `已用 ${used}%` : `${used}% used`)
+    : observedDrawdownPct !== null && Number.isFinite(observedDrawdownPct)
+      ? (zh ? `观察回撤 ${observedDrawdownPct.toFixed(2)}%` : `Observed drawdown ${observedDrawdownPct.toFixed(2)}%`)
+      : (zh ? "已用未知" : "Used unknown");
+  const meterTitle = used === null && observedDrawdownPct !== null
+    ? (zh ? "基于现有净值记录高点回撤计算；完整回撤预算占比待满 1 年 TWR 后启用" : "Peak-to-latest observed NAV drawdown; full drawdown budget requires 1-year TWR")
+    : undefined;
   const disabled = !gateOpen || blockedReason !== null || book.length === 0;
   return (
     <section className="mrd-v5card mrd-v5risk" aria-labelledby="mrd-home-risk">
@@ -55,9 +73,9 @@ export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null
         })}
       </div>
       {notice ? <p className="mrd-v5note" role="status" data-notice="true">{riskNoticeText(notice, zh)}</p> : null}
-      <div className="mrd-v5used">
-        <span>{used === null ? (zh ? "已用未知" : "Used unknown") : (zh ? `已用 ${used}%` : `${used}% used`)}</span>
-        <span className="mrd-v5meter"><i style={{ width: `${used ?? 0}%` }} /></span>
+      <div className="mrd-v5used" title={meterTitle}>
+        <span>{meterLabel}</span>
+        <span className="mrd-v5meter"><i style={{ width: `${used ?? observedFill ?? 0}%` }} /></span>
       </div>
       {blockedReason ? <p className="mrd-v5note" role="status">{blockedReason}</p> : !gateOpen ? <p className="mrd-v5note">{zh ? "当前不可修改：这项操作还没有开放。" : "Read-only: this operation is not open yet."}</p> : null}
     </section>
