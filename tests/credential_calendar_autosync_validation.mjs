@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  AUTOSYNC_CREDENTIAL_SOURCE_TYPES,
   buildMergedOverrides,
   collectCredentialMetadata,
   mergeCredentialOverrideRecords,
@@ -153,7 +154,18 @@ assert.equal(collected.records[0].expires_at, "2026-12-11T21:16:31.000Z");
 assert.equal(collected.records[1].expires_at, "2026-12-19T20:02:58.000Z");
 assert.equal(collected.records[2].expires_at, "2026-12-20T16:27:44.000Z");
 
-// 6. Rejects path traversal outside oauth2/*.json.
+// 6. Production autosync allowlist covers SG + HK OAuth2 and rejects path traversal / mismatched source types.
+assert.equal(AUTOSYNC_CREDENTIAL_SOURCE_TYPES.cred_longbridge_live_sg, "gcs_oauth2_expires_at");
+assert.equal(AUTOSYNC_CREDENTIAL_SOURCE_TYPES.cred_longbridge_live_hk, "gcs_oauth2_expires_at");
+assert.equal(AUTOSYNC_CREDENTIAL_SOURCE_TYPES.cred_schwab_live_main, "gcp_secret_version_ttl");
+assert.equal(AUTOSYNC_CREDENTIAL_SOURCE_TYPES.cred_longbridge_paper_pilot_90d, "gcp_secret_version_ttl");
+await assert.rejects(
+  () => collectCredentialMetadata(
+    [{ credential_id: "cred_longbridge_live_hk", source_type: "gcp_secret_version_ttl", project: "example-proj", secret: "example-secret", ttl_days: 14 }],
+    { accessToken: "stub", fetchImpl: async () => ({ ok: true, json: async () => ({}) }) },
+  ),
+  /unexpected source_type/,
+);
 await assert.rejects(
   () => collectCredentialMetadata(
     [{ credential_id: "cred_longbridge_live_sg", source_type: "gcs_oauth2_expires_at", bucket: "example-bucket", object: "other/secret.json" }],

@@ -507,7 +507,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(maskedListHtml.includes("••••") && !maskedListHtml.includes("SGD 390") && !maskedListHtml.includes("$300"), "masked AccountsList omits native amount from both text and title tooltip");
   const sgdDrawerHtml = render(h(AccountDrawer, {
     open: true,
-    row: sgdRow,
+    row: { ...sgdRow, runtime_enabled: false, scheduler_state: "not_applicable" },
     credentials: [],
     readAt: READ_AT,
     language: "zh",
@@ -516,7 +516,32 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     onClose: () => {},
     onOpenCred: () => {},
   }));
-  assert.ok(sgdDrawerHtml.includes("≈ $300") && sgdDrawerHtml.includes("SGD 390"), "AccountDrawer displays unified USD equivalent alongside native balance");
+  assert.ok(
+    sgdDrawerHtml.includes("≈ $300")
+      && sgdDrawerHtml.includes("SGD 390")
+      && sgdDrawerHtml.includes("只读观测")
+      && sgdDrawerHtml.includes("只读快照")
+      && !sgdDrawerHtml.includes("只看不下单")
+      && !sgdDrawerHtml.includes("可下单"),
+    "AccountDrawer displays unified USD equivalent and formal observe-only copy without legacy phrasing",
+  );
+  const managedDrawerHtml = render(h(AccountDrawer, {
+    open: true,
+    row: { ...sgdRow, target_id: "ibkr/u0", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000000" },
+    credentials: [],
+    readAt: READ_AT,
+    language: "zh",
+    timeZone: "Asia/Shanghai",
+    usdRates,
+    onClose: () => {},
+    onOpenCred: () => {},
+  }));
+  assert.ok(
+    managedDrawerHtml.includes("量化托管")
+      && managedDrawerHtml.includes("实盘运行")
+      && !managedDrawerHtml.includes("可下单"),
+    "AccountDrawer displays formal managed live copy",
+  );
   const liveSettingsHtml = render(h(SettingsDrawer, {
     open: true,
     language: "zh",

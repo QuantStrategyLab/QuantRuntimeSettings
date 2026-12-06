@@ -175,7 +175,7 @@
 .mrd-v5cred > .mrd-v5pill { margin-top: 12px; }
 .mrd-v5setting { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--mrd-line); font-size: 14.5px; }
 .mrd-v5setting > span:first-child { white-space: nowrap; flex-shrink: 0; }
-.mrd-v5setting small { display: block; color: var(--mrd-ink-3); font-size: 13px; }
+.mrd-v5setting small { display: block; white-space: normal; color: var(--mrd-ink-3); font-size: 13px; }
 .mrd-v5adv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 13px 14px; border: 0; border-radius: 12px; background: none; color: var(--mrd-ink); text-align: left; cursor: default; font-size: 14.5px; }
 .mrd-v5adv[data-readonly="true"] { cursor: help; }
 .mrd-v5adv-name { color: var(--mrd-ink); }
