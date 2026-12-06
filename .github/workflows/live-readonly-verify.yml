@@ -25,7 +25,7 @@ jobs:
       environment: runtime-strategy-switch
       base_url: ${{ vars.STRATEGY_SWITCH_CONSOLE_URL }}
       pages_json: '[{"path":"/v2/","selector":"#root"}]'
-      write_guard_path: /api/switch
+      write_guard_path: /api/ux1/draft
       ttl_seconds: ${{ fromJSON(inputs.ttl_seconds || '300') }}
       upload_screenshots: false
     secrets:
