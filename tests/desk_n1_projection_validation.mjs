@@ -1890,4 +1890,68 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.deepEqual(platformDailyProjectionPolicy("unknown"), { strictReceiptValidation: false, allowUnboundLegacyRecord: false });
 }
 
+// overviewProjection propagates verified broker_account_type ("cash" | "margin") from account_facts
+// and omits it on absent/null/malformed inputs.
+{
+  const projected = overviewProjection({
+    config: {
+      ok: true,
+      value: {
+        options: {
+          schwab: [
+            { key: "cash_acct", label: "Schwab Cash", target_name: "cash_acct", supported_domains: ["us_equity"] },
+            { key: "margin_acct", label: "Schwab Margin", target_name: "margin_acct", supported_domains: ["us_equity"] },
+            { key: "malformed_acct", label: "Schwab Bad", target_name: "malformed_acct", supported_domains: ["us_equity"] },
+            { key: "absent_acct", label: "Schwab Absent", target_name: "absent_acct", supported_domains: ["us_equity"] },
+          ],
+        },
+      },
+    },
+    facts: {
+      ok: true,
+      model: {
+        totals: { status: "unavailable", reason: "coverage_incomplete", by_currency: [] },
+        accounts: [
+          {
+            platform: "schwab", account_key: "cash_acct", binding_status: "bound", identity_mismatch: false,
+            data_status: "fresh", observed_finished_at: "2030-01-08T14:58:00Z",
+            broker_account_type: { value: "CASH", source_tag: "schwab_trader_api_account_type" },
+            balances: [{ currency: "USD", net_assets: "100" }],
+          },
+          {
+            platform: "schwab", account_key: "margin_acct", binding_status: "bound", identity_mismatch: false,
+            data_status: "fresh", observed_finished_at: "2030-01-08T14:58:00Z",
+            broker_account_type: { value: "MARGIN", source_tag: "schwab_trader_api_account_type" },
+            balances: [{ currency: "USD", net_assets: "200" }],
+          },
+          {
+            platform: "schwab", account_key: "malformed_acct", binding_status: "bound", identity_mismatch: false,
+            data_status: "fresh", observed_finished_at: "2030-01-08T14:58:00Z",
+            broker_account_type: { value: "PORTFOLIO_UNKNOWN", source_tag: "schwab_trader_api_account_type" },
+            balances: [{ currency: "USD", net_assets: "300" }],
+          },
+          {
+            platform: "schwab", account_key: "absent_acct", binding_status: "bound", identity_mismatch: false,
+            data_status: "fresh", observed_finished_at: "2030-01-08T14:58:00Z",
+            balances: [{ currency: "USD", net_assets: "400" }],
+          },
+        ],
+      },
+    },
+    credential: { ok: false },
+    summary: null,
+    businessDate: "2030-01-08",
+    performance: {
+      range: "6M", history: { first_date: null }, return_basis: { kind: "unavailable", per_target: {} },
+      equity: unknown("source_unavailable", coverage("unavailable", 0, 4, ["source_unavailable"])),
+    },
+    now: NOW,
+  });
+  const byTarget = new Map(projected.book.value.map(item => [item.target_id, item]));
+  assert.equal(byTarget.get("schwab/cash_acct").broker_account_type, "cash", "CASH account_facts normalizes to cash");
+  assert.equal(byTarget.get("schwab/margin_acct").broker_account_type, "margin", "MARGIN account_facts normalizes to margin");
+  assert.equal("broker_account_type" in byTarget.get("schwab/malformed_acct"), false, "unrecognized broker_account_type is omitted");
+  assert.equal("broker_account_type" in byTarget.get("schwab/absent_acct"), false, "absent broker_account_type is omitted");
+}
+
 console.log("Desk N1 projection validation passed: five read routes, golden payloads, read allowlist and zero writes");
