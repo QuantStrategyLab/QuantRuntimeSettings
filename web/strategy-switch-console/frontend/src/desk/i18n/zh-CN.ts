@@ -719,6 +719,19 @@ export const zh = {
   "page.home.headline": "一个页面，先看总额，再看账户和需要你决定的事。",
   "page.home.body": "总资产和走势、账户清单、风险等级、登录令牌，以及右侧抽屉里的审批、运行情况和设置。",
   "page.home.parts": "总资产与走势|账户|风险等级|登录令牌|审批与设置",
+  "shell.skip_to_main": "跳到正文",
+  "cmd.title": "快捷命令",
+  "cmd.placeholder": "跳转抽屉或切换显示偏好…",
+  "cmd.empty": "没有匹配的命令。",
+  "cmd.hint": "↑↓ 选择 · 回车执行 · Esc 关闭",
+  "cmd.open_approvals": "打开审批抽屉",
+  "cmd.open_runs": "打开运行与状态抽屉",
+  "cmd.open_risk": "打开风险等级抽屉",
+  "cmd.open_credentials": "打开登录令牌抽屉",
+  "cmd.open_settings": "打开设置与偏好抽屉",
+  "cmd.toggle_mask": "切换金额隐私遮罩",
+  "cmd.switch_theme": "切换浅色 / 深色主题",
+  "cmd.switch_language": "切换界面语言（中文 / EN）",
 } as const;
 
 export type DeskKey = keyof typeof zh;

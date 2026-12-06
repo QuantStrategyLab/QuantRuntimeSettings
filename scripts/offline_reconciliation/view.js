@@ -25,7 +25,7 @@
   const LOCALES = {
     'zh-CN': {
       u_left: 'QuantStrategyLab · 对账观测', u_zh: '中文', u_en: 'EN',
-      u_light: '浅色', u_dark: '深色',
+      u_light: '浅色', u_dark: '深色', skip_to_main: '跳到正文',
       m_title: '对账观测簿', m_issue: '第 {day} 号 · 观测第 {day} 日',
       m_asof: '读取生成：{time}', m_asof_none: '读取生成：未提供',
       m_sample: '示例数据 · 仅供设计评审', m_readonly: '只读观测 · 不触发任何操作',
@@ -70,7 +70,7 @@
     },
     en: {
       u_left: 'QuantStrategyLab · Reconciliation', u_zh: '中文', u_en: 'EN',
-      u_light: 'Light', u_dark: 'Dark',
+      u_light: 'Light', u_dark: 'Dark', skip_to_main: 'Skip to main content',
       m_title: 'The Observation Ledger', m_issue: 'No. {day} · Observation day {day}',
       m_asof: 'Generated: {time}', m_asof_none: 'Generated: not supplied',
       m_sample: 'Sample data · design review only', m_readonly: 'Read-only observation · no action',
@@ -532,7 +532,7 @@
     const body = appState.rows.map(row => {
       const cells = DIMS.map(dim => `<td>${markHtml(row.cells[dim], t, false)}</td>`).join('');
       const label = esc(format(t('account_label'), { n: row.ordinal }));
-      return `<tr><th scope="row" class="pf"><b>${esc(row.platformLabel)}</b>`
+      return `<tr data-row="${row.ordinal}"><th scope="row" class="pf"><b>${esc(row.platformLabel)}</b>`
         + `<span>${label}</span></th>${cells}</tr>`;
     }).join('');
     setMarkup(doc, 'mx', head + `<tbody>${body}</tbody>`);
@@ -558,7 +558,7 @@
     const body = appState.rows.map(row => {
       const forward = row.forward;
       const label = esc(format(t('account_label'), { n: row.ordinal }));
-      return `<tr><th scope="row"><b>${esc(row.platformLabel)}</b><br><span class="num">${label}</span></th>`
+      return `<tr data-row="${row.ordinal}"><th scope="row"><b>${esc(row.platformLabel)}</b><br><span class="num">${label}</span></th>`
         + `<td>${sourceCell(forward, t)}</td>`
         + `<td>${captureCell(forward, t)}</td>`
         + `<td>${forward && forward.generated_at
@@ -675,6 +675,27 @@
     }
   }
 
+  function bindRowHighlight(doc) {
+    const mx = doc.getElementById('mx');
+    if (!mx || typeof mx.addEventListener !== 'function' || mx.__qslRowBound) return;
+    mx.__qslRowBound = true;
+    mx.addEventListener('click', event => {
+      const target = event.target && typeof event.target.closest === 'function'
+        ? event.target.closest('tbody tr[data-row]') : null;
+      if (!target || !doc.querySelectorAll) return;
+      const key = target.getAttribute('data-row');
+      const already = target.classList && target.classList.contains('is-linked');
+      doc.querySelectorAll('tr[data-row].is-linked').forEach(row => {
+        if (row.classList) row.classList.remove('is-linked');
+      });
+      if (!already && key) {
+        doc.querySelectorAll(`tr[data-row="${key}"]`).forEach(row => {
+          if (row.classList) row.classList.add('is-linked');
+        });
+      }
+    });
+  }
+
   function bindToggles(doc, win) {
     if (!doc.querySelectorAll) return;
     const buttons = doc.querySelectorAll('.js-l, .js-t');
@@ -720,6 +741,7 @@
     }
     renderAll(doc);
     bindToggles(doc, win);
+    bindRowHighlight(doc);
     return {
       rows: appState.rows,
       tally: appState.rows ? buildTally(appState.rows) : null,

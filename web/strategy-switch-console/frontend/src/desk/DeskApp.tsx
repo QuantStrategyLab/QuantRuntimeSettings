@@ -11,6 +11,7 @@ import { deskTranslator, resolveDeskLanguage } from "./i18n/index.ts";
 import { closedDrawerLocation, parseDeskHash, searchDrawer, urlOverrides, type HomeDrawer } from "./router.ts";
 import { classifySessionFailure, deskAccess, type SessionFailure } from "./shell/access.ts";
 import { AccessCard, DeskShell } from "./shell/DeskShell";
+import { CommandPalette, type CommandItem } from "./shell/CommandPalette";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
 import type { FreshnessChipState } from "./components/stateModel.ts";
 import { HomePage } from "./home/HomePage";
@@ -60,6 +61,7 @@ export default function DeskApp() {
   const [clientNow, setClientNow] = useState(() => Date.now());
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [approvals, setApprovals] = useState<number | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
   const t = useMemo(() => deskTranslator(language), [language]);
   const access = deskAccess(session);
   const lock: ShellLock | null = access === "login" ? { crumb: "access.title", chip: "access.chip.login" }
@@ -158,6 +160,32 @@ export default function DeskApp() {
   }, []);
   const onApprovals = useCallback((count: number | null) => setApprovals(count), []);
 
+  useEffect(() => {
+    if (access !== "open") {
+      setCommandOpen(false);
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen(open => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [access]);
+
+  const commandItems = useMemo<readonly CommandItem[]>(() => [
+    { id: "appr", label: t("cmd.open_approvals"), keywords: "approvals 审批 appr", run: () => openDrawer("appr") },
+    { id: "run", label: t("cmd.open_runs"), keywords: "runs status 运行 状态 run", run: () => openDrawer("run") },
+    { id: "risk", label: t("cmd.open_risk"), keywords: "risk tier 风险 等级", run: () => openDrawer("risk") },
+    { id: "cred", label: t("cmd.open_credentials"), keywords: "credentials token 登录 令牌 cred", run: () => openDrawer("cred") },
+    { id: "pref", label: t("cmd.open_settings"), keywords: "settings preferences 设置 偏好 pref", run: () => openDrawer("pref") },
+    { id: "mask", label: t("cmd.toggle_mask"), keywords: "privacy mask hide 隐私 遮罩 金额", run: toggleMask },
+    { id: "theme", label: t("cmd.switch_theme"), keywords: "theme light dark 主题 浅色 深色", run: () => setTheme(theme === "dark" ? "light" : "dark") },
+    { id: "lang", label: t("cmd.switch_language"), keywords: "language english chinese 语言 中文", run: () => setLanguage(language === "zh" ? "en" : "zh") },
+  ], [t, openDrawer, toggleMask, setTheme, theme, setLanguage, language]);
+
   const retry = () => setSessionEpoch(value => value + 1);
   const signOut = useCallback(async () => {
     invalidatePrivateSession();
@@ -206,8 +234,11 @@ export default function DeskApp() {
       onSignOut={access === "open" ? signOut : undefined}
     >
       {access === "open" ? (
-        <HomePage api={api} t={t} language={language} masked={masked} drawer={drawer} drawerAccount={drawerAccount} timeZone={timeZone} nowIso={nowIso} theme={theme}
-          onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={closeDrawer} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
+        <>
+          <HomePage api={api} t={t} language={language} masked={masked} drawer={drawer} drawerAccount={drawerAccount} timeZone={timeZone} nowIso={nowIso} theme={theme}
+            onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={closeDrawer} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
+          <CommandPalette open={commandOpen} t={t} items={commandItems} onClose={() => setCommandOpen(false)} />
+        </>
       ) : access === "loading" ? (
         <section className="mrd-card mrd-access" aria-busy="true"><p>{t("access.loading")}</p></section>
       ) : (
