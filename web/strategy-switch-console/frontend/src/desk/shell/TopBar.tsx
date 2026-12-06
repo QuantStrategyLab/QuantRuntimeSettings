@@ -151,7 +151,7 @@ export function TopBar({
       ) : (
         <>
           <div className="mrd-tools-primary mrd-v5primary">
-          <button type="button" className="mrd-v5pill" onClick={onOpenApprovals} data-top="approvals" aria-label={t("home.approvals")}>
+          <button type="button" className="mrd-v5pill" onClick={onOpenApprovals} data-top="approvals" data-empty={approvals === 0 ? "true" : undefined} aria-label={t("home.approvals")}>
             <span className="mrd-v5label">{t("home.approvals")}</span>
             {approvals === null ? <b className="mrd-v5count" data-unknown="true">—</b> : approvals > 0 ? <b className="mrd-v5count">{approvals}</b> : null}
           </button>

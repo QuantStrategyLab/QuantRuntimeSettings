@@ -98,14 +98,15 @@ export function TokensCard({ items, readAt, language, timeZone, unknown = false,
   const zh = language === "zh";
   const urgent = unknown ? [] : attentionCredentials(items, readAt).slice(0, 3);
   const unread = unknown ? [] : unreadCredentials(items);
+  const quiet = !unknown && urgent.length === 0 && unread.length === 0 && !sample;
   return (
-    <section className="mrd-v5card mrd-v5tokens" aria-labelledby="mrd-home-tokens">
+    <section className={quiet ? "mrd-v5tokens mrd-v5tokens-quiet" : "mrd-v5card mrd-v5tokens"} data-quiet={quiet ? "true" : undefined} aria-labelledby="mrd-home-tokens">
       <button type="button" className="mrd-v5tokens-head" onClick={onOpen}>
         <h2 id="mrd-home-tokens" className="mrd-v5sec mrd-v5sec-inline">{zh ? "登录令牌" : "Login tokens"}</h2>
         {unknown ? <span className="mrd-v5unk" data-unknown="true">{credentialsUnknownLabel(zh)}</span>
-          : urgent.length ? <span>{zh ? `${urgent.length} 个需要处理` : `${urgent.length} need attention`}</span>
+          : urgent.length ? <span className="mrd-v5warn">{zh ? `${urgent.length} 个需要处理` : `${urgent.length} need attention`}</span>
           : unread.length ? <span className="mrd-v5unk">{zh ? `${unread.length} 个状态未读取` : `${unread.length} unread`}</span>
-          : <span>{zh ? "都不需要处理" : "Nothing needs attention"}</span>}
+          : <span>{zh ? "全部正常" : "All healthy"}</span>}
         <span aria-hidden="true">›</span>
       </button>
       {sample ? <p className="mrd-v5sample" data-sample="true">{sampleLabel(zh)}</p> : null}
