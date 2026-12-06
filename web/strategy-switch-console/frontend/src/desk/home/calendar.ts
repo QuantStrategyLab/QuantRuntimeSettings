@@ -78,13 +78,13 @@ function recordExpiry(record: CredentialCalendarRecord): CredentialItem["expiry"
   return { status: "unknown", reason: record.evidence_source === "unobserved" ? "never_read" : "source_unavailable" };
 }
 
-// Credentials whose backing runtime rotates tokens automatically (e.g., Schwab OAuth2 refresh
-// worker and LongBridge OAuth2 PKCE store). Manual tokens such as IBKR Flex or LongBridge Paper
-// 90-day static tokens stay manual so expiring alerts are never suppressed.
-const AUTO_RENEWED_CREDENTIAL_IDS = new Set([
-  "cred_schwab_live_main",
-  "cred_longbridge_live_sg",
-]);
+/**
+ * Healthy OAuth refresh tokens (e.g., 7-day Schwab tokens rotated automatically every ~3 days)
+ * remain calm while well clear of expiry (> 2 days remaining). If rotation stalls (<= 2 days),
+ * investigation is flagged, or the token expires, fail closed so operator alerts and manual links
+ * stay visible. Never fabricate last_success_at without backend rotation evidence.
+ */
+const AUTO_RENEWAL_SAFE_DAYS_FLOOR = 2;
 
 /**
  * The legacy row and the calendar row carry different ids today. Match on the
@@ -111,10 +111,14 @@ export function credentialItemsFromCalendar(
     const phase = CALENDAR_TO_DESK_PHASE[record.phase] ?? "unknown";
     const autoRenewal = !base?.renewal
       && !suppressed
-      && AUTO_RENEWED_CREDENTIAL_IDS.has(record.credential_id)
+      && record.kind === "oauth_refresh"
       && record.evidence_source === "platform_metadata"
+      && !record.investigation_required
       && phase !== "expired"
-      ? { mode: "auto" as const, last_success_at: record.observed_at ?? null, last_error: null }
+      && phase !== "1"
+      && typeof record.days_remaining === "number"
+      && record.days_remaining > AUTO_RENEWAL_SAFE_DAYS_FLOOR
+      ? { mode: "auto" as const, last_success_at: null, last_error: null }
       : undefined;
     const renewal = base?.renewal ?? autoRenewal;
     return {

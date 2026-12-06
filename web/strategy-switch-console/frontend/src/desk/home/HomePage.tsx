@@ -15,7 +15,7 @@ import { Hero, BENCHMARKS } from "./Hero";
 import { AccountsList } from "./AccountsList";
 import { RiskCard, TokensCard } from "./SideCards";
 import { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer } from "./Drawers";
-import { accountName, historyStartText, observedDrawdownPercent, pendingApprovals, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
+import { accountName, adjustTotalsForRetiredUnobserved, historyStartText, observedDrawdownPercent, pendingApprovals, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
 import { isPlatformRetired } from "../../../../platform_adapters.js";
 import type { ChartSeries } from "./Chart";
 import type { HomeDrawer } from "../router";
@@ -132,32 +132,10 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
 
   const curve = displaySeries ? windowCurve(displaySeries, range) : null;
   const observedDrawdownPct = useMemo(() => observedDrawdownPercent(displaySeries?.portfolio_indexed), [displaySeries]);
-  const retiredUnobservedLive = useMemo(() => rawBook.filter(row => {
-    if (!isPlatformRetired(row.platform)) return false;
-    const isPaper = row.execution_mode === "paper"
-      || (row.mode.status === "known" && row.mode.value === "paper")
-      || row.account_ref.trim().toLowerCase() === "paper";
-    return !isPaper && row.nav.status === "unknown";
-  }).length, [rawBook]);
-  const displayTotals = useMemo<N1Overview["totals"] | null>(() => {
-    if (!overviewData) return null;
-    if (retiredUnobservedLive <= 0) return overviewData.totals;
-    const t = overviewData.totals;
-    const obs = t.observed_live;
-    return {
-      ...t,
-      coverage: {
-        ...t.coverage,
-        total: t.coverage.total !== null ? Math.max(t.coverage.included, t.coverage.total - retiredUnobservedLive) : null,
-      },
-      ...(obs ? {
-        observed_live: {
-          ...obs,
-          eligible: Math.max(obs.included, obs.eligible - retiredUnobservedLive),
-        },
-      } : {}),
-    };
-  }, [overviewData, retiredUnobservedLive]);
+  const displayTotals = useMemo(
+    () => (overviewData ? adjustTotalsForRetiredUnobserved(overviewData.totals, rawBook, isPlatformRetired) : null),
+    [overviewData, rawBook],
+  );
   const yearPct = useMemo(() => {
     if (!displaySeries || displaySeries.dates.length < 2) return null;
     const lastDate = displaySeries.dates[displaySeries.dates.length - 1];

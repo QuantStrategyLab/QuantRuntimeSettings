@@ -1,7 +1,7 @@
 import { accountName as configuredAccountName } from "../../lib/displayNames";
 /** Pure helpers for the single-page desk: names, ranges, curve slicing and tier mapping. */
 import type { Language } from "../../lib/prefs";
-import type { N1BookRow, N1EquitySeries } from "../contract/n1";
+import type { N1BookRow, N1EquitySeries, N1Overview } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { displayName } from "../../../../display_names.js";
 import {
@@ -174,6 +174,50 @@ export function observedDrawdownPercent(indexedValues: readonly (string | number
   }
   if (peak <= 0 || !Number.isFinite(latest)) return null;
   return Math.max(0, ((peak - latest) / peak) * 100);
+}
+
+/** Shared reference-FX tooltip copy for accounts converted into USD. */
+export function fxConversionTitle(nativeText: string, zh: boolean): string {
+  return zh
+    ? `按实时参考汇率折算为美元 · 原币种 ${nativeText}`
+    : `Converted to USD at reference FX · Native ${nativeText}`;
+}
+
+function isPaperBookRow(row: N1BookRow): boolean {
+  return row.execution_mode === "paper"
+    || (row.mode.status === "known" && row.mode.value === "paper")
+    || row.account_ref.trim().toLowerCase() === "paper";
+}
+
+/**
+ * Exclude retired unobserved live rows from the displayed Hero account denominator
+ * without altering the underlying BFF totals contract.
+ */
+export function adjustTotalsForRetiredUnobserved(
+  totals: N1Overview["totals"],
+  rawBook: readonly N1BookRow[],
+  isRetired: (platform: string) => boolean,
+): N1Overview["totals"] {
+  const retiredUnobservedLive = rawBook.filter(
+    row => isRetired(row.platform) && !isPaperBookRow(row) && row.nav.status === "unknown",
+  ).length;
+  if (retiredUnobservedLive <= 0) return totals;
+  const obs = totals.observed_live;
+  return {
+    ...totals,
+    coverage: {
+      ...totals.coverage,
+      total: totals.coverage.total !== null
+        ? Math.max(totals.coverage.included, totals.coverage.total - retiredUnobservedLive)
+        : null,
+    },
+    ...(obs ? {
+      observed_live: {
+        ...obs,
+        eligible: Math.max(obs.included, obs.eligible - retiredUnobservedLive),
+      },
+    } : {}),
+  };
 }
 
 export interface CurveWindow {

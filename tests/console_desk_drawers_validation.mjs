@@ -176,7 +176,7 @@ const compiled = require("esbuild").buildSync({
     contents: `
       export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
       export { AccountsList } from "./desk/home/AccountsList";
-      export { accountIdentifier, accountName, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve } from "./desk/home/model";
+      export { accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve } from "./desk/home/model";
       export { isPlatformRetired } from "../../platform_adapters.js";
       export { RiskCard, TokensCard } from "./desk/home/SideCards";
       export { Drawer } from "./desk/home/Drawer";
@@ -191,7 +191,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve, isPlatformRetired, RiskCard, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve, isPlatformRetired, RiskCard, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 
 for (const language of ["zh", "en"]) {
@@ -462,6 +462,17 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     onOpen: () => {},
   }));
   assert.ok(listHtml.includes("$300") && !listHtml.includes("≈ $300") && listHtml.includes("SGD 390"), "non-USD account displays clean unified USD primary with native subtitle");
+  const maskedListHtml = render(h(AccountsList, {
+    book: [sgdRow],
+    credentials: [],
+    credentialsReadAt: READ_AT,
+    tiers: {},
+    language: "zh",
+    hideAmounts: true,
+    usdRates,
+    onOpen: () => {},
+  }));
+  assert.ok(maskedListHtml.includes("••••") && !maskedListHtml.includes("SGD 390") && !maskedListHtml.includes("$300"), "masked AccountsList omits native amount from both text and title tooltip");
   const sgdDrawerHtml = render(h(AccountDrawer, {
     open: true,
     row: sgdRow,
@@ -553,6 +564,24 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   }));
   assert.ok(riskObsHtml.includes("观察回撤 0.42%") && !riskObsHtml.includes("已用未知"), "RiskCard shows observed drawdown when 1Y TWR drawdown is unavailable");
 
+  const adjustedTotals = adjustTotalsForRetiredUnobserved(
+    { coverage: { included: 8, total: 9 }, observed_live: { included: 7, eligible: 8 } },
+    [
+      sgdRow,
+      { ...sgdRow, target_id: "binance/spot", platform: "binance", execution_mode: "live", nav: { status: "unknown" } },
+      { ...sgdRow, target_id: "binance/paper", platform: "binance", execution_mode: "paper", nav: { status: "unknown" } },
+    ],
+    isPlatformRetired,
+  );
+  assert.deepEqual(adjustedTotals.coverage, { included: 8, total: 8 }, "retired unobserved live row excluded from Hero coverage total");
+  assert.deepEqual(adjustedTotals.observed_live, { included: 7, eligible: 7 }, "retired unobserved live row excluded from observed_live eligible");
+  const clampedTotals = adjustTotalsForRetiredUnobserved(
+    { coverage: { included: 8, total: 8 }, observed_live: { included: 7, eligible: 7 } },
+    [{ ...sgdRow, target_id: "binance/spot", platform: "binance", execution_mode: "live", nav: { status: "unknown" } }],
+    isPlatformRetired,
+  );
+  assert.deepEqual(clampedTotals.coverage, { included: 8, total: 8 }, "adjusted total never drops below included");
+
   const autoItems = credentialItemsFromCalendar({
     ...CALENDAR,
     records: [
@@ -565,12 +594,12 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
         reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
       },
       {
-        credential_id: "cred_longbridge_live_sg", platform: "longbridge", credential_type: "longbridge_live_access_token",
-        label: "LongBridge SG", kind: "access_token", limit_days: 90, environment: "live", account_slot: "longbridge:live:sg",
-        renewal_runbook_ref: "runbook:cred:lb:v1", applicability: "applicable", evidence_source: "platform_metadata",
-        platform_verified: true, observed_at: READ_AT, evaluated_at: READ_AT, expires_at: at(-1),
-        phase: "expired", days_remaining: 0, requires_action: true, investigation_required: false,
-        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_expired",
+        credential_id: "cred_schwab_live_stalled", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
+        label: "Schwab Stalled", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:alt",
+        renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: READ_AT, evaluated_at: READ_AT, expires_at: at(2),
+        phase: "due_7d", days_remaining: 2, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
       },
       {
         credential_id: "cred_longbridge_paper_pilot_90d", platform: "longbridge", credential_type: "longbridge_paper_access_token_90d",
@@ -582,12 +611,13 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       },
     ],
   });
-  assert.equal(autoItems[0].renewal?.mode, "auto", "healthy auto-renewed Schwab token gets auto-renewal status");
-  assert.equal(attentionCredentials([autoItems[0]], READ_AT).length, 0, "healthy auto-renewing token does not trigger attention banner");
-  assert.equal(autoItems[1].renewal, undefined, "expired auto-renewed token never hides behind auto-renewal");
-  assert.equal(attentionCredentials([autoItems[1]], READ_AT).length, 1, "expired token still triggers urgent attention");
-  assert.equal(autoItems[2].renewal, undefined, "manual 90-day paper token never gets auto-renewal suppression");
-  assert.equal(attentionCredentials([autoItems[2]], READ_AT).length, 1, "manual expiring paper token still triggers attention");
+  assert.equal(autoItems[0].renewal?.mode, "auto", "healthy oauth_refresh token well clear of expiry gets auto-renewal status");
+  assert.equal(autoItems[0].renewal?.last_success_at, null, "auto-renewal never fabricates last_success_at from observed_at");
+  assert.equal(attentionCredentials([autoItems[0]], READ_AT).length, 0, "healthy auto-renewing oauth_refresh token does not nag operator");
+  assert.equal(autoItems[1].renewal, undefined, "stalled oauth_refresh token (<= 2d remaining) fails closed without auto-renewal suppression");
+  assert.equal(attentionCredentials([autoItems[1]], READ_AT).length, 1, "stalled oauth_refresh token triggers urgent operator attention");
+  assert.equal(autoItems[2].renewal, undefined, "manual 90-day access token never gets auto-renewal suppression");
+  assert.equal(attentionCredentials([autoItems[2]], READ_AT).length, 1, "manual expiring token still triggers attention");
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");

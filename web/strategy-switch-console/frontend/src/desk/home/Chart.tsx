@@ -15,6 +15,7 @@ interface ChartProps {
   ariaLabel: string;
   emptyText: string;
   formatDate: (iso: string) => string;
+  formatHoverDate?: (iso: string) => string;
   formatPct: (value: number) => string;
 }
 
@@ -30,7 +31,7 @@ function shortDayLabel(iso: string): string {
 }
 
 /** Dependency-free indexed performance chart with one hover readout. */
-export function Chart({ series, ariaLabel, emptyText, formatDate, formatPct }: ChartProps) {
+export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDate, formatPct }: ChartProps) {
   const host = useRef<HTMLDivElement>(null);
   const gradId = useId();
   const [active, setActive] = useState<number | null>(null);
@@ -172,8 +173,11 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatPct }: C
         ) : null}
       </svg>
       {activeDate ? (
-        <div className="mrd-v5hover" data-side={hoverSide} role="status">
-          <b>{activeDate}</b>
+        <div className="mrd-v5hover" data-side={hoverSide} role="status"
+          style={hoverSide === "right"
+            ? { right: `${(((PAD.right + 4) / W) * 100).toFixed(2)}%`, left: "auto" }
+            : { left: `${(((PAD.left + 6) / W) * 100).toFixed(2)}%` }}>
+          <b>{(formatHoverDate ?? formatDate)(activeDate)}</b>
           {readout.map(({ line, point }) => point ? (
             <span key={line.id}><i style={{ background: `var(${line.color})` }} />{line.label}<em>{formatPct(point.value - 100)}</em></span>
           ) : null)}

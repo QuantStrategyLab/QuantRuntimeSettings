@@ -48,7 +48,7 @@ export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null
       ? (zh ? `观察回撤 ${observedDrawdownPct.toFixed(2)}%` : `Observed drawdown ${observedDrawdownPct.toFixed(2)}%`)
       : (zh ? "已用未知" : "Used unknown");
   const meterTitle = used === null && observedDrawdownPct !== null
-    ? (zh ? "基于现有净值记录高点回撤计算；完整回撤预算占比待满 1 年 TWR 后启用" : "Peak-to-latest observed NAV drawdown; full drawdown budget requires 1-year TWR")
+    ? (zh ? "基于现有净值记录的高点回撤（未剔除出入金，仅供参考）；完整回撤预算占比待满 1 年时间加权收益（TWR）后启用" : "Peak-to-latest observed NAV drawdown (unadjusted for cash flows; reference only); full drawdown budget requires 1-year TWR")
     : undefined;
   const disabled = !gateOpen || blockedReason !== null || book.length === 0;
   return (

@@ -4,7 +4,7 @@ import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
-import { accountName, accountShort, attentionCredentials, credentialsUnknownLabel, isTrading } from "./model";
+import { accountName, accountShort, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, isTrading } from "./model";
 
 interface AccountsListProps {
   book: readonly N1BookRow[];
@@ -68,7 +68,7 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
                   {drift ? <> · <em className="mrd-v5warn">{zh ? "设置与券商不一致" : "Settings differ from broker"}</em></> : null}
                 </small>
               </span>
-              <span className="mrd-v5value" title={usdText && nativeText ? (zh ? `按实时参考汇率折算为美元 · 原币种 ${nativeText}` : `Converted to USD at reference FX · Native ${nativeText}`) : undefined}>
+              <span className="mrd-v5value" title={!hideAmounts && usdText && nativeText ? fxConversionTitle(nativeText, zh) : undefined}>
                 {hideAmounts ? "••••" : usdText ? (
                   <>
                     <span>{usdText}</span>

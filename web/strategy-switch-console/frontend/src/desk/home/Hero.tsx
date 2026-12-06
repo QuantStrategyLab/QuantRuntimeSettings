@@ -4,7 +4,7 @@ import type { N1BookRow, N1Overview } from "../contract/n1";
 import { formatMoney, moneyParts } from "../format.ts";
 import { convertObservedLiveTotals, convertOverviewAmount, DISPLAY_CURRENCIES, type DisplayCurrency } from "../overview/fx.ts";
 import { Chart, type ChartSeries } from "./Chart";
-import { accountName, RANGES, sampleLabel, type RangeId } from "./model";
+import { accountName, fxConversionTitle, RANGES, sampleLabel, type RangeId } from "./model";
 
 export interface BenchmarkOption { id: string; zh: string; en: string; color: string }
 
@@ -123,11 +123,13 @@ export function Hero(props: HeroProps) {
                     const usdConv = navAmt !== null && navCur && navCur !== "USD"
                       ? convertOverviewAmount(navAmt, navCur, null, "USD", usdRates)
                       : null;
+                    const nativeText = formatMoney(navAmt, navCur, { digits: 0 });
                     const labelValue = usdConv?.value
                       ? (formatMoney(usdConv.value, "USD", { digits: 0 }) ?? "—")
-                      : formatMoney(navAmt, navCur, { digits: 0 }) ?? "—";
+                      : nativeText ?? "—";
                     return (
                       <button key={item.target_id} type="button" role="menuitemradio" aria-checked={selected === item.target_id}
+                        title={!hideAmounts && usdConv?.value && nativeText ? fxConversionTitle(nativeText, zh) : undefined}
                         onClick={() => { onSelect(item.target_id); setOpen(false); }}>
                         {accountName(item, language)}
                         <span>{hideAmounts ? "••••" : labelValue}</span>
@@ -175,6 +177,13 @@ export function Hero(props: HeroProps) {
         formatDate={iso => {
           const date = new Date(`${iso}T00:00:00Z`);
           return zh ? `${date.getUTCMonth() + 1}月` : date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+        }}
+        formatHoverDate={iso => {
+          const date = new Date(`${iso}T00:00:00Z`);
+          if (!Number.isFinite(date.getTime())) return iso;
+          return zh
+            ? `${date.getUTCFullYear()}年${date.getUTCMonth() + 1}月${date.getUTCDate()}日`
+            : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
         }}
         formatPct={value => signedPercent(value)} />
     </section>
