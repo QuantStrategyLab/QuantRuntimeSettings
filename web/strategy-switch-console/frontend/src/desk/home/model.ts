@@ -183,17 +183,23 @@ export function fxConversionTitle(nativeText: string, zh: boolean): string {
     : `Converted to USD at reference FX · Native ${nativeText}`;
 }
 
-function isPaperBookRow(row: N1BookRow): boolean {
+function isPaperAccountIdentity(row: N1BookRow): boolean {
   return row.execution_mode === "paper"
-    || (row.mode.status === "known" && row.mode.value === "paper")
-    || row.account_ref.trim().toLowerCase() === "paper";
+    || row.account_ref.trim().toLowerCase() === "paper"
+    || row.target_id.trim().toLowerCase().endsWith("/paper");
+}
+
+function isPaperBookRow(row: N1BookRow): boolean {
+  return isPaperAccountIdentity(row)
+    || (row.mode.status === "known" && row.mode.value === "paper");
 }
 
 export type AccountRoleKind = "managed" | "paper" | "observe";
 
 /** Clear user-facing classification badge for each account row. */
 export function accountRoleBadge(row: N1BookRow, zh: boolean): { kind: AccountRoleKind; label: string } {
-  if (isPaperBookRow(row)) return { kind: "paper", label: zh ? "模拟账户" : "Paper" };
+  // Distinguish real Paper accounts from live observe-only accounts whose runtime happens to be dry-run.
+  if (isPaperAccountIdentity(row)) return { kind: "paper", label: zh ? "模拟账户" : "Paper" };
   if (isTrading(row)) return { kind: "managed", label: zh ? "量化管理" : "Quant-managed" };
   return { kind: "observe", label: zh ? "只看不下单" : "View only" };
 }
