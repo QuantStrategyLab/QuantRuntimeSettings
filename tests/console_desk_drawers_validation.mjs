@@ -648,6 +648,21 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     ],
   }, [], READ_AT);
   assert.equal(staleCalendarItems[0].renewal, undefined, "stale calendar.evaluated_at (> 72h behind nowIso) fails closed");
+  const boundaryFreshAt = new Date(Date.parse(READ_AT) - 71 * 60 * 60 * 1000).toISOString();
+  const boundaryItems = credentialItemsFromCalendar({
+    ...CALENDAR,
+    records: [
+      {
+        credential_id: "cred_schwab_live_main", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
+        label: "Schwab", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:main",
+        renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: boundaryFreshAt, evaluated_at: READ_AT, expires_at: at(5),
+        phase: "due_7d", days_remaining: 5, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
+      },
+    ],
+  }, [], READ_AT);
+  assert.equal(boundaryItems[0].renewal?.mode, "auto", "71h-old verified observation stays within the 72h freshness window");
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");
