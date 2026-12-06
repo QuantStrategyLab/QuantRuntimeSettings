@@ -10,6 +10,7 @@
 // as "nothing to do" or "no accounts".
 import { RUNTIME_DAILY_TIMEZONE } from "../../runtime_daily_contract.js";
 import { displayName } from "../../display_names.js";
+import { isPlatformRetired } from "../../platform_adapters.js";
 import {
   FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, overviewAccountRef, platformLabel, readConfig, readCredential, readFactsModel,
 } from "./accounts.js";
@@ -187,7 +188,8 @@ const managementAware = facts => facts.ok && typeof facts.model?.asset_coverage?
 
 /** Non-paper cohort size and how many of its members carry a fresh, bound stored observation. */
 function cohortObservations({ targets, facts }) {
-  const cohort = targets.filter(target => nonPaper(target, facts.ok ? factsRowFor(facts.model, target) : null)
+  const cohort = targets.filter(target => !isPlatformRetired(target.platform)
+    && nonPaper(target, facts.ok ? factsRowFor(facts.model, target) : null)
     && (!managementAware(facts) || managedLive(facts.model, target)));
   const included = facts.ok ? cohort.filter(target => {
     const row = factsRowFor(facts.model, target);

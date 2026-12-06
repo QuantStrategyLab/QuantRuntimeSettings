@@ -175,7 +175,9 @@ const compiled = require("esbuild").buildSync({
     loader: "tsx",
     contents: `
       export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
+      export { AccountsList } from "./desk/home/AccountsList";
       export { accountIdentifier, accountName, resolvedFleetMode, unreadCredentials } from "./desk/home/model";
+      export { isPlatformRetired } from "../../platform_adapters.js";
       export { TokensCard } from "./desk/home/SideCards";
       export { Drawer } from "./desk/home/Drawer";
       export { TopBar } from "./desk/shell/TopBar";
@@ -189,7 +191,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, resolvedFleetMode, unreadCredentials, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, resolvedFleetMode, unreadCredentials, isPlatformRetired, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 
 for (const language of ["zh", "en"]) {
@@ -435,6 +437,59 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   };
   const drawerHtml = render(h(AccountDrawer, { open: true, row: unobsRow, credentials: [unreadItem], readAt: READ_AT, language: "zh", timeZone: "Asia/Shanghai", onClose: () => {}, onOpenCred: () => {} }));
   assert.ok(drawerHtml.includes("IBKR U00000001") && drawerHtml.includes("状态未读取") && !drawerHtml.includes("<dd>实盘</dd>"), "unobserved execution_mode is not presented as known mode");
+
+  // Retired platform adapter metadata, unified USD conversion in AccountsList/AccountDrawer, and live SettingsDrawer readback.
+  assert.equal(isPlatformRetired("binance"), true);
+  assert.equal(isPlatformRetired("longbridge"), false);
+  const sgdRow = {
+    ...unobsRow,
+    target_id: "longbridge/sg",
+    platform: "longbridge",
+    platform_label: "LongBridge",
+    account_ref: "sg",
+    account_suffix: "sg",
+    mode: { status: "known", value: "live" },
+    nav: { status: "known", amount: "390", currency: "SGD", observed_at: READ_AT },
+  };
+  const usdRates = { SGD: "0.77" };
+  const listHtml = render(h(AccountsList, {
+    book: [sgdRow],
+    credentials: [],
+    credentialsReadAt: READ_AT,
+    hideAmounts: false,
+    language: "zh",
+    usdRates,
+    onOpen: () => {},
+  }));
+  assert.ok(listHtml.includes("≈ $300") && listHtml.includes("SGD 390"), "non-USD account displays unified USD primary with native subtitle");
+  const sgdDrawerHtml = render(h(AccountDrawer, {
+    open: true,
+    row: sgdRow,
+    credentials: [],
+    readAt: READ_AT,
+    language: "zh",
+    timeZone: "Asia/Shanghai",
+    usdRates,
+    onClose: () => {},
+    onOpenCred: () => {},
+  }));
+  assert.ok(sgdDrawerHtml.includes("≈ $300") && sgdDrawerHtml.includes("SGD 390"), "AccountDrawer displays unified USD equivalent alongside native balance");
+  const liveSettingsHtml = render(h(SettingsDrawer, {
+    open: true,
+    language: "zh",
+    theme: "light",
+    onLanguage: () => {},
+    onTheme: () => {},
+    onClose: () => {},
+    liveSettings: {
+      selectedTarget: null,
+      book: [sgdRow],
+      settingsByTarget: {
+        "longbridge/sg": { reservedCashFloor: "0", reservedCashRatio: "0.05", enabled: false, dcaMode: null },
+      },
+    },
+  }));
+  assert.ok(!liveSettingsHtml.includes("未接入") && liveSettingsHtml.includes("5%") && liveSettingsHtml.includes("只读"), "SettingsDrawer renders live read-only values when liveSettings is provided");
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");

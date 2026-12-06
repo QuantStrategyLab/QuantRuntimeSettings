@@ -21,6 +21,7 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
       runtimeControl: true,
     }),
     defaultObservationRole: "active",
+    retired: false,
   }),
   longbridge: Object.freeze({
     id: "longbridge",
@@ -35,6 +36,7 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
       runtimeControl: true,
     }),
     defaultObservationRole: "active",
+    retired: false,
   }),
   schwab: Object.freeze({
     id: "schwab",
@@ -49,6 +51,7 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
       runtimeControl: true,
     }),
     defaultObservationRole: "active",
+    retired: false,
   }),
   firstrade: Object.freeze({
     id: "firstrade",
@@ -63,6 +66,7 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
       runtimeControl: true,
     }),
     defaultObservationRole: "active",
+    retired: false,
   }),
   binance: Object.freeze({
     id: "binance",
@@ -77,6 +81,7 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
       runtimeControl: false,
     }),
     defaultObservationRole: "snapshot_only",
+    retired: true,
   }),
 });
 
@@ -129,4 +134,9 @@ export function platformSupportsHistory(platform) {
 /** Default control-plane observation role when config omits an explicit role. */
 export function platformDefaultObservationRole(platform) {
   return getPlatformDescriptor(platform)?.defaultObservationRole ?? "active";
+}
+
+/** True when a platform has been retired and should be excluded from active Desk views. */
+export function isPlatformRetired(platform) {
+  return getPlatformDescriptor(platform)?.retired === true;
 }

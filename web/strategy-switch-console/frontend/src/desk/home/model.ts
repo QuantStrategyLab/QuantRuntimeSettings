@@ -255,20 +255,45 @@ export function credentialsUnknownLabel(zh: boolean): string {
   return zh ? "凭据状态未知" : "Credential status unknown";
 }
 
+export interface AccountAdvancedSettings {
+  enabled: boolean | null;
+  reservedCashRatio: string | null;
+  reservedCashFloor: string | null;
+  brokerEnvironment: string | null;
+  strategyProfile: string | null;
+}
+
 /** What each account's own settings say about its risk preference; an unreadable account allows nothing. */
 export function readRiskSettings(results: ReadonlyArray<readonly [string, Record<string, any> | null]>) {
   const saved: Record<string, string> = {};
   const revision: Record<string, number> = {};
   const allowed: Record<string, boolean> = {};
   const identity: Record<string, Record<string, unknown>> = {};
-  for (const [target, settings] of results) {
-    if (!settings) continue;
-    allowed[target] = settings.operations?.save_risk_preference === true;
-    if (typeof settings.risk?.preference === "string") saved[target] = settings.risk.preference;
-    if (Number.isSafeInteger(settings.risk?.revision)) revision[target] = settings.risk.revision;
-    if (settings.identity && typeof settings.identity === "object") identity[target] = settings.identity;
+  const settings: Record<string, AccountAdvancedSettings> = {};
+  for (const [target, payload] of results) {
+    if (!payload) continue;
+    allowed[target] = payload.operations?.save_risk_preference === true;
+    if (typeof payload.risk?.preference === "string") saved[target] = payload.risk.preference;
+    if (Number.isSafeInteger(payload.risk?.revision)) revision[target] = payload.risk.revision;
+    if (payload.identity && typeof payload.identity === "object") identity[target] = payload.identity;
+    const raw = (payload.settings && typeof payload.settings === "object") ? payload.settings
+      : (payload.current && typeof payload.current === "object") ? payload.current
+        : payload;
+    const ratio = raw?.reserved_cash_ratio ?? payload.cash?.reserved_cash_ratio ?? null;
+    const floor = raw?.reserved_cash_floor ?? raw?.min_reserved_cash_usd ?? payload.cash?.reserved_cash_floor ?? null;
+    const enabled = typeof raw?.enabled === "boolean" ? raw.enabled
+      : typeof payload.enabled === "boolean" ? payload.enabled : null;
+    const brokerEnv = typeof raw?.broker_environment === "string" ? raw.broker_environment : null;
+    const profile = typeof raw?.strategy_profile === "string" ? raw.strategy_profile : null;
+    settings[target] = {
+      enabled,
+      reservedCashRatio: ratio !== null && ratio !== undefined && String(ratio).trim() !== "" ? String(ratio).trim() : null,
+      reservedCashFloor: floor !== null && floor !== undefined && String(floor).trim() !== "" ? String(floor).trim() : null,
+      brokerEnvironment: brokerEnv,
+      strategyProfile: profile,
+    };
   }
-  return { saved, revision, allowed, identity };
+  return { saved, revision, allowed, identity, settings };
 }
 
 /** Approvals still pending on this page: unknown stays null, hidden-for-now items are not counted. */
