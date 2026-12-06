@@ -225,6 +225,25 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$GITHUB_SHA" ]]
 
+  verify:
+    # Reusable-workflow caller jobs cannot declare `environment:`; the called
+    # workflow sets `environment: ${{ inputs.environment }}` to resolve the env secret.
+    needs: deploy
+    if: ${{ !inputs.render_and_compare_only }}
+    uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@91499edfc6672416d952e2af462f6d00a489f2d3
+    permissions:
+      contents: read
+    with:
+      kit_ref: 91499edfc6672416d952e2af462f6d00a489f2d3
+      environment: runtime-strategy-switch
+      base_url: ${{ vars.STRATEGY_SWITCH_CONSOLE_URL }}
+      pages_json: '[{"path":"/v2/","selector":"#root"}]'
+      write_guard_path: /api/ux1/draft
+      ttl_seconds: 300
+      upload_screenshots: false
+    secrets:
+      VERIFY_SESSION_SECRET: ${{ secrets.VERIFY_SESSION_SECRET }}
+
   preflight:
     if: github.event_name == 'workflow_dispatch' && !inputs.render_and_compare_only && (inputs.read_only_preflight || inputs.check_explicit_version_inherit)
     runs-on: ubuntu-latest
