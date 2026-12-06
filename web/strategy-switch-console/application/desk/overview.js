@@ -427,10 +427,13 @@ export function overviewProjection({ config, facts, credential, summary, busines
       ? { status: "known", value: rt.execution_mode, observed_at: rtObservedAt }
       : legacyUnknown("not_supported");
     const observedCurveRow = performance?.observed_curves?.by_target?.[target.id] ?? null;
-    const rowDayChange = observedCurveRow?.day_change && nav.status !== "unknown" && observedCurveRow.day_change.currency === nav.currency
+    const rowReturnBasis = performance?.return_basis?.per_target?.[target.id] ?? "unavailable";
+    const rowDayChange = rowReturnBasis === "nav_change_unadjusted"
+      && observedCurveRow?.day_change
+      && nav.status !== "unknown"
+      && observedCurveRow.day_change.currency === nav.currency
       ? observedCurveRow.day_change
       : null;
-    const rowReturnBasis = performance?.return_basis?.per_target?.[target.id] ?? "unavailable";
     return {
       target_id: target.id,
       platform: target.platform,

@@ -109,15 +109,15 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   }, [selected, observedSelected, equity, observedPortfolio]);
 
   // Load benchmark ETF curves for the active display curve window (live or mock).
+  const perfSource = performance.load.state === "ready" ? performance.load.result.source : null;
+  const perfScenario = performance.load.state === "ready" ? performance.load.result.scenario : null;
   useEffect(() => {
-    const source = performance.load.state === "ready" ? performance.load.result.source : null;
-    const scenario = performance.load.state === "ready" ? performance.load.result.scenario : null;
     let alive = true;
-    loadHomeBenchmarks(api, displaySeries, source, scenario).then(result => {
+    loadHomeBenchmarks(api, displaySeries, perfSource, perfScenario).then(result => {
       if (alive) setBenchmarkModel(result.phase === "ready" ? result.model : null);
     });
     return () => { alive = false; };
-  }, [api, performance.load.state, displaySeries]);
+  }, [api, perfSource, perfScenario, displaySeries]);
 
   // Risk preference: read each account's saved value, never inferred from the page.
   useEffect(() => {
@@ -242,7 +242,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         onToggleBenchmark={id => setBenchmarks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])}
         lines={lines} yearPct={yearPct}
         unadjustedCurve={Boolean(displaySeries?.unadjusted)}
-        unadjustedDay={selectedRow ? selectedRow.return_basis === "nav_change_unadjusted" : Boolean(displaySeries?.unadjusted)}
+        unadjustedDay={selectedRow ? Boolean(observedSelected?.day_change || selectedRow.return_basis === "nav_change_unadjusted") : Boolean(displaySeries?.unadjusted)}
         historyNote={historyNote}
         hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} language={language} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />

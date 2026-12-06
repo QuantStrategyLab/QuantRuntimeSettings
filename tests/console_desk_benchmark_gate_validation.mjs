@@ -16,7 +16,7 @@ const liveSources = { ...DESK_SOURCES, ribbon: "live", overview: "live", account
   const home = readFileSync(new URL("home/HomePage.tsx", root), "utf8");
   const benchmarkSource = readFileSync(new URL("home/benchmarks.ts", root), "utf8");
   assert.equal(home.match(/api\.benchmarks\(/g), null, "the page never calls the benchmark route itself");
-  assert.match(home, /loadHomeBenchmarks\(api, displaySeries, source, scenario\)/, "the page loads benchmarks through the gated loader");
+  assert.match(home, /loadHomeBenchmarks\(api, displaySeries, perfSource, perfScenario\)/, "the page loads benchmarks through the gated loader");
   assert.equal(benchmarkSource.match(/api\.benchmarks\(/g)?.length, 1, "the only benchmark call");
 
   const perfFixture = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-performance.ok.json", import.meta.url), "utf8"));
