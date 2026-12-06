@@ -140,6 +140,20 @@ assert.equal(payload.items[0].credential_id, "cred_ibkr_flex_live_a1", "the lega
   assert.equal(byId.get("cred_longbridge_live_sg").evidence_source, "platform_metadata");
   assert.equal(byId.get("cred_schwab_live_main").phase, "due_7d");
   assert.equal(byId.get("cred_ibkr_flex_live_a1").expires_at, "2030-01-09T12:00:00.000Z", "DO IBKR expiry takes precedence over KV override");
+
+  // Unparseable expires_at fails closed to null / unknown phase instead of leaking raw strings.
+  const [badStatus, badPayload] = await body({
+    ...okDeps,
+    now: () => evalNow,
+    loadOverrides: async () => [
+      { credential_id: "cred_longbridge_live_sg", expires_at: "not-a-date", observed_at: "2030-01-01T00:00:00Z", evidence_source: "operator_declared" },
+    ],
+  });
+  assert.equal(badStatus, 200);
+  conforms("credentials", badPayload);
+  const badSg = badPayload.credential_calendar.records.find(r => r.credential_id === "cred_longbridge_live_sg");
+  assert.equal(badSg.expires_at, null);
+  assert.equal(badSg.phase, "unknown");
 }
 
 console.log("desk_credentials_validation: PASS");

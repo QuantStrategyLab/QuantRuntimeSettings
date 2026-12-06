@@ -176,7 +176,7 @@ const compiled = require("esbuild").buildSync({
     contents: `
       export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
       export { AccountsList } from "./desk/home/AccountsList";
-      export { accountIdentifier, accountName, resolvedFleetMode, unreadCredentials } from "./desk/home/model";
+      export { accountIdentifier, accountName, readRiskSettings, resolvedFleetMode, unreadCredentials } from "./desk/home/model";
       export { isPlatformRetired } from "../../platform_adapters.js";
       export { TokensCard } from "./desk/home/SideCards";
       export { Drawer } from "./desk/home/Drawer";
@@ -191,7 +191,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, resolvedFleetMode, unreadCredentials, isPlatformRetired, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, readRiskSettings, resolvedFleetMode, unreadCredentials, isPlatformRetired, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 
 for (const language of ["zh", "en"]) {
@@ -519,6 +519,25 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   }));
   assert.ok(maskedSettingsHtml.includes("••••") && !maskedSettingsHtml.includes("$500"), "SettingsDrawer masks reservedCashFloor when masked=true");
   assert.ok(maskedSettingsHtml.includes("状态未读取") && !maskedSettingsHtml.includes("只读 / 已暂停"), "unobserved switch state renders unknown instead of paused/read-only");
+
+  // readRiskSettings maps the canonical payload.effective {status, value} contract without guessing shapes.
+  const extracted = readRiskSettings([
+    ["longbridge/sg", {
+      operations: { save_risk_preference: true },
+      risk: { preference: "balanced", revision: 2 },
+      effective: {
+        reserved_cash_ratio: { status: "known", value: "0.05" },
+        reserved_cash_floor: { status: "known", value: "500" },
+        broker_environment: { status: "known", value: "live" },
+        strategy_profile: { status: "unknown" },
+      },
+    }],
+    ["ibkr/unmatched", { operations: { save_risk_preference: false } }],
+  ]);
+  assert.deepEqual(extracted.settings["longbridge/sg"].reservedCashRatio, { status: "known", value: "0.05" });
+  assert.deepEqual(extracted.settings["longbridge/sg"].reservedCashFloor, { status: "known", value: "500" });
+  assert.deepEqual(extracted.settings["longbridge/sg"].strategyProfile, { status: "unknown" });
+  assert.equal(extracted.settings["ibkr/unmatched"], undefined, "missing payload.effective does not fabricate a known settings record");
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");
