@@ -157,9 +157,16 @@ export async function buildMergedOverrides(
     return toCleanOverride(norm);
   });
 
-  const existingList = Array.isArray(existingRaw)
-    ? existingRaw
-    : (existingRaw && typeof existingRaw === "object" && Array.isArray(existingRaw.records) ? existingRaw.records : []);
+  let existingList;
+  if (existingRaw === null || existingRaw === undefined) {
+    existingList = [];
+  } else if (Array.isArray(existingRaw)) {
+    existingList = existingRaw;
+  } else if (typeof existingRaw === "object" && Array.isArray(existingRaw.records)) {
+    existingList = existingRaw.records;
+  } else {
+    throw new Error("existing credential_calendar_overrides in KV has unexpected shape");
+  }
   const normalizedExisting = existingList.length > 0
     ? await loadSafeOverrides(async () => existingList, {}, evaluatedAt)
     : [];

@@ -84,6 +84,15 @@ assert.equal(mergedPipeline.records.find(r => r.credential_id === "cred_schwab_l
 
 await assert.rejects(
   () => buildMergedOverrides(
+    { cred_ibkr_flex_live_a1: { expires_at: "2027-09-14T19:24:01.000Z" } },
+    [{ credential_id: "cred_schwab_live_main", expires_at: "2026-12-14T21:16:31.000Z", observed_at: NOW, evidence_source: "platform_metadata", applicability: "applicable" }],
+    { loadSafeOverrides: loadSafeCredentialOverrides, registeredCredentials: REGISTERED_CREDENTIALS, evaluatedAt: NOW },
+  ),
+  /unexpected shape/,
+);
+
+await assert.rejects(
+  () => buildMergedOverrides(
     [],
     [{ credential_id: "cred_schwab_live_main", expires_at: "not-a-date", observed_at: NOW, evidence_source: "platform_metadata", applicability: "applicable" }],
     { loadSafeOverrides: loadSafeCredentialOverrides, registeredCredentials: REGISTERED_CREDENTIALS, evaluatedAt: NOW },
