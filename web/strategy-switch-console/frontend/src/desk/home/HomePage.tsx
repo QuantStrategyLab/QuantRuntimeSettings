@@ -169,7 +169,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     if (displaySeries?.unadjusted && curve) {
       const totalDays = displaySeries.dates.length;
       const startPart = curve.clippedByHistory
-        ? (zh ? `当前共 ${totalDays} 个观测日（始于 ${historyStartText(curve.historyStart, true)}），所选区间已展示全部数据；` : `${totalDays} observed days since ${historyStartText(curve.historyStart, false)}; showing all available records; `)
+        ? (zh ? `当前共 ${totalDays} 个观测日（${historyStartText(curve.historyStart, true)}），所选区间已展示全部数据；` : `${totalDays} observed days since ${historyStartText(curve.historyStart, false)}; showing all available records; `)
         : "";
       return zh
         ? `${startPart}净值变化走势（基期 100，未剔除出入金）；年化收益、夏普比率待满 1 年后显示。`
