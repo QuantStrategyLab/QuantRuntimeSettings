@@ -1,0 +1,285 @@
+import { accountName as configuredAccountName } from "../../lib/displayNames";
+/** Pure helpers for the single-page desk: names, ranges, curve slicing and tier mapping. */
+import type { Language } from "../../lib/prefs";
+import type { N1BookRow, N1EquitySeries } from "../contract/n1";
+import type { CredentialItem } from "../contract/types";
+import { displayName } from "../../../../display_names.js";
+import { bookGroup } from "../overview/BookGrid.tsx";
+
+export type RiskTierId = "CAPITAL_PRESERVATION" | "BALANCED_COMPOUNDING" | "GROWTH_COMPOUNDING";
+
+export const RISK_TIERS: readonly {
+  id: RiskTierId;
+  zh: string;
+  en: string;
+  budget: string;
+  descZh: string;
+  descEn: string;
+}[] = [
+  { id: "CAPITAL_PRESERVATION", zh: "保守", en: "Conservative", budget: "15%", descZh: "大部分放短债", descEn: "Mostly short Treasuries" },
+  { id: "BALANCED_COMPOUNDING", zh: "平衡", en: "Balanced", budget: "30%", descZh: "默认档", descEn: "The default" },
+  { id: "GROWTH_COMPOUNDING", zh: "进取", en: "Growth", budget: "50%", descZh: "全部投入组合", descEn: "Fully invested" },
+];
+
+export function tierById(id: string | null | undefined) {
+  return RISK_TIERS.find(tier => tier.id === id) ?? null;
+}
+
+
+const CANONICAL_PLATFORM_LABEL: Record<string, string> = {
+  ibkr: "IBKR",
+  longbridge: "LongBridge",
+  schwab: "Schwab",
+  firstrade: "Firstrade",
+  binance: "Binance",
+};
+
+const LONGBRIDGE_SCOPES: Record<string, string> = {
+  sg: "SG",
+  hk: "HK",
+  paper: "Paper",
+  live: "Live",
+};
+
+const EXPLICIT_LIVE_SCOPES = new Set(["live", "main", "default", "spot"]);
+
+/**
+ * Single canonical account identifier for both card titles and the Account drawer:
+ * - IBKR: validated U/DU numeric broker ID (uppercase), "Paper", or explicit unavailable;
+ *   raw slugs ("live-u...") and strategy aliases ("soxl", "tqqq") never pass through.
+ * - LongBridge: normalized scope token ("SG" | "HK" | "Paper" | "Live"); unrecognized
+ *   scopes stay empty rather than defaulting to "Live".
+ * - Other brokers: explicit "Paper" or explicit live scopes ("Live"); unrecognized/masked
+ *   inputs never default to "Live".
+ */
+export function accountIdentifier(
+  row: Pick<N1BookRow, "platform" | "target_id" | "account_suffix" | "account_ref">,
+  language: Language = "en",
+): string {
+  const platform = String(row.platform ?? "").trim().toLowerCase();
+  const ref = String(row.account_ref ?? "").trim();
+  const suffix = String(row.account_suffix ?? "").trim();
+  const alias = String(row.target_id ?? "").split("/")[1]?.trim() ?? "";
+
+  if (platform === "ibkr") {
+    if (/^(?:DU|U)\d+$/i.test(ref)) return ref.toUpperCase();
+    if (/^paper$/i.test(ref)) return "Paper";
+    if (ref.includes("不可用") || ref.toLowerCase().includes("unavailable")) return ref;
+    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
+    return "";
+  }
+
+  if (platform === "longbridge") {
+    for (const candidate of [ref, alias]) {
+      const normalized = LONGBRIDGE_SCOPES[candidate.toLowerCase()];
+      if (normalized) return normalized;
+    }
+    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
+    return "";
+  }
+
+  if (platform === "schwab" || platform === "firstrade" || platform === "binance") {
+    if (/^paper$/i.test(ref) || /^paper$/i.test(alias)) return "Paper";
+    if (EXPLICIT_LIVE_SCOPES.has(ref.toLowerCase()) || EXPLICIT_LIVE_SCOPES.has(alias.toLowerCase())) return "Live";
+    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
+    return "";
+  }
+
+  const configured = alias ? configuredAccountName(alias, row.platform, language === "zh" ? "zh-CN" : "en", "") : "";
+  if (configured) return configured;
+  if (ref && !ref.includes("•")) return ref;
+  return "";
+}
+
+/**
+ * Full canonical account display name:
+ * - IBKR: `IBKR U18308207` (validated U/DU numeric ID)
+ * - LongBridge: `LongBridge SG`, `LongBridge HK`, `LongBridge Paper`
+ * - Other brokers: `Schwab Live`, `Firstrade Live`, `Binance Live`
+ */
+export function accountName(
+  row: Pick<N1BookRow, "platform" | "target_id" | "platform_label" | "account_suffix" | "account_ref">,
+  language: Language = "en",
+): string {
+  const platformKey = String(row.platform ?? "").trim().toLowerCase();
+  const platformLabel = CANONICAL_PLATFORM_LABEL[platformKey] ?? String(row.platform_label ?? row.platform ?? "").trim();
+  const id = accountIdentifier(row, language);
+  if (!id) return platformLabel;
+  if (id.toLowerCase().startsWith(platformLabel.toLowerCase())) return id;
+  if (id.includes("不可用") || id.toLowerCase().includes("unavailable")) return `${platformLabel} (${id})`;
+  return `${platformLabel} ${id}`;
+}
+
+/** Strategy name in the UI language; the display-name map wins when it has an entry. */
+export function strategyDisplayName(profile: string | null | undefined, fallback: string, language: Language): string {
+  const key = String(profile ?? "").trim();
+  if (!key) return fallback;
+  const mapped = displayName("strategies", key, language === "zh" ? "zh" : "en", "", "");
+  return mapped && mapped !== key ? mapped : fallback;
+}
+
+export function accountShort(row: Pick<N1BookRow, "platform">): string {
+  const p = String(row.platform).toLowerCase();
+  if (p.includes("ibkr")) return "IB";
+  if (p.includes("schwab")) return "SC";
+  if (p.includes("firstrade")) return "FT";
+  if (p.includes("longbridge")) return "LB";
+  if (p.includes("binance")) return "BN";
+  return p.slice(0, 2).toUpperCase() || "AC";
+}
+
+export function isTrading(row: N1BookRow): boolean {
+  return bookGroup(row) === "trading";
+}
+
+export type RangeId = "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
+
+export const RANGES: readonly { id: RangeId; zh: string; en: string }[] = [
+  { id: "1M", zh: "1 月", en: "1M" },
+  { id: "3M", zh: "3 月", en: "3M" },
+  { id: "6M", zh: "半年", en: "6M" },
+  { id: "1Y", zh: "1 年", en: "1Y" },
+  { id: "3Y", zh: "3 年", en: "3Y" },
+  { id: "5Y", zh: "5 年", en: "5Y" },
+  { id: "10Y", zh: "10 年", en: "10Y" },
+  { id: "ALL", zh: "全部", en: "All" },
+];
+
+/** The performance read supports every range the client shows; 3Y/5Y/10Y use ALL then clip. */
+export function requestRange(range: RangeId): "1M" | "3M" | "6M" | "YTD" | "1Y" | "ALL" {
+  if (range === "3Y" || range === "5Y" || range === "10Y") return "ALL";
+  return range;
+}
+
+/** Month offset from the last observation; null keeps every point. */
+export function rangeStart(range: RangeId, end: string): string | null {
+  const endDate = new Date(`${end}T00:00:00Z`);
+  if (!Number.isFinite(endDate.getTime())) return null;
+  if (range === "ALL") return null;
+  if (range === "1Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 1);
+  else if (range === "3Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 3);
+  else if (range === "5Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 5);
+  else if (range === "10Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 10);
+  else if (range === "1M") endDate.setUTCMonth(endDate.getUTCMonth() - 1);
+  else if (range === "3M") endDate.setUTCMonth(endDate.getUTCMonth() - 3);
+  else if (range === "6M") endDate.setUTCMonth(endDate.getUTCMonth() - 6);
+  return endDate.toISOString().slice(0, 10);
+}
+
+export interface CurveWindow {
+  dates: string[];
+  values: number[];
+  /** True when the stored history starts after the requested window. */
+  clippedByHistory: boolean;
+  historyStart: string;
+}
+
+/** Slice an indexed curve to the window; never extrapolate before the first observation. */
+export function windowCurve(series: Pick<N1EquitySeries, "dates" | "portfolio_indexed">, range: RangeId): CurveWindow | null {
+  const dates = series.dates ?? [];
+  const values = (series.portfolio_indexed ?? []).map(Number);
+  if (dates.length < 2 || dates.length !== values.length) return null;
+  const historyStart = dates[0];
+  const end = dates[dates.length - 1];
+  const start = rangeStart(range, end) ?? historyStart;
+  const firstIndex = Math.max(0, dates.findIndex(date => date >= start));
+  const clippedByHistory = dates[firstIndex] > start;
+  const base = values[firstIndex];
+  if (!Number.isFinite(base) || base === 0) return null;
+  return {
+    dates: dates.slice(firstIndex),
+    values: values.slice(firstIndex).map(value => (value / base) * 100),
+    clippedByHistory,
+    historyStart,
+  };
+}
+
+/** "数据从 2026 年 5 月开始" from the first observation. */
+export function historyStartText(iso: string, zh: boolean): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  if (!Number.isFinite(date.getTime())) return iso;
+  return zh
+    ? `${date.getUTCFullYear()} 年 ${date.getUTCMonth() + 1} 月开始`
+    : `${date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} ${date.getUTCFullYear()}`;
+}
+
+/** Credentials the home card lists: only those that need attention now. */
+export function attentionCredentials(items: readonly CredentialItem[], generatedAt: string): CredentialItem[] {
+  return items.filter(item => {
+    if (!item.requires_action) return false;
+    if (item.renewal?.mode === "auto" && !item.renewal.last_error) return false;
+    if (item.phase === "expired") return true;
+    if (item.phase !== "7" && item.phase !== "1") return false;
+    const at = item.expiry.status === "known" ? Date.parse(item.expiry.at) : NaN;
+    const read = Date.parse(generatedAt);
+    if (!Number.isFinite(at) || !Number.isFinite(read)) return true;
+    return Math.floor((at - read) / 86_400_000) <= 30;
+  });
+}
+
+/** Applicable credentials whose expiry has never been read yet (never presented as healthy). */
+export function unreadCredentials(items: readonly CredentialItem[]): CredentialItem[] {
+  return items.filter(item => {
+    const app = item.calendar?.applicability;
+    if (app === "not_applicable" || app === "unsupported") return false;
+    return item.phase === "unknown";
+  });
+}
+
+/**
+ * Shared fleet-mode fallback for TopBar and RunDrawer: only promotes `fleet_mode_summary`
+ * when every cohort target is freshly observed in a single mode with a valid observation timestamp.
+ */
+export function resolvedFleetMode(
+  ribbon: Pick<import("../contract/n1").N1Ribbon, "console_state" | "fleet_mode_summary"> | null | undefined,
+): import("../contract/n1").N1Read<import("../contract/types").Mode> | null {
+  if (!ribbon) return null;
+  if (ribbon.console_state.mode.status === "known") return ribbon.console_state.mode;
+  const fleet = ribbon.fleet_mode_summary;
+  if (
+    fleet?.status === "single_mode"
+    && fleet.mode
+    && fleet.observed_at
+    && fleet.cohort_count > 0
+    && fleet.observed_count === fleet.cohort_count
+  ) {
+    return {
+      status: "known",
+      value: fleet.mode,
+      observed_at: fleet.observed_at,
+      coverage: { state: "complete", included: fleet.observed_count, total: fleet.cohort_count, reasons: [] },
+    };
+  }
+  return ribbon.console_state.mode;
+}
+
+/** The one sample-data marker text, shared by every surface that shows fixture-sourced data. */
+export function sampleLabel(zh: boolean): string {
+  return zh ? "示例数据 / Sample data" : "Sample data";
+}
+
+/** Shown wherever the credentials read failed or is not back yet: unknown is never "none" or zero. */
+export function credentialsUnknownLabel(zh: boolean): string {
+  return zh ? "凭据状态未知" : "Credential status unknown";
+}
+
+/** What each account's own settings say about its risk preference; an unreadable account allows nothing. */
+export function readRiskSettings(results: ReadonlyArray<readonly [string, Record<string, any> | null]>) {
+  const saved: Record<string, string> = {};
+  const revision: Record<string, number> = {};
+  const allowed: Record<string, boolean> = {};
+  const identity: Record<string, Record<string, unknown>> = {};
+  for (const [target, settings] of results) {
+    if (!settings) continue;
+    allowed[target] = settings.operations?.save_risk_preference === true;
+    if (typeof settings.risk?.preference === "string") saved[target] = settings.risk.preference;
+    if (Number.isSafeInteger(settings.risk?.revision)) revision[target] = settings.risk.revision;
+    if (settings.identity && typeof settings.identity === "object") identity[target] = settings.identity;
+  }
+  return { saved, revision, allowed, identity };
+}
+
+/** Approvals still pending on this page: unknown stays null, hidden-for-now items are not counted. */
+export function pendingApprovals(needs: ReadonlyArray<{ id: string }> | null | undefined, hidden: ReadonlySet<string>): number | null {
+  return needs === null || needs === undefined ? null : needs.filter(item => !hidden.has(item.id)).length;
+}

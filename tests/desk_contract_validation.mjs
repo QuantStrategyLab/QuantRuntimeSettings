@@ -52,10 +52,12 @@ assert.deepEqual(readdirSync(fixtureDir).sort(), expectedFiles.toSorted(), "No m
 
 // Object schemas must close their keys, including map objects (patternProperties).
 // An allOf refinement only narrows an already closed object. Read.value is the
-// reusable, unconstrained generic payload; endpoint Read payloads narrow it.
+// reusable, unconstrained generic payload; endpoint Read payloads narrow it. The credential
+// counts keep their required keys but accept extra non-negative integer keys, so a backend
+// that adds a count bucket does not invalidate the response.
 function assertClosed(schema, path = "schema") {
   if (!schema || typeof schema !== "object") return;
-  if (schema.type === "object" && !path.endsWith(".allOf.1")) {
+  if (schema.type === "object" && !path.endsWith(".allOf.1") && !path.endsWith(".$defs.credentialCounts")) {
     assert.equal(schema.additionalProperties, false, `${path}: open object`);
   }
   for (const [key, child] of Object.entries(schema)) {

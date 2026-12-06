@@ -11,7 +11,7 @@ import type {
 } from "../contract/types";
 import type { N1Accounts, N1Overview, N1Performance, N1Ribbon, N1SwitchStrategies } from "../contract/n1";
 import {
-  isAccounts, isAlertDelivery, isAlerts, isCredentials, isLogs, isOverview, isPerformance, isRibbon,
+  isAccounts, withValidCalendar, isAlertDelivery, isAlerts, isCredentials, isLogs, isOverview, isPerformance, isRibbon,
   isSession, isSwitchStrategies, isSwitchTargets,
 } from "./guards.ts";
 import {
@@ -48,7 +48,8 @@ export const DESK_SOURCES: Record<MockEndpoint, DeskSource> = {
 /** Which endpoints each desk page actually renders. Fixture labelling follows
     this map, not just the two global reads: a page with one live endpoint must
     still name the fixtures it shows. Keep in sync with the pages' api.* calls. */
-export const DESK_PAGE_ENDPOINTS: Record<DeskPage, readonly MockEndpoint[]> = {
+export const DESK_PAGE_ENDPOINTS: Record<string, readonly MockEndpoint[]> = {
+  home: ["overview", "accounts", "credentials", "performance", "ribbon", "alerts", "logs"],
   overview: ["overview", "ribbon"],
   accounts: ["accounts", "credentials"],
   switch: ["switchTargets", "switchStrategies"],
@@ -152,7 +153,10 @@ export function createDeskApi(options: DeskApiOptions): DeskApi {
       isRibbon, ribbonFromMock, isN1Ribbon),
     overview: () => readN1("overview", "/api/desk/overview", isOverview, overviewFromMock, isN1Overview),
     accounts: () => readN1("accounts", "/api/desk/accounts", isAccounts, accountsFromMock, isN1Accounts),
-    credentials: () => read("credentials", "/api/desk/credentials", isCredentials),
+    credentials: async () => {
+      const result = await read("credentials", "/api/desk/credentials", isCredentials);
+      return { ...result, data: withValidCalendar(result.data) };
+    },
     switchTargets: () => read("switchTargets", "/api/desk/switch/targets", isSwitchTargets),
     // N1 read like the other four; only the mock fixture is chosen per target.
     async switchStrategies(targetId) {

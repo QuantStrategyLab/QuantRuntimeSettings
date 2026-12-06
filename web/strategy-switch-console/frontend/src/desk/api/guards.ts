@@ -41,7 +41,8 @@ const envelope = (value: unknown, version: string): value is Record<string, unkn
 
 export function isSession(value: unknown): value is DeskSession {
   return isObject(value) && typeof value.authenticated === "boolean" && typeof value.allowed === "boolean" &&
-    typeof value.admin === "boolean" && (value.login === null || isString(value.login)) && isIso(value.server_time);
+    typeof value.admin === "boolean" && (value.login === null || isString(value.login)) && isIso(value.server_time) &&
+    (value.time_zone === undefined || (isString(value.time_zone) && value.time_zone.length > 0 && value.time_zone.length <= 64));
 }
 
 const isTapeEntry = (value: unknown) => isObject(value) && isString(value.id) && isIso(value.at) && isString(value.target_id) &&
@@ -154,6 +155,47 @@ export function isAccounts(value: unknown): value is Accounts {
   return envelope(value, "qsl.desk.accounts.v1") && Array.isArray(value.brokers) && value.brokers.every(isBrokerHealth);
 }
 
+const CALENDAR_PHASES = oneOf(
+  "expired", "due_7d", "due_14d", "due_30d", "not_due", "unknown", "not_applicable", "unsupported",
+);
+const APPLICABILITIES = oneOf("applicable", "not_applicable", "unsupported", "undetermined");
+const EVIDENCE_SOURCES = oneOf("operator_declared", "platform_metadata", "unobserved");
+const RENEWAL_MODES = oneOf("auto", "manual", "none");
+
+const isRenewal = (value: unknown): boolean => {
+  if (!isObject(value)) return false;
+  return RENEWAL_MODES(value.mode) &&
+    (value.last_success_at === undefined || value.last_success_at === null || isIso(value.last_success_at)) &&
+    (value.last_error === undefined || value.last_error === null || isString(value.last_error));
+};
+
+const isCalendarRecord = (value: unknown): boolean => {
+  if (!isObject(value)) return false;
+  return isString(value.credential_id) && isString(value.platform) && isString(value.credential_type) &&
+    isString(value.environment) && APPLICABILITIES(value.applicability) && EVIDENCE_SOURCES(value.evidence_source) &&
+    CALENDAR_PHASES(value.phase) && (value.days_remaining === null || isCount(value.days_remaining)) &&
+    typeof value.requires_action === "boolean" &&
+    (value.suppression_reason === undefined || value.suppression_reason === null || isString(value.suppression_reason)) &&
+    (value.expires_at === undefined || value.expires_at === null || isIso(value.expires_at)) &&
+    (value.observed_at === undefined || value.observed_at === null || isIso(value.observed_at));
+};
+
+export const isCredentialCalendar = (value: unknown): boolean => {
+  if (!isObject(value) || value.schema_version !== "qsl.credential_calendar.v1") return false;
+  return isString(value.projection_version) && isIso(value.evaluated_at) &&
+    Array.isArray(value.platforms_supported) && value.platforms_supported.every(isString) &&
+    Array.isArray(value.platforms_present) && value.platforms_present.every(isString) &&
+    isObject(value.counts) && Object.values(value.counts).every(isCount) &&
+    Array.isArray(value.records) && value.records.every(isCalendarRecord);
+};
+
+const isCalendarView = (value: unknown): boolean => {
+  if (!isObject(value)) return false;
+  return CALENDAR_PHASES(value.phase) && APPLICABILITIES(value.applicability) && EVIDENCE_SOURCES(value.evidence_source) &&
+    (value.days_remaining === null || isCount(value.days_remaining)) &&
+    (value.suppression_reason === undefined || value.suppression_reason === null || isString(value.suppression_reason));
+};
+
 const isCredentialItem = (value: unknown): boolean => {
   if (!isObject(value)) return false;
   const rotation = value.rotation;
@@ -164,11 +206,22 @@ const isCredentialItem = (value: unknown): boolean => {
     value.requires_action === phaseRequiresAction(String(value.phase)) &&
     isObject(rotation) && typeof rotation.supported === "boolean" && (rotation.route === null || isString(rotation.route)) &&
     (value.runbook === null || isString(value.runbook)) &&
-    (value.last_rotated_at === null || isIso(value.last_rotated_at));
+    (value.last_rotated_at === null || isIso(value.last_rotated_at)) &&
+    (value.renewal === undefined || isRenewal(value.renewal)) &&
+    (value.calendar === undefined || isCalendarView(value.calendar));
 };
 
 export function isCredentials(value: unknown): value is Credentials {
+  // `credential_calendar` is additive: a malformed optional block must never
+  // fail the whole credentials read. `withValidCalendar` drops it and keeps `items`.
   return envelope(value, "qsl.desk.credentials.v1") && Array.isArray(value.items) && value.items.every(isCredentialItem);
+}
+
+/** The credentials read without a malformed `credential_calendar`; a valid block and `items` are kept. */
+export function withValidCalendar(value: Credentials): Credentials {
+  if (value.credential_calendar === undefined || isCredentialCalendar(value.credential_calendar)) return value;
+  const { credential_calendar: _dropped, ...rest } = value;
+  return rest;
 }
 
 // ---------------------------------------------------------------- switch targets / catalog

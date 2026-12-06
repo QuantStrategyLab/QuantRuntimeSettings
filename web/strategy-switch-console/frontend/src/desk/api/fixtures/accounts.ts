@@ -25,7 +25,7 @@ const ibkr: BrokerHealth = {
   heartbeat: known({ at: HEARTBEAT_AT }),
   data_freshness: { data_status: "ready", age_seconds: 367 },
   config: { state: "synced", drift_count: 0, checked_at: READ_AT },
-  credential: credential("flex_token", { status: "known", at: "2026-11-09T17:30:00Z", source: "operator_registered" }, "7", true),
+  credential: credential("flex_token", { status: "known", at: "2026-11-09T17:30:00Z", source: "platform" }, "7", true),
   last_order: known({ at: "2026-11-02T14:25:00Z", count: 2 }),
 };
 
@@ -64,7 +64,7 @@ const firstrade: BrokerHealth = {
   heartbeat: known({ at: HEARTBEAT_AT }),
   data_freshness: { data_status: "ready", age_seconds: 367 },
   config: { state: "synced", drift_count: 0, checked_at: READ_AT },
-  credential: credential("password", { status: "known", at: "2026-11-01T00:00:00Z", source: "operator_registered" }, "expired", true),
+  credential: credential("password", { status: "known", at: "2026-11-01T00:00:00Z", source: "platform" }, "expired", true),
   last_order: known({ at: "2026-10-30T19:45:00Z", count: 4 }),
 };
 
