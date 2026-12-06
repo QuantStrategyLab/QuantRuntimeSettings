@@ -19,17 +19,11 @@ export function deskTranslator(language: Language): DeskTranslate {
 }
 
 /**
- * A stored choice wins; otherwise the browser language if it is zh or en; otherwise en
- * (the same default as the rest of the console).
+ * A stored choice wins; with no stored choice the UI is English whatever the browser
+ * language says (an explicit ?lang= override is applied separately by DeskApp).
  */
-export function resolveDeskLanguage(stored: string | null, browserLanguages: readonly string[]): Language {
-  if (stored === "zh" || stored === "zh-CN") return "zh";
-  if (stored === "en") return "en";
-  for (const language of browserLanguages) {
-    if (/^zh(?:-|$)/i.test(language)) return "zh";
-    if (/^en(?:-|$)/i.test(language)) return "en";
-  }
-  return "en";
+export function resolveDeskLanguage(stored: string | null, _browserLanguages: readonly string[] = []): Language {
+  return stored === "zh" || stored === "zh-CN" ? "zh" : "en";
 }
 
 /**

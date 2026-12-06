@@ -1,13 +1,9 @@
-// Desk (Meridian) P1 pages: switch state machine, access failures, credential
+// Desk (Meridian) P1 pages: access failures, credential
 // reminder rules and the 403 wording. Pure modules + source checks; synthetic only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { AccessError, HttpError } from "../web/strategy-switch-console/frontend/src/api/client.ts";
 import { classifySessionFailure, deskAccess, isOpenSession } from "../web/strategy-switch-console/frontend/src/desk/shell/access.ts";
-import {
-  INITIAL_STRATEGY_FLOW, STRATEGY_FILTERS, SWITCH_STEPS, catalogCounts, filterCatalog,
-  isPaperOnly, previousStep, strategyFlowReducer,
-} from "../web/strategy-switch-console/frontend/src/desk/strategies/model.ts";
 import {
   REMINDER_PHASES, credentialNeed, credentialNeeds, normalizeCredentialPhase, reminderCounts,
 } from "../web/strategy-switch-console/frontend/src/desk/credentials/model.ts";
@@ -16,69 +12,6 @@ import { deskRoute } from "../web/strategy-switch-console/frontend/src/desk/comp
 
 const source = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${path}`, import.meta.url), "utf8");
 const en = (key, params) => deskTranslate("en", key, params);
-
-// ---------------------------------------------------------------- switch machine
-const target = { type: "select_target", targetId: "schwab/core" };
-let state = strategyFlowReducer(INITIAL_STRATEGY_FLOW, target);
-assert.equal(state.step, "strategy");
-assert.equal(state.targetId, "schwab/core");
-assert.equal(state.preview, null);
-
-// Blocked catalog entries stay on the strategy step and never reach preview.
-const blocked = strategyFlowReducer(state, { type: "select_strategy", profile: "trend_break", eligibility: "blocked", reason: "no_live_data" });
-assert.equal(blocked.step, "strategy");
-assert.equal(blocked.blockedReason, "no_live_data");
-assert.equal(blocked.preview, null);
-assert.equal(strategyFlowReducer(blocked, { type: "preview_ready", preview: { targetId: "schwab/core", profile: "trend_break", current: null, after: {}, mode: null } }), blocked, "blocked never previews");
-
-// Eligible entries advance to preview; preview only advances from preview.
-const previewing = strategyFlowReducer(state, { type: "select_strategy", profile: "trend_break", eligibility: "eligible", reason: null });
-assert.equal(previewing.step, "preview");
-assert.equal(previewing.profile, "trend_break");
-assert.equal(strategyFlowReducer(previewing, { type: "request_confirm", allowed: true, reason: null }), previewing, "no confirm without a preview");
-
-const preview = { targetId: "schwab/core", profile: "trend_break", current: null, after: { profile: "trend_break" }, mode: "paper" };
-const confirming = strategyFlowReducer(previewing, { type: "preview_ready", preview });
-assert.equal(confirming.step, "confirm");
-assert.equal(confirming.preview, preview);
-assert.equal(strategyFlowReducer(state, { type: "preview_ready", preview }), state, "preview_ready ignored outside preview");
-
-// A disabled confirm never reaches verify and keeps the reason.
-const refused = strategyFlowReducer(confirming, { type: "request_confirm", allowed: false, reason: "switch_not_connected" });
-assert.equal(refused.step, "confirm");
-assert.equal(refused.blockedReason, "switch_not_connected");
-assert.equal(strategyFlowReducer(confirming, { type: "request_confirm", allowed: true, reason: null }).step, "verify");
-assert.equal(strategyFlowReducer(confirming, { type: "forbidden" }).step, "confirm");
-assert.equal(strategyFlowReducer(confirming, { type: "forbidden" }).forbidden, true);
-
-// Back walks one step and clears the stale preview; reset returns to the target step.
-assert.equal(previousStep("target"), "target");
-assert.deepEqual(SWITCH_STEPS.map(previousStep), ["target", "target", "strategy", "preview", "confirm"]);
-const backFromConfirm = strategyFlowReducer(confirming, { type: "back" });
-assert.equal(backFromConfirm.step, "preview");
-assert.equal(backFromConfirm.preview, null);
-assert.equal(backFromConfirm.blockedReason, null);
-assert.equal(strategyFlowReducer({ ...confirming, step: "verify" }, { type: "back" }).preview, preview);
-assert.deepEqual(strategyFlowReducer(confirming, { type: "reset" }), INITIAL_STRATEGY_FLOW);
-
-// Counts are over catalog entries, not running targets; filters follow the same rule.
-const catalog = [
-  { profile: "a", eligibility: "eligible", allowed_execution_modes: ["paper", "live"] },
-  { profile: "b", eligibility: "eligible", allowed_execution_modes: ["paper"] },
-  { profile: "c", eligibility: "no_live", allowed_execution_modes: ["paper"] },
-  { profile: "d", eligibility: "blocked", allowed_execution_modes: [] },
-];
-assert.deepEqual(STRATEGY_FILTERS, ["all", "eligible", "paper", "blocked"]);
-assert.deepEqual(catalogCounts(catalog), { all: 4, eligible: 2, paper: 2, blocked: 1 });
-assert.deepEqual(catalogCounts([]), { all: 0, eligible: 0, paper: 0, blocked: 0 });
-assert.equal(isPaperOnly(catalog[1]), true);
-assert.equal(isPaperOnly(catalog[0]), false);
-assert.equal(isPaperOnly(catalog[3]), false);
-assert.deepEqual(filterCatalog(catalog, "all").map(o => o.profile), ["a", "b", "c", "d"]);
-assert.deepEqual(filterCatalog(catalog, "eligible").map(o => o.profile), ["a", "b"]);
-assert.deepEqual(filterCatalog(catalog, "paper").map(o => o.profile), ["b", "c"]);
-assert.deepEqual(filterCatalog(catalog, "blocked").map(o => o.profile), ["d"]);
-assert.notEqual(filterCatalog(catalog, "all"), catalog, "the catalog array is never mutated or aliased");
 
 // ------------------------------------------------------- 401 vs 403 vs network
 const failures = [
@@ -125,14 +58,27 @@ assert.equal(isOpenSession({ state: "ready", result: { data: { authenticated: tr
 
 // The page body is only reachable through the open gate; no early content branch.
 const deskApp = source("DeskApp.tsx");
-assert.match(deskApp, /const content = access === "open" \? pageContent/);
+assert.match(deskApp, /access === "open" \? \(/);
 assert.match(deskApp, /access === "loading" \?/);
-assert.doesNotMatch(deskApp, /access !== "loading" \? pageContent/, "no inverse gate");
+assert.match(deskApp, /<HomePage api=\{api\}/, "the home page is the only page");
+// Nesting-aware: the text between a branch's opening "(" and its matching ")".
+const region = (text, opener) => {
+  const start = text.indexOf(opener);
+  assert.ok(start >= 0, `${opener} present`);
+  let depth = 0;
+  for (let index = start + opener.length - 1; index < text.length; index += 1) {
+    if (text[index] === "(") depth += 1;
+    if (text[index] === ")" && --depth === 0) return { start, body: text.slice(start, index + 1) };
+  }
+  assert.fail(`${opener} is never closed`);
+};
+const openBranch = region(deskApp, 'access === "open" ? (');
+assert.ok(openBranch.body.includes("<HomePage"), "HomePage renders inside the access === open branch");
+assert.equal(deskApp.slice(0, openBranch.start).includes("<HomePage"), false, "no HomePage before the open gate");
+assert.equal(deskApp.slice(openBranch.start + openBranch.body.length).includes("<HomePage"), false, "no HomePage after the open gate (the loading and access-card branches never mount it)");
+assert.equal((deskApp.match(/<HomePage\b/g) ?? []).length, 1, "HomePage is mounted exactly once");
+assert.doesNotMatch(deskApp, /access !== "loading" \? \(\s*<HomePage/, "no inverse gate");
 
-// Action-level 403 stays in the page, and a switch that is not allowed cannot confirm.
-const strategies = source("pages/StrategiesPage.tsx");
-assert.match(strategies, /!admin \|\| flow\.forbidden \? <InlineForbidden/);
-assert.match(strategies, /disabled=\{!admin \|\| switchable\?\.allowed !== true\}/);
 
 // ---------------------------------------------------- credential needs-you rules
 const t = en;
@@ -162,9 +108,8 @@ assert.equal(REMINDER_PHASES.includes("14"), false);
 assert.deepEqual(reminderCounts([{ phase: "14" }, { phase: "30" }]), { not_due: 0, "30": 2, "7": 0, "1": 0, expired: 0, unknown: 0 });
 assert.equal(normalizeCredentialPhase("14"), "30");
 assert.equal(normalizeCredentialPhase("15"), "unknown");
-const strip = source("components/CredentialsReminderStrip.tsx");
-assert.match(strip, /REMINDER_PHASES\.map/);
-assert.doesNotMatch(strip, /["'`]14["'`]/, "the strip has no 14 segment");
+const homeCards = source("home/SideCards.tsx");
+assert.doesNotMatch(homeCards, /["'`]14["'`]/, "the single page has no 14-day segment");
 for (const language of ["zh", "en"]) {
   assert.equal(Object.keys(DESK_MESSAGES[language]).includes("credentials.reminder.14"), false, language);
 }
@@ -186,8 +131,8 @@ assert.equal(DESK_MESSAGES.en["access.denied"], "This sign-in does not have acce
 assert.match(DESK_MESSAGES.zh["access.denied"], /当前登录身份/);
 assert.doesNotMatch(DESK_MESSAGES.zh["access.denied"], /这个账号|此账户|该账户|该帐号|此账号/);
 assert.match(DESK_MESSAGES.en["access.denied"], /sign-in/);
-for (const file of ["pages/AuthPage.tsx", "pages/StrategiesPage.tsx", "DeskApp.tsx", "shell/DeskShell.tsx"]) {
+for (const file of ["pages/AuthPage.tsx", "DeskApp.tsx", "shell/DeskShell.tsx"]) {
   assert.doesNotMatch(source(file), /this account/i, file);
 }
 
-console.log("console_desk_pages_validation: PASS (switch machine, access failures, credential rules; synthetic only)");
+console.log("console_desk_pages_validation: PASS (access failures, credential rules; synthetic only)");

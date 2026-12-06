@@ -1,6 +1,6 @@
 // Unified Console V2 Overview validation: dynamic USD/USDT/HKD/SGD FX conversion,
 // Daily/Monthly/YTD/Annualized return summary (fail-closed), Modern Web Guidance
-// InfoTip (popover="hint" + interestfor) & AccountDetailDrawer (<dialog closedby="closerequest"> + backdrop dismissal),
+// The single page keeps FX conversion and honest return windows;
 // and 100% bilingual zh-CN/en overview & live risk envelope rendering. Synthetic fixtures only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -199,7 +199,9 @@ assert.equal(singleRet.month30d, null, "raw NAV sparkline never invents 30D retu
 assert.equal(singleRet.ytd, null, "single-account 30d sparkline never invents YTD");
 assert.equal(singleRet.annualized, null, "single-account 30d sparkline never invents CAGR");
 
-// 3. SSR rendering checks: unified Hero, InfoTip, AccountDetailDrawer, and 100% bilingual risk tiers.
+// 3. SSR rendering on the single page: the book card (display currency, privacy mask, stale NAV,
+// broker badge) and the hero. The Overview page, InfoTip and AccountDetailDrawer were deleted
+// with the page layout; their popover/dialog and observed-live Hero fallback assertions are not restored.
 const frontend = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
 const require = createRequire(join(frontend, "package.json"));
 const h = require("react").createElement;
@@ -209,9 +211,9 @@ const compiled = require("esbuild").buildSync({
     resolveDir: join(frontend, "src"),
     loader: "tsx",
     contents: `
-      export { OverviewView, brokerBadge } from "./desk/pages/OverviewPage";
-      export { InfoTip } from "./desk/components/InfoTip";
-      export { AccountDetailDrawer } from "./desk/components/AccountDetailDrawer";
+      export { BookCard, brokerBadge } from "./desk/overview/BookGrid";
+      export { Hero } from "./desk/home/Hero";
+      export { AccountDrawer } from "./desk/home/Drawers";
     `,
   },
   bundle: true,
@@ -225,122 +227,79 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const mod = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, mod, mod.exports);
-const { OverviewView, brokerBadge, InfoTip, AccountDetailDrawer } = mod.exports;
+const { BookCard, brokerBadge, Hero, AccountDrawer } = mod.exports;
+const tr = language => (key, params) => deskTranslate(language, key, params);
+const card = (row, over = {}) => render(h(BookCard, {
+  row, displayCurrency: "USD", usdRates: rates, hideAmounts: false, selected: false,
+  t: tr("en"), language: "en", onOpenDetail() {}, ...over,
+}));
 
-for (const language of ["zh", "en"]) {
-  const t = (key, params) => deskTranslate(language, key, params);
-  const html = render(h(OverviewView, {
-    data: fullCurveOverview,
-    source: "live",
-    ribbon: { state: "ready", data: golden("ribbon", "ok") },
-    t,
-    language,
-    narrow: false,
-    usdRates: rates,
-  }));
+// Stale NAV keeps its stale qualification and age on the card.
+const staleRow = structuredClone(overview.book.value[0]);
+staleRow.nav = { status: "stale", amount: "50000.00", currency: "USD", usd: "50000.00", observed_at: "2030-07-01T10:00:00Z", age_seconds: 18000 };
+assert.ok(card(staleRow).includes('data-read="stale"'), "stale per-account NAV keeps the stale marker");
 
-  // Top Hero includes currency switcher, scope switcher, return KPI strip, and 4-benchmark link.
-  for (const code of DISPLAY_CURRENCIES) assert.ok(html.includes(`>${code}<`), `${language}: currency ${code}`);
-  assert.ok(html.includes(t("overview.scope.all")), `${language}: combined scope pill`);
-  assert.ok(html.includes(t("overview.returns.day")), `${language}: daily return KPI`);
-  assert.ok(html.includes(t("overview.returns.month30d")), `${language}: monthly return KPI`);
-  assert.ok(html.includes(t("overview.returns.ytd")), `${language}: YTD return KPI`);
-  assert.ok(html.includes(t("overview.returns.annualized")), `${language}: annualized return KPI`);
-  assert.ok(html.includes("SPY·QQQ·DIA·IWM"), `${language}: 4-benchmark link`);
+// A non-native display currency renders the converted amount; missing rates fall back to the native amount.
+const knownRow = structuredClone(overview.book.value[0]);
+knownRow.nav = { status: "known", amount: "1000.00", currency: "USD", usd: "1000.00", observed_at: "2030-07-01T10:00:00Z" };
+assert.ok(card(knownRow, { displayCurrency: "HKD" }).includes("HK$"), "card renders the converted HK$ figure");
+const noFxCard = card(knownRow, { displayCurrency: "HKD", usdRates: {} });
+assert.ok(noFxCard.includes("USD 1000.00"), "FX-unavailable card shows the native currency explicitly");
+assert.equal(noFxCard.includes("HK$"), false, "FX-unavailable card never shows a converted figure");
 
-  // InfoTip follows Modern Web Guidance: popover="hint", interestfor, popoverTargetAction="toggle", aria-controls, role="tooltip".
-  assert.ok(html.includes('popover="hint"'), `${language}: InfoTip uses popover=hint`);
-  assert.ok(html.includes("interestfor="), `${language}: InfoTip uses interestfor`);
-  assert.match(html, /popovertargetaction="toggle"/i, `${language}: InfoTip click action=toggle`);
-  assert.ok(html.includes("aria-controls="), `${language}: InfoTip exposes aria-controls`);
-  assert.ok(html.includes('role="tooltip"'), `${language}: InfoTip role=tooltip`);
+// Privacy mode masks known figures.
+const maskedCard = card(knownRow, { hideAmounts: true });
+assert.ok(maskedCard.includes("••••••"), "privacy mode masks the known NAV");
+assert.ok(maskedCard.includes("•••"), "privacy mode masks the known percentage");
+assert.equal(maskedCard.includes("1,000"), false, "masked card never prints the amount");
 
-  // Native <dialog closedby="closerequest"> mounted for AccountDetailDrawer.
-  assert.ok(html.includes('<dialog class="mrd-drawer"'), `${language}: native dialog drawer`);
-  assert.ok(html.includes('closedby="closerequest"'), `${language}: closedby=closerequest`);
+// Broker monogram badge covers all 5 supported brokers, alias, unknown fallback, and null/empty safety.
+assert.deepEqual(brokerBadge("Charles Schwab"), { code: "SC", tone: "schwab" });
+assert.deepEqual(brokerBadge("IBKR"), { code: "IB", tone: "ibkr" });
+assert.deepEqual(brokerBadge("Interactive Brokers"), { code: "IB", tone: "ibkr" });
+assert.deepEqual(brokerBadge("Firstrade"), { code: "FT", tone: "firstrade" });
+assert.deepEqual(brokerBadge("LongBridge"), { code: "LB", tone: "longbridge" });
+assert.deepEqual(brokerBadge("Binance"), { code: "BN", tone: "binance" });
+assert.deepEqual(brokerBadge("  Vanguard  "), { code: "VA", tone: "other" });
+assert.deepEqual(brokerBadge(null), { code: "AC", tone: "other" });
+assert.deepEqual(brokerBadge(""), { code: "AC", tone: "other" });
+assert.ok(card(knownRow).includes('class="mrd-ov-monogram"'), "book card renders the broker monogram badge");
 
-  // Bilingual literal checks: no raw overview.* keys or cross-language leaks.
-  assert.doesNotMatch(html, /\boverview\.[a-z_.]+\b/, `${language}: no untranslated overview.* keys`);
-  if (language === "zh") {
-    for (const zhLiteral of ["日收益率", "月收益率（近 30 天）", "今年以来", "年化收益率", "全部综合"]) {
-      assert.ok(html.includes(zhLiteral), `zh HTML must include literal "${zhLiteral}"`);
-    }
-    assert.doesNotMatch(
-      html,
-      /DD_budget|Sticky NO-NEW-RISK|V2-S0 Baseline|Full Calibration|Daily Return|Monthly \(30D\)|Year to Date|All Accounts/,
-      "no untranslated English hero labels in zh-CN",
-    );
-  } else {
-    for (const enLiteral of ["Daily Return", "Monthly (30D)", "Year to Date", "Annualized", "All Accounts"]) {
-      assert.ok(html.includes(enLiteral), `en HTML must include literal "${enLiteral}"`);
-    }
-    assert.doesNotMatch(html, /[\u4e00-\u9fff]/, "no Chinese characters anywhere in English overview HTML or attributes");
-  }
+// Hero: privacy mode masks the NAV, the Today amount and every account amount; the percentage stays.
+const heroProps = (over = {}) => ({
+  book: fullCurveOverview.book.value, selected: null, onSelect() {}, totals: fullCurveOverview.totals,
+  reportingCurrency: fullCurveOverview.reporting_currency, freshness: { data_status: "fresh", age_seconds: 60 },
+  range: "1Y", onRange() {}, selectedBenchmarks: [], onToggleBenchmark() {}, lines: [], yearPct: null, historyNote: null,
+  hideAmounts: false, language: "en", menuOpen: true, ...over,
+});
+const heroOpen = render(h(Hero, heroProps()));
+assert.ok(heroOpen.includes("+$1,200"), "unmasked hero shows the Today amount");
+const heroMasked = render(h(Hero, heroProps({ hideAmounts: true })));
+assert.equal(heroMasked.includes("1,200"), false, "masked hero hides the Today amount");
+assert.ok(heroMasked.includes("••••"), "masked hero shows the mask");
+assert.ok(heroMasked.includes("1.20%"), "masked hero keeps the Today percentage");
+// Unknown stays unknown; a stale total is disclosed.
+assert.ok(render(h(Hero, heroProps({ freshness: { data_status: "stale", age_seconds: 9000 } }))).includes("Data is not current"), "stale total is disclosed in the hero");
+const zeroDay = structuredClone(fullCurveOverview.totals);
+zeroDay.day_change = { amount: "0", ratio: "0" };
+assert.ok(render(h(Hero, heroProps({ totals: zeroDay }))).includes("0.00%"), "known zero day change renders 0.00%, never unknown");
+
+// The components the single page renders: the single-account Hero discloses a stale NAV, and the
+// account drawer masks the NAV when amounts are hidden.
+{
+  const staleSelected = structuredClone(fullCurveOverview.book.value[0]);
+  staleSelected.nav = { status: "stale", amount: "50000.00", currency: "USD", usd: "50000.00", observed_at: "2030-07-01T10:00:00Z", age_seconds: 18000 };
+  const staleHero = render(h(Hero, heroProps({ book: [staleSelected], selected: staleSelected.target_id, menuOpen: false })));
+  assert.ok(staleHero.includes("Data is not current"), "a selected account with stale NAV is disclosed in the hero");
+  const knownSelected = structuredClone(staleSelected);
+  knownSelected.nav = { status: "known", amount: "50000.00", currency: "USD", usd: "50000.00", observed_at: "2030-07-01T10:00:00Z" };
+  assert.equal(render(h(Hero, heroProps({ book: [knownSelected], selected: knownSelected.target_id, menuOpen: false, freshness: { data_status: "stale", age_seconds: 9000 } }))).includes("Data is not current"), false, "a known selected NAV is not flagged by the all-accounts freshness");
+  const drawer = (hideAmounts, language = "en") => render(h(AccountDrawer, { open: true, row: knownSelected, credentials: [], readAt: "2030-07-01T10:00:00Z", language, hideAmounts, onClose() {}, onOpenCred() {} }));
+  assert.ok(drawer(false).includes("50,000"), "the account drawer shows the NAV when amounts are visible");
+  const maskedDrawer = drawer(true);
+  assert.equal(maskedDrawer.includes("50,000"), false, "the masked account drawer never prints the NAV");
+  assert.ok(maskedDrawer.includes("••••"), "the masked account drawer shows the mask");
 }
-
-// Known zero day_change renders $0 and 0.0% (never overview.day.unknown).
-const zeroDayOverview = structuredClone(fullCurveOverview);
-zeroDayOverview.totals.day_change = { amount: "0", ratio: "0" };
-const zeroDayHtml = render(h(OverviewView, {
-  data: zeroDayOverview,
-  source: "live",
-  ribbon: { state: "ready", data: golden("ribbon", "ok") },
-  t: (key, params) => deskTranslate("en", key, params),
-  language: "en",
-  narrow: false,
-  usdRates: rates,
-}));
-assert.ok(zeroDayHtml.includes("$0"), "known zero day change renders $0");
-assert.equal(zeroDayHtml.includes(deskTranslate("en", "overview.day.unknown")), false, "known zero day change never renders unknown");
-
-// Selecting an account with stale NAV preserves stale qualification and age inside the Hero.
-const staleAccountOverview = structuredClone(fullCurveOverview);
-staleAccountOverview.book.value[0].nav = {
-  status: "stale",
-  amount: "50000.00",
-  currency: "USD",
-  usd: "50000.00",
-  observed_at: "2030-07-01T10:00:00Z",
-  age_seconds: 18000,
-};
-const staleAccountHtml = render(h(OverviewView, {
-  data: staleAccountOverview,
-  source: "live",
-  ribbon: { state: "ready", data: golden("ribbon", "ok") },
-  t: (key, params) => deskTranslate("en", key, params),
-  language: "en",
-  narrow: false,
-  usdRates: rates,
-  initialScopeTargetId: staleAccountOverview.book.value[0].target_id,
-}));
-assert.ok(staleAccountHtml.includes('data-read="stale"'), "stale per-account NAV keeps stale marker in Hero");
-
-// Hero rendered with non-native HKD display currency actually renders the converted HK$ amount,
-// and when FX rates are missing falls back explicitly with native-currency qualification.
-const hkdHeroHtml = render(h(OverviewView, {
-  data: fullCurveOverview,
-  source: "live",
-  ribbon: { state: "ready", data: golden("ribbon", "ok") },
-  t: (key, params) => deskTranslate("en", key, params),
-  language: "en",
-  narrow: false,
-  usdRates: rates,
-  initialDisplayCurrency: "HKD",
-}));
-assert.ok(hkdHeroHtml.includes("HK$"), "Hero renders converted HK$ figure when HKD is selected");
-
-const noFxHeroHtml = render(h(OverviewView, {
-  data: fullCurveOverview,
-  source: "live",
-  ribbon: { state: "ready", data: golden("ribbon", "ok") },
-  t: (key, params) => deskTranslate("en", key, params),
-  language: "en",
-  narrow: false,
-  usdRates: {},
-  initialDisplayCurrency: "HKD",
-}));
-assert.ok(noFxHeroHtml.includes(deskTranslate("en", "overview.currency.unavailable", { currency: "HKD" })));
-assert.ok(noFxHeroHtml.includes(fullCurveOverview.reporting_currency), "Hero FX-unavailable fallback preserves native reporting currency");
 
 // createDeskApi().overviewFx() integration test: mock mode, fail-closed on non-2xx / HTML / wrong base / network error, and valid payload.
 const endpointsCompiled = require("esbuild").buildSync({
@@ -396,72 +355,6 @@ try {
   globalThis.fetch = prevFetch;
 }
 
-// Drawer renders active account details and converted HKD figure cleanly when a row is selected.
-const drawerHtml = render(h(AccountDetailDrawer, {
-  row: rowWithSpark,
-  displayCurrency: "HKD",
-  usdRates: rates,
-  hideAmounts: false,
-  t: (key, params) => deskTranslate("zh", key, params),
-  language: "zh",
-  onClose() {},
-}));
-assert.ok(drawerHtml.includes(rowWithSpark.platform_label));
-assert.ok(drawerHtml.includes("HK$"), "Drawer renders converted HK$ figure when valid rates are present");
-assert.ok(drawerHtml.includes("#/desk/accounts?tab=credentials"));
-
-// Drawer never mislabels native currency as converted when FX is unavailable (tested cleanly with hideAmounts=false).
-const drawerNoFxHtml = render(h(AccountDetailDrawer, {
-  row: rowWithSpark,
-  displayCurrency: "HKD",
-  usdRates: {},
-  hideAmounts: false,
-  t: (key, params) => deskTranslate("en", key, params),
-  language: "en",
-  onClose() {},
-}));
-assert.ok(drawerNoFxHtml.includes(deskTranslate("en", "overview.currency.unavailable", { currency: "HKD" })));
-assert.ok(drawerNoFxHtml.includes(`${rowWithSpark.nav.currency} ${rowWithSpark.nav.amount}`), "Drawer shows native currency explicitly when FX is unavailable");
-
-// Privacy mode masks known figures without masking unknown or FX-unavailable status.
-const drawerMaskedHtml = render(h(AccountDetailDrawer, {
-  row: rowWithSpark,
-  displayCurrency: "HKD",
-  usdRates: rates,
-  hideAmounts: true,
-  t: (key, params) => deskTranslate("en", key, params),
-  language: "en",
-  onClose() {},
-}));
-assert.ok(drawerMaskedHtml.includes("••••••"), "Privacy mode masks known NAV");
-assert.ok(drawerMaskedHtml.includes("•••"), "Privacy mode masks known percentage metrics");
-
-// USDT-reported portfolio converts cleanly to USD (1:1 reference) and HKD without failing closed.
-const usdtOverview = structuredClone(fullCurveOverview);
-usdtOverview.reporting_currency = "USDT";
-const usdtHeroHtml = render(h(OverviewView, {
-  data: usdtOverview,
-  source: "live",
-  ribbon: { state: "ready", data: golden("ribbon", "ok") },
-  t: (key, params) => deskTranslate("en", key, params),
-  language: "en",
-  narrow: false,
-  usdRates: rates,
-  initialDisplayCurrency: "HKD",
-}));
-assert.ok(usdtHeroHtml.includes("HK$"), "USDT-reported portfolio converts to HKD cleanly");
-
-// Broker monogram badge covers all 5 supported brokers, alias, unknown fallback, and null/empty safety.
-assert.deepEqual(brokerBadge("Charles Schwab"), { code: "SC", tone: "schwab" });
-assert.deepEqual(brokerBadge("IBKR"), { code: "IB", tone: "ibkr" });
-assert.deepEqual(brokerBadge("Interactive Brokers"), { code: "IB", tone: "ibkr" });
-assert.deepEqual(brokerBadge("Firstrade"), { code: "FT", tone: "firstrade" });
-assert.deepEqual(brokerBadge("LongBridge"), { code: "LB", tone: "longbridge" });
-assert.deepEqual(brokerBadge("Binance"), { code: "BN", tone: "binance" });
-assert.deepEqual(brokerBadge("  Vanguard  "), { code: "VA", tone: "other" });
-assert.deepEqual(brokerBadge(null), { code: "AC", tone: "other" });
-assert.deepEqual(brokerBadge(""), { code: "AC", tone: "other" });
-assert.ok(usdtHeroHtml.includes('class="mrd-ov-monogram"'), "Overview renders broker monogram badge on account cards");
 
 // Unmasked clear account refs on authenticated Overview (no •••• masking or free-form/numeric leaks).
 assert.equal(overviewAccountRef("ibkr", { account_selector: "U00001234" }, "tqqq", "IBKR").account_ref, "U00001234");
@@ -691,67 +584,49 @@ partialOverview.totals.excluded_reasons = projectedPartial.totals.excluded_reaso
 partialOverview.totals.coverage = projectedPartial.totals.coverage;
 partialOverview.totals.observed_live = projectedPartial.totals.observed_live;
 assert.ok(isN1Overview(partialOverview), "isN1Overview accepts totals.observed_live");
-const partialHeroHtml = render(h(OverviewView, {
-  data: partialOverview,
-  source: "live",
-  ribbon: { state: "ready", data: golden("ribbon", "ok") },
-  t: (key, params) => deskTranslate("zh", key, params),
-  language: "zh",
-  narrow: false,
-  usdRates: rates,
-}));
-assert.ok(partialHeroHtml.includes("$80"), "Hero displays observed live NAV sum ($80) instead of collapsing to —");
-assert.ok(partialHeroHtml.includes("2/3") || partialHeroHtml.includes("2 / 3"), "Hero displays honest observed/eligible account coverage (2/3)");
-assert.ok(partialHeroHtml.includes('data-read="stale"'), "Hero discloses stale status when observed fallback includes stale NAV");
-
-// Interlock: omitting totals.observed_live (e.g. physical_identity_unverified) suppresses Hero fallback.
 const unverifiedOverview = structuredClone(partialOverview);
 delete unverifiedOverview.totals.observed_live;
 unverifiedOverview.totals.excluded_reasons = ["physical_identity_unverified"];
 assert.ok(isN1Overview(unverifiedOverview), "isN1Overview accepts omitted totals.observed_live");
-const unverifiedHtml = render(h(OverviewView, {
-  data: unverifiedOverview,
-  source: "live",
-  ribbon: { state: "ready", data: golden("ribbon", "ok") },
-  t: (key, params) => deskTranslate("zh", key, params),
-  language: "zh",
-  narrow: false,
-  usdRates: rates,
-}));
-assert.equal(unverifiedHtml.includes("$80"), false, "absent totals.observed_live suppresses Hero fallback NAV");
 
-// Interlock: book.status === 'unknown' suppresses observed fallback even when totals.observed_live is present.
-const unknownBookOverview = structuredClone(partialOverview);
-unknownBookOverview.book = { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } };
-const unknownBookHtml = render(h(OverviewView, {
-  data: unknownBookOverview,
-  source: "live",
-  ribbon: { state: "ready", data: golden("ribbon", "ok") },
-  t: (key, params) => deskTranslate("zh", key, params),
-  language: "zh",
-  narrow: false,
-  usdRates: rates,
-}));
-assert.equal(unknownBookHtml.includes("$80"), false, "unknown book suppresses observed NAV even when totals.observed_live is set");
+// The single page's Hero surfaces the server-projected totals.observed_live with its own coverage when totals.nav is
+// null, and fails closed to the unknown headline when it is omitted, the book is unknown, or a currency cannot convert.
+{
+  const heroOf = (overview, language = "en", over = {}) => render(h(Hero, heroProps({
+    book: overview.book.status === "unknown" ? [] : overview.book.value, bookUnknown: overview.book.status === "unknown", totals: overview.totals,
+    freshness: overview.freshness, reportingCurrency: overview.reporting_currency, language, menuOpen: false, ...over,
+  })));
+  for (const language of ["en", "zh"]) {
+    const html = heroOf(partialOverview, language);
+    assert.ok(html.includes("$80"), `${language}: the Hero displays the observed live NAV sum ($80) instead of collapsing to —`);
+    assert.ok(html.includes("2 / 3"), `${language}: the Hero displays the honest observed/eligible coverage (2 / 3)`);
+    assert.ok(html.includes('data-read="stale"'), `${language}: the Hero discloses stale status when the observed fallback includes stale NAV`);
+    assert.ok(html.includes(language === "zh" ? "数据不是最新的" : "Data is not current"), `${language}: the stale notice is worded`);
+    assert.equal(/\bnull\b|undefined|NaN/.test(html), false, `${language}: no literal null or NaN`);
+  }
+  // Without has_stale the fallback carries no stale notice.
+  const fresh = structuredClone(partialOverview);
+  fresh.totals.observed_live.has_stale = false;
+  assert.equal(heroOf(fresh, "en").includes('data-read="stale"'), false, "a fallback without stale NAV is not flagged");
+  // Fail-closed interlocks.
+  const unknownBook = structuredClone(partialOverview);
+  unknownBook.book = { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } };
+  assert.ok(isN1Overview(unknownBook), "an unknown book with observed_live is a valid read");
+  const unconvertible = structuredClone(partialOverview);
+  unconvertible.totals.observed_live = { by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "JPY", amount: "1000.00" }], included: 2, eligible: 3, has_stale: false };
+  assert.ok(isN1Overview(unconvertible), "an observed_live with an unconvertible currency is a valid read");
+  for (const [name, overview] of [["omitted observed_live (physical_identity_unverified)", unverifiedOverview], ["unknown book with observed_live set", unknownBook], ["unconvertible observed_live currency", unconvertible]]) {
+    for (const language of ["en", "zh"]) {
+      const html = heroOf(overview, language);
+      assert.equal(html.includes("$80") || html.includes("1,000") || html.includes("1000"), false, `${language}: ${name}: fails closed, no observed NAV`);
+      assert.equal(/\bnull\b|undefined|NaN/.test(html), false, `${language}: ${name}: no literal null or NaN`);
+      assert.match(html, /mrd-v5big"><span>—<\/span>/, `${language}: ${name}: the headline stays unknown`);
+    }
+  }
+  // A strict total still wins over the observed fallback.
+  const strict = structuredClone(partialOverview);
+  strict.totals.nav = "500.00";
+  assert.equal(heroOf(strict, "en").includes("$80"), false, "a strict total is never replaced by the observed sum");
+}
 
-// SSR interlock: observed_live with an unconvertible currency never renders literal "null".
-const fxUnavailOverview = structuredClone(partialOverview);
-fxUnavailOverview.totals.observed_live = {
-  by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "JPY", amount: "1000.00" }],
-  included: 2,
-  eligible: 3,
-  has_stale: false,
-};
-const fxUnavailHtml = render(h(OverviewView, {
-  data: fxUnavailOverview,
-  source: "live",
-  ribbon: { state: "ready", data: golden("ribbon", "ok") },
-  t: (key, params) => deskTranslate("zh", key, params),
-  language: "zh",
-  narrow: false,
-  usdRates: rates,
-}));
-assert.equal(fxUnavailHtml.includes("null"), false, "unconvertible observed_live bucket never renders literal null");
-assert.equal(fxUnavailHtml.includes("$80"), false, "unconvertible observed_live bucket fails closed");
-
-console.log("console_v2_overview_fx_and_ui_validation: PASS");
+console.log("console_v2_overview_fx_and_ui_validation: PASS (fx conversion, honest return windows, fail-closed overview totals and overviewFx, card/hero privacy and stale)");

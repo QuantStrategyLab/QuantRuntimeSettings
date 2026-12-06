@@ -50,6 +50,14 @@ export interface CredentialSummary {
   unknown: number;
 }
 
+/** Signed whole days between the read instant and expiry: 0 or negative is expired; null when either instant cannot be parsed. */
+export function signedDaysLeft(at: string, readAt: string): number | null {
+  const expiry = Date.parse(at);
+  const read = Date.parse(readAt);
+  if (!Number.isFinite(expiry) || !Number.isFinite(read)) return null;
+  return Math.floor((expiry - read) / 86_400_000);
+}
+
 export function credentialSummary(items: readonly CredentialItem[]): CredentialSummary {
   const platforms = new Set<string>();
   const summary: CredentialSummary = { brokers: 0, total: items.length, due: 0, known: 0, none: 0, unknown: 0 };
@@ -74,7 +82,7 @@ export type CredentialAction =
 /**
  * C5: an offered rotation route, or the reason the row cannot be rotated. A credential
  * the platform says never expires has nothing to rotate; anything else without a route
- * reports `rotation.supported=false` rather than silently showing no control.
+ * reports a blocked reason rather than silently showing no control.
  */
 export function credentialAction(item: CredentialItem): CredentialAction {
   if (item.rotation.supported && item.rotation.route) return { kind: "rotate", label: "credentials.action.rotate" };

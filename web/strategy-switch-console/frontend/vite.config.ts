@@ -5,6 +5,9 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    // One stylesheet keeps the gzip CSS budget under 23 KB: per-chunk gzip headers and
+    // dictionaries duplicate shared token/property text across ten small files.
+    cssCodeSplit: false,
     sourcemap: false,
     manifest: false,
     rollupOptions: {

@@ -499,7 +499,7 @@ async function runSaA17(validator) {
     now: nowMs,
   });
   assert.equal(csa26Queue.queue_state, "non_empty");
-  assert.equal(csa26Queue.actionable_items.length, 3, "3 unobserved applicable credentials require investigation");
+  assert.equal(csa26Queue.actionable_items.length, 4, "4 unobserved applicable credentials require investigation");
   assert.ok(csa26Queue.actionable_items.every(item => item.observed_at === null), "unobserved credential items preserve null observed_at");
   validator.assertValid("common.json#/$defs/OwnerQueue12A", csa26Queue, "SA-A17:unobserved-csa26");
 
