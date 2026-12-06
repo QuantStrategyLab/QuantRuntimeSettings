@@ -12,6 +12,7 @@ import {
   ACCOUNT_FACTS_HISTORY_MAX_DAYS, FIRSTRADE_ACCOUNT_FACTS_PLATFORM, SCHWAB_ACCOUNT_FACTS_PLATFORM,
   buildAccountFactsHistoryReadModel, projectAccountFactsHistoryCurrencies,
 } from "../../account_facts.js";
+import { platformSupportsHistory } from "../../platform_adapters.js";
 import { aggregateEquity, chainReturns, cleanPoints, dateMs, isAggregateAssetAccount, rangeStart } from "../../performance_math.js";
 import { factsRowFor, readConfig, readFactsModel } from "./accounts.js";
 import { DeskError } from "./http.js";
@@ -96,7 +97,7 @@ export async function readCohortHistories(env, deps, { config, facts }) {
       truncated: false,
     };
     members.push(member);
-    if (target.platform === "binance") { member.failure = "not_supported"; continue; }
+    if (!platformSupportsHistory(target.platform)) { member.failure = "not_supported"; continue; }
     if (!facts.ok) { member.failure = "read_failed"; continue; }
     const bindings = (facts.bindings?.bindings || []).filter(item => item.platform === target.platform && item.account_key === target.key);
     if (!row || row.binding_status !== "bound" || row.identity_mismatch || bindings.length !== 1) {
@@ -135,7 +136,102 @@ function businessAge(lastDate, end) {
 function isExcludedObservationMember(member) {
   if (member.failure !== "not_supported") return false;
   if (typeof member.observation_role === "string") return member.observation_role !== "active";
-  return member.platform === "binance";
+  return !platformSupportsHistory(member.platform);
+}
+
+/**
+ * Observed NAV-change index curves (base 100, explicitly marked `nav_change_unadjusted` —
+ * never disguised as cash-flow-adjusted TWR). Per-target curves cover every bound member with
+ * >= 2 positive observations; the combined USD portfolio curve chains day-over-day across the
+ * matched subset of accounts present on both consecutive dates so newly onboarded accounts
+ * never create synthetic vertical jumps.
+ */
+export function buildObservedCurves(members) {
+  const byTarget = {};
+  const usdMaps = [];
+  for (const member of members) {
+    if (member.failure || !Array.isArray(member.series) || member.series.length !== 1) continue;
+    const series = member.series[0];
+    if (!series || typeof series.currency !== "string" || !Array.isArray(series.points)) continue;
+    const byDate = new Map();
+    for (const point of series.points) {
+      if (typeof point?.date === "string" && Number.isFinite(point.value) && point.value > 0) {
+        byDate.set(point.date, point.value);
+      }
+    }
+    const dates = [...byDate.keys()].sort();
+    if (dates.length < 2) continue;
+    const values = dates.map(date => byDate.get(date));
+    const base = values[0];
+    const indexed = values.map(v => decimal((100 * v) / base, 4));
+    if (indexed.some(v => v === null)) continue;
+    const prev = values[values.length - 2];
+    const last = values[values.length - 1];
+    const amount = decimal(last - prev, 2);
+    const ratio = prev > 0 ? decimal((last - prev) / prev, 6) : null;
+    byTarget[member.target_id] = {
+      basis: "nav_change_unadjusted",
+      currency: series.currency,
+      dates,
+      indexed,
+      history_starts: dates[0],
+      day_change: amount !== null && ratio !== null ? { amount, ratio, currency: series.currency } : null,
+    };
+    if (series.currency === "USD") {
+      usdMaps.push(byDate);
+    }
+  }
+  let portfolio = null;
+  if (usdMaps.length > 0) {
+    const allDates = [...new Set(usdMaps.flatMap(map => [...map.keys()]))].sort();
+    const dates = [];
+    const indexed = [];
+    let level = 100;
+    let lastDayChange = null;
+    for (let i = 1; i < allDates.length; i += 1) {
+      const prevDate = allDates[i - 1];
+      const currDate = allDates[i];
+      let sumPrev = 0;
+      let sumCurr = 0;
+      let matched = 0;
+      for (const map of usdMaps) {
+        const pv = map.get(prevDate);
+        const cv = map.get(currDate);
+        if (pv !== undefined && cv !== undefined && pv > 0 && cv > 0) {
+          sumPrev += pv;
+          sumCurr += cv;
+          matched += 1;
+        }
+      }
+      if (matched === 0 || sumPrev <= 0) continue;
+      if (dates.length === 0) {
+        dates.push(prevDate);
+        indexed.push("100");
+      }
+      level = level * (sumCurr / sumPrev);
+      const nextText = decimal(level, 4);
+      if (nextText === null) continue;
+      dates.push(currDate);
+      indexed.push(nextText);
+      const amount = decimal(sumCurr - sumPrev, 2);
+      const ratio = decimal((sumCurr - sumPrev) / sumPrev, 6);
+      lastDayChange = amount !== null && ratio !== null ? { amount, ratio } : null;
+    }
+    if (dates.length >= 2) {
+      portfolio = {
+        basis: "nav_change_unadjusted",
+        currency: "USD",
+        dates,
+        indexed,
+        included: usdMaps.length,
+        total: members.filter(member => !isExcludedObservationMember(member)).length,
+        history_starts: dates[0],
+        day_change: lastDayChange,
+      };
+    }
+  }
+  if (!portfolio && Object.keys(byTarget).length === 0) return null;
+  return { portfolio, by_target: byTarget };
 }
 
 /**
@@ -243,12 +339,14 @@ export function performanceProjection({ members, range, end, now, readable = tru
     const reason = equity.reason;
     risk = Object.fromEntries(Object.keys(risk).map(key => [key, unknown(reason, equity.coverage)]));
   }
+  const observedCurves = readable ? buildObservedCurves(members) : null;
   return {
     range,
     scope: "all",
     history,
     return_basis: returnBasis,
     equity,
+    ...(observedCurves ? { observed_curves: observedCurves } : {}),
     risk: {
       ...risk,
       // Not computed in this package (N2): unknown, never a UI-side fallback.

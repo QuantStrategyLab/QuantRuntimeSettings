@@ -4,6 +4,11 @@ import type { Language } from "../../lib/prefs";
 import type { N1BookRow, N1EquitySeries } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { displayName } from "../../../../display_names.js";
+import {
+  getPlatformDescriptor,
+  platformLabel as canonicalPlatformLabel,
+  platformShortCode,
+} from "../../../../platform_adapters.js";
 import { bookGroup } from "../overview/BookGrid.tsx";
 
 export type RiskTierId = "CAPITAL_PRESERVATION" | "BALANCED_COMPOUNDING" | "GROWTH_COMPOUNDING";
@@ -26,14 +31,6 @@ export function tierById(id: string | null | undefined) {
 }
 
 
-const CANONICAL_PLATFORM_LABEL: Record<string, string> = {
-  ibkr: "IBKR",
-  longbridge: "LongBridge",
-  schwab: "Schwab",
-  firstrade: "Firstrade",
-  binance: "Binance",
-};
-
 const LONGBRIDGE_SCOPES: Record<string, string> = {
   sg: "SG",
   hk: "HK",
@@ -44,24 +41,25 @@ const LONGBRIDGE_SCOPES: Record<string, string> = {
 const EXPLICIT_LIVE_SCOPES = new Set(["live", "main", "default", "spot"]);
 
 /**
- * Single canonical account identifier for both card titles and the Account drawer:
- * - IBKR: validated U/DU numeric broker ID (uppercase), "Paper", or explicit unavailable;
+ * Single canonical account identifier for both card titles and the Account drawer,
+ * dispatched by each platform's `identityStyle` from `platform_registry.js`:
+ * - account_id (IBKR): validated U/DU numeric broker ID (uppercase), "Paper", or explicit unavailable;
  *   raw slugs ("live-u...") and strategy aliases ("soxl", "tqqq") never pass through.
- * - LongBridge: normalized scope token ("SG" | "HK" | "Paper" | "Live"); unrecognized
+ * - region_or_env (LongBridge): normalized scope token ("SG" | "HK" | "Paper" | "Live"); unrecognized
  *   scopes stay empty rather than defaulting to "Live".
- * - Other brokers: explicit "Paper" or explicit live scopes ("Live"); unrecognized/masked
- *   inputs never default to "Live".
+ * - live_or_paper / dormant (Schwab, Firstrade, Binance): explicit "Paper" or explicit live scopes
+ *   ("Live"); unrecognized/masked inputs never default to "Live".
  */
 export function accountIdentifier(
   row: Pick<N1BookRow, "platform" | "target_id" | "account_suffix" | "account_ref">,
   language: Language = "en",
 ): string {
-  const platform = String(row.platform ?? "").trim().toLowerCase();
+  const descriptor = getPlatformDescriptor(row.platform);
   const ref = String(row.account_ref ?? "").trim();
   const suffix = String(row.account_suffix ?? "").trim();
   const alias = String(row.target_id ?? "").split("/")[1]?.trim() ?? "";
 
-  if (platform === "ibkr") {
+  if (descriptor?.identityStyle === "account_id") {
     if (/^(?:DU|U)\d+$/i.test(ref)) return ref.toUpperCase();
     if (/^paper$/i.test(ref)) return "Paper";
     if (ref.includes("不可用") || ref.toLowerCase().includes("unavailable")) return ref;
@@ -69,7 +67,7 @@ export function accountIdentifier(
     return "";
   }
 
-  if (platform === "longbridge") {
+  if (descriptor?.identityStyle === "region_or_env") {
     for (const candidate of [ref, alias]) {
       const normalized = LONGBRIDGE_SCOPES[candidate.toLowerCase()];
       if (normalized) return normalized;
@@ -78,7 +76,7 @@ export function accountIdentifier(
     return "";
   }
 
-  if (platform === "schwab" || platform === "firstrade" || platform === "binance") {
+  if (descriptor?.identityStyle === "live_or_paper" || descriptor?.identityStyle === "dormant") {
     if (/^paper$/i.test(ref) || /^paper$/i.test(alias)) return "Paper";
     if (EXPLICIT_LIVE_SCOPES.has(ref.toLowerCase()) || EXPLICIT_LIVE_SCOPES.has(alias.toLowerCase())) return "Live";
     if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
@@ -101,13 +99,13 @@ export function accountName(
   row: Pick<N1BookRow, "platform" | "target_id" | "platform_label" | "account_suffix" | "account_ref">,
   language: Language = "en",
 ): string {
-  const platformKey = String(row.platform ?? "").trim().toLowerCase();
-  const platformLabel = CANONICAL_PLATFORM_LABEL[platformKey] ?? String(row.platform_label ?? row.platform ?? "").trim();
+  const descriptor = getPlatformDescriptor(row.platform);
+  const label = descriptor ? descriptor.label : (String(row.platform_label ?? "").trim() || canonicalPlatformLabel(row.platform));
   const id = accountIdentifier(row, language);
-  if (!id) return platformLabel;
-  if (id.toLowerCase().startsWith(platformLabel.toLowerCase())) return id;
-  if (id.includes("不可用") || id.toLowerCase().includes("unavailable")) return `${platformLabel} (${id})`;
-  return `${platformLabel} ${id}`;
+  if (!id) return label;
+  if (id.toLowerCase().startsWith(label.toLowerCase())) return id;
+  if (id.includes("不可用") || id.toLowerCase().includes("unavailable")) return `${label} (${id})`;
+  return `${label} ${id}`;
 }
 
 /** Strategy name in the UI language; the display-name map wins when it has an entry. */
@@ -119,13 +117,7 @@ export function strategyDisplayName(profile: string | null | undefined, fallback
 }
 
 export function accountShort(row: Pick<N1BookRow, "platform">): string {
-  const p = String(row.platform).toLowerCase();
-  if (p.includes("ibkr")) return "IB";
-  if (p.includes("schwab")) return "SC";
-  if (p.includes("firstrade")) return "FT";
-  if (p.includes("longbridge")) return "LB";
-  if (p.includes("binance")) return "BN";
-  return p.slice(0, 2).toUpperCase() || "AC";
+  return platformShortCode(row.platform);
 }
 
 export function isTrading(row: N1BookRow): boolean {

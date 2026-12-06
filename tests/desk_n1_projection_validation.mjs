@@ -14,8 +14,11 @@ import { coverage, freshness, known, partial, unknown, utcInstant } from "../web
 import { IBKR_ACCOUNT_ID_UNAVAILABLE, accountsProjection, deskAccountsResponse } from "../web/strategy-switch-console/application/desk/accounts.js";
 import { bookSparkline, deskOverviewResponse, lastRun, overviewTotals, runsToday } from "../web/strategy-switch-console/application/desk/overview.js";
 import {
-  deskPerformanceResponse, performanceProjection, performanceQuery, performanceWindow, decimal,
+  buildObservedCurves, deskPerformanceResponse, performanceProjection, performanceQuery, performanceWindow, decimal,
 } from "../web/strategy-switch-console/application/desk/performance.js";
+import {
+  getPlatformDescriptor, platformDefaultObservationRole, platformExternalFlowSource, platformLabel, platformShortCode, platformSupportsHistory,
+} from "../web/strategy-switch-console/platform_adapters.js";
 import {
   deskRibbonResponse, nextScheduledRun, projectFleetExecutionMode, ribbonBusinessDates, ribbonDate, ribbonTape, tapeOutcome,
 } from "../web/strategy-switch-console/application/desk/ribbon.js";
@@ -1016,6 +1019,32 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   const unknownFlow = performanceProjection({ members: [{ ...member, series: [{ currency: "USD", points: points([100, 110, 99, 120], [0, null, 0, 0]) }] }], range: "ALL", end: "2030-01-05", now: NOW });
   assert.equal(unknownFlow.equity.status, "unknown");
   assert.equal(unknownFlow.risk.return_ratio.status, "unknown", "no UI-side fallback source exists");
+
+  // Platform adapter registry & matched-pair observed curve chaining (late-joining account never spikes index).
+  assert.equal(platformLabel("ibkr"), "IBKR");
+  assert.equal(platformLabel("longbridge"), "LongBridge");
+  assert.equal(platformShortCode("firstrade"), "FT");
+  assert.equal(platformExternalFlowSource("schwab"), "schwab_transactions");
+  assert.equal(platformExternalFlowSource("firstrade"), null);
+  assert.equal(platformSupportsHistory("binance"), false);
+  assert.equal(platformDefaultObservationRole("binance"), "snapshot_only");
+  assert.equal(getPlatformDescriptor("ibkr")?.identityStyle, "account_id");
+  const lateJoin = buildObservedCurves([
+    { target_id: "ibkr/a", platform: "ibkr", failure: null, series: [{ currency: "USD", points: [
+      { date: "2030-01-02", value: 100 }, { date: "2030-01-03", value: 110 }, { date: "2030-01-04", value: 110 },
+    ] }] },
+    { target_id: "firstrade/b", platform: "firstrade", failure: null, series: [{ currency: "USD", points: [
+      { date: "2030-01-03", value: 500 }, { date: "2030-01-04", value: 550 },
+    ] }] },
+  ]);
+  assert.ok(lateJoin?.portfolio, "matched-pair observed portfolio curve built");
+  assert.deepEqual(lateJoin.portfolio.dates, ["2030-01-02", "2030-01-03", "2030-01-04"]);
+  // Day 2->3 matches A only (100->110 = +10%, index 110); Day 3->4 matches A+B (610->660, +8.1967%, index 119.0164).
+  assert.equal(lateJoin.portfolio.indexed[0], "100");
+  assert.equal(lateJoin.portfolio.indexed[1], "110");
+  assert.equal(lateJoin.portfolio.indexed[2], "119.0164");
+  assert.equal(lateJoin.by_target["firstrade/b"].day_change.amount, "50");
+  assert.equal(lateJoin.by_target["firstrade/b"].day_change.ratio, "0.1");
 
   // The last qualified day's observation is the chronologically newest instant
   // across members, never the lexically last string. Two identity-distinct

@@ -49,7 +49,9 @@ export const DESK_SOURCES: Record<MockEndpoint, DeskSource> = {
     this map, not just the two global reads: a page with one live endpoint must
     still name the fixtures it shows. Keep in sync with the pages' api.* calls. */
 export const DESK_PAGE_ENDPOINTS: Record<string, readonly MockEndpoint[]> = {
-  home: ["overview", "accounts", "credentials", "performance", "ribbon", "alerts", "logs"],
+  // Home renders live overview, accounts, credentials, performance and ribbon.
+  // RunDrawer marks mock alerts/logs rows individually inside the drawer when opened.
+  home: ["overview", "accounts", "credentials", "performance", "ribbon"],
   overview: ["overview", "ribbon"],
   accounts: ["accounts", "credentials"],
   switch: ["switchTargets", "switchStrategies"],
@@ -113,7 +115,7 @@ export interface DeskApi {
   alertDelivery(): Promise<DeskResult<AlertDelivery>>;
   logs(cursor?: string): Promise<DeskResult<Logs>>;
   /** Raw `qsl.performance_benchmarks.v1` body for the strategy window; the caller validates it. */
-  benchmarks(window: { start: string; end: string }, source: DeskSource, scenario: MockScenario | null): Promise<unknown>;
+  benchmarks(window: { start: string; end: string }, source: DeskSource, scenario: MockScenario | null, options?: { align?: "exact" | "nearest" }): Promise<unknown>;
   /** Same-origin `/api/overview-fx` reference USD multipliers; fails closed to an empty map. */
   overviewFx?(): Promise<Readonly<Record<string, string>>>;
 }
@@ -185,14 +187,14 @@ export function createDeskApi(options: DeskApiOptions): DeskApi {
       `/api/desk/logs${cursor && /^[A-Za-z0-9_-]{1,64}$/.test(cursor) ? `?cursor=${cursor}` : ""}`,
       isLogs,
     ),
-    async benchmarks(window, source, scenario) {
+    async benchmarks(window, source, scenario, benchOptions) {
       if (source === "mock") {
         if (scenario === "fail") throw new Error("benchmarks_mock_failure");
         const fixtures = await import("./fixtures/performance.ts");
         return fixtures.benchmarkResponse(window.start, window.end, scenario === "degraded" ? "degraded" : "ok");
       }
-      // Public, market-only GET with the strategy curve's actual first and last observation dates.
-      return fetchJson(`${PERF_BENCH_API}?start=${window.start}&end=${window.end}`);
+      const suffix = benchOptions?.align === "nearest" ? "&align=nearest" : "";
+      return fetchJson(`${PERF_BENCH_API}?start=${window.start}&end=${window.end}${suffix}`);
     },
     async overviewFx() {
       const scenario = options.forcedScenario ?? (sources.overview === "mock" ? "ok" : null);

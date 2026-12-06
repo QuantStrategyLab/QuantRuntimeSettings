@@ -164,3 +164,19 @@ const receipt = JSON.parse(result.stdout.split("\n").find(line => line.startsWit
 assert.deepEqual(receipt.requested, symbols);
 assert.deepEqual(receipt.posted, symbols);
 console.log("PASS existing_producer_performance_mode_synthetic_only");
+
+// Nearest alignment clips weekend/holiday windows to available interior trading closes.
+points = symbols.flatMap(seriesId => [
+  { seriesId, observationDate: "2026-10-12", close: "100", source: "yahoo_chart_v8" },
+  { seriesId, observationDate: "2026-10-13", close: "105", source: "yahoo_chart_v8" },
+  { seriesId, observationDate: "2026-10-14", close: "110", source: "yahoo_chart_v8" },
+]);
+const nearestRes = await read("/api/market-benchmark/performance?start=2026-10-10&end=2026-10-16&align=nearest");
+assert.equal(nearestRes.status, 200);
+const nearestBody = await nearestRes.json();
+assert.equal(nearestBody.status, "available");
+assert.equal(nearestBody.series[0].base_date, "2026-10-12");
+assert.equal(nearestBody.series[0].last_date, "2026-10-14");
+assert.deepEqual(nearestBody.series[0].points.map(p => p.cumulative_return_ratio), [0, 0.05, 0.1]);
+assert.equal((await read("/api/market-benchmark/performance?start=2026-10-10&end=2026-10-16&align=bogus")).status, 400);
+console.log("PASS nearest_align_clips_weekend_window_cleanly");

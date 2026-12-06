@@ -333,6 +333,61 @@
         }
       ]
     },
+    "observed_curves": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["portfolio", "by_target"],
+      "properties": {
+        "portfolio": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["basis", "currency", "dates", "indexed", "included", "total", "history_starts", "day_change"],
+          "properties": {
+            "basis": { "const": "nav_change_unadjusted" },
+            "currency": { "type": "string", "pattern": "^[A-Z]{3,4}$" },
+            "dates": { "type": "array", "items": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Date" } },
+            "indexed": { "type": "array", "items": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Decimal" } },
+            "included": { "type": "integer", "minimum": 0 },
+            "total": { "type": "integer", "minimum": 0 },
+            "history_starts": { "anyOf": [{ "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Date" }, { "type": "null" }] },
+            "day_change": {
+              "type": ["object", "null"],
+              "additionalProperties": false,
+              "required": ["amount", "ratio"],
+              "properties": {
+                "amount": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Decimal" },
+                "ratio": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Decimal" }
+              }
+            }
+          }
+        },
+        "by_target": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["basis", "currency", "dates", "indexed", "history_starts", "day_change"],
+            "properties": {
+              "basis": { "const": "nav_change_unadjusted" },
+              "currency": { "type": "string", "pattern": "^[A-Z]{3,4}$" },
+              "dates": { "type": "array", "items": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Date" } },
+              "indexed": { "type": "array", "items": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Decimal" } },
+              "history_starts": { "anyOf": [{ "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Date" }, { "type": "null" }] },
+              "day_change": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "required": ["amount", "ratio", "currency"],
+                "properties": {
+                  "amount": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Decimal" },
+                  "ratio": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Decimal" },
+                  "currency": { "type": "string", "pattern": "^[A-Z]{3,4}$" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "cashflow_7a": {
       "type": "object",
       "additionalProperties": false,
