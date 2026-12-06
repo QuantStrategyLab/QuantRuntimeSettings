@@ -1,7 +1,7 @@
 import { accountName as configuredAccountName } from "../../lib/displayNames";
 /** Pure helpers for the single-page desk: names, ranges, curve slicing and tier mapping. */
 import type { Language } from "../../lib/prefs";
-import type { N1BookRow, N1EquitySeries } from "../contract/n1";
+import type { N1BookRow, N1EquitySeries, N1Overview } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { displayName } from "../../../../display_names.js";
 import {
@@ -124,9 +124,10 @@ export function isTrading(row: N1BookRow): boolean {
   return bookGroup(row) === "trading";
 }
 
-export type RangeId = "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
+export type RangeId = "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
 
 export const RANGES: readonly { id: RangeId; zh: string; en: string }[] = [
+  { id: "1W", zh: "1 周", en: "1W" },
   { id: "1M", zh: "1 月", en: "1M" },
   { id: "3M", zh: "3 月", en: "3M" },
   { id: "6M", zh: "半年", en: "6M" },
@@ -137,18 +138,20 @@ export const RANGES: readonly { id: RangeId; zh: string; en: string }[] = [
   { id: "ALL", zh: "全部", en: "All" },
 ];
 
-/** The performance read supports every range the client shows; 3Y/5Y/10Y use ALL then clip. */
+/** The performance read supports every range the client shows; 1W uses 1M then clips; 3Y/5Y/10Y use ALL then clip. */
 export function requestRange(range: RangeId): "1M" | "3M" | "6M" | "YTD" | "1Y" | "ALL" {
+  if (range === "1W") return "1M";
   if (range === "3Y" || range === "5Y" || range === "10Y") return "ALL";
   return range;
 }
 
-/** Month offset from the last observation; null keeps every point. */
+/** Calendar offset from the last observation; null keeps every point. */
 export function rangeStart(range: RangeId, end: string): string | null {
   const endDate = new Date(`${end}T00:00:00Z`);
   if (!Number.isFinite(endDate.getTime())) return null;
   if (range === "ALL") return null;
-  if (range === "1Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 1);
+  if (range === "1W") endDate.setUTCDate(endDate.getUTCDate() - 7);
+  else if (range === "1Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 1);
   else if (range === "3Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 3);
   else if (range === "5Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 5);
   else if (range === "10Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 10);
@@ -156,6 +159,73 @@ export function rangeStart(range: RangeId, end: string): string | null {
   else if (range === "3M") endDate.setUTCMonth(endDate.getUTCMonth() - 3);
   else if (range === "6M") endDate.setUTCMonth(endDate.getUTCMonth() - 6);
   return endDate.toISOString().slice(0, 10);
+}
+
+/** Observed peak-to-latest drawdown percentage (>= 0) from an indexed curve, or null when unavailable. */
+export function observedDrawdownPercent(indexedValues: readonly (string | number)[] | null | undefined): number | null {
+  if (!indexedValues || indexedValues.length < 2) return null;
+  let peak = 0;
+  let latest = NaN;
+  for (const raw of indexedValues) {
+    const val = Number(raw);
+    if (!Number.isFinite(val) || val <= 0) continue;
+    if (val > peak) peak = val;
+    latest = val;
+  }
+  if (peak <= 0 || !Number.isFinite(latest)) return null;
+  return Math.max(0, ((peak - latest) / peak) * 100);
+}
+
+/** Shared reference-FX tooltip copy for accounts converted into USD. */
+export function fxConversionTitle(nativeText: string, zh: boolean): string {
+  return zh
+    ? `按实时参考汇率折算为美元 · 原币种 ${nativeText}`
+    : `Converted to USD at reference FX · Native ${nativeText}`;
+}
+
+function isPaperBookRow(row: N1BookRow): boolean {
+  return row.execution_mode === "paper"
+    || (row.mode.status === "known" && row.mode.value === "paper")
+    || row.account_ref.trim().toLowerCase() === "paper";
+}
+
+/**
+ * Exclude retired unobserved live rows from the displayed Hero account denominator
+ * without altering the underlying BFF totals contract. Relies on the BFF N1 overview
+ * contract where rawBook contains the full cohort counted by coverage.total /
+ * observed_live.eligible, so guarding against > activeBookCount / > activeLiveCount
+ * prevents double-subtraction if the backend later excludes retired rows itself.
+ */
+export function adjustTotalsForRetiredUnobserved(
+  totals: N1Overview["totals"],
+  rawBook: readonly N1BookRow[],
+  isRetired: (platform: string) => boolean,
+): N1Overview["totals"] {
+  const retiredUnobservedLive = rawBook.filter(
+    row => isRetired(row.platform) && !isPaperBookRow(row) && row.nav.status === "unknown",
+  ).length;
+  if (retiredUnobservedLive <= 0) return totals;
+  const activeBookCount = rawBook.length - retiredUnobservedLive;
+  const liveBookCount = rawBook.filter(row => !isPaperBookRow(row)).length;
+  const activeLiveCount = liveBookCount - retiredUnobservedLive;
+  const obs = totals.observed_live;
+  return {
+    ...totals,
+    coverage: {
+      ...totals.coverage,
+      total: totals.coverage.total !== null && totals.coverage.total > activeBookCount
+        ? Math.max(totals.coverage.included, totals.coverage.total - retiredUnobservedLive)
+        : totals.coverage.total,
+    },
+    ...(obs ? {
+      observed_live: {
+        ...obs,
+        eligible: obs.eligible > activeLiveCount
+          ? Math.max(obs.included, obs.eligible - retiredUnobservedLive)
+          : obs.eligible,
+      },
+    } : {}),
+  };
 }
 
 export interface CurveWindow {
