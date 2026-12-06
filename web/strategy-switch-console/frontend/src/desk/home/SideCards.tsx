@@ -2,7 +2,8 @@ import type { Language } from "../../lib/prefs";
 import type { N1BookRow, N1Overview } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatZonedTime } from "../format.ts";
-import { accountName, attentionCredentials, RISK_TIERS, tierById, type RiskTierId } from "./model";
+import { riskNoticeText, type RiskNotice } from "./risk";
+import { accountName, attentionCredentials, credentialsUnknownLabel, RISK_TIERS, sampleLabel, tierById, type RiskTierId } from "./model";
 
 interface RiskCardProps {
   book: readonly N1BookRow[];
@@ -11,12 +12,14 @@ interface RiskCardProps {
   gateOpen: boolean;
   /** Why the chosen account cannot change its level (sample data, or its own settings); null when it can. */
   blockedReason?: string | null;
+  /** A status that stays on the page after the drawer closes (e.g. saved but not re-read). */
+  notice?: RiskNotice | null;
   totals: N1Overview["totals"];
   language: Language;
   onPick: (tier: RiskTierId, target: string | null) => void;
 }
 
-export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null, totals, language, onPick }: RiskCardProps) {
+export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null, notice = null, totals, language, onPick }: RiskCardProps) {
   const zh = language === "zh";
   const trading = book.filter(row => row.runtime_enabled !== false);
   const current = selected ? tiers[selected] ?? null : (() => {
@@ -51,6 +54,7 @@ export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null
           );
         })}
       </div>
+      {notice ? <p className="mrd-v5note" role="status" data-notice="true">{riskNoticeText(notice, zh)}</p> : null}
       <div className="mrd-v5used">
         <span>{used === null ? (zh ? "已用未知" : "Used unknown") : (zh ? `已用 ${used}%` : `${used}% used`)}</span>
         <span className="mrd-v5meter"><i style={{ width: `${used ?? 0}%` }} /></span>
@@ -65,19 +69,25 @@ interface TokensCardProps {
   readAt: string;
   language: Language;
   timeZone?: string;
+  /** The credentials read failed or is not back: show unknown, not an empty list. */
+  unknown?: boolean;
+  /** The credentials came from the sample fixtures. */
+  sample?: boolean;
   onOpen: () => void;
 }
 
-export function TokensCard({ items, readAt, language, timeZone, onOpen }: TokensCardProps) {
+export function TokensCard({ items, readAt, language, timeZone, unknown = false, sample = false, onOpen }: TokensCardProps) {
   const zh = language === "zh";
-  const urgent = attentionCredentials(items, readAt).slice(0, 3);
+  const urgent = unknown ? [] : attentionCredentials(items, readAt).slice(0, 3);
   return (
     <section className="mrd-v5card mrd-v5tokens" aria-labelledby="mrd-home-tokens">
       <button type="button" className="mrd-v5tokens-head" onClick={onOpen}>
         <h2 id="mrd-home-tokens" className="mrd-v5sec mrd-v5sec-inline">{zh ? "登录令牌" : "Login tokens"}</h2>
-        <span>{urgent.length ? (zh ? `${urgent.length} 个需要处理` : `${urgent.length} need attention`) : (zh ? "都不需要处理" : "Nothing needs attention")}</span>
+        {unknown ? <span className="mrd-v5unk" data-unknown="true">{credentialsUnknownLabel(zh)}</span>
+          : <span>{urgent.length ? (zh ? `${urgent.length} 个需要处理` : `${urgent.length} need attention`) : (zh ? "都不需要处理" : "Nothing needs attention")}</span>}
         <span aria-hidden="true">›</span>
       </button>
+      {sample ? <p className="mrd-v5sample" data-sample="true">{sampleLabel(zh)}</p> : null}
       {urgent.map(item => {
         const at = item.expiry.status === "known" ? formatZonedTime(item.expiry.at, language, timeZone) : null;
         const days = item.calendar?.days_remaining ?? null;

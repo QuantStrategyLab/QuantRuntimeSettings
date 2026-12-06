@@ -150,6 +150,16 @@ export function attentionCredentials(items: readonly CredentialItem[], generated
   });
 }
 
+/** The one sample-data marker text, shared by every surface that shows fixture-sourced data. */
+export function sampleLabel(zh: boolean): string {
+  return zh ? "示例数据 / Sample data" : "Sample data";
+}
+
+/** Shown wherever the credentials read failed or is not back yet: unknown is never "none" or zero. */
+export function credentialsUnknownLabel(zh: boolean): string {
+  return zh ? "凭据状态未知" : "Credential status unknown";
+}
+
 /** What each account's own settings say about its risk preference; an unreadable account allows nothing. */
 export function readRiskSettings(results: ReadonlyArray<readonly [string, Record<string, any> | null]>) {
   const saved: Record<string, string> = {};

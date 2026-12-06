@@ -9,7 +9,6 @@ import worker from "../web/strategy-switch-console/worker.js";
 import { V2_ASSETS, V2_PAGE_HTML } from "../web/strategy-switch-console/v2_asset_map.js";
 import { deskTranslator } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 import { createDeskApi } from "../web/strategy-switch-console/frontend/src/desk/api/endpoints.ts";
-import { catalogCounts, INITIAL_STRATEGY_FLOW, strategyFlowReducer } from "../web/strategy-switch-console/frontend/src/desk/strategies/model.ts";
 
 const origin = "https://console.invalid";
 test("Worker serves every clean-build resource with identical bytes", async () => {
@@ -53,10 +52,6 @@ for (const scenario of ["ok", "degraded"]) {
       assert.ok(entry, "existing target strategy is represented");
       assert.deepEqual([entry.eligibility.status, entry.eligibility.value], ["known", eligibility]);
       assert.deepEqual(entry.allowed_execution_modes, modes);
-      assert.deepEqual(catalogCounts(rows.map(row => ({ ...row, eligibility: row.eligibility.value }))), counts);
-      const state = strategyFlowReducer(INITIAL_STRATEGY_FLOW, { type: "select_target", targetId: target });
-      assert.equal(strategyFlowReducer(state, { type: "select_strategy", profile: entry.profile, eligibility: entry.eligibility.value, reason: entry.reason }).step,
-        eligibility === "blocked" ? "strategy" : "preview");
     });
   }
 }

@@ -6,7 +6,7 @@ import { readValue } from "../api/n1.ts";
 import type { Alerts, CredentialItem, Logs, NeedsYouItem } from "../contract/types";
 import { deskText, deskTranslator } from "../i18n/index.ts";
 import { formatMoney, formatRatio, formatZonedHm, formatZonedTime, resolveTimeZone, zoneLabel } from "../format.ts";
-import { accountName, isTrading, strategyDisplayName, RISK_TIERS, tierById, type RiskTierId } from "./model";
+import { accountName, credentialsUnknownLabel, isTrading, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type RiskTierId } from "./model";
 import { Drawer, ConfirmDialog } from "./Drawer";
 import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
@@ -122,8 +122,12 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
   );
 }
 
-export function CredentialsDrawer({ open, items, readAt, language, timeZone, onClose }: {
+export function CredentialsDrawer({ open, items, readAt, language, timeZone, unknown = false, sample = false, onClose }: {
   open: boolean;
+  /** The credentials read failed or is not back: say so instead of showing an empty list. */
+  unknown?: boolean;
+  /** The credentials came from the sample fixtures. */
+  sample?: boolean;
   items: readonly CredentialItem[];
   readAt: string;
   language: Language;
@@ -134,13 +138,15 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, onC
   const t = deskTranslator(language);
   const zone = resolveTimeZone(timeZone);
   const fmt = (iso: string) => formatZonedTime(iso, language, zone) ?? "—";
-  const groups = [...new Set(items.map(item => item.platform))];
+  const groups = unknown ? [] : [...new Set(items.map(item => item.platform))];
   const kindLabel = (kind: string) => zh
     ? ({ flex_token: "年度令牌", oauth_refresh: "交易授权", access_token: "访问令牌", api_key: "只读密钥", password: "登录密码", session: "登录会话", other: "其他" } as Record<string, string>)[kind] ?? "登录令牌"
     : ({ flex_token: "Annual token", oauth_refresh: "Trading authorisation", access_token: "Access token", api_key: "Read-only key", password: "Password", session: "Session", other: "Token" } as Record<string, string>)[kind] ?? "Login token";
   return (
     <Drawer open={open} language={language} title={zh ? "登录令牌" : "Login tokens"} subtitle={`${zh ? "令牌本身不会在这里显示" : "Tokens themselves are never shown here"} · ${zoneSubtitle(language, zone)}`} onClose={onClose}>
-      {items.length === 0 ? <p className="mrd-v5note">{zh ? "没有可显示的登录令牌。" : "No login tokens to show."}</p> : null}
+      {sample ? <p className="mrd-v5sample" data-sample="true">{sampleLabel(zh)}</p> : null}
+      {unknown ? <p className="mrd-v5note mrd-v5unk" role="status" data-unknown="true">{credentialsUnknownLabel(zh)}</p>
+        : items.length === 0 ? <p className="mrd-v5note">{zh ? "没有可显示的登录令牌。" : "No login tokens to show."}</p> : null}
       {groups.map(platform => (
         <section key={platform}>
           <h3 className="mrd-v5drawer-sec">{platformName(platform)}</h3>
@@ -249,7 +255,7 @@ export function ApprovalsDrawer({ open, needs, sample = false, onHide, onNavigat
   );
 }
 
-export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertsMock = false, logsMock = false, nowIso = "", language, timeZone, onClose }: {
+export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertsMock = false, logsMock = false, ribbonMock = false, nowIso = "", language, timeZone, onClose }: {
   open: boolean;
   ribbon: N1Ribbon | null;
   totals: N1Overview["totals"] | null;
@@ -259,6 +265,8 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
   /** True when that list came from the sample fixtures; its rows then carry the sample marker. */
   alertsMock?: boolean;
   logsMock?: boolean;
+  /** True when the run state (mode, next run) came from the sample fixtures. */
+  ribbonMock?: boolean;
   /** The console clock; a next run at or before it is unknown, as in the top bar. */
   nowIso?: string;
   language: Language;
@@ -277,6 +285,7 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
   const nextWho = next ? accounts.find(item => item.target_id === next.target_id) : null;
   return (
     <Drawer open={open} language={language} title={zh ? "运行情况" : "How it is running"} subtitle={zoneSubtitle(language, zone)} onClose={onClose}>
+      {ribbonMock ? <p className="mrd-v5sample" data-sample="true">{sampleLabel(zh)}</p> : null}
       <dl className="mrd-v5kv">
         <div><dt>{zh ? "实盘 / 模拟盘" : "Live / paper"}</dt><dd>{mode ? (zh ? { dry_run: "关 / 关", paper: "关 / 开", live: "开 / 关" }[mode] : mode) : (zh ? "未知" : "Unknown")}</dd></div>
         <div><dt>{zh ? "下次运行" : "Next run"}</dt><dd>{next ? `${formatZonedTime(next.due_at, language, zone) ?? "—"}${nextWho ? ` · ${accountName(nextWho, language)}` : ""}` : (zh ? "未知" : "Unknown")}</dd></div>

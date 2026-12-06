@@ -385,6 +385,7 @@ Object.assign(DESK_SOURCES, originalSources);
       ribbon: { data: fixture("n1-ribbon.ok"), source: "live", scenario: null },
       alerts: { data: { ok: true, items: [] }, source: "live", scenario: null },
       logs: { data: logsData, source: logsSource, scenario: logsSource === "mock" ? "ok" : null },
+      overviewFx: {},
     };
     const probe = Object.fromEntries(Object.keys(globalThis.__deskResults).map(name => [name, () => name]));
     globalThis.document = { documentElement: { dataset: {} } };
@@ -392,7 +393,7 @@ Object.assign(DESK_SOURCES, originalSources);
       api: probe, t: (key) => key, language: "en", masked: false, drawer, drawerAccount: null, timeZone: "UTC", nowIso: "2030-01-08T15:00:00Z",
       onDrawer() {}, onCloseDrawer() {}, onTheme() {}, onLanguage() {}, onApprovals() {},
     }));
-    assert.deepEqual([...globalThis.__deskCalls].sort(), ["alerts", "credentials", "logs", "overview", "performance", "ribbon"], "HomePage reads exactly the six desk endpoints");
+    assert.deepEqual([...globalThis.__deskCalls].sort(), ["alerts", "credentials", "logs", "overview", "overviewFx", "performance", "ribbon"], "HomePage reads exactly the desk endpoints (six reads plus the FX rates)");
     return html;
   };
   const row = html => html.match(/<li>.*?<\/li>/s)?.[0] ?? "";
@@ -499,7 +500,7 @@ Object.assign(DESK_SOURCES, originalSources);
   const again = await saveRiskTier({ ...base, post: okPost, loadSettings: failingRead, target: "ibkr/a", risk: saved.risk });
   assert.equal(again.ok, false);
   assert.equal(failingPosts.length, 1, "no second POST with a stale revision");
-  assert.match(home, /saveRiskTier\(\{ target: drawerTarget,/, "the page saves exactly the account the drawer names, through the tested path");
+  assert.match(home, /saveRiskTierSafely\(\{ target: drawerTarget,/, "the page saves exactly the account the drawer names, through the tested path");
   assert.match(home, /const drawerTarget = pending \? pending\.target : \(drawerAccount \?\? selected\);/, "a pending change keeps its own target, even an explicit all-accounts null");
   assert.match(home, /target: routeTarget/, "a route-opened drawer targets the account named in the route");
   // A drawer opened by route in mock mode shows the sample reason and cannot be confirmed.

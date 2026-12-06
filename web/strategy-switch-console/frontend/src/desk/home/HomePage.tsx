@@ -18,7 +18,7 @@ import { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, Ru
 import { accountName, historyStartText, pendingApprovals, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
 import type { ChartSeries } from "./Chart";
 import type { HomeDrawer } from "../router";
-import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTier, type RiskState } from "./risk";
+import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTierSafely, type RiskState } from "./risk";
 
 const DEFAULT_BENCHMARKS = ["spx", "ndx"];
 
@@ -45,6 +45,9 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const ribbon = useDeskLoad<DeskResult<N1Ribbon>>(() => api.ribbon(), [api]);
   const alerts = useDeskLoad<DeskResult<Alerts>>(() => api.alerts(), [api]);
   const logs = useDeskLoad<DeskResult<Logs>>(() => api.logs(), [api]);
+  // Foreign -> USD rates for the observed live total; a failed or missing read is empty (fails closed).
+  const fx = useDeskLoad<Readonly<Record<string, string>>>(() => api.overviewFx ? api.overviewFx() : Promise.resolve({}), [api]);
+  const usdRates = fx.load.state === "ready" && fx.load.result ? fx.load.result : {};
 
   const [selected, setSelected] = useState<string | null>(null);
   const [range, setRange] = useState<RangeId>("1Y");
@@ -73,6 +76,13 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const ribbonData = ribbon.load.state === "ready" ? ribbon.load.result.data : null;
   const book: N1BookRow[] = overviewData ? (readValue(overviewData.book) ?? []) : [];
   const mock = overview.load.state === "ready" && overview.load.result.source === "mock";
+  // Each endpoint carries its own source: a live overview does not make the others live.
+  const sourceIsMock = (load: { load: { state: string; result?: { source: string } } }) => load.load.state === "ready" && load.load.result?.source === "mock";
+  const credentialsMock = sourceIsMock(credentials);
+  const performanceMock = sourceIsMock(performance);
+  const ribbonMock = sourceIsMock(ribbon);
+  // A credentials read that failed or has not returned is unknown, never an empty list.
+  const credentialsUnknown = credentials.load.state !== "ready";
   const items = credentialsData ? effectiveCredentialItems(credentialsData) : [];
   const needsRead = overviewData ? readValue(overviewData.needs_you) : null;
   // The badge counts what the drawer still lists: items hidden for now are not pending on this page.
@@ -162,7 +172,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     setSaving(true);
     try {
       // Save exactly the account the drawer names; with none selected the save refuses instead of widening.
-      const result = await saveRiskTier({ target: drawerTarget, tier: pending.tier, risk, mock, zh, post: postJson, loadSettings: loadAccountSettings });
+      const result = await saveRiskTierSafely({ target: drawerTarget, tier: pending.tier, risk, mock, zh, post: postJson, loadSettings: loadAccountSettings });
       setRisk(result.risk);
       if (result.ok) {
         setPending(null);
@@ -201,27 +211,28 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         selectedBenchmarks={benchmarks}
         onToggleBenchmark={id => setBenchmarks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])}
         lines={lines} yearPct={yearPct} historyNote={historyNote}
-        hideAmounts={masked} language={language} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
+        hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} language={language} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />
       <div className="mrd-v5cols">
-        <AccountsList book={book} credentials={items} credentialsReadAt={readAt} hideAmounts={masked} language={language} onOpen={target => onDrawer("acct", target)} />
+        <AccountsList book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} language={language} onOpen={target => onDrawer("acct", target)} />
         <div className="mrd-v5side">
           <h2 className="mrd-v5sec mrd-v5side-sec">{zh ? "风险与设置" : "Risk and settings"}</h2>
-          <RiskCard book={book} selected={selected} tiers={risk.saved} gateOpen={Object.values(risk.allowed).some(Boolean) && !risk.loading && !mock} blockedReason={blockedReason}
+          <RiskCard book={book} selected={selected} tiers={risk.saved} gateOpen={Object.values(risk.allowed).some(Boolean) && !risk.loading && !mock} blockedReason={blockedReason} notice={selected ? risk.notices[selected] ?? null : null}
             totals={overviewData.totals} language={language} onPick={pickTier} />
-          <TokensCard items={items} readAt={readAt} language={language} timeZone={timeZone} onOpen={() => onDrawer("cred")} />
+          <TokensCard items={items} readAt={readAt} language={language} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onOpen={() => onDrawer("cred")} />
         </div>
       </div>
 
       <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} language={language} timeZone={timeZone} hideAmounts={masked}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
-      <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} language={language} timeZone={timeZone} onClose={onCloseDrawer} />
+      <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} language={language} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onClose={onCloseDrawer} />
       <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} language={language}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <RunDrawer open={drawer === "run"} ribbon={ribbonData} totals={overviewData.totals} accounts={book}
         alerts={alerts.load.state === "ready" ? alerts.load.result.data : null}
         logs={logs.load.state === "ready" ? logs.load.result.data : null}
         alertsMock={alerts.load.state === "ready" && alerts.load.result.source === "mock"}
+        ribbonMock={ribbonMock}
         logsMock={logs.load.state === "ready" && logs.load.result.source === "mock"}
         nowIso={nowIso}
         language={language} timeZone={timeZone} onClose={onCloseDrawer} />

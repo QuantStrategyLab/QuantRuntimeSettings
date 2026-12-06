@@ -589,4 +589,44 @@ delete unverifiedOverview.totals.observed_live;
 unverifiedOverview.totals.excluded_reasons = ["physical_identity_unverified"];
 assert.ok(isN1Overview(unverifiedOverview), "isN1Overview accepts omitted totals.observed_live");
 
+// The single page's Hero surfaces the server-projected totals.observed_live with its own coverage when totals.nav is
+// null, and fails closed to the unknown headline when it is omitted, the book is unknown, or a currency cannot convert.
+{
+  const heroOf = (overview, language = "en", over = {}) => render(h(Hero, heroProps({
+    book: overview.book.status === "unknown" ? [] : overview.book.value, bookUnknown: overview.book.status === "unknown", totals: overview.totals,
+    freshness: overview.freshness, reportingCurrency: overview.reporting_currency, language, menuOpen: false, ...over,
+  })));
+  for (const language of ["en", "zh"]) {
+    const html = heroOf(partialOverview, language);
+    assert.ok(html.includes("$80"), `${language}: the Hero displays the observed live NAV sum ($80) instead of collapsing to —`);
+    assert.ok(html.includes("2 / 3"), `${language}: the Hero displays the honest observed/eligible coverage (2 / 3)`);
+    assert.ok(html.includes('data-read="stale"'), `${language}: the Hero discloses stale status when the observed fallback includes stale NAV`);
+    assert.ok(html.includes(language === "zh" ? "数据不是最新的" : "Data is not current"), `${language}: the stale notice is worded`);
+    assert.equal(/\bnull\b|undefined|NaN/.test(html), false, `${language}: no literal null or NaN`);
+  }
+  // Without has_stale the fallback carries no stale notice.
+  const fresh = structuredClone(partialOverview);
+  fresh.totals.observed_live.has_stale = false;
+  assert.equal(heroOf(fresh, "en").includes('data-read="stale"'), false, "a fallback without stale NAV is not flagged");
+  // Fail-closed interlocks.
+  const unknownBook = structuredClone(partialOverview);
+  unknownBook.book = { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } };
+  assert.ok(isN1Overview(unknownBook), "an unknown book with observed_live is a valid read");
+  const unconvertible = structuredClone(partialOverview);
+  unconvertible.totals.observed_live = { by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "JPY", amount: "1000.00" }], included: 2, eligible: 3, has_stale: false };
+  assert.ok(isN1Overview(unconvertible), "an observed_live with an unconvertible currency is a valid read");
+  for (const [name, overview] of [["omitted observed_live (physical_identity_unverified)", unverifiedOverview], ["unknown book with observed_live set", unknownBook], ["unconvertible observed_live currency", unconvertible]]) {
+    for (const language of ["en", "zh"]) {
+      const html = heroOf(overview, language);
+      assert.equal(html.includes("$80") || html.includes("1,000") || html.includes("1000"), false, `${language}: ${name}: fails closed, no observed NAV`);
+      assert.equal(/\bnull\b|undefined|NaN/.test(html), false, `${language}: ${name}: no literal null or NaN`);
+      assert.match(html, /mrd-v5big"><span>—<\/span>/, `${language}: ${name}: the headline stays unknown`);
+    }
+  }
+  // A strict total still wins over the observed fallback.
+  const strict = structuredClone(partialOverview);
+  strict.totals.nav = "500.00";
+  assert.equal(heroOf(strict, "en").includes("$80"), false, "a strict total is never replaced by the observed sum");
+}
+
 console.log("console_v2_overview_fx_and_ui_validation: PASS (fx conversion, honest return windows, fail-closed overview totals and overviewFx, card/hero privacy and stale)");

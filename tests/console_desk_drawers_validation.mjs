@@ -327,4 +327,35 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
 }
 
 
+// A failed automatic renewal keeps the card's controls: auto mode with a recorded error and a required action is never hidden.
+{
+  const failedAuto = { ...legacyIbkr, phase: "7", requires_action: true, expiry: { status: "known", at: "2026-12-01T00:00:00Z", source: "operator_provided" }, renewal: { mode: "auto", last_success_at: null, last_error: "refresh failed" } };
+  assert.equal(renewalHidesControls(failedAuto, Date.parse(READ_AT)), false, "a failed auto renewal that still requires action keeps its controls");
+  assert.equal(renewalHidesControls({ ...failedAuto, renewal: { mode: "auto", last_success_at: READ_AT, last_error: null } }, Date.parse(READ_AT)), true, "a healthy auto renewal still hides them");
+}
+
+// The calendar schema accepts what a newer backend may add: a platform, credential type, runbook, suppression reason and count key.
+{
+  const deskRequire = createRequire(new URL("../web/strategy-switch-console/package.json", import.meta.url));
+  const ajv = new (deskRequire("ajv/dist/2020").default)({ strict: false });
+  deskRequire("ajv-formats")(ajv);
+  for (const name of ["common", "credentials", "error"]) ajv.addSchema(JSON.parse(readFileSync(new URL(`../schemas/desk/${name}.json`, import.meta.url), "utf8")));
+  const check = ajv.getSchema("https://schemas.example.invalid/qsl/desk/credentials.json");
+  const counts = Object.fromEntries(["total", "expired", "due_7d", "due_14d", "due_30d", "not_due", "unknown", "not_applicable", "unsupported", "action_required", "investigation_required"].map(key => [key, 0]));
+  const full = {
+    credential_id: "cred_newbroker_live_main", platform: "newbroker", credential_type: "newbroker_api_key", label: "NewBroker", kind: "api_key",
+    limit_days: 90, environment: "live", account_slot: "newbroker:live:main", renewal_runbook_ref: "runbook:cred:newbroker-api-key:v1",
+    applicability: "unsupported", evidence_source: "operator_declared", platform_verified: false, observed_at: READ_AT, evaluated_at: READ_AT,
+    expires_at: null, phase: "unsupported", days_remaining: null, requires_action: false, investigation_required: false,
+    reminder_suppressed: true, suppression_reason: "new_reason_code", unsupported_visible: true, status_reason: "no_automated_credential_api",
+  };
+  const calendar = { ...CALENDAR, platforms_supported: ["schwab", "firstrade", "ibkr", "longbridge", "binance", "newbroker"], platforms_present: ["newbroker"], counts: { ...counts, total: 1, unsupported: 1, brand_new_bucket: 0 }, records: [full] };
+  const response = { ...payload, credential_calendar: calendar };
+  assert.ok(check(response), `a new platform, type, runbook, reason and count key still validate: ${ajv.errorsText(check.errors)}`);
+  assert.equal(check({ ...response, credential_calendar: { ...calendar, records: [{ ...full, platform: "Bad Platform!" }] } }), false, "the shape is still enforced");
+  assert.equal(check({ ...response, credential_calendar: { ...calendar, counts: { ...counts, total: -1 } } }), false, "counts stay non-negative integers");
+  const { total: _dropped, ...missing } = counts;
+  assert.equal(check({ ...response, credential_calendar: { ...calendar, counts: missing } }), false, "required count keys are kept");
+}
+
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");

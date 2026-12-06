@@ -4,6 +4,13 @@
  */
 import { readRiskSettings } from "./model";
 
+/** A status that outlives the drawer, kept as a code so the page renders it in the current language. */
+export type RiskNotice = "saved_unread" | "save_failed";
+
+export function riskNoticeText(notice: RiskNotice, zh: boolean): string {
+  return notice === "saved_unread" ? savedButUnreadReason(zh) : saveFailedReason(zh);
+}
+
 export type RiskState = {
   loading: boolean;
   /** Per target: does that account's own settings allow saving a risk preference. */
@@ -13,9 +20,12 @@ export type RiskState = {
   identity: Record<string, Record<string, unknown>>;
   revision: Record<string, number>;
   error: string | null;
+  /** A status that outlives the drawer, e.g. a save whose account could not be re-read. */
+  /** Per account: a status that outlives the drawer, so one account's pause never shows on another. */
+  notices: Record<string, RiskNotice>;
 };
 
-export const EMPTY_RISK: RiskState = { loading: false, allowed: {}, saved: {}, identity: {}, revision: {}, error: null };
+export const EMPTY_RISK: RiskState = { loading: false, allowed: {}, saved: {}, identity: {}, revision: {}, error: null, notices: {} };
 
 type Settings = Record<string, any>;
 export type LoadSettings = (platform: string, key: string) => Promise<Record<string, unknown>>;
@@ -23,6 +33,14 @@ export type PostJson = (path: string, body: unknown) => Promise<unknown>;
 
 export function sampleReason(zh: boolean): string {
   return zh ? "示例数据 / Sample data" : "Sample data";
+}
+
+export function savedButUnreadReason(zh: boolean): string {
+  return zh ? "已保存，但未能重新读取账户设置，暂不能再次修改" : "Saved, but the account settings could not be re-read; changes are paused";
+}
+
+export function saveFailedReason(zh: boolean): string {
+  return zh ? "没有保存成功，请再试一次。" : "The change was not saved; try again.";
 }
 
 export function notAllowedReason(zh: boolean): string {
@@ -40,7 +58,7 @@ export async function loadRiskState(targets: readonly string[], mock: boolean, l
       return [target, null] as const;
     }
   }));
-  return { ...readRiskSettings(results), loading: false, error: null };
+  return { ...readRiskSettings(results), loading: false, error: null, notices: {} };
 }
 
 export function loadingReason(zh: boolean): string {
@@ -75,20 +93,37 @@ export async function saveRiskTier(input: {
       platform, key, identity: risk.identity[target], expected_risk_revision: risk.revision[target], risk_preference: tier,
     });
   } catch {
-    return fail(zh ? "没有保存成功，请再试一次。" : "The change was not saved; try again.");
+    // The save did not happen: nothing changed, and the operator may try again.
+    return { ok: false, risk: { ...risk, error: saveFailedReason(zh), notices: { ...risk.notices, [target]: "save_failed" } } };
   }
-  const fresh = await input.loadSettings(platform, key).catch(() => null) as Settings | null;
-  const read = fresh ? readRiskSettings([[target, fresh]]) : null;
+  // From here the save is done. Anything that goes wrong now is a failed re-read, never a failed save.
+  let read: ReturnType<typeof readRiskSettings> | null = null;
+  try {
+    const fresh = await input.loadSettings(platform, key) as Settings | null;
+    const candidate = fresh ? readRiskSettings([[target, fresh]]) : null;
+    // A usable re-read yields both the permission and the revision for this account.
+    if (candidate && typeof fresh?.operations?.save_risk_preference === "boolean" && target in candidate.revision) read = candidate;
+  } catch {
+    read = null;
+  }
+  if (!read) {
+    // Saved, but permission and revision can no longer be trusted: pause changes for this account and say so.
+    return {
+      ok: true,
+      risk: {
+        ...risk, error: null, notices: { ...risk.notices, [target]: "saved_unread" }, saved: { ...risk.saved, [target]: tier },
+        allowed: { ...risk.allowed, [target]: false }, revision: dropOrSet<number>(risk.revision, target, undefined), identity: dropOrSet<Record<string, unknown>>(risk.identity, target, undefined),
+      },
+    };
+  }
   return {
     ok: true,
     risk: {
-      ...risk, error: null,
-      saved: { ...risk.saved, [target]: read?.saved[target] ?? tier },
-      // Fail closed: when the re-read fails the old revision is spent and the permission is unknown, so the
-      // account cannot save again until its settings are read successfully.
-      revision: dropOrSet(risk.revision, target, read?.revision[target]),
-      identity: dropOrSet(risk.identity, target, read?.identity[target]),
-      allowed: { ...risk.allowed, [target]: read?.allowed[target] === true },
+      ...risk, error: null, notices: dropOrSet<RiskNotice>(risk.notices, target, undefined),
+      saved: { ...risk.saved, [target]: read.saved[target] ?? tier },
+      revision: dropOrSet(risk.revision, target, read.revision[target]),
+      identity: dropOrSet(risk.identity, target, read.identity[target]),
+      allowed: { ...risk.allowed, [target]: read.allowed[target] === true },
     },
   };
 }
@@ -98,4 +133,14 @@ function dropOrSet<T>(map: Readonly<Record<string, T>>, key: string, value: T | 
   if (value === undefined) delete next[key];
   else next[key] = value;
   return next;
+}
+
+/** `saveRiskTier` that never throws: an unexpected failure before the request is a failed save (retry allowed). */
+export async function saveRiskTierSafely(input: Parameters<typeof saveRiskTier>[0]): Promise<{ ok: boolean; risk: RiskState }> {
+  try {
+    return await saveRiskTier(input);
+  } catch {
+    const target = input.target;
+    return { ok: false, risk: { ...input.risk, error: saveFailedReason(input.zh), notices: target ? { ...input.risk.notices, [target]: "save_failed" } : input.risk.notices } };
+  }
 }

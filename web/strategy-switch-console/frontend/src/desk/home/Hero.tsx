@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Language } from "../../lib/prefs";
 import type { N1BookRow, N1Overview } from "../contract/n1";
 import { formatMoney, moneyParts } from "../format.ts";
+import { convertObservedLiveTotals, DISPLAY_CURRENCIES, type DisplayCurrency } from "../overview/fx.ts";
 import { Chart, type ChartSeries } from "./Chart";
-import { accountName, RANGES, type RangeId } from "./model";
+import { accountName, RANGES, sampleLabel, type RangeId } from "./model";
 
 export interface BenchmarkOption { id: string; zh: string; en: string; color: string }
 
@@ -31,6 +32,12 @@ interface HeroProps {
   hideAmounts: boolean;
   language: Language;
   menuOpen: boolean;
+  /** The performance curve came from the sample fixtures. */
+  sample?: boolean;
+  /** The book read is unknown: an observed fallback proves nothing then. */
+  bookUnknown?: boolean;
+  /** Foreign -> USD multipliers from the overview FX read; empty means only USD-like buckets convert. */
+  usdRates?: Readonly<Record<string, string>>;
 }
 
 function signedPercent(value: string | number | null, signed = true): string {
@@ -48,20 +55,26 @@ function signedRatio(value: string | number | null): string {
 }
 
 export function Hero(props: HeroProps) {
-  const { book, selected, onSelect, totals, reportingCurrency, freshness, range, onRange, selectedBenchmarks, onToggleBenchmark, lines, yearPct, historyNote, hideAmounts, language, menuOpen } = props;
+  const { book, selected, onSelect, totals, reportingCurrency, freshness, range, onRange, selectedBenchmarks, onToggleBenchmark, lines, yearPct, historyNote, hideAmounts, language, menuOpen, sample = false, bookUnknown = false, usdRates = {} } = props;
   const zh = language === "zh";
   const [open, setOpen] = useState(menuOpen);
   const picker = useRef<HTMLDivElement>(null);
   const row = selected ? book.find(item => item.target_id === selected) ?? null : null;
   const nav = row ? row.nav : null;
   const navKnown = nav && nav.status !== "unknown" ? nav : null;
-  const amount = row ? (!navKnown ? null : navKnown.amount) : totals.nav;
+  // With no strict total, the server-projected observed live total stands in, with its own coverage; it fails
+  // closed (unknown book, omitted, or a currency that cannot be converted) to the unknown headline.
+  const observed = !row && !bookUnknown && totals.nav === null && totals.observed_live && (DISPLAY_CURRENCIES as readonly string[]).includes(reportingCurrency)
+    ? convertObservedLiveTotals(totals.observed_live, reportingCurrency as DisplayCurrency, usdRates)
+    : null;
+  const usingObserved = observed !== null && observed.total !== null;
+  const amount = row ? (!navKnown ? null : navKnown.amount) : usingObserved ? observed.total : totals.nav;
   const currency = row ? (navKnown?.currency ?? reportingCurrency) : reportingCurrency;
   const parts = amount === null ? null : moneyParts(amount, currency, 2);
   const day = row ? row.day_change : totals.day_change;
   const dayAmount = day ? formatMoney(day.amount, reportingCurrency, { digits: 0, signed: true }) : null;
-  const included = totals.coverage.included;
-  const total = totals.coverage.total;
+  const included = usingObserved ? observed.included : totals.coverage.included;
+  const total = usingObserved ? observed.eligible : totals.coverage.total;
   const updated = freshness.age_seconds === null ? (zh ? "更新未知" : "Update time unknown")
     : freshness.age_seconds < 90 ? (zh ? "刚刚更新" : "Updated just now")
       : freshness.age_seconds < 5400 ? (zh ? `${Math.round(freshness.age_seconds / 60)} 分钟前更新` : `Updated ${Math.round(freshness.age_seconds / 60)} min ago`)
@@ -77,9 +90,10 @@ export function Hero(props: HeroProps) {
     return () => document.removeEventListener("click", close);
   }, [open]);
 
-  const valueText = hideAmounts ? "••••" : parts ? `${parts.symbol}${parts.whole}${parts.cents}` : "—";
+  const valueText = hideAmounts ? "••••" : parts ? `${parts.sign}${parts.symbol}${parts.whole}${parts.cents}` : "—";
   const totalValue = hideAmounts ? "••••" : (() => {
-    const value = formatMoney(totals.nav, reportingCurrency, { digits: 2 });
+    // The same figure as the headline, including the observed fallback.
+    const value = formatMoney(usingObserved ? observed.total : totals.nav, reportingCurrency, { digits: 2 });
     return value ?? "—";
   })();
 
@@ -114,7 +128,7 @@ export function Hero(props: HeroProps) {
           <p className="mrd-v5big">
             <span>{valueText === "—" ? "—" : valueText.replace(/\.\d+$/, "")}</span>
             {!hideAmounts && parts?.cents ? <small>{parts.cents}</small> : null}
-            {(row ? row.nav.status === "stale" : freshness.data_status === "stale") ? <span className="mrd-v5warn">{zh ? "数据不是最新的" : "Data is not current"}</span> : null}
+            {(row ? row.nav.status === "stale" : freshness.data_status === "stale" || (usingObserved && observed.hasStale)) ? <span className="mrd-v5warn" data-read="stale">{zh ? "数据不是最新的" : "Data is not current"}</span> : null}
           </p>
           <p className="mrd-v5chg">
             <span>{zh ? "今天" : "Today"} <b className={day && Number(day.ratio) >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{day ? `${hideAmounts ? "••••" : dayAmount ?? "—"} (${signedRatio(day.ratio)})` : "—"}</b></span>
@@ -140,6 +154,7 @@ export function Hero(props: HeroProps) {
           </div>
         </div>
       </div>
+      {sample ? <p className="mrd-v5sample" data-sample="true">{sampleLabel(zh)}</p> : null}
       <Chart series={lines} ariaLabel={zh ? "组合与指数走势" : "Portfolio and benchmark performance"}
         emptyText={zh ? "这段区间还没有可画的走势。" : "No curve to draw in this range."}
         formatDate={iso => {

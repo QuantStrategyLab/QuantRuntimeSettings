@@ -3,12 +3,14 @@ import type { N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
-import { accountName, accountShort, attentionCredentials, isTrading } from "./model";
+import { accountName, accountShort, attentionCredentials, credentialsUnknownLabel, isTrading } from "./model";
 
 interface AccountsListProps {
   book: readonly N1BookRow[];
   credentials: readonly CredentialItem[];
   credentialsReadAt: string;
+  /** The credentials read failed or is not back: token expiry cannot be shown, and that is said. */
+  credentialsUnknown?: boolean;
   hideAmounts: boolean;
   language: Language;
   onOpen: (target: string) => void;
@@ -25,14 +27,15 @@ function relative(iso: string | null | undefined, zh: boolean): string | null {
   return zh ? `${Math.round(hours / 24)} 天前` : `${Math.round(hours / 24)} d ago`;
 }
 
-export function AccountsList({ book, credentials, credentialsReadAt, hideAmounts, language, onOpen }: AccountsListProps) {
+export function AccountsList({ book, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, language, onOpen }: AccountsListProps) {
   const zh = language === "zh";
-  const urgent = attentionCredentials(credentials, credentialsReadAt);
+  const urgent = credentialsUnknown ? [] : attentionCredentials(credentials, credentialsReadAt);
   const credentialByPlatform = new Map(urgent.map(item => [item.platform, item]));
   return (
     <section className="mrd-v5accounts" aria-labelledby="mrd-home-accounts">
       <h2 id="mrd-home-accounts" className="mrd-v5sec">{zh ? "账户" : "Accounts"}</h2>
       <div className="mrd-v5card mrd-v5list">
+        {credentialsUnknown ? <p className="mrd-v5note mrd-v5unk" role="status" data-unknown="true">{credentialsUnknownLabel(zh)}</p> : null}
         {book.length === 0 ? <p className="mrd-v5note">{zh ? "还没有可显示的账户。" : "No accounts to show yet."}</p> : null}
         {book.map(row => {
           const trading = isTrading(row);
