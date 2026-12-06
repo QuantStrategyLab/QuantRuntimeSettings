@@ -1,5 +1,18 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { REGISTERED_CREDENTIALS } from "../web/strategy-switch-console/application/credential_calendar/registry.js";
+
+/**
+ * Production allowlist mapping auto-synced registered credentials to their
+ * expected read-only metadata source type (concrete GCP project/bucket names
+ * live exclusively in the protected CRED_CALENDAR_SOURCES_JSON secret).
+ */
+export const AUTOSYNC_CREDENTIAL_SOURCE_TYPES = Object.freeze({
+  cred_schwab_live_main: "gcp_secret_version_ttl",
+  cred_longbridge_paper_pilot_90d: "gcp_secret_version_ttl",
+  cred_longbridge_live_sg: "gcs_oauth2_expires_at",
+  cred_longbridge_live_hk: "gcs_oauth2_expires_at",
+});
 
 const DAY_MS = 86_400_000;
 const FETCH_TIMEOUT_MS = 15_000;
@@ -185,6 +198,13 @@ function validateSourceEntry(entry) {
   }
   const credentialId = typeof entry.credential_id === "string" ? entry.credential_id.trim() : "";
   if (!credentialId) throw new Error("source entry missing credential_id");
+  if (!Object.hasOwn(REGISTERED_CREDENTIALS, credentialId) || !Object.hasOwn(AUTOSYNC_CREDENTIAL_SOURCE_TYPES, credentialId)) {
+    throw new Error(`unregistered autosync credential_id: ${credentialId}`);
+  }
+  const expectedType = AUTOSYNC_CREDENTIAL_SOURCE_TYPES[credentialId];
+  if (entry.source_type !== expectedType) {
+    throw new Error(`unexpected source_type for ${credentialId}: expected ${expectedType}`);
+  }
   if (entry.source_type === "gcp_secret_version_ttl") {
     if (typeof entry.project !== "string" || !SAFE_PROJECT_RE.test(entry.project)) {
       throw new Error(`invalid project for ${credentialId}`);

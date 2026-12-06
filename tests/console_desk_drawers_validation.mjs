@@ -467,7 +467,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       { ...sgdRow, target_id: "ibkr/u1", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U1" },
       { ...sgdRow, target_id: "longbridge/paper", platform: "longbridge", execution_mode: "paper", runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
       { ...sgdRow, target_id: "longbridge/sg", platform: "longbridge", execution_mode: "live", runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "sg" },
-      { ...sgdRow, target_id: "longbridge/hk", platform: "longbridge", execution_mode: "live", mode: { status: "known", value: "paper" }, runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "hk" },
+      { ...sgdRow, target_id: "longbridge/hk", platform: "longbridge", execution_mode: "paper", mode: { status: "known", value: "paper" }, runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "hk" },
     ],
     credentials: [],
     credentialsReadAt: READ_AT,
@@ -478,14 +478,21 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     onOpen: () => {},
   }));
   assert.ok(
-    rolesListHtml.includes("量化管理") && rolesListHtml.includes("模拟账户") && rolesListHtml.includes("只看不下单"),
-    "AccountsList renders clear role badges for managed, paper, and observe-only accounts",
+    rolesListHtml.includes("量化托管")
+      && rolesListHtml.includes("模拟账户")
+      && rolesListHtml.includes("只读观测")
+      && rolesListHtml.includes("实盘运行")
+      && !rolesListHtml.includes("只看不下单")
+      && !rolesListHtml.includes("可下单"),
+    "AccountsList renders formal, non-repetitive role badges and status copy for managed, paper, and observe-only accounts",
   );
   const hkRowStart = rolesListHtml.indexOf('data-target="longbridge/hk"');
-  const hkRowSlice = rolesListHtml.slice(hkRowStart, hkRowStart + 450);
+  assert.ok(hkRowStart >= 0, "longbridge/hk row is rendered");
+  const nextRowStart = rolesListHtml.indexOf("data-target=", hkRowStart + 1);
+  const hkRowSlice = rolesListHtml.slice(hkRowStart, nextRowStart >= 0 ? nextRowStart : undefined);
   assert.ok(
     hkRowSlice.includes('data-role="observe"') && !hkRowSlice.includes('data-role="paper"'),
-    "live observe-only account in dry-run/paper mode renders observe-only badge instead of paper badge",
+    "live observe-only HK account running dry-run/paper execution mode renders observe-only badge instead of paper badge",
   );
   const maskedListHtml = render(h(AccountsList, {
     book: [sgdRow],
@@ -500,7 +507,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(maskedListHtml.includes("••••") && !maskedListHtml.includes("SGD 390") && !maskedListHtml.includes("$300"), "masked AccountsList omits native amount from both text and title tooltip");
   const sgdDrawerHtml = render(h(AccountDrawer, {
     open: true,
-    row: sgdRow,
+    row: { ...sgdRow, runtime_enabled: false, scheduler_state: "not_applicable" },
     credentials: [],
     readAt: READ_AT,
     language: "zh",
@@ -509,7 +516,32 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     onClose: () => {},
     onOpenCred: () => {},
   }));
-  assert.ok(sgdDrawerHtml.includes("≈ $300") && sgdDrawerHtml.includes("SGD 390"), "AccountDrawer displays unified USD equivalent alongside native balance");
+  assert.ok(
+    sgdDrawerHtml.includes("≈ $300")
+      && sgdDrawerHtml.includes("SGD 390")
+      && sgdDrawerHtml.includes("只读观测")
+      && sgdDrawerHtml.includes("只读快照")
+      && !sgdDrawerHtml.includes("只看不下单")
+      && !sgdDrawerHtml.includes("可下单"),
+    "AccountDrawer displays unified USD equivalent and formal observe-only copy without legacy phrasing",
+  );
+  const managedDrawerHtml = render(h(AccountDrawer, {
+    open: true,
+    row: { ...sgdRow, target_id: "ibkr/u0", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000000" },
+    credentials: [],
+    readAt: READ_AT,
+    language: "zh",
+    timeZone: "Asia/Shanghai",
+    usdRates,
+    onClose: () => {},
+    onOpenCred: () => {},
+  }));
+  assert.ok(
+    managedDrawerHtml.includes("量化托管")
+      && managedDrawerHtml.includes("实盘运行")
+      && !managedDrawerHtml.includes("可下单"),
+    "AccountDrawer displays formal managed live copy",
+  );
   const liveSettingsHtml = render(h(SettingsDrawer, {
     open: true,
     language: "zh",

@@ -13,7 +13,12 @@ import { credentialItems } from "./credentials.js";
 import { defaultCredentialCalendarProjection } from "../credential_calendar/defaults.js";
 import { DeskError } from "./http.js";
 import { ibkrAccountId, readbackTargets } from "./readback.js";
-import { platformLabel as canonicalPlatformLabel } from "../../platform_adapters.js";
+import {
+  isPlatformPaperAccountId,
+  platformHasStoredCredentialMaintenance,
+  platformLabel as canonicalPlatformLabel,
+  platformUsesBrokerAccountId,
+} from "../../platform_adapters.js";
 import {
   coverage, freshness, known, n1Response, n1Route, notSupported, partial, readOnce, timeBasis, unknown, utcInstant,
 } from "./n1.js";
@@ -45,9 +50,9 @@ const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|
 export function overviewAccountRef(platform, option, targetKey, label) {
   const isPaperEnv = typeof option?.broker_environment === "string"
     && option.broker_environment.trim().toLowerCase() === "paper";
-  if (platform === "ibkr") {
+  if (platformUsesBrokerAccountId(platform)) {
     const res = accountRef(platform, option, label);
-    if (isPaperEnv && !/^DU\d+$/i.test(res.account_ref)) {
+    if (isPaperEnv && !isPlatformPaperAccountId(platform, res.account_ref)) {
       return { ...res, account_ref: "paper" };
     }
     return res;
@@ -70,7 +75,7 @@ export function overviewAccountRef(platform, option, targetKey, label) {
  */
 export function accountRef(platform, option, label) {
   const masked = maskedAccount(option, label);
-  if (platform !== "ibkr") return masked;
+  if (!platformUsesBrokerAccountId(platform)) return masked;
   return { ...masked, account_ref: ibkrAccountId(platform, option?.account_selector) ?? IBKR_ACCOUNT_ID_UNAVAILABLE };
 }
 
@@ -88,7 +93,7 @@ export function factsObservedAt(row) {
 }
 
 function credentialFor(platform, credential) {
-  if (platform !== "ibkr") {
+  if (!platformHasStoredCredentialMaintenance(platform)) {
     // No stored expiry source exists for this platform; unknown is not "none".
     return { kind: "other", expiry: { status: "unknown", reason: "not_supported" }, phase: "unknown", requires_action: false };
   }
