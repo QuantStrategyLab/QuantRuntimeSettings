@@ -54,7 +54,7 @@ export const CREDENTIAL_TYPE_SET = new Set(CREDENTIAL_TYPES);
  */
 export const CREDENTIAL_TYPE_LABELS = deepFreeze({
   ibkr_flex_token: "IBKR Flex",
-  longbridge_paper_access_token_90d: "LongBridge HK",
+  longbridge_paper_access_token_90d: "LongBridge HK / Paper",
   longbridge_live_access_token: "LongBridge SG",
   schwab_oauth_refresh_token: "Schwab",
   binance_api_key_dormant: "Binance",

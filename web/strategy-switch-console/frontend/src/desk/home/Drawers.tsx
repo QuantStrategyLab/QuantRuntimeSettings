@@ -6,7 +6,9 @@ import { readValue } from "../api/n1.ts";
 import type { Alerts, CredentialItem, Logs, NeedsYouItem } from "../contract/types";
 import { deskText, deskTranslator } from "../i18n/index.ts";
 import { formatMoney, formatRatio, formatZonedHm, formatZonedTime, resolveTimeZone, zoneLabel } from "../format.ts";
-import { accountIdentifier, accountName, credentialsUnknownLabel, isTrading, resolvedFleetMode, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type RiskTierId } from "./model";
+import { convertOverviewAmount } from "../overview/fx.ts";
+import { platformLabel } from "../../../../platform_adapters.js";
+import { accountIdentifier, accountName, credentialsUnknownLabel, isTrading, resolvedFleetMode, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type AccountAdvancedSettings, type RiskTierId } from "./model";
 import { Drawer, ConfirmDialog } from "./Drawer";
 import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
@@ -22,16 +24,8 @@ export function safeHttpsUrl(value: unknown): string | null {
   }
 }
 
-const PLATFORM_LABEL: Record<string, { zh: string; en: string }> = {
-  ibkr: { zh: "IBKR", en: "IBKR" },
-  schwab: { zh: "Schwab", en: "Schwab" },
-  longbridge: { zh: "LongBridge", en: "LongBridge" },
-  binance: { zh: "Binance", en: "Binance" },
-  firstrade: { zh: "Firstrade", en: "Firstrade" },
-};
-
 function platformName(platform: string): string {
-  return PLATFORM_LABEL[platform.toLowerCase()]?.en ?? platform;
+  return platformLabel(platform);
 }
 
 /** Percent text for a ratio, never the raw decimal: (-0.141) -> "−14.1%". */
@@ -70,7 +64,7 @@ function zoneSubtitle(language: Language, timeZone: string | undefined): string 
   return language === "zh" ? `时间为${zoneLabel(zone, "zh")}` : `Times in ${zoneLabel(zone, "en")}`;
 }
 
-export function AccountDrawer({ open, row, credentials, readAt, language, timeZone, hideAmounts = false, onClose, onOpenCred }: {
+export function AccountDrawer({ open, row, credentials, readAt, language, timeZone, hideAmounts = false, usdRates = {}, onClose, onOpenCred }: {
   open: boolean;
   row: N1BookRow | null;
   credentials: readonly CredentialItem[];
@@ -80,6 +74,7 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
   timeZone?: string;
   /** The amount mask: NAV renders as •••• while it is on. */
   hideAmounts?: boolean;
+  usdRates?: Readonly<Record<string, string>>;
   onClose: () => void;
   onOpenCred: () => void;
 }) {
@@ -126,7 +121,15 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
       subtitle={`${isTrading(row) ? (zh ? "可下单" : "Trading") : (zh ? "只看不下单" : "View only")}${paused ? ` · ${zh ? "已暂停" : "Paused"}` : ""} · ${zoneSubtitle(language, zone)}`}
       onClose={onClose}
       footer={<><button type="button" className="mrd-v5pill" onClick={onOpenCred}>{zh ? "登录令牌" : "Login tokens"}</button><button type="button" className="mrd-v5pill mrd-v5solid" onClick={onClose}>{zh ? "关闭" : "Close"}</button></>}>
-      <p className="mrd-v5drawer-value">{hideAmounts ? "••••" : row.nav.status === "unknown" ? "—" : formatMoney(row.nav.amount, row.nav.currency, { digits: 2 })}</p>
+      <p className="mrd-v5drawer-value">
+        {hideAmounts ? "••••" : row.nav.status === "unknown" ? "—" : (() => {
+          const nativeText = formatMoney(row.nav.amount, row.nav.currency, { digits: 2 }) ?? "—";
+          if (row.nav.currency === "USD") return nativeText;
+          const usd = convertOverviewAmount(row.nav.amount, row.nav.currency, null, "USD", usdRates);
+          const usdText = usd.value ? formatMoney(usd.value, "USD", { digits: 2 }) : null;
+          return usdText ? `≈ ${usdText} (${nativeText})` : nativeText;
+        })()}
+      </p>
       <div className="mrd-v5tags">
         <span className="mrd-v5tag">{isTrading(row) ? (zh ? "可下单" : "Trading") : (zh ? "只看不下单" : "View only")}</span>
         {paused ? <span className="mrd-v5tag">{zh ? "已暂停" : "Paused"}</span> : null}
@@ -341,7 +344,108 @@ export const NOT_CONNECTED_EN = "Not connected";
 export const READ_ONLY_TIP_ZH = "接口接入后可改";
 export const READ_ONLY_TIP_EN = "Available once connected";
 
-export function SettingsDrawer({ open, language, theme, masked, onToggleMask, onOpenRun, onOpenApprovals, approvals, onLanguage, onTheme, onClose }: {
+export interface SettingsLiveContext {
+  selectedTarget: string | null;
+  book: readonly N1BookRow[];
+  settingsByTarget: Readonly<Record<string, AccountAdvancedSettings>>;
+}
+
+function summarizeLiveAdvancedRow(
+  id: string,
+  live: SettingsLiveContext,
+  zh: boolean,
+  masked = false,
+): { value: string; note: string; unknown: boolean } {
+  const scopeRows = live.selectedTarget
+    ? live.book.filter(row => row.target_id === live.selectedTarget)
+    : live.book;
+  if (id === "cash") {
+    const knownEntries = scopeRows
+      .map(row => live.settingsByTarget[row.target_id] ?? null)
+      .filter((cfg): cfg is AccountAdvancedSettings => cfg !== null
+        && (cfg.reservedCashRatio.status === "known" || cfg.reservedCashFloor.status === "known"));
+    if (!knownEntries.length) {
+      return { value: zh ? "状态未读取" : "Not read", note: zh ? "账户预留现金尚未读取" : "Cash reserve setting not read yet", unknown: true };
+    }
+    const labels = [...new Set(knownEntries.map(cfg => {
+      const parts: string[] = [];
+      if (cfg.reservedCashRatio.status === "known") {
+        const pct = Number(cfg.reservedCashRatio.value);
+        parts.push(Number.isFinite(pct) ? `${Number((pct * 100).toFixed(2))}%` : cfg.reservedCashRatio.value);
+      }
+      if (cfg.reservedCashFloor.status === "known") {
+        const floorVal = Number(cfg.reservedCashFloor.value);
+        if (Number.isFinite(floorVal) && floorVal > 0) {
+          parts.push(masked ? "••••" : (formatMoney(cfg.reservedCashFloor.value, "USD", { digits: 0 }) ?? `$${cfg.reservedCashFloor.value}`));
+        } else if (parts.length === 0) {
+          parts.push(masked ? "••••" : "$0");
+        }
+      }
+      return parts.join(" · ");
+    }))];
+    if (labels.length === 1) {
+      return { value: labels[0], note: zh ? "来自账户设置（只读）" : "From account settings (read-only)", unknown: false };
+    }
+    return {
+      value: zh ? "各账户不同" : "Varies by account",
+      note: zh ? "请在首页上方选择单个账户查看" : "Select one account above to inspect",
+      unknown: false,
+    };
+  }
+  if (id === "switch") {
+    if (!scopeRows.length) {
+      return { value: zh ? "无账户" : "No accounts", note: zh ? "当前无已配置账户" : "No configured accounts", unknown: true };
+    }
+    let liveOn = 0;
+    let paperOn = 0;
+    let pausedOrReadOnly = 0;
+    let unknownCount = 0;
+    for (const row of scopeRows) {
+      const mode = row.mode.status === "known" ? row.mode.value : null;
+      const schedulerPaused = String(row.scheduler_state ?? "").toLowerCase() === "paused";
+      if (row.runtime_enabled === false || schedulerPaused) {
+        pausedOrReadOnly += 1;
+      } else if (mode === "paper") {
+        paperOn += 1;
+      } else if (mode === "live") {
+        liveOn += 1;
+      } else if (mode === "dry_run") {
+        pausedOrReadOnly += 1;
+      } else {
+        unknownCount += 1;
+      }
+    }
+    if (scopeRows.length === 1) {
+      if (unknownCount === 1) {
+        return { value: zh ? "状态未读取" : "Not read", note: zh ? "尚未读到该账户运行状态" : "Runtime state not read yet", unknown: true };
+      }
+      const text = liveOn ? (zh ? "实盘已开启" : "Live enabled")
+        : paperOn ? (zh ? "模拟盘开启" : "Paper enabled")
+          : (zh ? "只读 / 已暂停" : "Read-only / paused");
+      return { value: text, note: zh ? "由安全门禁与审批流程控制" : "Controlled via safety gates & approvals", unknown: false };
+    }
+    if (liveOn === 0 && paperOn === 0 && pausedOrReadOnly === 0) {
+      return { value: zh ? "状态未读取" : "Not read", note: zh ? "尚未读到账户运行状态" : "Runtime state not read yet", unknown: true };
+    }
+    const summaryParts: string[] = [];
+    if (liveOn) summaryParts.push(zh ? `${liveOn} 实盘` : `${liveOn} live`);
+    if (paperOn) summaryParts.push(zh ? `${paperOn} 模拟` : `${paperOn} paper`);
+    if (pausedOrReadOnly) summaryParts.push(zh ? `${pausedOrReadOnly} 只读/暂停` : `${pausedOrReadOnly} view-only/paused`);
+    if (unknownCount) summaryParts.push(zh ? `${unknownCount} 未读取` : `${unknownCount} unread`);
+    return {
+      value: summaryParts.join(" · "),
+      note: zh ? "按账户实时状态汇总（只读）" : "Live per-account summary (read-only)",
+      unknown: false,
+    };
+  }
+  return {
+    value: zh ? NOT_CONNECTED_ZH : NOT_CONNECTED_EN,
+    note: zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN,
+    unknown: true,
+  };
+}
+
+export function SettingsDrawer({ open, language, theme, masked, onToggleMask, onOpenRun, onOpenApprovals, approvals, liveSettings, onLanguage, onTheme, onClose }: {
   open: boolean;
   language: Language;
   theme: "light" | "dark";
@@ -350,6 +454,7 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
   onOpenRun?: () => void;
   onOpenApprovals?: () => void;
   approvals?: number | null;
+  liveSettings?: SettingsLiveContext | null;
   onLanguage: (language: Language) => void;
   onTheme: (theme: "light" | "dark") => void;
   onClose: () => void;
@@ -397,15 +502,19 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
       </div>
       <h3 className="mrd-v5drawer-sec">{zh ? "高级设置" : "Advanced settings"}</h3>
       <p className="mrd-v5note mrd-v5caution">{zh ? ADVANCED_CAUTION_ZH : ADVANCED_CAUTION_EN}</p>
-      {ADVANCED_ROWS.map(row => (
-        <div key={row.id} className="mrd-v5adv" data-readonly="true"
-          title={`${zh ? row.tipZh : row.tipEn} · ${zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN}`}>
-          <span className="mrd-v5adv-name">{zh ? row.zh : row.en}</span>
-          {/* No value here is read from the API yet, so none is shown as live configuration. */}
-          <span className="mrd-v5adv-value mrd-v5unk">{zh ? NOT_CONNECTED_ZH : NOT_CONNECTED_EN}</span>
-          <span className="mrd-v5adv-flag">{zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN}</span>
-        </div>
-      ))}
+      {ADVANCED_ROWS.map(row => {
+        const resolved = liveSettings ? summarizeLiveAdvancedRow(row.id, liveSettings, zh, Boolean(masked)) : null;
+        return (
+          <div key={row.id} className="mrd-v5adv" data-readonly="true"
+            title={`${zh ? row.tipZh : row.tipEn} · ${resolved ? resolved.note : (zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN)}`}>
+            <span className="mrd-v5adv-name">{zh ? row.zh : row.en}</span>
+            <span className={resolved && !resolved.unknown ? "mrd-v5adv-value" : "mrd-v5adv-value mrd-v5unk"}>
+              {resolved ? resolved.value : (zh ? NOT_CONNECTED_ZH : NOT_CONNECTED_EN)}
+            </span>
+            <span className="mrd-v5adv-flag">{resolved ? resolved.note : (zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN)}</span>
+          </div>
+        );
+      })}
     </Drawer>
   );
 }

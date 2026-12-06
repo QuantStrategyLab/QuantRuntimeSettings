@@ -1809,4 +1809,63 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
     "45e5b9f79ad623425becc6b506b6b082086f2e98a905a6c7e7193cab948a91fe", "frozen v1 contract bytes changed");
 }
 
+// Observation-role KV overlay via loadAccountOptionsConfig: whitelist, snapshot_only guard, explicit DO precedence, malformed KV fail-closed.
+{
+  const { loadAccountOptionsConfig } = await import("../web/strategy-switch-console/application/worker/runtime_support.js");
+  const baseOptions = {
+    longbridge: [
+      { key: "sg", label: "LongBridge SG", target_name: "sg", supported_domains: ["us_equity"] },
+      { key: "hk", label: "LongBridge HK", target_name: "hk", supported_domains: ["hk_equity"], observation_role: "active" },
+      { key: "snap", label: "LongBridge Snap", target_name: "snap", supported_domains: ["us_equity"], snapshot_only: true },
+    ],
+    ibkr: [
+      { key: "live", label: "IBKR", target_name: "live", supported_domains: ["us_equity"] },
+    ],
+  };
+  const envWithKv = (rolesPayload, extra = {}) => ({
+    STRATEGY_SWITCH_CONFIG: {
+      async get(key) {
+        if (key === "account_options") return JSON.stringify(baseOptions);
+        if (key === "account_observation_roles") return rolesPayload;
+        return null;
+      },
+      async put() { throw new Error("read-only"); },
+    },
+    ...extra,
+  });
+  const rolesJson = JSON.stringify({
+    "longbridge/sg": "PAUSED",
+    "longbridge/hk": "paused",
+    "longbridge/snap": "active",
+    "ibkr/live": "not_a_role",
+  });
+  const overlaid = (await loadAccountOptionsConfig(envWithKv(rolesJson))).options;
+  assert.equal(overlaid.longbridge[0].observation_role, "paused", "valid KV role applies when target omits observation_role");
+  assert.equal(overlaid.longbridge[1].observation_role, "active", "explicit observation_role takes precedence over KV");
+  assert.equal(overlaid.longbridge[2].observation_role, undefined, "snapshot_only target rejects active KV override");
+  assert.equal(overlaid.ibkr[0].observation_role, undefined, "invalid role is ignored");
+
+  // Durable Object path also applies the read-only KV overlay without mutating DO state.
+  const doEnv = envWithKv(rolesJson, {
+    STRATEGY_SWITCH_RUNTIME_INSTANCES: {
+      idFromName: () => "id",
+      get: () => ({
+        async fetch() {
+          return new Response(JSON.stringify({ ok: true, initialized: true, revision: 3, account_options: baseOptions }), { status: 200 });
+        },
+      }),
+    },
+  });
+  const doLoaded = await loadAccountOptionsConfig(doEnv);
+  assert.equal(doLoaded.source, "durable_object");
+  assert.equal(doLoaded.options.longbridge[0].observation_role, "paused", "DO path applies valid KV role when target omits observation_role");
+  assert.equal(doLoaded.options.longbridge[1].observation_role, "active", "DO path preserves explicit observation_role");
+  assert.equal(baseOptions.longbridge[0].observation_role, undefined, "overlay does not mutate input options");
+
+  const malformed = (await loadAccountOptionsConfig(envWithKv("{bad json"))).options;
+  assert.equal(malformed.longbridge[0].observation_role, undefined, "malformed KV payload fails closed without breaking config read");
+  const missingRoles = (await loadAccountOptionsConfig(envWithKv(null))).options;
+  assert.equal(missingRoles.longbridge[0].observation_role, undefined, "absent KV key leaves options unchanged");
+}
+
 console.log("Desk N1 projection validation passed: five read routes, golden payloads, read allowlist and zero writes");

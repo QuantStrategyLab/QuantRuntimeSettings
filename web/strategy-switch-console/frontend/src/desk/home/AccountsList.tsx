@@ -2,6 +2,7 @@ import type { Language } from "../../lib/prefs";
 import type { N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
+import { convertOverviewAmount } from "../overview/fx.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
 import { accountName, accountShort, attentionCredentials, credentialsUnknownLabel, isTrading } from "./model";
 
@@ -12,6 +13,7 @@ interface AccountsListProps {
   /** The credentials read failed or is not back: token expiry cannot be shown, and that is said. */
   credentialsUnknown?: boolean;
   hideAmounts: boolean;
+  usdRates?: Readonly<Record<string, string>>;
   language: Language;
   onOpen: (target: string) => void;
 }
@@ -27,7 +29,7 @@ function relative(iso: string | null | undefined, zh: boolean): string | null {
   return zh ? `${Math.round(hours / 24)} 天前` : `${Math.round(hours / 24)} d ago`;
 }
 
-export function AccountsList({ book, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, language, onOpen }: AccountsListProps) {
+export function AccountsList({ book, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, usdRates = {}, language, onOpen }: AccountsListProps) {
   const zh = language === "zh";
   const urgent = credentialsUnknown ? [] : attentionCredentials(credentials, credentialsReadAt);
   const credentialByPlatform = new Map(urgent.map(item => [item.platform, item]));
@@ -47,6 +49,13 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
           const credDays = credential && credential.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, credentialsReadAt) : null;
           const stale = row.nav.status === "stale";
           const drift = row.config.state === "drift" && row.config.drift_count.status === "known" && row.config.drift_count.value > 0;
+          const navAmount = row.nav.status === "unknown" ? null : row.nav.amount;
+          const navCurrency = row.nav.status === "unknown" ? null : row.nav.currency;
+          const nativeText = formatMoney(navAmount, navCurrency, { digits: 0 });
+          const convertedUsd = navAmount !== null && navCurrency && navCurrency !== "USD"
+            ? convertOverviewAmount(navAmount, navCurrency, null, "USD", usdRates)
+            : null;
+          const usdText = convertedUsd?.value ? formatMoney(convertedUsd.value, "USD", { digits: 0 }) : null;
           return (
             <button key={row.target_id} type="button" className="mrd-v5row" onClick={() => onOpen(row.target_id)} data-target={row.target_id}>
               <span className="mrd-v5avatar">{accountShort(row)}</span>
@@ -59,7 +68,14 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
                   {drift ? <> · <em className="mrd-v5warn">{zh ? "设置与券商不一致" : "Settings differ from broker"}</em></> : null}
                 </small>
               </span>
-              <span className="mrd-v5value">{hideAmounts ? "••••" : formatMoney(row.nav.status === "unknown" ? null : row.nav.amount, row.nav.status === "unknown" ? null : row.nav.currency, { digits: 0 }) ?? "—"}</span>
+              <span className="mrd-v5value">
+                {hideAmounts ? "••••" : usdText ? (
+                  <>
+                    <span>≈ {usdText}</span>
+                    {nativeText ? <small className="mrd-v5value-sub">{nativeText}</small> : null}
+                  </>
+                ) : (nativeText ?? "—")}
+              </span>
               <span className="mrd-v5chev" aria-hidden="true">›</span>
             </button>
           );

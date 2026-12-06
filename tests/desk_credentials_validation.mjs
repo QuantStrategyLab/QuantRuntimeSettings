@@ -118,4 +118,42 @@ for (const record of payload.credential_calendar.records) {
 }
 assert.equal(payload.items[0].credential_id, "cred_ibkr_flex_live_a1", "the legacy item carries the stable calendar id");
 
+// Optional KV overrides populate real non-IBKR expiry records while failing closed on malformed entries
+// and never shadowing an existing DO IBKR expiry record.
+{
+  const evalNow = Date.parse("2030-01-01T00:00:00Z");
+  const [ovStatus, ovPayload] = await body({
+    ...okDeps,
+    now: () => evalNow,
+    loadOverrides: async () => [
+      { credential_id: "cred_longbridge_live_sg", expires_at: "2030-01-20T00:00:00Z", observed_at: "2030-01-01T00:00:00Z", evidence_source: "platform_metadata" },
+      { credential_id: "cred_schwab_live_main", expires_at: "2030-01-06T00:00:00Z", observed_at: "2029-12-30T00:00:00Z", evidence_source: "platform_metadata" },
+      { credential_id: "cred_ibkr_flex_live_a1", expires_at: "2099-01-01T00:00:00Z", observed_at: "2030-01-01T00:00:00Z", evidence_source: "operator_declared" },
+      { credential_id: "unknown_id", expires_at: "2030-02-01T00:00:00Z" },
+      "malformed",
+    ],
+  });
+  assert.equal(ovStatus, 200);
+  conforms("credentials", ovPayload);
+  const byId = new Map(ovPayload.credential_calendar.records.map(r => [r.credential_id, r]));
+  assert.equal(byId.get("cred_longbridge_live_sg").expires_at, "2030-01-20T00:00:00.000Z");
+  assert.equal(byId.get("cred_longbridge_live_sg").evidence_source, "platform_metadata");
+  assert.equal(byId.get("cred_schwab_live_main").phase, "due_7d");
+  assert.equal(byId.get("cred_ibkr_flex_live_a1").expires_at, "2030-01-09T12:00:00.000Z", "DO IBKR expiry takes precedence over KV override");
+
+  // Unparseable expires_at fails closed to null / unknown phase instead of leaking raw strings.
+  const [badStatus, badPayload] = await body({
+    ...okDeps,
+    now: () => evalNow,
+    loadOverrides: async () => [
+      { credential_id: "cred_longbridge_live_sg", expires_at: "not-a-date", observed_at: "2030-01-01T00:00:00Z", evidence_source: "operator_declared" },
+    ],
+  });
+  assert.equal(badStatus, 200);
+  conforms("credentials", badPayload);
+  const badSg = badPayload.credential_calendar.records.find(r => r.credential_id === "cred_longbridge_live_sg");
+  assert.equal(badSg.expires_at, null);
+  assert.equal(badSg.phase, "unknown");
+}
+
 console.log("desk_credentials_validation: PASS");

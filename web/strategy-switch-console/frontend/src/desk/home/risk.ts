@@ -2,7 +2,7 @@
  * Risk-level state for the single page, kept free of React so the real load and save paths run in tests.
  * Permission is per account: it comes from that account's own settings and is refreshed after every save.
  */
-import { readRiskSettings } from "./model";
+import { readRiskSettings, type AccountAdvancedSettings } from "./model";
 
 /** A status that outlives the drawer, kept as a code so the page renders it in the current language. */
 export type RiskNotice = "saved_unread" | "save_failed";
@@ -19,13 +19,15 @@ export type RiskState = {
   /** Per-account identity and revision: a save must send the target's own pair. */
   identity: Record<string, Record<string, unknown>>;
   revision: Record<string, number>;
+  /** Per-account read-only settings snapshot from /api/account-settings. */
+  settings: Record<string, AccountAdvancedSettings>;
   error: string | null;
   /** A status that outlives the drawer, e.g. a save whose account could not be re-read. */
   /** Per account: a status that outlives the drawer, so one account's pause never shows on another. */
   notices: Record<string, RiskNotice>;
 };
 
-export const EMPTY_RISK: RiskState = { loading: false, allowed: {}, saved: {}, identity: {}, revision: {}, error: null, notices: {} };
+export const EMPTY_RISK: RiskState = { loading: false, allowed: {}, saved: {}, identity: {}, revision: {}, settings: {}, error: null, notices: {} };
 
 type Settings = Record<string, any>;
 export type LoadSettings = (platform: string, key: string) => Promise<Record<string, unknown>>;

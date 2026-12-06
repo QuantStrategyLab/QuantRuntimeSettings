@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Language } from "../../lib/prefs";
 import type { N1BookRow, N1Overview } from "../contract/n1";
 import { formatMoney, moneyParts } from "../format.ts";
-import { convertObservedLiveTotals, DISPLAY_CURRENCIES, type DisplayCurrency } from "../overview/fx.ts";
+import { convertObservedLiveTotals, convertOverviewAmount, DISPLAY_CURRENCIES, type DisplayCurrency } from "../overview/fx.ts";
 import { Chart, type ChartSeries } from "./Chart";
 import { accountName, RANGES, sampleLabel, type RangeId } from "./model";
 
@@ -117,13 +117,23 @@ export function Hero(props: HeroProps) {
                   <button type="button" role="menuitemradio" aria-checked={selected === null} onClick={() => { onSelect(null); setOpen(false); }}>
                     {zh ? "全部账户" : "All accounts"}<span>{hideAmounts ? "••••" : totalValue}</span>
                   </button>
-                  {book.map(item => (
-                    <button key={item.target_id} type="button" role="menuitemradio" aria-checked={selected === item.target_id}
-                      onClick={() => { onSelect(item.target_id); setOpen(false); }}>
-                      {accountName(item, language)}
-                      <span>{hideAmounts ? "••••" : formatMoney(item.nav.status === "unknown" ? null : item.nav.amount, item.nav.status === "unknown" ? null : item.nav.currency, { digits: 0 }) ?? "—"}</span>
-                    </button>
-                  ))}
+                  {book.map(item => {
+                    const navAmt = item.nav.status === "unknown" ? null : item.nav.amount;
+                    const navCur = item.nav.status === "unknown" ? null : item.nav.currency;
+                    const usdConv = navAmt !== null && navCur && navCur !== "USD"
+                      ? convertOverviewAmount(navAmt, navCur, null, "USD", usdRates)
+                      : null;
+                    const labelValue = usdConv?.value
+                      ? `≈ ${formatMoney(usdConv.value, "USD", { digits: 0 })}`
+                      : formatMoney(navAmt, navCur, { digits: 0 }) ?? "—";
+                    return (
+                      <button key={item.target_id} type="button" role="menuitemradio" aria-checked={selected === item.target_id}
+                        onClick={() => { onSelect(item.target_id); setOpen(false); }}>
+                        {accountName(item, language)}
+                        <span>{hideAmounts ? "••••" : labelValue}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : null}
             </div>

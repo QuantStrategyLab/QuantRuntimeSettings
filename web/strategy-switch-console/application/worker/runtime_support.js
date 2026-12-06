@@ -68,6 +68,7 @@ import {
 import { assertLiveSwitchAllowed, catalogVersionMetadata, isLiveSwitchAllowed } from "../../catalog.js";
 import {
   BROKER_ENVIRONMENTS,
+  OBSERVATION_ROLES,
   normalizeAccountOptionsPayload as normalizeAccountOptionsSchemaPayload,
   parseAccountOptionsJson as parseAccountOptionsSchemaJson,
 } from "../../account_options_schema.js";
@@ -6770,14 +6771,53 @@ export async function fetchGithubOrgLogins(token, timeoutMs = GITHUB_API_TIMEOUT
   return uniqueStrings(orgs);
 }
 
+const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
+
+async function applyOptionalObservationRoleOverrides(env, options) {
+  if (!options || typeof options !== "object" || !hasConfigStore(env)) return options;
+  let overrides = null;
+  try {
+    overrides = await readConfigJson(env, "account_observation_roles");
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof ReferenceError) throw error;
+    return options;
+  }
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return options;
+  const out = {};
+  for (const [platform, list] of Object.entries(options)) {
+    if (!Array.isArray(list)) {
+      out[platform] = list;
+      continue;
+    }
+    out[platform] = list.map(item => {
+      if (!item || typeof item !== "object" || item.observation_role !== undefined) return item;
+      const targetId = `${platform}/${item.key}`;
+      const rawRole = Object.hasOwn(overrides, targetId) ? overrides[targetId] : undefined;
+      if (typeof rawRole !== "string") return item;
+      const normalized = rawRole.trim().toLowerCase();
+      if (!OBSERVATION_ROLE_SET.has(normalized)) return item;
+      if (normalized === "active" && item.snapshot_only === true) return item;
+      return { ...item, observation_role: normalized };
+    });
+  }
+  return out;
+}
+
 export async function loadAccountOptionsConfig(env) {
   if (hasRuntimeInstanceStore(env)) {
     const state = await runtimeInstanceDeskRead(env);
-    if (state.initialized) return { options: state.account_options, source: "durable_object", revision: state.revision };
+    if (state.initialized) {
+      return {
+        options: await applyOptionalObservationRoleOverrides(env, state.account_options),
+        source: "durable_object",
+        revision: state.revision,
+      };
+    }
     // Existing execution can read the frozen legacy configuration during import;
     // every instance writer rejects this uninitialized state.
   }
-  return loadLegacyAccountOptionsConfig(env);
+  const legacy = await loadLegacyAccountOptionsConfig(env);
+  return { ...legacy, options: await applyOptionalObservationRoleOverrides(env, legacy.options) };
 }
 
 export async function loadLegacyAccountOptionsConfig(env) {

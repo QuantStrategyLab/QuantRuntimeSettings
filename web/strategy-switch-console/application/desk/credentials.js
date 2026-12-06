@@ -13,6 +13,7 @@
 // layers cannot disagree, and report anything outside both as unknown rather
 // than coercing it into a neighbouring bucket.
 import { DeskError, deskResponse, deskErrorResponse } from "./http.js";
+import { readConfigJson } from "../config_kv.js";
 import { projectCredentialCalendar } from "../credential_calendar/projector.js";
 import { defaultCredentialCalendarProjection } from "../credential_calendar/defaults.js";
 import {
@@ -85,13 +86,67 @@ export async function deskCredentialsResponse(request, env, deps) {
     try { record = await deps.command(env, { action: "credential_maintenance_read" }); }
     catch { throw new DeskError("read_failed", 502); }
     const now = typeof deps.now === "function" ? deps.now() : Date.now();
+    const evalIso = new Date(now).toISOString();
+    const overrideLoader = typeof deps.loadOverrides === "function"
+      ? deps.loadOverrides
+      : (e => readConfigJson(e, "credential_calendar_overrides"));
+    const overrides = await loadSafeCredentialOverrides(overrideLoader, env, evalIso);
     // Additive C-SA-26 read on the same route: all registered platforms, no new endpoint.
     const credentialCalendar = deskCredentialCalendar(defaultCredentialCalendarProjection({
       ibkrRecord: record,
-      evaluatedAt: new Date(now).toISOString(),
+      overrides,
+      evaluatedAt: evalIso,
     }));
     return deskResponse("credentials", { items: credentialItems(record), credential_calendar: credentialCalendar }, { now });
   } catch (error) { return deskErrorResponse(error); }
+}
+
+/**
+ * Normalize optional operator/sync-supplied credential calendar overrides from KV.
+ * Fails closed per record: malformed entries are dropped instead of breaking the read.
+ */
+export async function loadSafeCredentialOverrides(loader, env, evaluatedAt) {
+  try {
+    const raw = await loader(env);
+    const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.records) ? raw.records : []);
+    const out = [];
+    for (const item of list) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const reg = typeof item.credential_id === "string" && Object.hasOwn(REGISTERED_CREDENTIALS, item.credential_id)
+        ? REGISTERED_CREDENTIALS[item.credential_id]
+        : null;
+      if (!reg) continue;
+      const expiresAt = typeof item.expires_at === "string" && Number.isFinite(Date.parse(item.expires_at))
+        ? new Date(Date.parse(item.expires_at)).toISOString()
+        : null;
+      const observedAt = typeof item.observed_at === "string" && Number.isFinite(Date.parse(item.observed_at))
+        ? new Date(Date.parse(item.observed_at)).toISOString()
+        : evaluatedAt;
+      const evidenceSource = item.evidence_source === "platform_metadata" || item.evidence_source === "operator_declared"
+        ? item.evidence_source
+        : (expiresAt ? "operator_declared" : "unobserved");
+      const applicability = ["applicable", "not_applicable", "unsupported", "undetermined"].includes(item.applicability)
+        ? item.applicability
+        : "applicable";
+      out.push({
+        credential_id: reg.credential_id,
+        platform: reg.platform,
+        credential_type: reg.credential_type,
+        account_slot: reg.account_slot,
+        renewal_runbook_ref: reg.renewal_runbook_ref,
+        environment: reg.default_environment,
+        applicability,
+        ...(typeof item.suppression_reason === "string" ? { suppression_reason: item.suppression_reason } : {}),
+        expires_at: expiresAt,
+        observed_at: evidenceSource === "unobserved" ? null : observedAt,
+        evaluated_at: evaluatedAt,
+        evidence_source: evidenceSource,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 /**

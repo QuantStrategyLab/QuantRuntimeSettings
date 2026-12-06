@@ -16,6 +16,7 @@ import { AccountsList } from "./AccountsList";
 import { RiskCard, TokensCard } from "./SideCards";
 import { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer } from "./Drawers";
 import { accountName, historyStartText, pendingApprovals, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
+import { isPlatformRetired } from "../../../../platform_adapters.js";
 import type { ChartSeries } from "./Chart";
 import type { HomeDrawer } from "../router";
 import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTierSafely, type RiskState } from "./risk";
@@ -75,7 +76,8 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const credentialsData = credentials.load.state === "ready" ? credentials.load.result.data : null;
   const performanceData = performance.load.state === "ready" ? performance.load.result.data : null;
   const ribbonData = ribbon.load.state === "ready" ? ribbon.load.result.data : null;
-  const book: N1BookRow[] = overviewData ? (readValue(overviewData.book) ?? []) : [];
+  const rawBook: N1BookRow[] = overviewData ? (readValue(overviewData.book) ?? []) : [];
+  const book: N1BookRow[] = rawBook.filter(row => !isPlatformRetired(row.platform));
   const mock = overview.load.state === "ready" && overview.load.result.source === "mock";
   // Each endpoint carries its own source: a live overview does not make the others live.
   const sourceIsMock = (load: { load: { state: string; result?: { source: string } } }) => load.load.state === "ready" && load.load.result?.source === "mock";
@@ -84,7 +86,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const ribbonMock = sourceIsMock(ribbon);
   // A credentials read that failed or has not returned is unknown, never an empty list.
   const credentialsUnknown = credentials.load.state !== "ready";
-  const items = credentialsData ? effectiveCredentialItems(credentialsData) : [];
+  const items = (credentialsData ? effectiveCredentialItems(credentialsData) : []).filter(item => !isPlatformRetired(item.platform));
   const needsRead = overviewData ? readValue(overviewData.needs_you) : null;
   // The badge counts what the drawer still lists: items hidden for now are not pending on this page.
   const approvalCount = pendingApprovals(needsRead, dismissedNeeds);
@@ -247,7 +249,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} language={language} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />
       <div className="mrd-v5cols">
-        <AccountsList book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} language={language} onOpen={target => onDrawer("acct", target)} />
+        <AccountsList book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} usdRates={usdRates} language={language} onOpen={target => onDrawer("acct", target)} />
         <div className="mrd-v5side">
           <h2 className="mrd-v5sec mrd-v5side-sec">{zh ? "风险与设置" : "Risk and settings"}</h2>
           <RiskCard book={book} selected={selected} tiers={risk.saved} gateOpen={Object.values(risk.allowed).some(Boolean) && !risk.loading && !mock} blockedReason={blockedReason} notice={selected ? risk.notices[selected] ?? null : null}
@@ -256,7 +258,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         </div>
       </div>
 
-      <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} language={language} timeZone={timeZone} hideAmounts={masked}
+      <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} language={language} timeZone={timeZone} hideAmounts={masked} usdRates={usdRates}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} language={language} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onClose={onCloseDrawer} />
       <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} language={language}
@@ -271,6 +273,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         language={language} timeZone={timeZone} onClose={onCloseDrawer} />
       <SettingsDrawer open={drawer === "pref"} language={language} theme={theme}
         masked={masked} onToggleMask={onToggleMask} onOpenRun={() => onDrawer("run")} onOpenApprovals={() => onDrawer("appr")} approvals={approvalCount}
+        liveSettings={mock ? null : { selectedTarget: selected, book, settingsByTarget: risk.settings }}
         onLanguage={onLanguage} onTheme={onTheme} onClose={onCloseDrawer} />
       <RiskChangeDrawer open={drawer === "risk"} targetName={drawerTarget ? (() => { const target = book.find(row => row.target_id === drawerTarget); return target ? accountName(target, language) : drawerTarget; })() : (zh ? "全部账户" : "All accounts")}
         from={drawerTarget ? risk.saved[drawerTarget] ?? null : commonTier} to={pending?.tier ?? null} language={language}
