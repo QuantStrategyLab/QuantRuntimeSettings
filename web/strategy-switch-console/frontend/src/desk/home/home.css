@@ -60,6 +60,7 @@
 .mrd-v5chip i { width: 12px; height: 3px; border-radius: 2px; }
 .mrd-v5chip[aria-pressed="true"] { background: var(--mrd-panel-2); color: var(--mrd-ink); }
 .mrd-v5chip[aria-pressed="false"] i { background: var(--mrd-line) !important; }
+.mrd-v5chip-me { background: color-mix(in srgb, var(--mrd-p) 12%, var(--mrd-panel)); color: var(--mrd-p); font-weight: 500; cursor: default; }
 .mrd-v5chart { position: relative; margin-top: 14px; }
 .mrd-v5chart svg { display: block; width: 100%; height: 300px; overflow: visible; }
 .mrd-v5grid { stroke: var(--mrd-line); stroke-width: 1; }
@@ -68,7 +69,7 @@
 .mrd-v5area { fill: var(--mrd-p); opacity: 0.07; }
 .mrd-v5axis { fill: var(--mrd-ink-3); font: 400 11px var(--font-sans); }
 .mrd-v5end { fill: var(--mrd-ink-2); font: 400 11.5px var(--font-sans); }
-.mrd-v5end-me { fill: var(--mrd-ink); font-weight: 500; }
+.mrd-v5end-me { fill: var(--mrd-p); font-weight: 600; }
 .mrd-v5dot { stroke: var(--mrd-panel); stroke-width: 2; }
 .mrd-v5hover { position: absolute; top: 8px; left: 5.6%; min-width: 176px; padding: 10px 12px; border-radius: 12px; background: var(--mrd-night); color: var(--mrd-night-ink); font-size: 12.5px; pointer-events: none; box-shadow: var(--mrd-shadow); }
 .mrd-v5leader { stroke: var(--mrd-line); stroke-width: 1; stroke-dasharray: 2 2; }
