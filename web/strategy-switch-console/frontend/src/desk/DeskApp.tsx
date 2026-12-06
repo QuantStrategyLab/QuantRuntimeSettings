@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invalidatePrivateSession, postJson } from "../api/client";
 import { loadPreferences, resolveTheme, savePreferences, type Language, type ThemePreference } from "../lib/prefs";
@@ -6,46 +6,16 @@ import { createDeskApi, fixtureExposure, type DeskResult } from "./api/endpoints
 import { MOCK_STORAGE_KEY, resolveMockScenario } from "./api/mock.ts";
 import type { DeskSession } from "./contract/types";
 import type { N1Ribbon } from "./contract/n1";
-import { clockOffsetMs, serverNowIso } from "./format.ts";
-import { deskTranslator, resolveDeskLanguage, type DeskTranslate } from "./i18n/index.ts";
-import { deskHash, hotkeyPage, parseDeskHash, urlOverrides, type DeskPage } from "./router.ts";
+import { clockOffsetMs, resolveTimeZone, serverNowIso } from "./format.ts";
+import { deskTranslator, resolveDeskLanguage } from "./i18n/index.ts";
+import { closedDrawerLocation, parseDeskHash, searchDrawer, urlOverrides, type HomeDrawer } from "./router.ts";
 import { classifySessionFailure, deskAccess, type SessionFailure } from "./shell/access.ts";
 import { AccessCard, DeskShell } from "./shell/DeskShell";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
 import type { FreshnessChipState } from "./components/stateModel.ts";
-import { RecoverableErrorState } from "./components/StateBlocks.tsx";
-import { PageStub } from "./pages/PageStub";
-import { OverviewPage } from "./pages/OverviewPage";
+import { HomePage } from "./home/HomePage";
 import "./styles/desk.css";
-
-const AlertsPage = lazy(() => import("./pages/AlertsPage").then(m => ({ default: m.AlertsPage })));
-const LogsPage = lazy(() => import("./pages/LogsPage").then(m => ({ default: m.LogsPage })));
-const PerformancePage = lazy(() => import("./pages/PerformancePage").then(m => ({ default: m.PerformancePage })));
-const AccountsPage = lazy(() => import("./pages/AccountsPage").then(m => ({ default: m.AccountsPage })));
-const StrategiesPage = lazy(() => import("./pages/StrategiesPage").then(m => ({ default: m.StrategiesPage })));
-
-class DeskRouteBoundary extends Component<
-  { t: DeskTranslate; children: ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-  componentDidCatch(error: Error): void {
-    console.error("[DeskRouteBoundary]", error?.message ?? "route_render_failed");
-  }
-  private handleRetry = (): void => {
-    // React.lazy caches rejected dynamic import promises, so reload immediately to re-fetch chunks.
-    window.location.reload();
-  };
-  render(): ReactNode {
-    if (this.state.failed) {
-      return <RecoverableErrorState t={this.props.t} onRetry={this.handleRetry} />;
-    }
-    return this.props.children;
-  }
-}
+import "./home/home.css";
 
 type Loadable<T> = { state: "loading" } | { state: "ready"; result: T } | { state: "failed"; failure?: SessionFailure };
 
@@ -70,21 +40,27 @@ export default function DeskApp() {
   const scenario = useMemo(() => resolveMockScenario(window.location.search, stored(MOCK_STORAGE_KEY)), []);
   const api = useMemo(() => createDeskApi({ forcedScenario: scenario }), [scenario]);
 
+  const [masked, setMasked] = useState(false);
   const [language, setLanguageState] = useState<Language>(() => overrides.language ?? resolveDeskLanguage(stored(LANGUAGE_KEY), browserLanguages()));
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => overrides.theme ?? loadPreferences().theme);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
   const theme = resolveTheme(themePreference, systemDark);
-  const [route, setRoute] = useState(() => parseDeskHash(window.location.hash));
-  const page = route.page;
-  const params = route.params;
+  const initial = useMemo(() => {
+    const route = parseDeskHash(window.location.hash);
+    if (route.drawer) return route;
+    const query = searchDrawer(window.location.search);
+    return { ...route, drawer: query.drawer, account: query.account ?? route.account };
+  }, []);
+  const [drawer, setDrawer] = useState<HomeDrawer>(initial.drawer);
+  const [drawerAccount, setDrawerAccount] = useState<string | null>(initial.account);
   const [session, setSession] = useState<Loadable<DeskResult<DeskSession>>>({ state: "loading" });
   const [ribbon, setRibbon] = useState<Loadable<DeskResult<N1Ribbon>>>({ state: "loading" });
   const [offsetMs, setOffsetMs] = useState<number | null>(null);
   const [clientNow, setClientNow] = useState(() => Date.now());
   const [sessionEpoch, setSessionEpoch] = useState(0);
+  const [approvals, setApprovals] = useState<number | null>(null);
   const t = useMemo(() => deskTranslator(language), [language]);
   const access = deskAccess(session);
-  // 401 / 403 / unreadable session: the frame keeps its shape but carries no data.
   const lock: ShellLock | null = access === "login" ? { crumb: "access.title", chip: "access.chip.login" }
     : access === "denied" ? { crumb: "access.denied_title", chip: "access.chip.denied" }
     : access === "error" ? { crumb: "access.error_title", chip: "access.chip.error" }
@@ -94,8 +70,8 @@ export default function DeskApp() {
     const html = document.documentElement;
     html.dataset.theme = theme;
     html.lang = language === "zh" ? "zh-CN" : "en";
-    document.title = `${t(`nav.${page}`)} · ${t("shell.brand")}`;
-  }, [theme, language, page, t]);
+    document.title = `${t("home.title")} · ${t("shell.brand")}`;
+  }, [theme, language, t]);
 
   useEffect(() => {
     const query = window.matchMedia?.("(prefers-color-scheme: dark)");
@@ -106,8 +82,11 @@ export default function DeskApp() {
   }, []);
 
   useEffect(() => {
-    // main.tsx owns switching to the legacy console; any other hash stays in the Desk.
-    const onHash = () => setRoute(parseDeskHash(window.location.hash));
+    const onHash = () => {
+      const next = parseDeskHash(window.location.hash);
+      setDrawer(next.drawer);
+      setDrawerAccount(next.account);
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -137,23 +116,10 @@ export default function DeskApp() {
   }, [api, sessionEpoch]);
 
   useEffect(() => {
-    // Number hotkeys switch pages, so they are inert exactly when the dock is.
-    if (lock) return;
-    const onKey = (event: KeyboardEvent) => {
-      const next = hotkeyPage(event);
-      if (next) window.location.hash = deskHash(next);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [lock]);
-
-  useEffect(() => {
-    // Fail closed: without a confirmed session the runtime ribbon is not even read.
     if (access !== "open") return;
     let alive = true;
     const load = () => api.ribbon().then(
       result => alive && setRibbon({ state: "ready", result }),
-      // Fail closed: a failed refresh drops the last good ribbon, so an old "reachable" never stays on screen.
       () => alive && setRibbon({ state: "failed" }),
     );
     load();
@@ -171,33 +137,27 @@ export default function DeskApp() {
     if (!overrides.language) savePreferences({ ...loadPreferences(), language: next });
   }, [overrides.language]);
 
-  const toggleTheme = useCallback(() => {
-    const next = theme === "dark" ? "light" : "dark";
+  const setTheme = useCallback((next: "light" | "dark") => {
     setThemePreference(next);
     if (!overrides.theme) savePreferences({ ...loadPreferences(), theme: next });
-  }, [theme, overrides.theme]);
+  }, [overrides.theme]);
 
-  const navigate = useCallback((next: DeskPage) => {
-    window.location.hash = deskHash(next);
+  const toggleMask = useCallback(() => setMasked(prev => !prev), []);
+  const openDrawer = useCallback((next: HomeDrawer, account: string | null = null) => {
+    setDrawer(next);
+    setDrawerAccount(account);
   }, []);
-
-  const gateway: GatewayChip = ribbon.state === "ready" ? { kind: "read", read: ribbon.result.data.console_state.gateways } : { kind: ribbon.state };
-  // N1: no alerts store yet, so the badge read is unknown and the dock shows "?", never 0.
-  const badge = ribbon.state === "ready" ? ribbon.result.data.alert_badge : null;
-  const alertCount = badge && badge.status === "known" ? badge.value.open_count : null;
-  const alertUnknown = badge !== null && badge.status !== "known";
-  const modeUnknown = ribbon.state === "ready" && ribbon.result.data.console_state.mode.status !== "known";
-  const nextRun = ribbon.state === "ready" ? ribbon.result.data.next_run : null;
-  // A page may mix live reads and fixtures. Derive the chip from every endpoint
-  // that page renders, so a newly live endpoint cannot make fixtures look real.
-  const exposure = fixtureExposure(page, scenario);
-  const mock = exposure === "none" ? null : (scenario ?? "ok");
-  const mockPartial = exposure === "partial";
-  const serverClock = session.state === "ready" && offsetMs !== null;
-  const nowIso = serverNowIso(serverClock ? offsetMs : null, clientNow);
+  const closeDrawer = useCallback(() => {
+    setDrawer(null);
+    setDrawerAccount(null);
+    const { search, hash } = closedDrawerLocation(window.location.search, window.location.hash);
+    if (search !== window.location.search || hash !== window.location.hash) {
+      try { window.history.replaceState(null, "", `${window.location.pathname}${search}${hash}`); } catch { /* same-document only */ }
+    }
+  }, []);
+  const onApprovals = useCallback((count: number | null) => setApprovals(count), []);
 
   const retry = () => setSessionEpoch(value => value + 1);
-  // Clears local session state and calls /api/logout to expire the server session cookie.
   const signOut = useCallback(async () => {
     invalidatePrivateSession();
     try {
@@ -207,66 +167,51 @@ export default function DeskApp() {
     }
     window.location.assign("/login");
   }, []);
-  const admin = session.state === "ready" && session.result.data.admin === true;
-  // Source freshness from the ribbon's stored observations; the response time is not data age.
+
+  const ribbonReady = ribbon.state === "ready" ? ribbon.result.data : null;
+  const gateway: GatewayChip = ribbonReady ? { kind: "read", read: ribbonReady.console_state.gateways }
+    : { kind: ribbon.state === "failed" ? "failed" : "loading" };
+  const modeRead = ribbonReady ? ribbonReady.console_state.mode : null;
+  const nextRun = ribbonReady ? ribbonReady.next_run : null;
+  const exposure = fixtureExposure("home", scenario);
+  const mock = exposure === "none" ? null : (scenario ?? "ok");
+  const mockPartial = exposure === "partial";
+  const serverClock = session.state === "ready" && offsetMs !== null;
+  const nowIso = serverNowIso(serverClock ? offsetMs : null, clientNow);
+  const timeZone = session.state === "ready" ? resolveTimeZone(session.result.data.time_zone) : resolveTimeZone(null);
   const freshness: FreshnessChipState = ribbon.state === "loading" ? { kind: "loading" }
     : ribbon.state === "failed" ? { kind: "failed" }
     : { kind: "read", ...ribbon.result.data.freshness };
 
-  const overviewRibbon = useMemo(
-    () => (ribbon.state === "ready" ? { state: "ready" as const, data: ribbon.result.data } : ribbon),
-    [ribbon],
-  );
-
-  const pageContent = page === "performance" ? <PerformancePage api={api} t={t} language={language} />
-    : page === "overview" ? <OverviewPage api={api} t={t} language={language} sharedRibbon={overviewRibbon} />
-    : page === "accounts" ? <AccountsPage api={api} t={t} language={language} initialTab={params.get("tab") === "credentials" ? "credentials" : "brokers"} />
-    : page === "alerts" ? <AlertsPage api={api} t={t} language={language} />
-    : page === "logs" ? <LogsPage api={api} t={t} language={language} />
-    : page === "switch" ? (
-      <StrategiesPage
-        api={api}
-        t={t}
-        language={language}
-        admin={admin}
-        initialTarget={params.get("target")}
-        initialProfile={params.get("strategy") ?? params.get("profile")}
-      />
-    )
-    : <PageStub page={page} t={t} />;
-
-  const content = access === "open" ? pageContent
-    : access === "loading" ? <section className="mrd-card mrd-access" aria-busy="true"><p>{t("access.loading")}</p></section>
-    : <AccessCard t={t} kind={access} onRetry={retry} onSignOut={signOut} />;
-
   return (
     <DeskShell
-      page={page}
       t={t}
       language={language}
-      theme={theme}
       gateway={gateway}
-      alertCount={alertCount}
-      alertUnknown={alertUnknown}
-      modeUnknown={modeUnknown}
+      mode={modeRead}
       nextRun={lock ? null : nextRun}
       nowIso={nowIso}
-      serverClock={serverClock}
+      timeZone={timeZone}
       mock={mock}
       mockPartial={mockPartial}
       freshness={lock ? null : freshness}
       lock={lock}
-      userLogin={access === "open" && session.state === "ready" ? (session.result.data.login ?? null) : null}
+      masked={masked}
+      approvals={access === "open" ? approvals : null}
+      onToggleMask={toggleMask}
+      onOpenApprovals={() => openDrawer("appr")}
+      onOpenRun={() => openDrawer("run")}
+      onOpenSettings={() => openDrawer("pref")}
       onSignOut={access === "open" ? signOut : undefined}
-      onNavigate={navigate}
-      onLanguage={setLanguage}
-      onTheme={toggleTheme}
     >
-      <DeskRouteBoundary key={page} t={t}>
-        <Suspense fallback={<section className="mrd-card mrd-access" aria-busy="true"><p>{t("states.loading")}</p></section>}>
-          {content}
-        </Suspense>
-      </DeskRouteBoundary>
+      {access === "open" ? (
+        <HomePage api={api} t={t} language={language} masked={masked} drawer={drawer} drawerAccount={drawerAccount} timeZone={timeZone} nowIso={nowIso} theme={theme}
+          onDrawer={openDrawer} onCloseDrawer={closeDrawer} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
+      ) : access === "loading" ? (
+        <section className="mrd-card mrd-access" aria-busy="true"><p>{t("access.loading")}</p></section>
+      ) : (
+        <AccessCard t={t} kind={access} onRetry={retry} onSignOut={signOut} />
+      )}
     </DeskShell>
   );
 }

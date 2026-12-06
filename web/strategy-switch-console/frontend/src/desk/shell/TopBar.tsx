@@ -1,15 +1,12 @@
 import type { Language } from "../../lib/prefs";
-import type { GatewayState, Read } from "../contract/types";
-import type { N1Ribbon } from "../contract/n1";
-import { coverageText } from "../api/n1.ts";
+import type { GatewayState, Mode, Read } from "../contract/types";
+import type { N1Read, N1Ribbon } from "../contract/n1";
 import type { MockScenario } from "../api/mock.ts";
-import { FreshnessChip } from "../components/StateBlocks.tsx";
-import type { FreshnessChipState } from "../components/stateModel.ts";
-import { formatAge, formatUtcDayLabel, formatUtcHm } from "../format.ts";
+import { freshnessView, upcomingRun, type FreshnessChipState } from "../components/stateModel.ts";
+import { coverageText } from "../api/n1.ts";
+import { formatAge, formatUtcDayLabel, formatUtcHm, formatZonedDay, formatZonedHm, formatZonedTime, zoneLabel } from "../format.ts";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
-import type { DeskPage } from "../router.ts";
 import { Icon } from "./icons";
-import { P } from "../components/deskStyles.ts";
 
 /** Gateway chip state: a read, still loading, or a failed ribbon request. Unknown is never "down". */
 export type GatewayChip = { kind: "read"; read: Read<GatewayState> } | { kind: "loading" } | { kind: "failed" };
@@ -17,144 +14,175 @@ export type GatewayChip = { kind: "read"; read: Read<GatewayState> } | { kind: "
 /** The shared ribbon's `next_run` read; null while the ribbon is not ready. */
 export type NextRunRead = N1Ribbon["next_run"];
 
-/** Locked shell: the crumb and the single chip that replaces every data read. */
+/** Locked shell: the single chip that replaces every data read. */
 export interface ShellLock {
   crumb: DeskKey;
   chip: DeskKey;
 }
 
 interface TopBarProps {
-  page: DeskPage;
   t: DeskTranslate;
-  language: Language;
-  theme: "light" | "dark";
-  gateway: GatewayChip;
-  /** Server-adjusted now (ISO), or the browser clock when `serverClock` is false. */
-  nowIso: string;
-  serverClock: boolean;
-  /** Non-null when any data on screen came from fixtures. */
-  mock: MockScenario | null;
-  /** True when only some of the page's endpoints are fixtures. */
+  language?: Language;
+  gateway?: GatewayChip;
+  nowIso?: string;
+  /** Resolved console zone for absolute times; absent means UTC. */
+  timeZone?: string;
+  mock?: MockScenario | null;
   mockPartial?: boolean;
-  /** Optional global freshness chip; omitted in contexts that do not have a read. */
   freshness?: FreshnessChipState | null;
-  /** Set for 401/403/failed access: no gateway, alert, freshness or clock data is shown. */
   lock?: ShellLock | null;
-  /** N1: the global runtime mode read is unknown. */
-  modeUnknown?: boolean;
-  /** N1 ribbon `next_run`; omitted or null shows no chip. */
+  mode?: N1Read<Mode> | null;
   nextRun?: NextRunRead | null;
-  /** Authenticated login shown only when unlocked. */
   userLogin?: string | null;
+  masked?: boolean;
+  approvals?: number | null;
+  onToggleMask?: () => void;
   onSignOut?: () => void;
-  onLanguage: (language: Language) => void;
-  onTheme: () => void;
+  onLanguage?: (language: Language) => void;
+  onTheme?: () => void;
+  onOpenApprovals?: () => void;
+  onOpenRun?: () => void;
+  onOpenSettings?: () => void;
 }
 
-function gatewayView(chip: GatewayChip): { key: DeskKey; tone: string; ageSeconds?: number } {
-  if (chip.kind === "loading") return { key: "gateway.loading", tone: "muted" };
+function gatewayView(chip: GatewayChip | undefined): { key: DeskKey; tone: string; ageSeconds?: number } {
+  if (!chip || chip.kind === "loading") return { key: "gateway.loading", tone: "unknown" };
   if (chip.kind === "failed") return { key: "gateway.failed", tone: "unknown" };
   const read = chip.read;
   if (read.status === "unknown") return { key: "gateway.unknown", tone: "unknown" };
-  if (read.status === "stale") return { key: "gateway.stale", tone: "unknown", ageSeconds: read.age_seconds };
-  const tone = read.value === "all_reachable" ? "ok" : read.value === "degraded" ? "warn" : "risk";
+  if (read.status === "stale") return { key: "gateway.stale", tone: "attn", ageSeconds: read.age_seconds };
+  const tone = read.value === "all_reachable" ? "ok" : read.value === "degraded" ? "attn" : "block";
   return { key: `gateway.${read.value}` as DeskKey, tone };
 }
 
-/**
- * A stored UTC instant as "HH:MM", with its UTC date label in front when that date is not
- * the viewer's current UTC day (`nowIso`), so a time across UTC midnight is never read as
- * today's. Null for a malformed instant.
- */
-export function utcWhen(iso: string, nowIso: string, language: Language): string | null {
+function freshnessTone(freshness: FreshnessChipState | null | undefined): string {
+  // A missing freshness read is unknown, never "all good".
+  if (!freshness) return "unknown";
+  if (freshness.kind !== "read") return "unknown";
+  if (freshness.data_status === "unavailable") return "block";
+  if (freshness.data_status === "stale") return "attn";
+  return "ok";
+}
+
+const TONE_RANK: Record<string, number> = { ok: 0, unknown: 1, attn: 2, block: 3 };
+
+function worstTone(tones: (string | null)[]): "ok" | "unknown" | "attn" | "block" {
+  let worst = "ok";
+  for (const tone of tones) {
+    if (tone && (TONE_RANK[tone] ?? 0) > (TONE_RANK[worst] ?? 0)) worst = tone;
+  }
+  return worst as "ok" | "unknown" | "attn" | "block";
+}
+
+const STATUS_LABEL: Record<string, DeskKey> = {
+  ok: "status.all_good",
+  attn: "status.attention",
+  block: "status.blocked",
+  unknown: "status.partly_unknown",
+};
+
+/** A stored UTC instant as "HH:MM", with its UTC date label in front on another day. */
+export function utcWhen(iso: string, nowIso: string, language: Language, timeZone?: string): string | null {
+  if (timeZone !== undefined) {
+    const zoned = formatZonedHm(iso, timeZone);
+    if (zoned === null) return null;
+    const sameDay = formatZonedDay(iso, language, timeZone) === formatZonedDay(nowIso, language, timeZone);
+    const label = sameDay ? null : formatZonedDay(iso, language, timeZone);
+    return label ? `${label} ${zoned}` : zoned;
+  }
   const time = formatUtcHm(iso);
   if (time === null) return null;
   const day = iso.slice(0, 10) === nowIso.slice(0, 10) ? null : formatUtcDayLabel(iso, language);
   return day ? `${day} ${time}` : time;
 }
 
-/**
- * Next scheduled run chip. A partial read is only the earliest observed candidate and says
- * so; a stale read keeps its age; a time already past (the ribbon polls) or a null value
- * is unknown, never "no run". A run on another UTC day than the viewer's carries its date.
- */
-export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate, language: Language): { text: string; tone: string; state: string } {
-  const value = read.status === "unknown" ? null : read.value;
-  if (!value || !(Date.parse(value.due_at) > Date.parse(nowIso))) return { text: t("next_run.unknown"), tone: "unknown", state: "unknown" };
-  const params = { time: utcWhen(value.due_at, nowIso, language) ?? "--:--", target: value.target_id };
+/** The screen-reader clock: console zone when set, otherwise UTC HH:mm. */
+function clockText(nowIso: string, language: Language, timeZone: string | undefined): string {
+  return (timeZone === undefined ? formatUtcHm(nowIso) : formatZonedTime(nowIso, language, timeZone)) ?? "";
+}
+
+/** Next scheduled run chip; a past or null value is unknown, never "no run". */
+export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate, language: Language, timeZone?: string): { text: string; tone: string; state: string } {
+  const value = upcomingRun(read, nowIso);
+  if (!value) return { text: t("next_run.unknown"), tone: "unknown", state: "unknown" };
+  const params = { time: utcWhen(value.due_at, nowIso, language, timeZone) ?? "--:--", zone: timeZone === undefined ? "UTC" : zoneLabel(timeZone, language), target: value.target_id };
   if (read.status === "partial") return { text: t("next_run.partial", { ...params, coverage: coverageText(read.coverage) }), tone: "unknown", state: "partial" };
   if (read.status === "stale") return { text: t("next_run.stale", { ...params, age: formatAge(read.age_seconds, language) ?? "—" }), tone: "unknown", state: "stale" };
   return { text: t("next_run.known", params), tone: "muted", state: "known" };
 }
 
-export function TopBar({ page, t, language, theme, gateway, nowIso, serverClock, mock, mockPartial = false, freshness, lock, modeUnknown = false, nextRun = null, userLogin = null, onSignOut, onLanguage, onTheme }: TopBarProps) {
+/**
+ * Console v5 top bar: brand, approvals, mode, status dot, privacy eye and settings gear.
+ * There is no page navigation; every control opens a drawer or toggles amounts only.
+ */
+export function TopBar({
+  t, gateway, nowIso = "", timeZone, language = "zh", mode = null, nextRun = null, mockPartial = false,
+  masked = false, approvals = null, lock, mock, freshness = null, userLogin = null, onSignOut, onToggleMask, onOpenApprovals, onOpenRun, onOpenSettings,
+}: TopBarProps) {
   const chip = gatewayView(gateway);
-  const next = nextRun ? nextRunView(nextRun, nowIso, t, language) : null;
-  const time = formatUtcHm(nowIso) ?? "--:--";
-  const day = formatUtcDayLabel(nowIso, language);
-  const langThemeTools = (
-    <>
-      <span className="mrd-seg" role="group" aria-label={t("lang.label")}>
-        <button type="button" lang="zh-CN" aria-pressed={language === "zh"} onClick={() => onLanguage("zh")}>中</button>
-        <button type="button" lang="en" aria-pressed={language === "en"} onClick={() => onLanguage("en")}>EN</button>
-      </span>
-      <button type="button" className="mrd-chip mrd-icon-button" onClick={onTheme} aria-label={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")} title={t(theme === "dark" ? "theme.to_light" : "theme.to_dark")}>
-        <Icon name={theme === "dark" ? "moon" : "sun"} />
-      </button>
-    </>
-  );
+  const next = nextRun ? nextRunView(nextRun, nowIso, t, language, timeZone) : null;
+  const modeKnown = mode !== null && mode.status === "known" ? mode.value : null;
+  // Derive the unknown flag from the single mode read; a second prop can drift.
+  const modeUnknown = modeKnown === null;
+  const tone = worstTone([
+    chip.tone,
+    freshnessTone(freshness),
+    modeUnknown ? "unknown" : null,
+    next?.tone === "unknown" ? "unknown" : null,
+  ]);
+  const shortLabel = t(STATUS_LABEL[tone]);
+  const detail = t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" });
+
   return (
-    <header className="mrd-top">
-      <div className="mrd-crumb">
-        <span className="mrd-crumb-brand">{t("shell.brand")}</span>
-        <span className="mrd-crumb-sep" aria-hidden="true">/</span>
-        <b>{lock ? t(lock.crumb) : t(`nav.${page}`)}</b>
-      </div>
-      <div className="mrd-tools">
-        {lock ? (
-          <div className="mrd-tools-primary">
-            <span className="mrd-chip" style={P.lockChip} role="status" data-locked={lock.chip}>{t(lock.chip)}</span>
-            {langThemeTools}
+    <header className="mrd-top mrd-v5bar">
+      <a className="mrd-v5brand" href="#/desk" aria-label={t("shell.brand")}>
+        <svg className="mrd-v5logo" viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="14" fill="var(--mrd-violet)" />
+          <path d="M14 42 H24 V33 H35 V24 H50" fill="none" stroke="var(--mrd-on-accent)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" />
+          <circle cx="50" cy="24" r="4" fill="var(--mrd-panel-2)" />
+          <path d="M14 50 H50" stroke="var(--mrd-bg)" strokeWidth="4" strokeLinecap="round" />
+        </svg>
+        <span>QSL</span>
+      </a>
+      {lock ? (
+        <div className="mrd-tools-primary mrd-v5primary">
+          <span className="mrd-chip mrd-lock-chip" style={{ color: "var(--mrd-unknown)" }} data-locked={lock.chip} role="status">{t(lock.chip)}<span className="mrd-sr-only"> · {t(lock.crumb)}</span></span>
+        </div>
+      ) : (
+        <>
+          <div className="mrd-tools-primary mrd-v5primary">
+          <button type="button" className="mrd-v5pill" onClick={onOpenApprovals} data-top="approvals" aria-label={t("home.approvals")}>
+            <span className="mrd-v5label">{t("home.approvals")}</span>
+            {approvals === null ? <b className="mrd-v5count" data-unknown="true">—</b> : approvals > 0 ? <b className="mrd-v5count">{approvals}</b> : null}
+          </button>
+          {mock ? <span className="mrd-v5pill mrd-v5mockbadge" data-mock={mockPartial ? "partial" : "all"} title={t(mockPartial ? "mock.title_partial" : "mock.title")}>{t(mockPartial ? "mock.badge_partial" : "mock.badge")}</span> : null}
+          <span className="mrd-v5pill mrd-v5mode" data-mode={modeKnown ?? "unknown"} title={t("mode.pill_title")}>
+            {modeKnown ? t(`mode.${modeKnown}` as DeskKey) : t("mode.unknown_chip")}
+          </span>
+          <button type="button" className="mrd-v5pill mrd-v5status" onClick={onOpenRun} data-top="status">
+            <i className="mrd-status-dot" data-tone={tone} aria-hidden="true" />
+            <span role="status">{shortLabel}<span className="mrd-sr-only"> · {detail}</span></span>
+          </button>
           </div>
-        ) : (
-          <>
-            <div className="mrd-tools-primary">
-              <a className="mrd-chip" href="/?page=decisions">{t("nav.governance")}</a>
-              {onSignOut ? (
-                <button type="button" className="mrd-chip" onClick={onSignOut} title={t("access.signout")}>
-                  {userLogin ? `${userLogin} · ${t("access.signout")}` : t("access.signout")}
-                </button>
-              ) : null}
-              {langThemeTools}
-            </div>
-            <div className="mrd-tools-meta">
-              {mock ? (
-                <span className="mrd-chip mrd-chip-mock" title={t(mockPartial ? "mock.title_partial" : "mock.title")}>
-                  {mock !== "ok" ? t("mock.scenario", { scenario: mock })
-                    : t(mockPartial ? "mock.badge_partial" : "mock.badge")}
-                </span>
-              ) : null}
-              {freshness ? <FreshnessChip state={freshness} t={t} language={language} /> : null}
-              {modeUnknown ? (
-                <span className="mrd-chip" data-tone="unknown" data-mode="unknown" title={t("mode.unknown_title")}>
-                  {t("mode.unknown_chip")}
-                </span>
-              ) : null}
-              {next ? (
-                <span className="mrd-chip" data-tone={next.tone} data-next-run={next.state} title={t("next_run.title")}>{next.text}</span>
-              ) : null}
-              <span className="mrd-chip" data-tone={chip.tone} role="status">
-                <i aria-hidden="true" />
-                {t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" })}
-              </span>
-              <span className="mrd-chip mrd-clock">
-                {day ? <span className="mrd-clock-day">{day} · </span> : null}
-                {serverClock ? t("clock.utc", { time }) : t("clock.local", { time })}
-              </span>
-            </div>
-          </>
-        )}
-      </div>
+          <div className="mrd-tools-meta mrd-v5meta-tools">
+          <button type="button" className="mrd-v5icon mrd-v5eye" aria-pressed={masked} onClick={onToggleMask}
+            aria-label={t(masked ? "overview.privacy.show" : "overview.privacy.hide")}
+            title={t(masked ? "overview.privacy.show" : "overview.privacy.hide")}>
+            <Icon name={masked ? "eyeOff" : "eye"} />
+          </button>
+          <button type="button" className="mrd-v5icon mrd-v5gear" onClick={onOpenSettings} aria-label={t("home.settings")} title={t("home.settings")}>
+            <Icon name="settings" />
+            <i className="mrd-v5geardot" data-tone={tone} aria-hidden="true" />
+          </button>
+          {freshness ? (() => { const view = freshnessView(freshness, language); return <span className="mrd-v5sr" data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(view.key, { age: view.age ?? "—" })}</span>; })() : null}
+          <span className="mrd-v5sr mrd-clock">{clockText(nowIso, language, timeZone)}</span>
+          {next ? <span className="mrd-v5sr" data-next-run={next.state}>{next.text}</span> : null}
+          <a className="mrd-v5sr" href="/?page=decisions">{t("nav.governance")}</a>
+          {userLogin ? <span className="mrd-v5sr">{userLogin}</span> : null}
+          {onSignOut ? <button type="button" className="mrd-v5sr" onClick={onSignOut}>{t("access.signout")}</button> : null}
+          </div>
+        </>
+      )}
     </header>
   );
 }

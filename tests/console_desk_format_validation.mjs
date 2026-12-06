@@ -4,6 +4,7 @@ import {
   formatMoney, moneyParts, formatDecimal, formatRatio, limitUsedPercent, formatAge, formatAgo,
   formatUtcHm, formatUtcHms, formatUtcDayLabel, clockOffsetMs, serverNowIso, secondsBetween,
 } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
+import { formatZonedDay, formatZonedHm, formatZonedTime } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
 import { DESK_MESSAGES, deskTranslate, resolveDeskLanguage, readReasonKey } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 // Money: exact decimal strings, grouped, no float drift, missing input is null (never "$0.00").
@@ -102,5 +103,19 @@ for (const key of Object.keys(zh)) {
 for (const language of ["zh", "en"]) {
   assert.notEqual(DESK_MESSAGES[language]["runtime.unknown"], DESK_MESSAGES[language]["runtime.stopped"]);
   assert.doesNotMatch(DESK_MESSAGES[language]["read.unknown"], /0|停止|stopped/i);
+}
+// Zoned absolute times: zh uses a numeric month ("11月2日", never "11月月2日"), en a short month name.
+{
+  const iso = "2026-11-02T19:26:00Z"; // 14:26 in New York (EST)
+  assert.equal(formatZonedTime(iso, "zh", "America/New_York"), "11月2日 14:26");
+  assert.equal(formatZonedTime(iso, "en", "America/New_York"), "Nov 2, 14:26");
+  assert.equal(formatZonedTime(iso, "zh", "America/New_York", true), "2026年11月2日 14:26");
+  assert.equal(formatZonedTime(iso, "en", "America/New_York", true), "Nov 2, 2026, 14:26");
+  assert.equal(formatZonedDay(iso, "zh", "America/New_York"), "11月2日");
+  assert.equal(formatZonedDay(iso, "en", "America/New_York"), "Nov 2");
+  assert.equal(formatZonedHm(iso, "America/New_York"), "14:26");
+  assert.equal(formatZonedTime("2026-12-31T23:30:00Z", "zh", "Asia/Shanghai"), "1月1日 07:30", "the zone moves the date");
+  assert.equal(formatZonedTime("not-a-time", "zh", "UTC"), null);
+  for (const language of ["zh", "en"]) assert.doesNotMatch(formatZonedTime(iso, language, "UTC"), /月月/);
 }
 console.log(`console_desk_format_validation: PASS (${Object.keys(zh).length} zh/en keys; synthetic only)`);
