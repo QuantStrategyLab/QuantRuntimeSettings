@@ -6,7 +6,7 @@ import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
 import { convertOverviewAmount, formatDisplayMoney, type DisplayCurrency } from "./fx.ts";
 import { formatSignedPercent, meter, sparkPaths, type Tone } from "./model.ts";
 import { tapeStateKey } from "../logs/model.ts";
-import { getPlatformDescriptor, platformShortCode } from "../../../../platform_adapters.js";
+import { getPlatformDescriptor, PLATFORM_DESCRIPTORS, platformShortCode } from "../../../../platform_adapters.js";
 
 const UNKNOWN = "—";
 const METER_CELLS = 10;
@@ -214,9 +214,13 @@ export function BookGrid({ book, displayCurrency, usdRates, hideAmounts, selecte
 
 export function brokerBadge(platform: string | null | undefined): { code: string; tone: string } {
   const trimmed = String(platform ?? "").trim();
-  const descriptor = getPlatformDescriptor(trimmed);
-  if (descriptor) return { code: descriptor.shortCode, tone: descriptor.slug };
+  const direct = getPlatformDescriptor(trimmed);
+  if (direct) return { code: direct.shortCode, tone: direct.id };
   const p = trimmed.toLowerCase();
-  if (p.includes("interactive brokers")) return { code: platformShortCode("ibkr"), tone: "ibkr" };
+  const matched = Object.values(PLATFORM_DESCRIPTORS).find(adapter =>
+    p.includes(adapter.id)
+    || p.includes(adapter.label.toLowerCase())
+    || (adapter.id === "ibkr" && p.includes("interactive brokers")));
+  if (matched) return { code: matched.shortCode, tone: matched.id };
   return { code: platformShortCode(trimmed), tone: "other" };
 }

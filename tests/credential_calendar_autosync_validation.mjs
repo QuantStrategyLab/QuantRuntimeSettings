@@ -131,6 +131,7 @@ const collected = await collectCredentialMetadata(
   },
 );
 assert.equal(seenUrls.length, 4, "follows nextPageToken on Secret Manager versions list");
+assert.ok(seenUrls[0].includes("filter=state%3AENABLED"), "uses documented Secret Manager state:ENABLED filter syntax");
 assert.equal(collected.records.length, 2);
 assert.equal(collected.errors.length, 1);
 assert.deepEqual(collected.errors[0], { credential_id: "cred_longbridge_paper_pilot_90d", reason: "http_403" });

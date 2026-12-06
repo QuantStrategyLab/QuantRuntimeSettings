@@ -148,7 +148,9 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
 
   const lines = useMemo<ChartSeries[]>(() => {
     if (!curve) return [];
-    const out: ChartSeries[] = [{ id: "me", label: zh ? "我的组合" : "Portfolio", color: PORTFOLIO_COLOR, points: curve.dates.map((date, index) => ({ date, value: curve.values[index] })) }];
+    const activeRow = selected ? book.find(item => item.target_id === selected) ?? null : null;
+    const primaryLabel = activeRow ? accountName(activeRow, language) : (zh ? "我的组合" : "Portfolio");
+    const out: ChartSeries[] = [{ id: "me", label: primaryLabel, color: PORTFOLIO_COLOR, points: curve.dates.map((date, index) => ({ date, value: curve.values[index] })) }];
     if (benchmarkModel) {
       for (const option of BENCHMARKS) {
         if (!benchmarks.includes(option.id) || !(option.id in benchmarkModel.series)) continue;
@@ -163,7 +165,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
       }
     }
     return out;
-  }, [curve, benchmarkModel, benchmarks, zh]);
+  }, [curve, benchmarkModel, benchmarks, zh, selected, book, language]);
 
   const historyNote = (() => {
     if (displaySeries?.unadjusted && curve) {

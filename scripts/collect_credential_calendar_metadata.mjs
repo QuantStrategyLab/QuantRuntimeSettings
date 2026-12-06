@@ -50,9 +50,9 @@ export function parseSecretVersionExpiry(versionsPayload, ttlDays, observedAt) {
 }
 
 /**
- * Extract only the non-secret expires_at timestamp from a GCS OAuth2 token metadata object.
- * Supports Unix epoch seconds (number or numeric string) and ISO-8601 strings.
- * Never reads, retains, or returns any token/secret field.
+ * Extract only the non-secret expires_at timestamp from a GCS OAuth2 token object.
+ * The full object is parsed in runner memory solely to read expires_at; all other fields
+ * (including token values) are immediately discarded and never retained, logged, or persisted.
  */
 export function parseOauth2Expiry(objectPayload, observedAt) {
   if (!objectPayload || typeof objectPayload !== "object" || Array.isArray(objectPayload)) return null;
@@ -208,8 +208,8 @@ async function fetchAllEnabledSecretVersions(source, accessToken, fetchImpl) {
   let pageToken = "";
   for (let page = 0; page < MAX_SECRET_PAGES; page += 1) {
     const query = pageToken
-      ? `filter=state%3DENABLED&pageSize=100&pageToken=${encodeURIComponent(pageToken)}`
-      : "filter=state%3DENABLED&pageSize=100";
+      ? `filter=state%3AENABLED&pageSize=100&pageToken=${encodeURIComponent(pageToken)}`
+      : "filter=state%3AENABLED&pageSize=100";
     const url = `https://secretmanager.googleapis.com/v1/projects/${encodeURIComponent(source.project)}/secrets/${encodeURIComponent(source.secret)}/versions?${query}`;
     const response = await fetchImpl(url, {
       method: "GET",
