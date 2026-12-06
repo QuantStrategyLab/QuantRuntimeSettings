@@ -394,11 +394,9 @@ export function overviewProjection({ config, facts, credential, summary, busines
     .filter(row => (row?.data_status === "fresh" || row?.data_status === "stale") && row.binding_status === "bound" && !row.identity_mismatch) : [];
   const includedTimes = shownRows.map(factsObservedAt).filter(Boolean);
   // Freshness qualifies the displayed observations, not whether they aggregate: a
-  // mixed-currency cohort keeps unavailable totals (no FX) while its displayed facts keep
-  // their age. When every displayed fact is stale, their age is kept rather than
-  // suppressed. Neither ever upgrades partial facts into totals.
-  const allStale = shownRows.length > 0 && shownRows.every(row => row.data_status === "stale");
-  const fresh = (cohortObservations({ targets, facts }).included > 0 || allStale) && includedTimes.length
+  // mixed-currency cohort or an uninitialized management policy keeps strict totals
+  // unavailable while displayed bound facts retain their observed age.
+  const fresh = shownRows.length > 0 && includedTimes.length > 0
     ? freshness(includedTimes, { now, ttlSeconds: FACTS_STALE_SECONDS, staleKnown: shownRows.some(row => row.data_status === "stale") })
     : { data_status: "unavailable", age_seconds: null };
   const rows = targets.map(target => {
@@ -428,6 +426,14 @@ export function overviewProjection({ config, facts, credential, summary, busines
     const observedMode = rtObservedAt !== null && rt.execution_mode
       ? { status: "known", value: rt.execution_mode, observed_at: rtObservedAt }
       : legacyUnknown("not_supported");
+    const observedCurveRow = performance?.observed_curves?.by_target?.[target.id] ?? null;
+    const rowReturnBasis = performance?.return_basis?.per_target?.[target.id] ?? "unavailable";
+    const rowDayChange = rowReturnBasis === "nav_change_unadjusted"
+      && observedCurveRow?.day_change
+      && nav.status !== "unknown"
+      && observedCurveRow.day_change.currency === nav.currency
+      ? observedCurveRow.day_change
+      : null;
     return {
       target_id: target.id,
       platform: target.platform,
@@ -439,12 +445,12 @@ export function overviewProjection({ config, facts, credential, summary, busines
       mode: observedMode,
       runtime: legacyUnknown("not_supported"),
       nav,
-      day_change: null,
+      day_change: rowDayChange,
       sparkline_30d: bookSparkline(member, nav, historyEnd),
       drawdown: { ratio: null, limit_ratio: null, state: "unknown" },
       config: { state: "unknown", drift_count: unknown("not_supported", coverage("unavailable", 0, 1, ["not_supported"])), checked_at: null },
       last_run: lastRun(summary, summaryRowFor(summary, target), now),
-      return_basis: "unavailable",
+      return_basis: rowReturnBasis,
       ...(rt !== null ? {
         execution_mode: rt.execution_mode,
         runtime_enabled: rt.runtime_enabled,
@@ -461,12 +467,19 @@ export function overviewProjection({ config, facts, credential, summary, busines
   const ownerQueue12a = ownerQueueSources !== undefined
     ? projectUnifiedOwnerQueue12A({ sources: ownerQueueSources, now })
     : undefined;
+  // Only fall back to unadjusted observed portfolio day_change when strict TWR equity is unavailable,
+  // so a cash-flow-adjusted TWR portfolio never sits next to an unadjusted NAV change figure.
+  const observedDayChange = totals.day_change
+    ?? (reporting === "USD" && performance?.equity?.status === "unknown"
+      ? (performance?.observed_curves?.portfolio?.day_change ?? null)
+      : null);
   return {
     snapshot_at: includedTimes.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null,
     freshness: fresh,
     reporting_currency: reporting,
     totals: {
       ...totals,
+      day_change: observedDayChange,
       runs_today: runsToday({ targets, summary, businessDate, now }),
       // Drift needs a stored, identity-bound readback comparison; none is read here.
       config_drift: unknown("not_supported", coverage("unavailable", 0, targets.length, ["not_supported"])),

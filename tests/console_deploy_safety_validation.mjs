@@ -65,7 +65,7 @@ for (const missingAt of [1,2]) {
  assert.equal(JSON.parse(out[0]).category,"comparison_failed");assert.equal(process.exitCode,1);assert.ok(!out[0].includes("PRIVATE"));
 }
 const writers = steps.filter(step => /\bsecret put\b|\/api\/internal\/sync-strategy-profiles/.test(step));
-assert.equal(writers.length, 16, "inspect every secret and profile writer");
+assert.equal(writers.length, 17, "inspect every secret and profile writer");
 for (const step of writers) {
   const name = step.split("\n")[0];
   const gate = step.match(/^        if: (.+)$/m)?.[1];

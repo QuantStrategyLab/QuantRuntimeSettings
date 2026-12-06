@@ -13,15 +13,15 @@ import { credentialItems } from "./credentials.js";
 import { defaultCredentialCalendarProjection } from "../credential_calendar/defaults.js";
 import { DeskError } from "./http.js";
 import { ibkrAccountId, readbackTargets } from "./readback.js";
+import { platformLabel as canonicalPlatformLabel } from "../../platform_adapters.js";
 import {
   coverage, freshness, known, n1Response, n1Route, notSupported, partial, readOnce, timeBasis, unknown, utcInstant,
 } from "./n1.js";
 
 export const FACTS_STALE_SECONDS = 36 * 60 * 60;
-const LABELS = { ibkr: "IBKR", schwab: "Schwab", longbridge: "LongBridge", binance: "Binance", firstrade: "Firstrade" };
 
 export function platformLabel(platform) {
-  return LABELS[platform] || platform.charAt(0).toUpperCase() + platform.slice(1);
+  return canonicalPlatformLabel(platform);
 }
 
 /** A config key is not an account number: only a configured selector yields a suffix. */

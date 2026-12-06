@@ -5,9 +5,9 @@ import { parseBenchmarks } from "../performance/benchmarks.ts";
 
 export { parseBenchmarks };
 
-/** F5: only the synthetic fixture path reads benchmarks; a live N1 read never requests the non-approved source. */
-export function benchmarkReadAllowed(source: "live" | "mock" | null | undefined): source is "mock" {
-  return source === "mock";
+/** Allow benchmark reads whenever a real live or synthetic curve window is present. */
+export function benchmarkReadAllowed(source: "live" | "mock" | null | undefined): source is "live" | "mock" {
+  return source === "live" || source === "mock";
 }
 export const PORTFOLIO_COLOR = "--mrd-p";
 
@@ -17,8 +17,9 @@ export type BenchmarkLoad =
   | { phase: "failed" };
 
 /**
- * The home chart's benchmark read. Nothing is requested unless the curve has a window and the source is the
- * synthetic fixture path (F5); a live read resolves to `not_requested` without touching the API.
+ * The home chart's benchmark read. Nothing is requested unless the active curve has
+ * at least two dates; live reads align to available US trading closes inside the window
+ * and fail closed without touching account values if benchmark data is unavailable.
  */
 export async function loadHomeBenchmarks(
   api: Pick<DeskApi, "benchmarks">,
@@ -29,7 +30,12 @@ export async function loadHomeBenchmarks(
   if (!equity || equity.dates.length < 2 || !benchmarkReadAllowed(source)) return { phase: "not_requested" };
   const window = { start: equity.dates[0], end: equity.dates[equity.dates.length - 1] };
   try {
-    return { phase: "ready", model: parseBenchmarks(await api.benchmarks(window, source, scenario), window) };
+    const model = parseBenchmarks(
+      await api.benchmarks(window, source, scenario, source === "live" ? { align: "nearest" } : undefined),
+      window,
+      { allowInteriorWindow: source === "live" },
+    );
+    return { phase: "ready", model };
   } catch {
     return { phase: "failed" };
   }

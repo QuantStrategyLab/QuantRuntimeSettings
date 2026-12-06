@@ -16,18 +16,18 @@ import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { projectSessionClosureLabel, resolveNextTradingDate, resolveSession } from "../market_sessions/xnys_calendar.js";
 import { DeskError } from "./http.js";
 import { isScheduledControlTarget, readbackTargets } from "./readback.js";
+import { platformLabel as canonicalPlatformLabel } from "../../platform_adapters.js";
 import {
   coverage, freshness, known, n1Response, n1Route, notSupported, partial, readOnce, stale, timeBasis,
   unknown, utcDay, utcInstant, validDate, zonedDate,
 } from "./n1.js";
 
-const LABELS = { ibkr: "IBKR", schwab: "Schwab", longbridge: "LongBridge", binance: "Binance", firstrade: "Firstrade" };
 const TAPE_LIMIT = 100;
 export const RIBBON_STALE_SECONDS = 36 * 60 * 60;
 const NO_OP = new Set(["no_submission", "no_signal", "no_rebalance"]);
 
 export function platformLabel(platform) {
-  return LABELS[platform] || platform.charAt(0).toUpperCase() + platform.slice(1);
+  return canonicalPlatformLabel(platform);
 }
 
 /** Configured accounts in the shape the existing runtime-daily reader expects. */

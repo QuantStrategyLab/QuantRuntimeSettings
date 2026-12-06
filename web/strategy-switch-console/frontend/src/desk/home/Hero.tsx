@@ -28,6 +28,10 @@ interface HeroProps {
   onToggleBenchmark: (id: string) => void;
   lines: readonly ChartSeries[];
   yearPct: number | null;
+  /** True when the active curve & YTD stat reflect unadjusted NAV change rather than TWR. */
+  unadjustedCurve?: boolean;
+  /** True when the displayed day_change stat reflects unadjusted NAV change rather than TWR. */
+  unadjustedDay?: boolean;
   historyNote: string | null;
   hideAmounts: boolean;
   language: Language;
@@ -55,7 +59,7 @@ function signedRatio(value: string | number | null): string {
 }
 
 export function Hero(props: HeroProps) {
-  const { book, selected, onSelect, totals, reportingCurrency, freshness, range, onRange, selectedBenchmarks, onToggleBenchmark, lines, yearPct, historyNote, hideAmounts, language, menuOpen, sample = false, bookUnknown = false, usdRates = {} } = props;
+  const { book, selected, onSelect, totals, reportingCurrency, freshness, range, onRange, selectedBenchmarks, onToggleBenchmark, lines, yearPct, unadjustedCurve = false, unadjustedDay = unadjustedCurve, historyNote, hideAmounts, language, menuOpen, sample = false, bookUnknown = false, usdRates = {} } = props;
   const zh = language === "zh";
   const [open, setOpen] = useState(menuOpen);
   const picker = useRef<HTMLDivElement>(null);
@@ -132,8 +136,8 @@ export function Hero(props: HeroProps) {
             {(row ? row.nav.status === "stale" : freshness.data_status === "stale" || (usingObserved && observed.hasStale)) ? <span className="mrd-v5warn" data-read="stale">{zh ? "数据不是最新的" : "Data is not current"}</span> : null}
           </p>
           <p className="mrd-v5chg">
-            <span>{zh ? "今天" : "Today"} <b className={day && Number(day.ratio) >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{day ? `${hideAmounts ? "••••" : dayAmount ?? "—"} (${signedRatio(day.ratio)})` : "—"}</b></span>
-            <span>{zh ? "今年" : "This year"} <b className={yearPct !== null && yearPct >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{signedPercent(yearPct)}</b></span>
+            <span>{unadjustedDay ? (zh ? "今天净值变化" : "Today NAV change") : (zh ? "今天" : "Today")} <b className={day && Number(day.ratio) >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{day ? `${hideAmounts ? "••••" : dayAmount ?? "—"} (${signedRatio(day.ratio)})` : "—"}</b></span>
+            <span>{unadjustedCurve ? (zh ? "今年净值变化" : "YTD NAV change") : (zh ? "今年" : "This year")} <b className={yearPct !== null && yearPct >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{signedPercent(yearPct)}</b></span>
           </p>
           <p className="mrd-v5caps">
             <span aria-hidden="true">i</span>
