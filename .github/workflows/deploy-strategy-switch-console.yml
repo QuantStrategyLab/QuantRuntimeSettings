@@ -225,10 +225,9 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$GITHUB_SHA" ]]
 
-  # GitHub Actions forbids `environment:` on reusable-workflow caller jobs (`uses:`).
-  # The called workflow declares `environment: ${{ inputs.environment }}` so GitHub resolves
-  # `secrets.VERIFY_SESSION_SECRET` from `runtime-strategy-switch`; `vars.STRATEGY_SWITCH_CONSOLE_URL` is a repo var.
   verify:
+    # Reusable-workflow caller jobs cannot declare `environment:`; the called
+    # workflow sets `environment: ${{ inputs.environment }}` to resolve the env secret.
     needs: deploy
     if: ${{ !inputs.render_and_compare_only }}
     uses: CodeGovernanceLab/CloudDeployKit/.github/workflows/live-readonly-verify.yml@91499edfc6672416d952e2af462f6d00a489f2d3
