@@ -20,6 +20,15 @@ on:
         required: false
         type: string
         default: "10d"
+      series_set:
+        description: Benchmark series set to sync (all, overview, or performance).
+        required: false
+        type: choice
+        options:
+          - all
+          - overview
+          - performance
+        default: all
       apply_revision:
         description: Apply an owner-approved benchmark revision rebuilt in-job from Yahoo (requires approved_proposal_sha256).
         required: false
@@ -86,9 +95,18 @@ jobs:
           node-version: "22"
 
       - name: Fetch closes and sync
-        # Scheduled runs and plain dispatches keep the frozen sync path unchanged.
+        # Scheduled runs and plain dispatches sync overview indices and/or ETF performance series.
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.apply_revision) }}
-        run: node scripts/sync_market_benchmark_closes.mjs
+        env:
+          SERIES_SET: ${{ github.event_name == 'workflow_dispatch' && inputs.series_set || 'all' }}
+        run: |
+          set -euo pipefail
+          if [[ "$SERIES_SET" == "all" || "$SERIES_SET" == "overview" ]]; then
+            MARKET_BENCHMARK_SERIES_SET=overview node scripts/sync_market_benchmark_closes.mjs
+          fi
+          if [[ "$SERIES_SET" == "all" || "$SERIES_SET" == "performance" ]]; then
+            MARKET_BENCHMARK_SERIES_SET=performance node scripts/sync_market_benchmark_closes.mjs
+          fi
 
       - name: Apply approved revision
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.apply_revision }}

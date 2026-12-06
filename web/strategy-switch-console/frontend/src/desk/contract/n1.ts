@@ -241,12 +241,38 @@ export interface N1EquitySeries {
   gap_semantics: "break_before_observation";
 }
 
+export interface N1ObservedPortfolioCurve {
+  basis: "nav_change_unadjusted";
+  currency: Currency;
+  dates: IsoDate[];
+  indexed: Decimal[];
+  included: number;
+  total: number;
+  history_starts: IsoDate | null;
+  day_change: { amount: Decimal; ratio: Decimal } | null;
+}
+
+export interface N1ObservedTargetCurve {
+  basis: "nav_change_unadjusted";
+  currency: Currency;
+  dates: IsoDate[];
+  indexed: Decimal[];
+  history_starts: IsoDate | null;
+  day_change: { amount: Decimal; ratio: Decimal; currency: Currency } | null;
+}
+
+export interface N1ObservedCurves {
+  portfolio: N1ObservedPortfolioCurve | null;
+  by_target: Record<TargetId, N1ObservedTargetCurve>;
+}
+
 export interface N1Performance extends N1Envelope<"qsl.desk.performance.v2"> {
   range: RangeId;
   scope: "all";
   history: { first_date: IsoDate | null; requested_from: IsoDate | null; truncated_by: "retention" | "inception" | null; retention_days: 366 };
   return_basis: { kind: PortfolioBasis; per_target: Record<TargetId, ReturnBasis> };
   equity: N1Read<N1EquitySeries>;
+  observed_curves?: N1ObservedCurves | null;
   risk: {
     return_ratio: N1Read<Decimal>;
     vs_benchmark_pts: N1Read<Decimal>;

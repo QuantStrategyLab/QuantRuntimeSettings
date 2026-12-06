@@ -90,17 +90,34 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const approvalCount = pendingApprovals(needsRead, dismissedNeeds);
   useEffect(() => { onApprovals(approvalCount); }, [approvalCount, onApprovals]);
 
-  // Benchmarks are read only where the N1 policy allows it (the synthetic fixture path).
+  const equity = performanceData ? readValue(performanceData.equity) : null;
+  const observedPortfolio = performanceData?.observed_curves?.portfolio ?? null;
+  const observedSelected = selected ? (performanceData?.observed_curves?.by_target?.[selected] ?? null) : null;
+  const displaySeries = useMemo(() => {
+    if (selected) {
+      return observedSelected && observedSelected.dates.length >= 2
+        ? { dates: observedSelected.dates, portfolio_indexed: observedSelected.indexed, unadjusted: true }
+        : null;
+    }
+    if (equity && equity.dates.length >= 2) {
+      return { dates: equity.dates, portfolio_indexed: equity.portfolio_indexed, unadjusted: false };
+    }
+    if (observedPortfolio && observedPortfolio.dates.length >= 2) {
+      return { dates: observedPortfolio.dates, portfolio_indexed: observedPortfolio.indexed, unadjusted: true };
+    }
+    return null;
+  }, [selected, observedSelected, equity, observedPortfolio]);
+
+  // Load benchmark ETF curves for the active display curve window (live or mock).
+  const perfSource = performance.load.state === "ready" ? performance.load.result.source : null;
+  const perfScenario = performance.load.state === "ready" ? performance.load.result.scenario : null;
   useEffect(() => {
-    const equity = performanceData ? readValue(performanceData.equity) : null;
-    const source = performance.load.state === "ready" ? performance.load.result.source : null;
-    const scenario = performance.load.state === "ready" ? performance.load.result.scenario : null;
     let alive = true;
-    loadHomeBenchmarks(api, equity, source, scenario).then(result => {
+    loadHomeBenchmarks(api, displaySeries, perfSource, perfScenario).then(result => {
       if (alive) setBenchmarkModel(result.phase === "ready" ? result.model : null);
     });
     return () => { alive = false; };
-  }, [api, performance.load.state, performanceData]);
+  }, [api, perfSource, perfScenario, displaySeries]);
 
   // Risk preference: read each account's saved value, never inferred from the page.
   useEffect(() => {
@@ -111,17 +128,16 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     return () => { alive = false; };
   }, [book.length, mock, book.map(row => row.target_id).join(",")]);
 
-  const equity = performanceData ? readValue(performanceData.equity) : null;
-  const curve = equity ? windowCurve(equity, range) : null;
+  const curve = displaySeries ? windowCurve(displaySeries, range) : null;
   const yearPct = useMemo(() => {
-    if (!equity || equity.dates.length < 2) return null;
-    const lastDate = equity.dates[equity.dates.length - 1];
+    if (!displaySeries || displaySeries.dates.length < 2) return null;
+    const lastDate = displaySeries.dates[displaySeries.dates.length - 1];
     const yearStart = `${lastDate.slice(0, 4)}-01-01`;
-    const firstIndex = Math.max(0, equity.dates.findIndex(date => date >= yearStart));
-    const first = Number(equity.portfolio_indexed[firstIndex]);
-    const last = Number(equity.portfolio_indexed[equity.portfolio_indexed.length - 1]);
+    const firstIndex = Math.max(0, displaySeries.dates.findIndex(date => date >= yearStart));
+    const first = Number(displaySeries.portfolio_indexed[firstIndex]);
+    const last = Number(displaySeries.portfolio_indexed[displaySeries.portfolio_indexed.length - 1]);
     return Number.isFinite(first) && first !== 0 ? (last / first - 1) * 100 : null;
-  }, [equity]);
+  }, [displaySeries]);
 
   const lines = useMemo<ChartSeries[]>(() => {
     if (!curve) return [];
@@ -142,9 +158,22 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     return out;
   }, [curve, benchmarkModel, benchmarks, zh]);
 
-  const historyNote = curve?.clippedByHistory
-    ? (zh ? `数据从 ${historyStartText(curve.historyStart, true)}，图上显示现有的全部数据。` : `Records start in ${historyStartText(curve.historyStart, false)}; the chart shows all of them.`)
-    : null;
+  const historyNote = (() => {
+    if (displaySeries?.unadjusted && curve) {
+      const startPart = curve.clippedByHistory
+        ? (zh ? `记录始于 ${historyStartText(curve.historyStart, true)}；` : `Records start ${historyStartText(curve.historyStart, false)}; `)
+        : "";
+      return zh
+        ? `${startPart}净值变化走势（基期 100，未剔除出入金）；年化收益、夏普比率待满 1 年后显示。`
+        : `${startPart}NAV change index (base 100, unadjusted for cash flows); annualised return and Sharpe require 1 year of records.`;
+    }
+    if (curve?.clippedByHistory) {
+      return zh
+        ? `数据从 ${historyStartText(curve.historyStart, true)}，图上显示现有的全部数据。`
+        : `Records start in ${historyStartText(curve.historyStart, false)}; the chart shows all of them.`;
+    }
+    return null;
+  })();
 
   if (overview.load.state === "loading") return <CaseLoading t={t} label={zh ? "总览" : "Overview"} onRetry={overview.reload} />;
   if (overview.load.state === "failed" || !overviewData) return <CaseLoading t={t} label={zh ? "总览" : "Overview"} failed onRetry={overview.reload} />;
@@ -211,7 +240,10 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         freshness={overviewData.freshness} range={range} onRange={setRange}
         selectedBenchmarks={benchmarks}
         onToggleBenchmark={id => setBenchmarks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])}
-        lines={lines} yearPct={yearPct} historyNote={historyNote}
+        lines={lines} yearPct={yearPct}
+        unadjustedCurve={Boolean(displaySeries?.unadjusted)}
+        unadjustedDay={selectedRow ? Boolean(observedSelected?.day_change || selectedRow.return_basis === "nav_change_unadjusted") : Boolean(displaySeries?.unadjusted)}
+        historyNote={historyNote}
         hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} language={language} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />
       <div className="mrd-v5cols">

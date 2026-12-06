@@ -678,6 +678,7 @@ jobs:
       RUNTIME_DAILY_READ_MODEL_ENABLED: ${{ vars.RUNTIME_DAILY_READ_MODEL_ENABLED }}
       CONSOLE_EXTERNAL_FLOW_ENABLED: ${{ vars.CONSOLE_EXTERNAL_FLOW_ENABLED }}
       STRATEGY_SWITCH_SYNC_TOKEN: ${{ secrets.STRATEGY_SWITCH_SYNC_TOKEN || secrets.RUNTIME_SETTINGS_GH_TOKEN }}
+      MARKET_BENCHMARK_SYNC_TOKEN: ${{ secrets.MARKET_BENCHMARK_SYNC_TOKEN || secrets.STRATEGY_SWITCH_SYNC_TOKEN }}
       STRATEGY_HEALTH_SYNC_TOKEN: ${{ secrets.STRATEGY_HEALTH_SYNC_TOKEN }}
       CONTROL_PLANE_SYNC_TOKEN: ${{ secrets.CONTROL_PLANE_SYNC_TOKEN }}
       AAB_VALIDATION_SYNC_TOKEN: ${{ secrets.AAB_VALIDATION_SYNC_TOKEN }}
@@ -2426,6 +2427,13 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$M0_RESEARCH_SYNC_TOKEN" | npx wrangler@4.106.0 secret put M0_RESEARCH_SYNC_TOKEN --config wrangler.toml
+
+      - name: Sync optional market-benchmark ingress token
+        if: (github.event_name == 'workflow_dispatch' && inputs.sync_secrets) && (env.MARKET_BENCHMARK_SYNC_TOKEN != '') && !inputs.render_and_compare_only
+        working-directory: web/strategy-switch-console
+        run: |
+          set -euo pipefail
+          printf '%s' "$MARKET_BENCHMARK_SYNC_TOKEN" | npx wrangler@4.106.0 secret put MARKET_BENCHMARK_SYNC_TOKEN --config wrangler.toml
 
       - name: Wait for optional Binance account-facts readiness stability
         if: env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN != '' && !inputs.skip_binance_receiver_checks && !inputs.render_and_compare_only

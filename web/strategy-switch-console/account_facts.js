@@ -5,10 +5,15 @@ import { evaluateSizingUnitCohort, stripPrivateLocators } from "./application/si
 // Pure account-facts projection helpers. Keeps broker snapshot history out of
 // runtime-daily and never invents FX totals, returns, or historical backfill.
 
+import {
+  platformSourceKinds,
+} from "./platform_adapters.js";
+
 export const ACCOUNT_FACTS_BINDINGS_SCHEMA = "qsl_account_facts_bindings.v1";
 export const ACCOUNT_FACTS_HISTORY_SCHEMA = "longbridge_account_snapshot_history.v1";
 export const ACCOUNT_FACTS_SNAPSHOT_SCHEMA = "longbridge_account_snapshot.v1";
 export const ACCOUNT_FACTS_SOURCE_KIND = "deployment_scope_token_version";
+export const ACCOUNT_FACTS_STABLE_SOURCE_KIND = "deployment_scope_stable";
 export const IBKR_ACCOUNT_FACTS_HISTORY_SCHEMA = "ibkr_account_snapshot_history.v1";
 export const IBKR_ACCOUNT_FACTS_SNAPSHOT_SCHEMA = "ibkr_account_snapshot.v1";
 export const IBKR_ACCOUNT_FACTS_SOURCE_KIND = "deployment_runtime_account";
@@ -373,12 +378,9 @@ export function accountFactsPlatformForHistory(raw) {
   reject("invalid_account_facts_history");
 }
 
-function sourceKindForPlatform(platform) {
-  if (platform === ACCOUNT_FACTS_PLATFORM) return ACCOUNT_FACTS_SOURCE_KIND;
-  if (platform === IBKR_ACCOUNT_FACTS_PLATFORM) return IBKR_ACCOUNT_FACTS_SOURCE_KIND;
-  if (platform === SCHWAB_ACCOUNT_FACTS_PLATFORM) return SCHWAB_ACCOUNT_FACTS_SOURCE_KIND;
-  if (platform === FIRSTRADE_ACCOUNT_FACTS_PLATFORM) return FIRSTRADE_ACCOUNT_FACTS_SOURCE_KIND;
-  return null;
+function validSourceKindForPlatform(platform, kind) {
+  const allowed = platformSourceKinds(platform);
+  return typeof kind === "string" && allowed.includes(kind);
 }
 
 export function validFirstradeAccountId(value) {
@@ -443,7 +445,7 @@ export function normalizeAccountFactsBindings(raw) {
     }
     if (typeof item.target_id !== "string" || !TARGET_ID_RE.test(item.target_id)) reject("invalid_account_facts_bindings");
     if (!exactKeys(item.source_binding, ["kind", "id"])) reject("invalid_account_facts_bindings");
-    if (item.source_binding.kind !== sourceKindForPlatform(item.platform)) reject("invalid_account_facts_bindings");
+    if (!validSourceKindForPlatform(item.platform, item.source_binding.kind)) reject("invalid_account_facts_bindings");
     if (typeof item.source_binding.id !== "string" || !BINDING_ID_RE.test(item.source_binding.id)) {
       reject("invalid_account_facts_bindings");
     }
@@ -503,7 +505,7 @@ export function normalizeAccountFactsBindings(raw) {
         : {}),
       ...(item.platform === FIRSTRADE_ACCOUNT_FACTS_PLATFORM ? { broker_account_id: item.broker_account_id } : {}),
       source_binding: {
-        kind: sourceKindForPlatform(item.platform),
+        kind: item.source_binding.kind,
         id: item.source_binding.id,
       },
       ...(historySourceBindingIds ? { history_source_binding_ids: historySourceBindingIds } : {}),
@@ -622,7 +624,7 @@ export function normalizeAccountFactsHistoryPayload(raw, {
   if (expectedTargetId && raw.target_id !== expectedTargetId) reject("account_facts_target_mismatch");
   if (!exactKeys(raw.source_binding, ["kind", "status", "id"])) reject("invalid_account_facts_source_binding");
   if (
-    raw.source_binding.kind !== sourceKindForPlatform(platform)
+    !validSourceKindForPlatform(platform, raw.source_binding.kind)
     || raw.source_binding.status !== "bound"
     || typeof raw.source_binding.id !== "string"
     || !BINDING_ID_RE.test(raw.source_binding.id)
@@ -685,7 +687,7 @@ export function normalizeAccountFactsHistoryPayload(raw, {
     account_scope: raw.account_scope,
     target_id: raw.target_id,
     source_binding: {
-      kind: sourceKindForPlatform(platform),
+      kind: raw.source_binding.kind,
       status: "bound",
       id: raw.source_binding.id,
     },

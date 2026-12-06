@@ -314,6 +314,31 @@ export function isN1SwitchStrategies(value: unknown): value is N1SwitchStrategie
 const RISK_KEYS = ["return_ratio", "vs_benchmark_pts", "volatility_ann_ratio", "sharpe", "sortino", "max_drawdown_ratio",
   "time_under_water_days", "best_day_ratio", "worst_day_ratio"] as const;
 
+const isObservedPortfolioCurve = (value: unknown) => closed(value, {
+  basis: v => v === "nav_change_unadjusted",
+  currency: c => isString(c) && /^[A-Z]{3,4}$/.test(c),
+  dates: arrayOf(isDate),
+  indexed: arrayOf(isDecimal),
+  included: isCount,
+  total: isCount,
+  history_starts: nullable(isDate),
+  day_change: nullable(d => closed(d, { amount: isDecimal, ratio: isDecimal })),
+}) && (value as { dates: unknown[] }).dates.length === (value as { indexed: unknown[] }).indexed.length;
+
+const isObservedTargetCurve = (value: unknown) => closed(value, {
+  basis: v => v === "nav_change_unadjusted",
+  currency: c => isString(c) && /^[A-Z]{3,4}$/.test(c),
+  dates: arrayOf(isDate),
+  indexed: arrayOf(isDecimal),
+  history_starts: nullable(isDate),
+  day_change: nullable(d => closed(d, { amount: isDecimal, ratio: isDecimal, currency: c => isString(c) && /^[A-Z]{3,4}$/.test(c) })),
+}) && (value as { dates: unknown[] }).dates.length === (value as { indexed: unknown[] }).indexed.length;
+
+const isObservedCurves = (value: unknown) => closed(value, {
+  portfolio: nullable(isObservedPortfolioCurve),
+  by_target: t => isObject(t) && Object.entries(t).every(([key, curve]) => isTargetId(key) && isObservedTargetCurve(curve)),
+});
+
 export function isN1Performance(value: unknown): value is N1Performance {
   return closed(value, {
     ...envelope("qsl.desk.performance.v2"),
@@ -334,7 +359,7 @@ export function isN1Performance(value: unknown): value is N1Performance {
     scorecard: read(Array.isArray),
     contribution: read(isObject),
     monthly: read(isObject),
-  });
+  }, { observed_curves: nullable(isObservedCurves) });
 }
 
 // ---------------------------------------------------------------- reading helpers for pages
