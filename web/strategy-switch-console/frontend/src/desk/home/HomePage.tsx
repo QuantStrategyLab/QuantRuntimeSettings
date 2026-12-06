@@ -15,7 +15,7 @@ import { Hero, BENCHMARKS } from "./Hero";
 import { AccountsList } from "./AccountsList";
 import { RiskCard, TokensCard } from "./SideCards";
 import { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer } from "./Drawers";
-import { accountName, adjustTotalsForRetiredUnobserved, historyStartText, observedDrawdownPercent, pendingApprovals, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
+import { accountName, adjustTotalsForRetiredUnobserved, observedDrawdownPercent, pendingApprovals, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
 import { isPlatformRetired } from "../../../../platform_adapters.js";
 import type { ChartSeries } from "./Chart";
 import type { HomeDrawer } from "../router";
@@ -167,24 +167,6 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     return out;
   }, [curve, benchmarkModel, benchmarks, zh, selected, book, language]);
 
-  const historyNote = (() => {
-    if (displaySeries?.unadjusted && curve) {
-      const totalDays = displaySeries.dates.length;
-      const startPart = curve.clippedByHistory
-        ? (zh ? `当前共 ${totalDays} 个观测日（${historyStartText(curve.historyStart, true)}），所选区间已展示全部数据；` : `${totalDays} observed days since ${historyStartText(curve.historyStart, false)}; showing all available records; `)
-        : "";
-      return zh
-        ? `${startPart}净值变化走势（基期 100，未剔除出入金）；年化收益、夏普比率待满 1 年后显示。`
-        : `${startPart}NAV change index (base 100, unadjusted for cash flows); annualised return and Sharpe require 1 year of records.`;
-    }
-    if (curve?.clippedByHistory) {
-      return zh
-        ? `数据从 ${historyStartText(curve.historyStart, true)}，图上显示现有的全部数据。`
-        : `Records start in ${historyStartText(curve.historyStart, false)}; the chart shows all of them.`;
-    }
-    return null;
-  })();
-
   if (overview.load.state === "loading") return <CaseLoading t={t} label={zh ? "总览" : "Overview"} onRetry={overview.reload} />;
   if (overview.load.state === "failed" || !overviewData) return <CaseLoading t={t} label={zh ? "总览" : "Overview"} failed onRetry={overview.reload} />;
 
@@ -253,7 +235,6 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         lines={lines} yearPct={yearPct}
         unadjustedCurve={Boolean(displaySeries?.unadjusted)}
         unadjustedDay={selectedRow ? Boolean(observedSelected?.day_change || selectedRow.return_basis === "nav_change_unadjusted") : Boolean(displaySeries?.unadjusted)}
-        historyNote={historyNote}
         hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} language={language} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />
       <div className="mrd-v5cols">
@@ -280,7 +261,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         nowIso={nowIso}
         language={language} timeZone={timeZone} onClose={onCloseDrawer} />
       <SettingsDrawer open={drawer === "pref"} language={language} theme={theme}
-        masked={masked} onToggleMask={onToggleMask} onOpenRun={() => onDrawer("run")} onOpenApprovals={() => onDrawer("appr")} approvals={approvalCount}
+        masked={masked} onToggleMask={onToggleMask} onOpenRun={() => onDrawer("run")} onOpenApprovals={() => onDrawer("appr")} onOpenCred={() => onDrawer("cred")} approvals={approvalCount}
         liveSettings={mock ? null : { selectedTarget: selected, book, settingsByTarget: risk.settings }}
         onLanguage={onLanguage} onTheme={onTheme} onClose={onCloseDrawer} />
       <RiskChangeDrawer open={drawer === "risk"} targetName={drawerTarget ? (() => { const target = book.find(row => row.target_id === drawerTarget); return target ? accountName(target, language) : drawerTarget; })() : (zh ? "全部账户" : "All accounts")}

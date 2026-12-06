@@ -32,7 +32,7 @@ interface HeroProps {
   unadjustedCurve?: boolean;
   /** True when the displayed day_change stat reflects unadjusted NAV change rather than TWR. */
   unadjustedDay?: boolean;
-  historyNote: string | null;
+  historyNote?: string | null;
   hideAmounts: boolean;
   language: Language;
   menuOpen: boolean;
@@ -48,8 +48,9 @@ function signedPercent(value: string | number | null, signed = true): string {
   if (value === null) return "—";
   const number = typeof value === "string" ? Number(value) : value;
   if (!Number.isFinite(number)) return "—";
-  const sign = number < 0 ? "−" : signed && number > 0 ? "+" : "";
-  return `${sign}${Math.abs(number).toFixed(2)}%`;
+  const clean = Math.abs(number) < 0.005 ? 0 : number;
+  const sign = clean < 0 ? "−" : signed && clean > 0 ? "+" : "";
+  return `${sign}${Math.abs(clean).toFixed(2)}%`;
 }
 
 function signedRatio(value: string | number | null): string {
@@ -139,7 +140,7 @@ export function Hero(props: HeroProps) {
                 </div>
               ) : null}
             </div>
-            <span className="mrd-v5tag">{row ? (zh ? "1 个账户" : "1 account") : (zh ? `${included} / ${total ?? "?"} 个账户已计入` : `${included} / ${total ?? "?"} accounts included`)}</span>
+            <span className="mrd-v5tag">{row ? (zh ? "1 个账户" : "1 account") : (zh ? `${included} / ${total ?? "?"} 实盘账户已计入` : `${included} / ${total ?? "?"} live accounts included`)}</span>
             <span className="mrd-v5tag mrd-v5ok"><i />{updated}</span>
           </div>
           <p className="mrd-v5big">
@@ -148,31 +149,42 @@ export function Hero(props: HeroProps) {
             {(row ? row.nav.status === "stale" : freshness.data_status === "stale" || (usingObserved && observed.hasStale)) ? <span className="mrd-v5warn" data-read="stale">{zh ? "数据不是最新的" : "Data is not current"}</span> : null}
           </p>
           <p className="mrd-v5chg">
-            <span>{unadjustedDay ? (zh ? "今天净值变化" : "Today NAV change") : (zh ? "今天" : "Today")} <b className={day && Number(day.ratio) >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{day ? `${hideAmounts ? "••••" : dayAmount ?? "—"} (${signedRatio(day.ratio)})` : "—"}</b></span>
-            <span>{unadjustedCurve ? (zh ? "今年净值变化" : "YTD NAV change") : (zh ? "今年" : "This year")} <b className={yearPct !== null && yearPct >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{signedPercent(yearPct)}</b></span>
+            <span title={!day ? (zh ? "周末休市或部分账户尚无最近两日完整快照，下个交易日收盘后自动更新" : "Markets closed or incomplete 2-day snapshots across accounts; updates after next close") : undefined}>
+              {unadjustedDay ? (zh ? "今天净值变化" : "Today NAV change") : (zh ? "今天" : "Today")}{" "}
+              <b className={!day ? "mrd-v5unk" : Number(day.ratio) >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{day ? `${hideAmounts ? "••••" : dayAmount ?? "—"} (${signedRatio(day.ratio)})` : "—"}</b>
+            </span>
+            <span className="mrd-v5chg-sep" aria-hidden="true" />
+            <span>
+              {unadjustedCurve ? (zh ? "今年净值变化" : "YTD NAV change") : (zh ? "今年" : "This year")}{" "}
+              <b className={yearPct === null ? "mrd-v5unk" : yearPct >= 0 ? "mrd-v5up" : "mrd-v5dn"}>{signedPercent(yearPct)}</b>
+            </span>
           </p>
-          <p className="mrd-v5caps">
-            <span aria-hidden="true">i</span>
-            {historyNote ?? (zh ? "年化收益、夏普比率：记录还不满 1 年，暂不显示。" : "Annualised return and Sharpe ratio: under one year of records, not shown yet.")}
-          </p>
+          {historyNote ? (
+            <p className="mrd-v5caps">
+              <span aria-hidden="true">i</span>
+              {historyNote}
+            </p>
+          ) : null}
         </div>
         <div className="mrd-v5hero-right">
-          <div className="mrd-v5seg" role="group" aria-label={zh ? "区间" : "Range"}>
+          <div className="mrd-v5seg mrd-v5seg-range" role="group" aria-label={zh ? "区间" : "Range"}>
             {RANGES.map(item => (
               <button key={item.id} type="button" aria-pressed={range === item.id} onClick={() => onRange(item.id)}>{zh ? item.zh : item.en}</button>
             ))}
           </div>
-          <div className="mrd-v5legend-row">
-            <span className="mrd-v5chip mrd-v5chip-me" data-series="me">
-              <i style={{ background: "var(--mrd-p)" }} />{row ? accountName(row, language) : (zh ? "我的组合" : "Portfolio")}
-            </span>
-            <div className="mrd-v5cmp" role="group" aria-label={zh ? "对比指数" : "Benchmarks"}>
-              {BENCHMARKS.map(item => (
-                <button key={item.id} type="button" className="mrd-v5chip" data-series={item.id} aria-pressed={selectedBenchmarks.includes(item.id)} onClick={() => onToggleBenchmark(item.id)}>
-                  <i style={{ background: `var(${item.color})` }} />{zh ? item.zh : item.en}
-                </button>
-              ))}
-            </div>
+        </div>
+      </div>
+      <div className="mrd-v5chart-bar">
+        <div className="mrd-v5legend-row">
+          <span className="mrd-v5chip mrd-v5chip-me" data-series="me">
+            <i style={{ background: "var(--mrd-p)" }} />{row ? accountName(row, language) : (zh ? "我的组合" : "Portfolio")}
+          </span>
+          <div className="mrd-v5cmp" role="group" aria-label={zh ? "对比指数" : "Benchmarks"}>
+            {BENCHMARKS.map(item => (
+              <button key={item.id} type="button" className="mrd-v5chip" data-series={item.id} aria-pressed={selectedBenchmarks.includes(item.id)} onClick={() => onToggleBenchmark(item.id)}>
+                <i style={{ background: `var(${item.color})` }} />{zh ? item.zh : item.en}
+              </button>
+            ))}
           </div>
         </div>
       </div>
