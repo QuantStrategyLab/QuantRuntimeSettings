@@ -41,13 +41,16 @@ const LONGBRIDGE_SCOPES: Record<string, string> = {
   live: "Live",
 };
 
+const EXPLICIT_LIVE_SCOPES = new Set(["live", "main", "default", "spot"]);
+
 /**
  * Single canonical account identifier for both card titles and the Account drawer:
- * - IBKR: validated U/DU numeric broker ID (uppercase), or "Paper" for paper scope;
- * - LongBridge: normalized scope token ("SG" | "HK" | "Paper" | "Live");
- * - Other brokers: normalized environment token ("Live" | "Paper").
- * Never slices English words (e.g. "paper" -> "APER", "firstrade" -> "rade") and
- * never leaks strategy aliases ("soxl", "tqqq") or raw slugs ("live-u...") as IBKR names.
+ * - IBKR: validated U/DU numeric broker ID (uppercase), "Paper", or explicit unavailable;
+ *   raw slugs ("live-u...") and strategy aliases ("soxl", "tqqq") never pass through.
+ * - LongBridge: normalized scope token ("SG" | "HK" | "Paper" | "Live"); unrecognized
+ *   scopes stay empty rather than defaulting to "Live".
+ * - Other brokers: explicit "Paper" or explicit live scopes ("Live"); unrecognized/masked
+ *   inputs never default to "Live".
  */
 export function accountIdentifier(
   row: Pick<N1BookRow, "platform" | "target_id" | "account_suffix" | "account_ref">,
@@ -55,14 +58,14 @@ export function accountIdentifier(
 ): string {
   const platform = String(row.platform ?? "").trim().toLowerCase();
   const ref = String(row.account_ref ?? "").trim();
+  const suffix = String(row.account_suffix ?? "").trim();
   const alias = String(row.target_id ?? "").split("/")[1]?.trim() ?? "";
 
   if (platform === "ibkr") {
     if (/^(?:DU|U)\d+$/i.test(ref)) return ref.toUpperCase();
     if (/^paper$/i.test(ref)) return "Paper";
-    const suffix = String(row.account_suffix ?? "").trim();
+    if (ref.includes("不可用") || ref.toLowerCase().includes("unavailable")) return ref;
     if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
-    if (ref && !ref.includes("•")) return ref;
     return "";
   }
 
@@ -71,12 +74,15 @@ export function accountIdentifier(
       const normalized = LONGBRIDGE_SCOPES[candidate.toLowerCase()];
       if (normalized) return normalized;
     }
-    return "Live";
+    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
+    return "";
   }
 
   if (platform === "schwab" || platform === "firstrade" || platform === "binance") {
     if (/^paper$/i.test(ref) || /^paper$/i.test(alias)) return "Paper";
-    return "Live";
+    if (EXPLICIT_LIVE_SCOPES.has(ref.toLowerCase()) || EXPLICIT_LIVE_SCOPES.has(alias.toLowerCase())) return "Live";
+    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
+    return "";
   }
 
   const configured = alias ? configuredAccountName(alias, row.platform, language === "zh" ? "zh-CN" : "en", "") : "";
@@ -218,6 +224,33 @@ export function unreadCredentials(items: readonly CredentialItem[]): CredentialI
     if (app === "not_applicable" || app === "unsupported") return false;
     return item.phase === "unknown";
   });
+}
+
+/**
+ * Shared fleet-mode fallback for TopBar and RunDrawer: only promotes `fleet_mode_summary`
+ * when every cohort target is freshly observed in a single mode with a valid observation timestamp.
+ */
+export function resolvedFleetMode(
+  ribbon: Pick<import("../contract/n1").N1Ribbon, "console_state" | "fleet_mode_summary"> | null | undefined,
+): import("../contract/n1").N1Read<import("../contract/types").Mode> | null {
+  if (!ribbon) return null;
+  if (ribbon.console_state.mode.status === "known") return ribbon.console_state.mode;
+  const fleet = ribbon.fleet_mode_summary;
+  if (
+    fleet?.status === "single_mode"
+    && fleet.mode
+    && fleet.observed_at
+    && fleet.cohort_count > 0
+    && fleet.observed_count === fleet.cohort_count
+  ) {
+    return {
+      status: "known",
+      value: fleet.mode,
+      observed_at: fleet.observed_at,
+      coverage: { state: "complete", included: fleet.observed_count, total: fleet.cohort_count, reasons: [] },
+    };
+  }
+  return ribbon.console_state.mode;
 }
 
 /** The one sample-data marker text, shared by every surface that shows fixture-sourced data. */

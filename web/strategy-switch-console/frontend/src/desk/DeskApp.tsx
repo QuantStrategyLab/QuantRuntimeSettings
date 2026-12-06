@@ -14,6 +14,7 @@ import { AccessCard, DeskShell } from "./shell/DeskShell";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
 import type { FreshnessChipState } from "./components/stateModel.ts";
 import { HomePage } from "./home/HomePage";
+import { resolvedFleetMode } from "./home/model";
 import "./styles/desk.css";
 import "./home/home.css";
 
@@ -171,19 +172,7 @@ export default function DeskApp() {
   const ribbonReady = ribbon.state === "ready" ? ribbon.result.data : null;
   const gateway: GatewayChip = ribbonReady ? { kind: "read", read: ribbonReady.console_state.gateways }
     : { kind: ribbon.state === "failed" ? "failed" : "loading" };
-  const fleetMode = ribbonReady?.fleet_mode_summary;
-  const modeRead = ribbonReady
-    ? (ribbonReady.console_state.mode.status === "known"
-        ? ribbonReady.console_state.mode
-        : fleetMode?.status === "single_mode" && fleetMode.mode && fleetMode.observed_at
-          ? {
-              status: "known" as const,
-              value: fleetMode.mode,
-              observed_at: fleetMode.observed_at,
-              coverage: { state: "complete" as const, included: fleetMode.observed_count, total: fleetMode.cohort_count, reasons: [] },
-            }
-          : ribbonReady.console_state.mode)
-    : null;
+  const modeRead = resolvedFleetMode(ribbonReady);
   const nextRun = ribbonReady ? ribbonReady.next_run : null;
   const exposure = fixtureExposure("home", scenario);
   const mock = exposure === "none" ? null : (scenario ?? "ok");

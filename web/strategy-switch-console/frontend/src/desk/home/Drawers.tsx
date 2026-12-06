@@ -6,7 +6,7 @@ import { readValue } from "../api/n1.ts";
 import type { Alerts, CredentialItem, Logs, NeedsYouItem } from "../contract/types";
 import { deskText, deskTranslator } from "../i18n/index.ts";
 import { formatMoney, formatRatio, formatZonedHm, formatZonedTime, resolveTimeZone, zoneLabel } from "../format.ts";
-import { accountIdentifier, accountName, credentialsUnknownLabel, isTrading, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type RiskTierId } from "./model";
+import { accountIdentifier, accountName, credentialsUnknownLabel, isTrading, resolvedFleetMode, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type RiskTierId } from "./model";
 import { Drawer, ConfirmDialog } from "./Drawer";
 import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
@@ -92,7 +92,7 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
   const ratio = percentText(row.drawdown?.ratio ?? null);
   const limit = percentText(row.drawdown?.limit_ratio ?? null);
   const credentialLeft = credential?.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, readAt) : null;
-  const observedMode = row.mode.status === "known" ? row.mode.value : (row.execution_mode ?? null);
+  const observedMode = row.mode.status === "known" ? row.mode.value : null;
   const identifier = accountIdentifier(row, language);
   const modeLabel = observedMode
     ? (zh ? { dry_run: "演练", paper: "模拟盘", live: "实盘" }[observedMode] : { dry_run: "Dry run", paper: "Paper", live: "Live" }[observedMode])
@@ -294,10 +294,8 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
 }) {
   const zh = language === "zh";
   const zone = resolveTimeZone(timeZone);
-  const fleetMode = ribbon?.fleet_mode_summary;
-  const mode = ribbon?.console_state.mode.status === "known"
-    ? ribbon.console_state.mode.value
-    : (fleetMode?.status === "single_mode" && fleetMode.mode ? fleetMode.mode : null);
+  const modeRead = resolvedFleetMode(ribbon);
+  const mode = modeRead?.status === "known" ? modeRead.value : null;
   const next = ribbon && (ribbon.next_run.status === "known" || ribbon.next_run.status === "stale") ? upcomingRun(ribbon.next_run, nowIso) : null;
   const drift = totals?.config_drift;
   const activity = [
