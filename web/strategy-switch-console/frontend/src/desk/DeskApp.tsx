@@ -171,7 +171,19 @@ export default function DeskApp() {
   const ribbonReady = ribbon.state === "ready" ? ribbon.result.data : null;
   const gateway: GatewayChip = ribbonReady ? { kind: "read", read: ribbonReady.console_state.gateways }
     : { kind: ribbon.state === "failed" ? "failed" : "loading" };
-  const modeRead = ribbonReady ? ribbonReady.console_state.mode : null;
+  const fleetMode = ribbonReady?.fleet_mode_summary;
+  const modeRead = ribbonReady
+    ? (ribbonReady.console_state.mode.status === "known"
+        ? ribbonReady.console_state.mode
+        : fleetMode?.status === "single_mode" && fleetMode.mode && fleetMode.observed_at
+          ? {
+              status: "known" as const,
+              value: fleetMode.mode,
+              observed_at: fleetMode.observed_at,
+              coverage: { state: "complete" as const, included: fleetMode.observed_count, total: fleetMode.cohort_count, reasons: [] },
+            }
+          : ribbonReady.console_state.mode)
+    : null;
   const nextRun = ribbonReady ? ribbonReady.next_run : null;
   const exposure = fixtureExposure("home", scenario);
   const mock = exposure === "none" ? null : (scenario ?? "ok");
@@ -206,7 +218,7 @@ export default function DeskApp() {
     >
       {access === "open" ? (
         <HomePage api={api} t={t} language={language} masked={masked} drawer={drawer} drawerAccount={drawerAccount} timeZone={timeZone} nowIso={nowIso} theme={theme}
-          onDrawer={openDrawer} onCloseDrawer={closeDrawer} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
+          onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={closeDrawer} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
       ) : access === "loading" ? (
         <section className="mrd-card mrd-access" aria-busy="true"><p>{t("access.loading")}</p></section>
       ) : (

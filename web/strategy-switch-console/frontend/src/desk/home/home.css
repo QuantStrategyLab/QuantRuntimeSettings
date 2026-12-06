@@ -195,7 +195,9 @@
 .mrd-v5final h3 { margin: 0; font-size: 19px; font-weight: 450; }
 .mrd-v5final p { margin: 8px 0 0; color: var(--mrd-ink-2); font-size: 14px; }
 .mrd-v5final-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+.mrd-v5mobile-only { display: none; }
 @media (max-width: 860px) {
+  .mrd-v5mobile-only { display: block; }
   .mrd-v5shell .mrd-v5shell-inner { padding: 0 14px; min-height: 56px; }
   .mrd-v5bar { min-height: 56px; gap: 2px; }
   .mrd-v5status, .mrd-v5eye { display: none; }
@@ -206,7 +208,7 @@
   .mrd-v5hero { padding: 20px 18px 6px; }
   .mrd-v5big { font-size: 42px; }
   .mrd-v5big small { font-size: 22px; }
-  .mrd-v5hero-right { margin-left: 0; width: 100%; align-items: flex-start; }
+  .mrd-v5hero-right { margin-left: 0; width: 100%; max-width: 100%; align-items: flex-start; }
   .mrd-v5cmp { justify-content: flex-start; }
   .mrd-v5chart svg { height: 240px; }
   .mrd-v5cols { grid-template-columns: 1fr; gap: 20px; }
@@ -216,5 +218,5 @@
   .mrd-v5row { grid-template-columns: 36px minmax(0, 1fr) auto 14px; gap: 10px; padding: 11px 10px; }
   .mrd-v5avatar { width: 36px; height: 36px; }
   .mrd-v5drawer { inset: auto 0 0; width: 100vw; height: auto; max-height: 88vh; border-radius: 18px 18px 0 0; }
-  .mrd-v5seg { width: 100%; }
+  .mrd-v5seg { display: flex; flex-wrap: wrap; box-sizing: border-box; width: 100%; max-width: 100%; border-radius: 14px; overflow: visible; }
 }

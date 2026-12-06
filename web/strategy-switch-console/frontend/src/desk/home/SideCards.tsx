@@ -3,7 +3,7 @@ import type { N1BookRow, N1Overview } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatZonedTime } from "../format.ts";
 import { riskNoticeText, type RiskNotice } from "./risk";
-import { accountName, attentionCredentials, credentialsUnknownLabel, RISK_TIERS, sampleLabel, tierById, type RiskTierId } from "./model";
+import { accountName, attentionCredentials, credentialsUnknownLabel, RISK_TIERS, sampleLabel, tierById, unreadCredentials, type RiskTierId } from "./model";
 
 interface RiskCardProps {
   book: readonly N1BookRow[];
@@ -79,12 +79,15 @@ interface TokensCardProps {
 export function TokensCard({ items, readAt, language, timeZone, unknown = false, sample = false, onOpen }: TokensCardProps) {
   const zh = language === "zh";
   const urgent = unknown ? [] : attentionCredentials(items, readAt).slice(0, 3);
+  const unread = unknown ? [] : unreadCredentials(items);
   return (
     <section className="mrd-v5card mrd-v5tokens" aria-labelledby="mrd-home-tokens">
       <button type="button" className="mrd-v5tokens-head" onClick={onOpen}>
         <h2 id="mrd-home-tokens" className="mrd-v5sec mrd-v5sec-inline">{zh ? "登录令牌" : "Login tokens"}</h2>
         {unknown ? <span className="mrd-v5unk" data-unknown="true">{credentialsUnknownLabel(zh)}</span>
-          : <span>{urgent.length ? (zh ? `${urgent.length} 个需要处理` : `${urgent.length} need attention`) : (zh ? "都不需要处理" : "Nothing needs attention")}</span>}
+          : urgent.length ? <span>{zh ? `${urgent.length} 个需要处理` : `${urgent.length} need attention`}</span>
+          : unread.length ? <span className="mrd-v5unk">{zh ? `${unread.length} 个状态未读取` : `${unread.length} unread`}</span>
+          : <span>{zh ? "都不需要处理" : "Nothing needs attention"}</span>}
         <span aria-hidden="true">›</span>
       </button>
       {sample ? <p className="mrd-v5sample" data-sample="true">{sampleLabel(zh)}</p> : null}
