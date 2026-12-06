@@ -163,6 +163,9 @@ export function Hero(props: HeroProps) {
             ))}
           </div>
           <div className="mrd-v5cmp" role="group" aria-label={zh ? "对比指数" : "Benchmarks"}>
+            <span className="mrd-v5chip mrd-v5chip-me" data-series="me">
+              <i style={{ background: "var(--mrd-p)" }} />{row ? accountName(row, language) : (zh ? "我的组合" : "Portfolio")}
+            </span>
             {BENCHMARKS.map(item => (
               <button key={item.id} type="button" className="mrd-v5chip" data-series={item.id} aria-pressed={selectedBenchmarks.includes(item.id)} onClick={() => onToggleBenchmark(item.id)}>
                 <i style={{ background: `var(${item.color})` }} />{zh ? item.zh : item.en}
