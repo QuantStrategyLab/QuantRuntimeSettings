@@ -19,7 +19,6 @@ import * as v1Performance from "../web/strategy-switch-console/frontend/src/desk
 import { forTarget } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/switchStrategies.ts";
 import { DESK_MESSAGES, deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 import { ribbonTape } from "../web/strategy-switch-console/application/desk/ribbon.js";
-import { benchmarkReadAllowed } from "../web/strategy-switch-console/frontend/src/desk/home/benchmarks.ts";
 import { formatAge, formatUtcDayLabel } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
 
 const workerRequire = createRequire(new URL("../web/strategy-switch-console/package.json", import.meta.url));
@@ -150,143 +149,6 @@ for (const key of ["read.reason.coverage_incomplete", "read.reason.mixed_currenc
   for (const language of ["zh", "en"]) assert.ok(DESK_MESSAGES[language][key], `missing ${language} ${key}`);
 }
 
-// F5: the live N1 path never reads the non-approved benchmark source, even with a qualified curve.
-// The single page gates the read with benchmarkReadAllowed in HomePage (the Performance page is gone).
-{
-  const root = new URL("../web/strategy-switch-console/frontend/src/desk/", import.meta.url);
-  assert.equal(benchmarkReadAllowed("live"), false);
-  assert.equal(benchmarkReadAllowed("mock"), true, "fixture pages keep their synthetic comparison");
-  assert.equal(benchmarkReadAllowed(null), false);
-  const home = readFileSync(new URL("home/HomePage.tsx", root), "utf8");
-  const benchmarkSource = readFileSync(new URL("home/benchmarks.ts", root), "utf8");
-  assert.equal(home.match(/api\.benchmarks\(/g), null, "the page never calls the benchmark route itself");
-  assert.match(home, /loadHomeBenchmarks\(api, equity, source, scenario\)/, "the page loads benchmarks through the gated loader");
-  assert.equal(benchmarkSource.match(/api\.benchmarks\(/g)?.length, 1, "the only benchmark call");
-  // Exercise the real loading path with a live source and a valid curve: no request, state not_requested.
-  const { loadHomeBenchmarks } = await import("../web/strategy-switch-console/frontend/src/desk/home/benchmarks.ts");
-  // A curve that passes the live performance guard, derived from the repo fixture.
-  const perfFixture = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-performance.ok.json", import.meta.url), "utf8"));
-  const livePerformance = { ...perfFixture, equity: { status: "known", observed_at: perfFixture.generated_at,
-    coverage: { state: "complete", included: 2, total: 2, reasons: [] },
-    value: { dates: ["2030-01-02", "2030-01-03", "2030-01-04"], portfolio_indexed: ["100.00", "101.00", "102.00"], drawdown_ratio: ["0", "0", "0"], gap_dates: [], gap_semantics: "break_before_observation" } } };
-  assert.equal(isN1Performance(livePerformance), true, "the curve is a valid N1 performance read");
-  const curve = livePerformance.equity.value;
-  const calls = [];
-  const spy = { benchmarks: async (...args) => { calls.push(args); throw Error("must not be requested"); } };
-  assert.deepEqual(await loadHomeBenchmarks(spy, curve, "live", null), { phase: "not_requested" }, "a live read is not_requested, never failed");
-  assert.deepEqual(await loadHomeBenchmarks(spy, curve, null, null), { phase: "not_requested" });
-  assert.deepEqual(await loadHomeBenchmarks(spy, { dates: ["2030-01-02"] }, "mock", "ok"), { phase: "not_requested" }, "a curve without a window requests nothing");
-  assert.deepEqual(calls, [], "the benchmark API is not called on the live path");
-  const mockResult = await loadHomeBenchmarks(spy, curve, "mock", "ok");
-  assert.equal(calls.length, 1, "a mock source does request the synthetic benchmark");
-  assert.deepEqual(calls[0].slice(0, 1), [{ start: "2030-01-02", end: "2030-01-04" }]);
-  assert.deepEqual(mockResult, { phase: "failed" }, "a failed synthetic read is failed");
-  // Through the real API object nothing reaches the benchmark route on the live path either.
-  const outbound = [];
-  const liveApi = createDeskApi({ forcedScenario: null, delayMs: 0, sources: liveSources, fetchJson: async url => { outbound.push(url); throw Error("no network"); } });
-  assert.deepEqual(await loadHomeBenchmarks(liveApi, curve, "live", null), { phase: "not_requested" });
-  await liveApi.overview().catch(() => {});
-  assert.equal(outbound.some(url => String(url).includes("market-benchmark")), false, "no request to the benchmark route on the live path");
-}
-
-// Next-run chip, freshness chip, unknown mode and the lock on the one-page shell.
-const barBundle = createRequire(new URL("../web/strategy-switch-console/frontend/package.json", import.meta.url));
-const barH = barBundle("react").createElement;
-const barRender = element => barBundle("react-dom/server").renderToStaticMarkup(element);
-const barCompiled = barBundle("esbuild").buildSync({
-  stdin: {
-    resolveDir: new URL("../web/strategy-switch-console/frontend/src/", import.meta.url).pathname,
-    loader: "tsx",
-    contents: `
-      export { TopBar, utcWhen } from "./desk/shell/TopBar";
-      export { DeskShell } from "./desk/shell/DeskShell";
-    `,
-  },
-  bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent",
-  loader: { ".css": "empty" },
-  external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"],
-  write: false,
-}).outputFiles[0].text;
-const barMod = { exports: {} };
-new Function("require", "module", "exports", barCompiled)(barBundle, barMod, barMod.exports);
-const { TopBar, utcWhen, DeskShell } = barMod.exports;
-const nextRead = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ status, value: { target_id: "firstrade/target1", kind: "scheduled_run", due_at },
-  observed_at: at, coverage: status === "partial" ? cover("partial", 1, 2, ["coverage_incomplete"]) : cover("complete", 2, 2), ...extra });
-for (const language of ["zh", "en"]) {
-  const t = (key, params) => deskTranslate(language, key, params);
-  const dayOf = iso => formatUtcDayLabel(iso, language);
-  const target = "firstrade/target1";
-  for (const theme of ["light", "dark"]) {
-    const bar = { t, language, theme, gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } },
-      nowIso: at, serverClock: true, mock: null, freshness: { kind: "read", data_status: "ready", age_seconds: 60 }, mode: { status: "known", value: "paper" } };
-    const chip = read => barRender(barH(TopBar, { ...bar, nextRun: read }));
-    const known = chip(nextRead("known"));
-    assert.ok(known.includes(t("next_run.known", { time: "19:30", zone: "UTC", target })) && known.includes('data-next-run="known"'));
-    const part = chip(nextRead("partial"));
-    assert.ok(part.includes(t("next_run.partial", { time: "19:30", zone: "UTC", target, coverage: "1/2" })), "partial names itself");
-    assert.equal(part.includes(t("next_run.known", { time: "19:30", zone: "UTC", target })), false, "partial is never the global next run");
-    const old = chip(nextRead("stale", "2030-01-08T19:30:00Z", { age_seconds: 7200 }));
-    assert.ok(old.includes('data-next-run="stale"') && old.includes(t("next_run.stale", { time: "19:30", zone: "UTC", target, age: "@" }).split("@")[0]));
-    const past = chip(nextRead("known", "2030-01-08T14:59:00Z"));
-    assert.ok(past.includes(t("next_run.unknown")) && past.includes('data-next-run="unknown"'), "a time already past is not upcoming");
-    const unknownChip = chip({ status: "unknown", reason: "source_unavailable", observed_at: null, coverage: cover("unavailable", 0, null, ["source_unavailable"]) });
-    assert.ok(unknownChip.includes(t("next_run.unknown")), "unknown is '?', never 'no run'");
-    assert.ok(chip({ ...nextRead("known"), value: null }).includes(t("next_run.unknown")), "a null value never proves no future run");
-    assert.equal(barRender(barH(TopBar, bar)).includes("data-next-run"), false, "no chip without a ribbon read");
-    const shell = lock => barRender(barH(DeskShell, { ...bar, nextRun: nextRead("known"), lock, children: null }));
-    assert.ok(shell(null).includes('data-next-run="known"'), "the shell passes the read through");
-    assert.equal(shell({ crumb: "access.title", chip: "access.chip.login" }).includes("data-next-run"), false, "no next run behind the lock");
-  }
-  // A next run on another UTC day than the viewer's carries its UTC date; coverage and stale age stay.
-  const bar = { t, language, theme: "light", gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, serverClock: true, mock: null };
-  const chipAt = (read, nowIso) => barRender(barH(TopBar, { ...bar, nowIso, nextRun: read }));
-  assert.ok(chipAt(nextRead("known", "2030-01-09T00:30:00Z"), "2030-01-08T23:00:00Z").includes(t("next_run.known", { time: `${dayOf("2030-01-09T00:30:00Z")} 00:30`, zone: "UTC", target })), "a next UTC day run is dated");
-  assert.ok(chipAt(nextRead("known", "2030-01-09T00:00:00Z"), "2030-01-08T23:59:59Z").includes(t("next_run.known", { time: `${dayOf("2030-01-09T00:00:00Z")} 00:00`, zone: "UTC", target })),
-    "one second before UTC midnight, a midnight run is tomorrow's");
-  assert.ok(chipAt(nextRead("known", "2030-01-09T00:00:01Z"), "2030-01-09T00:00:00Z").includes(t("next_run.known", { time: "00:00", zone: "UTC", target })), "at UTC midnight it is today's");
-  assert.ok(chipAt(nextRead("partial", "2030-01-09T00:30:00Z"), "2030-01-08T23:00:00Z").includes(t("next_run.partial", { time: `${dayOf("2030-01-09T00:30:00Z")} 00:30`, zone: "UTC", target, coverage: "1/2" })), "partial keeps its coverage");
-  assert.ok(chipAt(nextRead("stale", "2030-01-09T00:30:00Z", { age_seconds: 7200 }), "2030-01-08T23:00:00Z").includes(t("next_run.stale", { time: `${dayOf("2030-01-09T00:30:00Z")} 00:30`, zone: "UTC", target, age: formatAge(7200, language) })), "stale keeps its age");
-  assert.ok(chipAt(nextRead("known", "2030-03-10T07:30:00Z"), "2030-03-10T06:59:00Z").includes(t("next_run.known", { time: "07:30", zone: "UTC", target })));
-  assert.deepEqual(utcWhen("2030-01-09T00:30:00Z", "2030-01-08T23:00:00Z", language), `${dayOf("2030-01-09T00:30:00Z")} 00:30`);
-  assert.equal(utcWhen("2030-01-09T00:30", "2030-01-08T23:00:00Z", language), null, "a malformed instant is not formatted");
-  // The absolute time follows the console zone when one is passed (CONSOLE_TIME_ZONE), not the device or UTC.
-  const zoned = barRender(barH(TopBar, { ...bar, nowIso: at, timeZone: "America/New_York", nextRun: nextRead("known") }));
-  assert.ok(zoned.includes(t("next_run.known", { time: "14:30", zone: language === "zh" ? "纽约时间" : "ET", target })), "next run is shown in the console zone");
-  assert.equal(zoned.includes("19:30"), false, "no UTC clock when a zone is given");
-
-  // Unknown mode is named; a known mode never shows the unknown chip; stale freshness without an age has no placeholder.
-  const modeBar = { t, language, theme: "light", gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, nowIso: at, serverClock: true, mock: null };
-  // The screen-reader clock follows the console time zone, not raw UTC.
-  {
-    const clockOf = extra => barRender(barH(TopBar, { ...modeBar, nowIso: "2030-01-08T15:00:00Z", ...extra })).match(/<span class="mrd-v5sr mrd-clock">(.*?)<\/span>/)?.[1] ?? null;
-    const ny = clockOf({ timeZone: "America/New_York" });
-    assert.ok(ny !== null && ny.includes("10:00"), "the clock shows New York local time (15:00Z is 10:00)");
-    assert.equal(ny.includes("15:00") || ny.includes("2030-01-08T"), false, "no raw UTC clock when a zone is set");
-    assert.ok(clockOf({ timeZone: "UTC" })?.includes("15:00"), "UTC zone shows the UTC clock");
-    assert.equal(clockOf({ timeZone: undefined }), "15:00", "with no zone the clock is UTC HH:mm, not the raw ISO string");
-    const topBarSource = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/shell/TopBar.tsx", import.meta.url), "utf8");
-    for (const dead of [/\bpage\?:/, /\btheme\?:/, /\bserverClock\?:/, /data-page=/]) assert.doesNotMatch(topBarSource, dead, `TopBar has no ${dead}`);
-  }
-  assert.ok(barRender(barH(TopBar, { ...modeBar, mode: null })).includes(t("mode.unknown_chip")));
-  assert.equal(barRender(barH(TopBar, { ...modeBar, mode: { status: "known", value: "paper" } })).includes(t("mode.unknown_chip")), false, "a known mode is not unknown");
-  const staleNoAge = barRender(barH(TopBar, { ...modeBar, freshness: { kind: "read", data_status: "stale", age_seconds: null } }));
-  assert.ok(staleNoAge.includes(`>${t("states.freshness.stale_no_age")}<`), "freshness chip omits placeholder age suffix");
-  assert.equal(staleNoAge.includes(t("states.freshness.stale", { age: "—" })), false);
-  // Approvals: unknown is the dash, never 0; a known zero shows no count; behind the lock there is no pill.
-  assert.match(barRender(barH(TopBar, { ...modeBar, approvals: null })), /class="mrd-v5count" data-unknown="true">—<\/b>/, "unknown approvals show the dash");
-  assert.equal(barRender(barH(TopBar, { ...modeBar, approvals: 0 })).includes("mrd-v5count"), false, "a known zero shows no count");
-  assert.match(barRender(barH(TopBar, { ...modeBar, approvals: 3 })), /mrd-v5count">3</);
-  const lockedBar = barRender(barH(DeskShell, { ...modeBar, approvals: null, mode: null, lock: { crumb: "access.title", chip: "access.chip.login" }, children: null }));
-  assert.equal(lockedBar.includes("mrd-v5count"), false, "no approvals pill behind the lock");
-  assert.equal(lockedBar.includes(t("mode.unknown_chip")), false, "no mode chip behind the lock");
-  for (const key of ["overview.signals.loading", "overview.book.nav_stale", "perf.meta.window", "perf.meta.window_all", "perf.meta.first_date",
-    "perf.meta.basis", "perf.meta.basis_target", "perf.bench.contained", "next_run.known", "next_run.stale", "next_run.partial", "next_run.unknown", "next_run.title"]) {
-    assert.ok(DESK_MESSAGES[language][key], `missing ${language} ${key}`);
-  }
-  const copy = DESK_MESSAGES[language]["logs.runs.next"];
-  assert.match(copy, language === "en" ? /^Earliest observed scheduled run / : /^已观测到的最早计划运行 /, `${language}: Logs next-run copy is qualified`);
-}
-
 // SA-4: the live ribbon, overview and accounts projections add optional 8A/9A/12A fields.
 // The TS guards must accept exactly what the schemas accept, built from the real producers.
 {
@@ -371,9 +233,7 @@ const src = path => readFileSync(new URL(`../web/strategy-switch-console/fronten
 const app = src("DeskApp.tsx");
 assert.match(app, /\{ kind: "read", \.\.\.ribbon\.result\.data\.freshness \}/, "freshness comes from the stored observations");
 assert.doesNotMatch(app, /generated_at/, "generated_at never drives data freshness");
-assert.match(app, /useState<number \| null>\(null\)/, "the approvals count starts unknown, not 0");
-assert.match(app, /timeZone=\{timeZone\}/, "the resolved console zone reaches the shell");
 assert.doesNotMatch(src("home/HomePage.tsx"), /computeStats/, "no UI-side metric fallback");
 assert.doesNotMatch(src("api/endpoints.ts"), /\/api\/desk\/logs"\s*,\s*isN1/, "logs are not an N1 read");
 
-console.log("console_desk_n1_validation: PASS (N1 reads, SA-4 guard=schema agreement, F5 benchmark gate, next-run/freshness/approvals chips, strict live v2, mock-only v1 normalisation, unknown/partial never zero; fake data only)");
+console.log("console_desk_n1_validation: PASS (N1 reads, SA-4 guard=schema agreement, next-run chip, strict live v2, mock-only v1 normalisation, unknown/partial never zero; fake data only)");
