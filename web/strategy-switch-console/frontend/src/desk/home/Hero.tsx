@@ -162,12 +162,17 @@ export function Hero(props: HeroProps) {
               <button key={item.id} type="button" aria-pressed={range === item.id} onClick={() => onRange(item.id)}>{zh ? item.zh : item.en}</button>
             ))}
           </div>
-          <div className="mrd-v5cmp" role="group" aria-label={zh ? "对比指数" : "Benchmarks"}>
-            {BENCHMARKS.map(item => (
-              <button key={item.id} type="button" className="mrd-v5chip" data-series={item.id} aria-pressed={selectedBenchmarks.includes(item.id)} onClick={() => onToggleBenchmark(item.id)}>
-                <i style={{ background: `var(${item.color})` }} />{zh ? item.zh : item.en}
-              </button>
-            ))}
+          <div className="mrd-v5legend-row">
+            <span className="mrd-v5chip mrd-v5chip-me" data-series="me">
+              <i style={{ background: "var(--mrd-p)" }} />{row ? accountName(row, language) : (zh ? "我的组合" : "Portfolio")}
+            </span>
+            <div className="mrd-v5cmp" role="group" aria-label={zh ? "对比指数" : "Benchmarks"}>
+              {BENCHMARKS.map(item => (
+                <button key={item.id} type="button" className="mrd-v5chip" data-series={item.id} aria-pressed={selectedBenchmarks.includes(item.id)} onClick={() => onToggleBenchmark(item.id)}>
+                  <i style={{ background: `var(${item.color})` }} />{zh ? item.zh : item.en}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

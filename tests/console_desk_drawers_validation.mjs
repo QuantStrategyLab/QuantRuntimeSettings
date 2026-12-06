@@ -462,6 +462,24 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     onOpen: () => {},
   }));
   assert.ok(listHtml.includes("$300") && !listHtml.includes("≈ $300") && listHtml.includes("SGD 390"), "non-USD account displays clean unified USD primary with native subtitle");
+  const rolesListHtml = render(h(AccountsList, {
+    book: [
+      { ...sgdRow, target_id: "ibkr/u1", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U1" },
+      { ...sgdRow, target_id: "longbridge/paper", platform: "longbridge", execution_mode: "paper", runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
+      { ...sgdRow, target_id: "longbridge/sg", platform: "longbridge", execution_mode: "live", runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "sg" },
+    ],
+    credentials: [],
+    credentialsReadAt: READ_AT,
+    tiers: {},
+    language: "zh",
+    hideAmounts: false,
+    usdRates,
+    onOpen: () => {},
+  }));
+  assert.ok(
+    rolesListHtml.includes("量化管理") && rolesListHtml.includes("模拟账户") && rolesListHtml.includes("只看不下单"),
+    "AccountsList renders clear role badges for managed, paper, and observe-only accounts",
+  );
   const maskedListHtml = render(h(AccountsList, {
     book: [sgdRow],
     credentials: [],
