@@ -15,7 +15,8 @@
 .mrd-v5pill:hover { background: var(--mrd-line); }
 .mrd-v5bar .mrd-v5pill { background: transparent; color: var(--mrd-night-ink); }
 .mrd-v5bar .mrd-v5pill:hover { background: color-mix(in srgb, var(--mrd-night-ink) 12%, transparent); }
-.mrd-v5count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--mrd-violet); color: var(--mrd-on-accent); font: 500 12px var(--font-sans); }
+.mrd-v5count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--mrd-violet); color: var(--mrd-on-accent); font: 500 12px var(--font-sans); font-variant-numeric: tabular-nums; }
+.mrd-v5count-muted { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--mrd-bg); color: var(--mrd-ink-3); font: 500 12px var(--font-sans); font-variant-numeric: tabular-nums; }
 .mrd-v5icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 999px; background: transparent; color: var(--mrd-night-ink); cursor: pointer; }
 .mrd-v5icon:hover { background: color-mix(in srgb, var(--mrd-night-ink) 12%, transparent); }
 .mrd-v5main { max-width: 1160px; padding: 24px 32px 64px; gap: 20px; }
@@ -64,7 +65,7 @@
 .mrd-v5chip[aria-pressed="false"] i { background: var(--mrd-line) !important; }
 .mrd-v5chip-me { background: color-mix(in srgb, var(--mrd-p) 12%, var(--mrd-panel)); color: var(--mrd-p); font-weight: 500; cursor: default; }
 .mrd-v5chart { position: relative; margin-top: 10px; }
-.mrd-v5chart svg { display: block; width: 100%; height: 292px; overflow: visible; }
+.mrd-v5chart svg { display: block; width: 100%; height: 300px; overflow: visible; }
 .mrd-v5grid { stroke: var(--mrd-line); stroke-width: 1; }
 .mrd-v5zero { stroke: var(--mrd-ink-3); stroke-dasharray: 3 4; stroke-width: 1; }
 .mrd-v5cross { stroke: var(--mrd-ink-3); stroke-dasharray: 3 3; stroke-width: 1; }
@@ -183,6 +184,7 @@
 .mrd-v5cred > .mrd-v5pill { margin-top: 12px; }
 .mrd-v5setting { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--mrd-line); font-size: 14.5px; }
 .mrd-v5setting > span:first-child { white-space: nowrap; flex-shrink: 0; }
+.mrd-v5setting-label { display: inline-flex; align-items: center; gap: 8px; }
 .mrd-v5setting small { display: block; white-space: normal; color: var(--mrd-ink-3); font-size: 13px; }
 .mrd-v5adv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; padding: 13px 14px; border: 0; border-radius: 12px; background: none; color: var(--mrd-ink); text-align: left; cursor: default; font-size: 14.5px; }
 .mrd-v5adv[data-readonly="true"] { cursor: help; }
@@ -228,10 +230,10 @@
   .mrd-v5big small { font-size: 21px; }
   .mrd-v5hero-right { margin-left: 0; width: 100%; max-width: 100%; align-items: flex-start; }
   .mrd-v5chart-bar { margin-top: 12px; padding-top: 12px; }
-  .mrd-v5legend-row { justify-content: flex-start; gap: 5px; }
-  .mrd-v5chip { height: 26px; padding: 0 8.5px; font-size: 12px; gap: 5px; }
+  .mrd-v5legend-row { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 6px; padding-bottom: 2px; }
+  .mrd-v5chip { flex: none; height: 28px; padding: 0 10px; font-size: 12.5px; gap: 6px; }
   .mrd-v5chip i { width: 10px; }
-  .mrd-v5chart svg { height: 232px; }
+  .mrd-v5chart svg { height: 248px; }
   .mrd-v5cols { grid-template-columns: 1fr; gap: 18px; }
   .mrd-v5approvals { padding: 18px; }
   .mrd-v5ap { grid-template-columns: 1fr; gap: 10px; }
@@ -241,5 +243,7 @@
   .mrd-v5avatar { width: 36px; height: 36px; }
   .mrd-v5drawer { inset: auto 0 0 0; width: 100%; max-width: 100%; height: auto; max-height: 88dvh; margin: 0 auto; border-radius: 20px 20px 0 0; }
   .mrd-v5seg { display: inline-flex; flex-wrap: wrap; box-sizing: border-box; width: fit-content; max-width: 100%; border-radius: 14px; overflow: visible; }
-  .mrd-v5seg button { padding: 0 8.5px; font-size: 12.5px; }
+  .mrd-v5seg-range { display: flex; flex-wrap: nowrap; justify-content: space-between; width: 100%; overflow-x: auto; border-radius: 999px; }
+  .mrd-v5seg-range button { flex: 1 0 auto; padding: 0 8px; font-size: 12.5px; text-align: center; }
+  .mrd-v5seg button { padding: 0 9px; font-size: 12.5px; }
 }

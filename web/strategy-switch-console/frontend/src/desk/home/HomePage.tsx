@@ -167,8 +167,6 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     return out;
   }, [curve, benchmarkModel, benchmarks, zh, selected, book, language]);
 
-  const historyNote: string | null = null;
-
   if (overview.load.state === "loading") return <CaseLoading t={t} label={zh ? "总览" : "Overview"} onRetry={overview.reload} />;
   if (overview.load.state === "failed" || !overviewData) return <CaseLoading t={t} label={zh ? "总览" : "Overview"} failed onRetry={overview.reload} />;
 
@@ -237,7 +235,6 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         lines={lines} yearPct={yearPct}
         unadjustedCurve={Boolean(displaySeries?.unadjusted)}
         unadjustedDay={selectedRow ? Boolean(observedSelected?.day_change || selectedRow.return_basis === "nav_change_unadjusted") : Boolean(displaySeries?.unadjusted)}
-        historyNote={historyNote}
         hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} language={language} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />
       <div className="mrd-v5cols">

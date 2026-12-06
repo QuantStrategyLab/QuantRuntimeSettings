@@ -333,21 +333,28 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
     return mode ? (zh ? { dry_run: "关 / 关", paper: "关 / 开", live: "开 / 关" }[mode] : mode) : (zh ? "未知" : "Unknown");
   })();
   const runsRead = totals?.runs_today;
-  const runsValue = runsRead && (runsRead.status === "known" || runsRead.status === "partial" || runsRead.status === "stale") ? runsRead.value : null;
-  const runsSummary = runsValue
-    ? (runsValue.expected !== null
-      ? `${runsValue.done ?? "?"} / ${runsValue.expected}`
-      : runsValue.done !== null
-        ? (zh ? `已完成 ${runsValue.done} 次` : `${runsValue.done} completed`)
-        : "—")
-    : "—";
+  const runsState = runsRead?.status === "known" || runsRead?.status === "partial" ? runsRead.status : null;
+  const runsValue = runsRead && (runsRead.status === "known" || runsRead.status === "partial") ? runsRead.value : null;
+  const runsSummary = (() => {
+    if (!runsValue) return "—";
+    if (runsState === "known") {
+      return runsValue.expected !== null
+        ? `${runsValue.done ?? "?"} / ${runsValue.expected}`
+        : runsValue.done !== null
+          ? (zh ? `${runsValue.done} 次` : `${runsValue.done}`)
+          : "—";
+    }
+    return runsValue.done !== null
+      ? (zh ? `已观测 ${runsValue.done} 次（部分覆盖）` : `${runsValue.done} observed (partial)`)
+      : "—";
+  })();
   return (
     <Drawer open={open} language={language} title={zh ? "运行情况" : "How it is running"} subtitle={zoneSubtitle(language, zone)} onClose={onClose}>
       {ribbonMock ? <p className="mrd-v5sample" data-sample="true">{sampleLabel(zh)}</p> : null}
       <dl className="mrd-v5kv">
         <div><dt>{zh ? "运行分布" : "Fleet mode"}</dt><dd>{modeSummary}</dd></div>
         <div><dt>{zh ? "下次运行" : "Next run"}</dt><dd>{next ? `${formatZonedTime(next.due_at, language, zone) ?? "—"}${nextWho ? ` · ${accountName(nextWho, language)}` : ""}` : (zh ? "未知" : "Unknown")}</dd></div>
-        <div><dt>{zh ? "今天已运行" : "Runs today"}</dt><dd>{runsSummary}</dd></div>
+        <div><dt>{zh ? "今天已运行" : "Runs today"}</dt><dd data-read={runsState === "partial" ? "partial" : undefined}>{runsSummary}</dd></div>
         <div><dt>{zh ? "设置与券商不一致" : "Settings differ from broker"}</dt><dd>{drift?.status === "known" && drift.value.count !== null ? drift.value.count > 0 ? `${drift.value.count}` : (zh ? "无" : "None") : (zh ? "未知" : "Unknown")}</dd></div>
         <div><dt>{zh ? "账户" : "Accounts"}</dt><dd>{accountsSummary}</dd></div>
       </dl>
@@ -509,7 +516,12 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
           ) : null}
           {onOpenApprovals ? (
             <div className="mrd-v5setting">
-              <span>{zh ? "审批" : "Approvals"}{typeof approvals === "number" && approvals > 0 ? ` (${approvals})` : ""}</span>
+              <span className="mrd-v5setting-label">
+                {zh ? "审批" : "Approvals"}
+                {typeof approvals === "number" && approvals > 0
+                  ? <b className="mrd-v5count">{approvals}</b>
+                  : <span className="mrd-v5count-muted" data-unknown={approvals === null ? "true" : undefined}>{approvals === 0 ? "0" : "—"}</span>}
+              </span>
               <button type="button" className="mrd-v5pill" onClick={onOpenApprovals}>{zh ? "查看" : "Open"}</button>
             </div>
           ) : null}

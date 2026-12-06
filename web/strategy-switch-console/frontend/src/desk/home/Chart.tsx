@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useNarrow } from "../components/useNarrow.ts";
 
 export interface ChartPoint { date: string; value: number }
@@ -19,10 +19,10 @@ interface ChartProps {
   formatPct: (value: number) => string;
 }
 
-// Phones draw on a narrow canvas instead of shrinking the desktop one, so axis
-// text keeps its size; end labels then show only the change.
-const WIDE = { W: 1000, H: 292, PAD: { top: 14, right: 144, bottom: 26, left: 48 } };
-const NARROW = { W: 360, H: 232, PAD: { top: 12, right: 64, bottom: 24, left: 42 } };
+// Measure the host width so the SVG fills 100% of the card cleanly at every viewport
+// without horizontal letterboxing; compact end labels trigger only below 540px.
+const WIDE_H = 300;
+const NARROW_H = 248;
 
 function shortDayLabel(iso: string): string {
   const parts = iso.split("-");
@@ -36,7 +36,26 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
   const gradId = `mrd-area-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [active, setActive] = useState<number | null>(null);
   const narrow = useNarrow();
-  const { W, H, PAD } = narrow ? NARROW : WIDE;
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const node = host.current;
+    if (!node) return;
+    const sync = () => {
+      const next = Math.round(node.getBoundingClientRect().width);
+      if (next >= 240) setMeasuredWidth(prev => (prev === next ? prev : next));
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const W = measuredWidth ?? (narrow ? 360 : 960);
+  const compact = W < 540;
+  const H = narrow ? NARROW_H : WIDE_H;
+  const PAD = compact
+    ? { top: 14, right: 64, bottom: 24, left: 46 }
+    : { top: 14, right: 138, bottom: 26, left: 48 };
   const visible = series.filter(line => line.points.length > 1);
   if (!visible.length) return <p className="mrd-v5note" role="status">{emptyText}</p>;
 
@@ -161,10 +180,10 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
           const separated = labelX - dotX > 14 || Math.abs(ly - dotY) > 6;
           return (
             <g key={`label-${line.id}`}>
-              {labelX - dotX > 14 ? <line x1={dotX + 5} y1={dotY} x2={narrow ? labelX - 8 : labelX - 4} y2={ly} className="mrd-v5leader" /> : null}
-              {narrow && separated ? <circle cx={labelX - 3} cy={ly} r={2.8} fill={`var(${line.color})`} /> : null}
-              <text x={narrow ? labelX + 3 : labelX} y={ly + 4} className={isPrimary ? "mrd-v5end mrd-v5end-me" : "mrd-v5end"}>
-                {narrow ? "" : `${line.label} `}{formatPct(last.value - 100)}
+              {labelX - dotX > 14 ? <line x1={dotX + 5} y1={dotY} x2={compact ? labelX - 8 : labelX - 4} y2={ly} className="mrd-v5leader" /> : null}
+              {compact && separated ? <circle cx={labelX - 3} cy={ly} r={2.8} fill={`var(${line.color})`} /> : null}
+              <text x={compact ? labelX + 3 : labelX} y={ly + 4} className={isPrimary ? "mrd-v5end mrd-v5end-me" : "mrd-v5end"}>
+                {compact ? "" : `${line.label} `}{formatPct(last.value - 100)}
               </text>
             </g>
           );

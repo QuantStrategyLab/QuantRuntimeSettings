@@ -32,7 +32,7 @@ interface HeroProps {
   unadjustedCurve?: boolean;
   /** True when the displayed day_change stat reflects unadjusted NAV change rather than TWR. */
   unadjustedDay?: boolean;
-  historyNote: string | null;
+  historyNote?: string | null;
   hideAmounts: boolean;
   language: Language;
   menuOpen: boolean;
@@ -48,8 +48,9 @@ function signedPercent(value: string | number | null, signed = true): string {
   if (value === null) return "—";
   const number = typeof value === "string" ? Number(value) : value;
   if (!Number.isFinite(number)) return "—";
-  const sign = number < 0 ? "−" : signed && number > 0 ? "+" : "";
-  return `${sign}${Math.abs(number).toFixed(2)}%`;
+  const clean = Math.abs(number) < 0.005 ? 0 : number;
+  const sign = clean < 0 ? "−" : signed && clean > 0 ? "+" : "";
+  return `${sign}${Math.abs(clean).toFixed(2)}%`;
 }
 
 function signedRatio(value: string | number | null): string {
@@ -166,7 +167,7 @@ export function Hero(props: HeroProps) {
           ) : null}
         </div>
         <div className="mrd-v5hero-right">
-          <div className="mrd-v5seg" role="group" aria-label={zh ? "区间" : "Range"}>
+          <div className="mrd-v5seg mrd-v5seg-range" role="group" aria-label={zh ? "区间" : "Range"}>
             {RANGES.map(item => (
               <button key={item.id} type="button" aria-pressed={range === item.id} onClick={() => onRange(item.id)}>{zh ? item.zh : item.en}</button>
             ))}

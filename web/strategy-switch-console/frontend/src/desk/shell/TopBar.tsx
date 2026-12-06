@@ -169,7 +169,7 @@ export function TopBar({
           </button>
           <button type="button" className="mrd-v5icon mrd-v5gear" onClick={onOpenSettings} aria-label={t("home.settings")} title={t("home.settings")}>
             <Icon name="settings" />
-            <i className="mrd-v5geardot" data-tone={tone} aria-hidden="true" />
+            {typeof approvals === "number" && approvals > 0 ? <i className="mrd-v5geardot" data-tone="attn" aria-hidden="true" /> : null}
           </button>
           <span className="mrd-v5sr" data-mode={modeKnown ?? "unknown"}>
             {modeKnown ? t(`mode.${modeKnown}` as DeskKey) : t("mode.unknown_chip")}
