@@ -464,7 +464,12 @@ export function overviewProjection({ config, facts, credential, summary, busines
   const ownerQueue12a = ownerQueueSources !== undefined
     ? projectUnifiedOwnerQueue12A({ sources: ownerQueueSources, now })
     : undefined;
-  const observedDayChange = totals.day_change ?? (reporting === "USD" ? (performance?.observed_curves?.portfolio?.day_change ?? null) : null);
+  // Only fall back to unadjusted observed portfolio day_change when strict TWR equity is unavailable,
+  // so a cash-flow-adjusted TWR portfolio never sits next to an unadjusted NAV change figure.
+  const observedDayChange = totals.day_change
+    ?? (reporting === "USD" && performance?.equity?.status === "unknown"
+      ? (performance?.observed_curves?.portfolio?.day_change ?? null)
+      : null);
   return {
     snapshot_at: includedTimes.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null,
     freshness: fresh,
