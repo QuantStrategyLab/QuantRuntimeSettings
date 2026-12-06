@@ -12,6 +12,7 @@ import type {
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
 import { deskTranslate } from "../i18n/index.ts";
 import { formatCredentialAt } from "../credentials/model.ts";
+import { platformLabel } from "../../../../platform_adapters.js";
 
 /** The desk has no 14-day bucket: a due_14d record stays visible in the 30-day band. */
 const CALENDAR_TO_DESK_PHASE: Record<CredentialCalendarRecord["phase"], CredentialPhase> = {
@@ -23,15 +24,6 @@ const CALENDAR_TO_DESK_PHASE: Record<CredentialCalendarRecord["phase"], Credenti
   unknown: "unknown",
   not_applicable: "not_due",
   unsupported: "not_due",
-};
-
-/** Public platform names only; a credential type id is never rendered as a label. */
-const PLATFORM_LABEL: Record<string, string> = {
-  ibkr: "IBKR",
-  longbridge: "LongBridge",
-  schwab: "Schwab",
-  binance: "Binance",
-  firstrade: "Firstrade",
 };
 
 const CALENDAR_PHASES = new Set<CredentialCalendarRecord["phase"]>([
@@ -115,7 +107,7 @@ export function credentialItemsFromCalendar(
       platform: record.platform,
       // Server-projected labels/kinds/limits are authoritative; the fallback is
       // a public platform name, never the internal type id.
-      label: base?.label ?? record.label ?? PLATFORM_LABEL[record.platform] ?? "Login token",
+      label: base?.label ?? record.label ?? (platformLabel(record.platform) || "Login token"),
       kind: base?.kind ?? record.kind ?? "other",
       expiry: recordExpiry(record),
       // An explicit null from the server (never expires) is a fact, not a gap.

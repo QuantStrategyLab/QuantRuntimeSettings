@@ -175,7 +175,9 @@ const compiled = require("esbuild").buildSync({
     loader: "tsx",
     contents: `
       export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
-      export { accountIdentifier, accountName, resolvedFleetMode, unreadCredentials } from "./desk/home/model";
+      export { AccountsList } from "./desk/home/AccountsList";
+      export { accountIdentifier, accountName, readRiskSettings, resolvedFleetMode, unreadCredentials } from "./desk/home/model";
+      export { isPlatformRetired } from "../../platform_adapters.js";
       export { TokensCard } from "./desk/home/SideCards";
       export { Drawer } from "./desk/home/Drawer";
       export { TopBar } from "./desk/shell/TopBar";
@@ -189,7 +191,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, resolvedFleetMode, unreadCredentials, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, readRiskSettings, resolvedFleetMode, unreadCredentials, isPlatformRetired, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 
 for (const language of ["zh", "en"]) {
@@ -435,6 +437,107 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   };
   const drawerHtml = render(h(AccountDrawer, { open: true, row: unobsRow, credentials: [unreadItem], readAt: READ_AT, language: "zh", timeZone: "Asia/Shanghai", onClose: () => {}, onOpenCred: () => {} }));
   assert.ok(drawerHtml.includes("IBKR U00000001") && drawerHtml.includes("状态未读取") && !drawerHtml.includes("<dd>实盘</dd>"), "unobserved execution_mode is not presented as known mode");
+
+  // Retired platform adapter metadata, unified USD conversion in AccountsList/AccountDrawer, and live SettingsDrawer readback.
+  assert.equal(isPlatformRetired("binance"), true);
+  assert.equal(isPlatformRetired("longbridge"), false);
+  const sgdRow = {
+    ...unobsRow,
+    target_id: "longbridge/sg",
+    platform: "longbridge",
+    platform_label: "LongBridge",
+    account_ref: "sg",
+    account_suffix: "sg",
+    mode: { status: "known", value: "live" },
+    nav: { status: "known", amount: "390", currency: "SGD", observed_at: READ_AT },
+  };
+  const usdRates = { SGD: "0.77" };
+  const listHtml = render(h(AccountsList, {
+    book: [sgdRow],
+    credentials: [],
+    credentialsReadAt: READ_AT,
+    hideAmounts: false,
+    language: "zh",
+    usdRates,
+    onOpen: () => {},
+  }));
+  assert.ok(listHtml.includes("≈ $300") && listHtml.includes("SGD 390"), "non-USD account displays unified USD primary with native subtitle");
+  const sgdDrawerHtml = render(h(AccountDrawer, {
+    open: true,
+    row: sgdRow,
+    credentials: [],
+    readAt: READ_AT,
+    language: "zh",
+    timeZone: "Asia/Shanghai",
+    usdRates,
+    onClose: () => {},
+    onOpenCred: () => {},
+  }));
+  assert.ok(sgdDrawerHtml.includes("≈ $300") && sgdDrawerHtml.includes("SGD 390"), "AccountDrawer displays unified USD equivalent alongside native balance");
+  const liveSettingsHtml = render(h(SettingsDrawer, {
+    open: true,
+    language: "zh",
+    theme: "light",
+    masked: false,
+    onLanguage: () => {},
+    onTheme: () => {},
+    onClose: () => {},
+    liveSettings: {
+      selectedTarget: null,
+      book: [{ ...sgdRow, runtime_enabled: false }],
+      settingsByTarget: {
+        "longbridge/sg": {
+          reservedCashFloor: { status: "known", value: "500" },
+          reservedCashRatio: { status: "known", value: "0.05" },
+          brokerEnvironment: { status: "known", value: "live" },
+          strategyProfile: { status: "unknown" },
+        },
+      },
+    },
+  }));
+  assert.ok(liveSettingsHtml.includes("5%") && liveSettingsHtml.includes("$500") && liveSettingsHtml.includes("只读"), "SettingsDrawer renders live read-only values when liveSettings is provided");
+  const maskedSettingsHtml = render(h(SettingsDrawer, {
+    open: true,
+    language: "zh",
+    theme: "light",
+    masked: true,
+    onLanguage: () => {},
+    onTheme: () => {},
+    onClose: () => {},
+    liveSettings: {
+      selectedTarget: null,
+      book: [unobsRow],
+      settingsByTarget: {
+        [unobsRow.target_id]: {
+          reservedCashFloor: { status: "known", value: "500" },
+          reservedCashRatio: { status: "unknown" },
+          brokerEnvironment: { status: "unknown" },
+          strategyProfile: { status: "unknown" },
+        },
+      },
+    },
+  }));
+  assert.ok(maskedSettingsHtml.includes("••••") && !maskedSettingsHtml.includes("$500"), "SettingsDrawer masks reservedCashFloor when masked=true");
+  assert.ok(maskedSettingsHtml.includes("状态未读取") && !maskedSettingsHtml.includes("只读 / 已暂停"), "unobserved switch state renders unknown instead of paused/read-only");
+
+  // readRiskSettings maps the canonical payload.effective {status, value} contract without guessing shapes.
+  const extracted = readRiskSettings([
+    ["longbridge/sg", {
+      operations: { save_risk_preference: true },
+      risk: { preference: "balanced", revision: 2 },
+      effective: {
+        reserved_cash_ratio: { status: "known", value: "0.05" },
+        reserved_cash_floor: { status: "known", value: "500" },
+        broker_environment: { status: "known", value: "live" },
+        strategy_profile: { status: "unknown" },
+      },
+    }],
+    ["ibkr/unmatched", { operations: { save_risk_preference: false } }],
+  ]);
+  assert.deepEqual(extracted.settings["longbridge/sg"].reservedCashRatio, { status: "known", value: "0.05" });
+  assert.deepEqual(extracted.settings["longbridge/sg"].reservedCashFloor, { status: "known", value: "500" });
+  assert.deepEqual(extracted.settings["longbridge/sg"].strategyProfile, { status: "unknown" });
+  assert.equal(extracted.settings["ibkr/unmatched"], undefined, "missing payload.effective does not fabricate a known settings record");
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");

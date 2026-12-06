@@ -22,8 +22,9 @@ export function defaultCredentialCalendarProjection({ ibkrRecord = null, overrid
     account_slot: reg.account_slot,
     renewal_runbook_ref: reg.renewal_runbook_ref,
   });
+  const ibkrOverride = ibkrRecord?.expires_at ? null : byId.get("cred_ibkr_flex_live_a1");
   const defaults = [
-    byId.get("cred_ibkr_flex_live_a1") || {
+    ibkrOverride || {
       ...pickBase(REGISTERED_CREDENTIALS.cred_ibkr_flex_live_a1),
       environment: "read_only",
       applicability: "applicable",
