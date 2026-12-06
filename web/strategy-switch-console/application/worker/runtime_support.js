@@ -6773,7 +6773,7 @@ export async function fetchGithubOrgLogins(token, timeoutMs = GITHUB_API_TIMEOUT
 
 const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
 
-export async function applyOptionalObservationRoleOverrides(env, options) {
+async function applyOptionalObservationRoleOverrides(env, options) {
   if (!options || typeof options !== "object" || !hasConfigStore(env)) return options;
   let overrides = null;
   try {
