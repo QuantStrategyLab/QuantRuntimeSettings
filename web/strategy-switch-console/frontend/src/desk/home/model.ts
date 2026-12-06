@@ -26,21 +26,82 @@ export function tierById(id: string | null | undefined) {
 }
 
 
+const CANONICAL_PLATFORM_LABEL: Record<string, string> = {
+  ibkr: "IBKR",
+  longbridge: "LongBridge",
+  schwab: "Schwab",
+  firstrade: "Firstrade",
+  binance: "Binance",
+};
+
+const LONGBRIDGE_SCOPES: Record<string, string> = {
+  sg: "SG",
+  hk: "HK",
+  paper: "Paper",
+  live: "Live",
+};
+
 /**
- * Full account name: the configured display name, else the display-name map, else
- * broker plus its own account suffix. Projections that mask the raw reference still
- * carry the suffix, so the desk never shows a masked number.
+ * Single canonical account identifier for both card titles and the Account drawer:
+ * - IBKR: validated U/DU numeric broker ID (uppercase), or "Paper" for paper scope;
+ * - LongBridge: normalized scope token ("SG" | "HK" | "Paper" | "Live");
+ * - Other brokers: normalized environment token ("Live" | "Paper").
+ * Never slices English words (e.g. "paper" -> "APER", "firstrade" -> "rade") and
+ * never leaks strategy aliases ("soxl", "tqqq") or raw slugs ("live-u...") as IBKR names.
  */
-export function accountName(row: Pick<N1BookRow, "platform" | "target_id" | "platform_label" | "account_suffix" | "account_ref">, language: Language = "en"): string {
-  const zh = language === "zh";
-  // Names come from the generated display-name projection (display-names.config.json).
-  const alias = String(row.target_id ?? "").split("/")[1] ?? "";
-  const configured = alias ? configuredAccountName(alias, row.platform, zh ? "zh-CN" : "en", "") : "";
-  if (configured) return configured.toLowerCase().startsWith(String(row.platform_label).toLowerCase()) ? configured : `${row.platform_label} ${configured}`;
-  const suffix = String(row.account_suffix ?? "").trim();
-  if (suffix) return `${row.platform_label} ${suffix}`;
+export function accountIdentifier(
+  row: Pick<N1BookRow, "platform" | "target_id" | "account_suffix" | "account_ref">,
+  language: Language = "en",
+): string {
+  const platform = String(row.platform ?? "").trim().toLowerCase();
   const ref = String(row.account_ref ?? "").trim();
-  return ref && !ref.includes("•") ? `${row.platform_label} ${ref}` : row.platform_label;
+  const alias = String(row.target_id ?? "").split("/")[1]?.trim() ?? "";
+
+  if (platform === "ibkr") {
+    if (/^(?:DU|U)\d+$/i.test(ref)) return ref.toUpperCase();
+    if (/^paper$/i.test(ref)) return "Paper";
+    const suffix = String(row.account_suffix ?? "").trim();
+    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
+    if (ref && !ref.includes("•")) return ref;
+    return "";
+  }
+
+  if (platform === "longbridge") {
+    for (const candidate of [ref, alias]) {
+      const normalized = LONGBRIDGE_SCOPES[candidate.toLowerCase()];
+      if (normalized) return normalized;
+    }
+    return "Live";
+  }
+
+  if (platform === "schwab" || platform === "firstrade" || platform === "binance") {
+    if (/^paper$/i.test(ref) || /^paper$/i.test(alias)) return "Paper";
+    return "Live";
+  }
+
+  const configured = alias ? configuredAccountName(alias, row.platform, language === "zh" ? "zh-CN" : "en", "") : "";
+  if (configured) return configured;
+  if (ref && !ref.includes("•")) return ref;
+  return "";
+}
+
+/**
+ * Full canonical account display name:
+ * - IBKR: `IBKR U18308207` (validated U/DU numeric ID)
+ * - LongBridge: `LongBridge SG`, `LongBridge HK`, `LongBridge Paper`
+ * - Other brokers: `Schwab Live`, `Firstrade Live`, `Binance Live`
+ */
+export function accountName(
+  row: Pick<N1BookRow, "platform" | "target_id" | "platform_label" | "account_suffix" | "account_ref">,
+  language: Language = "en",
+): string {
+  const platformKey = String(row.platform ?? "").trim().toLowerCase();
+  const platformLabel = CANONICAL_PLATFORM_LABEL[platformKey] ?? String(row.platform_label ?? row.platform ?? "").trim();
+  const id = accountIdentifier(row, language);
+  if (!id) return platformLabel;
+  if (id.toLowerCase().startsWith(platformLabel.toLowerCase())) return id;
+  if (id.includes("不可用") || id.toLowerCase().includes("unavailable")) return `${platformLabel} (${id})`;
+  return `${platformLabel} ${id}`;
 }
 
 /** Strategy name in the UI language; the display-name map wins when it has an entry. */
@@ -147,6 +208,15 @@ export function attentionCredentials(items: readonly CredentialItem[], generated
     const read = Date.parse(generatedAt);
     if (!Number.isFinite(at) || !Number.isFinite(read)) return true;
     return Math.floor((at - read) / 86_400_000) <= 30;
+  });
+}
+
+/** Applicable credentials whose expiry has never been read yet (never presented as healthy). */
+export function unreadCredentials(items: readonly CredentialItem[]): CredentialItem[] {
+  return items.filter(item => {
+    const app = item.calendar?.applicability;
+    if (app === "not_applicable" || app === "unsupported") return false;
+    return item.phase === "unknown";
   });
 }
 
