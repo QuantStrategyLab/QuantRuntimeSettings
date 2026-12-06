@@ -105,11 +105,11 @@ assert.equal(payload.items[0].rotation.supported, true);
 assert.ok(!JSON.stringify(payload).includes("metadata_revision"), "no database revision in the whole payload");
 assert.ok(!JSON.stringify(payload).includes("typed_metadata"), "no storage metadata in the whole payload");
 assert.ok(!JSON.stringify(payload).includes("not_reserved"));
-// The additive calendar surfaces all six registered types on the same read.
+// The additive calendar surfaces all seven registered types on the same read.
 assert.equal(payload.credential_calendar.schema_version, "qsl.credential_calendar.v1");
 assert.deepEqual(payload.credential_calendar.records.map(record => record.credential_id).sort(), [
   "cred_binance_live_dormant", "cred_firstrade_live_main", "cred_ibkr_flex_live_a1",
-  "cred_longbridge_live_sg", "cred_longbridge_paper_pilot_90d", "cred_schwab_live_main",
+  "cred_longbridge_live_hk", "cred_longbridge_live_sg", "cred_longbridge_paper_pilot_90d", "cred_schwab_live_main",
 ]);
 // Display facts ride the same record so the UI never re-encodes the registry.
 for (const record of payload.credential_calendar.records) {
@@ -127,6 +127,7 @@ assert.equal(payload.items[0].credential_id, "cred_ibkr_flex_live_a1", "the lega
     now: () => evalNow,
     loadOverrides: async () => [
       { credential_id: "cred_longbridge_live_sg", expires_at: "2030-01-20T00:00:00Z", observed_at: "2030-01-01T00:00:00Z", evidence_source: "platform_metadata" },
+      { credential_id: "cred_longbridge_live_hk", expires_at: "2030-01-13T00:00:00Z", observed_at: "2030-01-01T00:00:00Z", evidence_source: "platform_metadata" },
       { credential_id: "cred_schwab_live_main", expires_at: "2030-01-06T00:00:00Z", observed_at: "2029-12-30T00:00:00Z", evidence_source: "platform_metadata" },
       { credential_id: "cred_ibkr_flex_live_a1", expires_at: "2099-01-01T00:00:00Z", observed_at: "2030-01-01T00:00:00Z", evidence_source: "operator_declared" },
       { credential_id: "unknown_id", expires_at: "2030-02-01T00:00:00Z" },
@@ -138,6 +139,12 @@ assert.equal(payload.items[0].credential_id, "cred_ibkr_flex_live_a1", "the lega
   const byId = new Map(ovPayload.credential_calendar.records.map(r => [r.credential_id, r]));
   assert.equal(byId.get("cred_longbridge_live_sg").expires_at, "2030-01-20T00:00:00.000Z");
   assert.equal(byId.get("cred_longbridge_live_sg").evidence_source, "platform_metadata");
+  assert.equal(byId.get("cred_longbridge_live_sg").kind, "oauth_refresh");
+  assert.equal(byId.get("cred_longbridge_live_sg").limit_days, 14);
+  assert.equal(byId.get("cred_longbridge_live_hk").expires_at, "2030-01-13T00:00:00.000Z");
+  assert.equal(byId.get("cred_longbridge_live_hk").label, "LongBridge HK");
+  assert.equal(byId.get("cred_longbridge_live_hk").kind, "oauth_refresh");
+  assert.equal(byId.get("cred_longbridge_live_hk").limit_days, 14);
   assert.equal(byId.get("cred_schwab_live_main").phase, "due_7d");
   assert.equal(byId.get("cred_ibkr_flex_live_a1").expires_at, "2030-01-09T12:00:00.000Z", "DO IBKR expiry takes precedence over KV override");
 

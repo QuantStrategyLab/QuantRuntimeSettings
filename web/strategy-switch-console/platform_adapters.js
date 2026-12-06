@@ -7,19 +7,28 @@
  * default control-plane observation roles.
  */
 
+const DEFAULT_DAILY_PROJECTION_POLICY = Object.freeze({
+  strictReceiptValidation: false,
+  allowUnboundLegacyRecord: false,
+});
+
 export const PLATFORM_DESCRIPTORS = Object.freeze({
   ibkr: Object.freeze({
     id: "ibkr",
     label: "IBKR",
     shortCode: "IB",
     identityStyle: "account_id",
+    accountIdPattern: /^(?:U|DU)[0-9]+$/,
+    paperAccountIdPattern: /^DU\d+$/i,
     sourceKinds: Object.freeze(["deployment_runtime_account"]),
     externalFlowSource: "ibkr_flex",
     capabilities: Object.freeze({
       history: true,
       externalFlow: true,
       runtimeControl: true,
+      storedCredentialMaintenance: true,
     }),
+    dailyProjection: DEFAULT_DAILY_PROJECTION_POLICY,
     defaultObservationRole: "active",
     retired: false,
   }),
@@ -28,12 +37,19 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     label: "LongBridge",
     shortCode: "LB",
     identityStyle: "region_or_env",
+    accountIdPattern: null,
+    paperAccountIdPattern: null,
     sourceKinds: Object.freeze(["deployment_scope_token_version", "deployment_scope_stable"]),
     externalFlowSource: "longbridge_cashflow",
     capabilities: Object.freeze({
       history: true,
       externalFlow: true,
       runtimeControl: true,
+      storedCredentialMaintenance: false,
+    }),
+    dailyProjection: Object.freeze({
+      strictReceiptValidation: false,
+      allowUnboundLegacyRecord: true,
     }),
     defaultObservationRole: "active",
     retired: false,
@@ -43,12 +59,19 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     label: "Schwab",
     shortCode: "SC",
     identityStyle: "live_or_paper",
+    accountIdPattern: null,
+    paperAccountIdPattern: null,
     sourceKinds: Object.freeze(["deployment_runtime_account"]),
     externalFlowSource: "schwab_transactions",
     capabilities: Object.freeze({
       history: true,
       externalFlow: true,
       runtimeControl: true,
+      storedCredentialMaintenance: false,
+    }),
+    dailyProjection: Object.freeze({
+      strictReceiptValidation: true,
+      allowUnboundLegacyRecord: false,
     }),
     defaultObservationRole: "active",
     retired: false,
@@ -58,13 +81,17 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     label: "Firstrade",
     shortCode: "FT",
     identityStyle: "live_or_paper",
+    accountIdPattern: null,
+    paperAccountIdPattern: null,
     sourceKinds: Object.freeze(["deployment_runtime_account"]),
     externalFlowSource: null,
     capabilities: Object.freeze({
       history: true,
       externalFlow: false,
       runtimeControl: true,
+      storedCredentialMaintenance: false,
     }),
+    dailyProjection: DEFAULT_DAILY_PROJECTION_POLICY,
     defaultObservationRole: "active",
     retired: false,
   }),
@@ -73,13 +100,17 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     label: "Binance",
     shortCode: "BN",
     identityStyle: "dormant",
+    accountIdPattern: null,
+    paperAccountIdPattern: null,
     sourceKinds: Object.freeze([]),
     externalFlowSource: null,
     capabilities: Object.freeze({
       history: false,
       externalFlow: false,
       runtimeControl: false,
+      storedCredentialMaintenance: false,
     }),
+    dailyProjection: DEFAULT_DAILY_PROJECTION_POLICY,
     defaultObservationRole: "snapshot_only",
     retired: true,
   }),
@@ -139,4 +170,34 @@ export function platformDefaultObservationRole(platform) {
 /** True when a platform has been retired and should be excluded from active Desk views. */
 export function isPlatformRetired(platform) {
   return getPlatformDescriptor(platform)?.retired === true;
+}
+
+/** True when a platform names accounts by validated broker account IDs (e.g., IBKR U/DU IDs). */
+export function platformUsesBrokerAccountId(platform) {
+  return getPlatformDescriptor(platform)?.identityStyle === "account_id";
+}
+
+/** Return the validated broker account ID for platforms that use one, or null. */
+export function validatePlatformAccountId(platform, value) {
+  const pattern = getPlatformDescriptor(platform)?.accountIdPattern ?? null;
+  if (!pattern || typeof value !== "string") return null;
+  const raw = value.trim();
+  return pattern.test(raw) ? raw : null;
+}
+
+/** True when a broker account ID matches a platform's paper-account pattern (e.g., IBKR DU*). */
+export function isPlatformPaperAccountId(platform, value) {
+  const pattern = getPlatformDescriptor(platform)?.paperAccountIdPattern ?? null;
+  if (!pattern || typeof value !== "string") return false;
+  return pattern.test(value.trim());
+}
+
+/** True when the console reads a stored credential-maintenance record for this platform. */
+export function platformHasStoredCredentialMaintenance(platform) {
+  return getPlatformDescriptor(platform)?.capabilities.storedCredentialMaintenance === true;
+}
+
+/** Declarative runtime-daily projection validation & storage policy for a platform. */
+export function platformDailyProjectionPolicy(platform) {
+  return getPlatformDescriptor(platform)?.dailyProjection ?? DEFAULT_DAILY_PROJECTION_POLICY;
 }

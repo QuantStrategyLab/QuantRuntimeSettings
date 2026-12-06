@@ -9,6 +9,7 @@
 // a combined NAV. Missing sources stay unknown; empty lists are never offered
 // as "nothing to do" or "no accounts".
 import { RUNTIME_DAILY_TIMEZONE } from "../../runtime_daily_contract.js";
+import { isPlatformPaperAccountId } from "../../platform_adapters.js";
 import { displayName } from "../../display_names.js";
 import {
   FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, overviewAccountRef, platformLabel, readConfig, readCredential, readFactsModel,
@@ -233,11 +234,11 @@ function physicalIdentityKey(target, row) {
   return target.id;
 }
 
-const isIbkrPaperSelector = (target, row) => {
-  if (target.platform !== "ibkr") return false;
+const isPaperAccountSelector = (target, row) => {
   const sel = String(target.config?.account_selector ?? "").trim();
-  if (/^DU\d+$/i.test(sel)) return true;
-  return Array.isArray(row?.account_ids) && row.account_ids.some(id => /^DU\d+$/i.test(String(id).trim()));
+  if (isPlatformPaperAccountId(target.platform, sel)) return true;
+  return Array.isArray(row?.account_ids)
+    && row.account_ids.some(id => isPlatformPaperAccountId(target.platform, String(id)));
 };
 
 const EXCLUDED_MANAGEMENT_DISPOSITIONS = new Set(["disabled", "not_under_management", "paper"]);
@@ -259,7 +260,7 @@ function observedLiveBreakdown({ targets, facts, now, aggregate }) {
     || EXCLUDED_MANAGEMENT_STATUSES.has(row?.management_status);
   const cohort = targets.filter(target => {
     const row = factsRowFor(facts.model, target);
-    if (!nonPaper(target, row) || isIbkrPaperSelector(target, row)) return false;
+    if (!nonPaper(target, row) || isPaperAccountSelector(target, row)) return false;
     if (!managementAware(facts)) return !explicitlyExcluded(row);
     if (reason === "management_status_unknown") return !explicitlyExcluded(row);
     return managedLive(facts.model, target);

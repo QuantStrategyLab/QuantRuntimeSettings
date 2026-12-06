@@ -3,7 +3,7 @@ import { DeskError, deskResponse, deskJson, deskErrorResponse } from "./http.js"
 import { withIdempotency } from "./idempotency.js";
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { OBSERVATION_ROLES } from "../strategy_and_account_normalizers/constants.js";
-import { platformDefaultObservationRole } from "../../platform_adapters.js";
+import { platformDefaultObservationRole, validatePlatformAccountId } from "../../platform_adapters.js";
 
 export const READBACK_KEYS = Object.freeze(["strategy_profile", "broker_environment", "income_layer_enabled",
   "option_overlay_enabled", "reserved_cash_floor", "reserved_cash_ratio", "dca_mode",
@@ -21,8 +21,6 @@ const admissionPrefix = "desk:readbacks:admission:";
 // GitHub login is stable across sessions and case-insensitive.
 const admissionKey = actor => admissionPrefix + actor.toLowerCase();
 const prefix = "desk:readbacks:record:";
-// Complete native IBKR account ID, as account facts validate it: U (live) or DU (paper) plus digits.
-const IBKR_ACCOUNT_ID_RE = /^(?:U|DU)[0-9]+$/;
 
 const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
 
@@ -52,10 +50,9 @@ export function isScheduledControlTarget(target) {
   return targetObservationRole(target) === "active";
 }
 
-/** The validated IBKR account ID shown on authenticated surfaces, or null. Presentation only. */
+/** The validated broker account ID shown on authenticated surfaces, or null. Presentation only. */
 export function ibkrAccountId(platform, selector) {
-  const raw = typeof selector === "string" ? selector.trim() : "";
-  return platform === "ibkr" && IBKR_ACCOUNT_ID_RE.test(raw) ? raw : null;
+  return validatePlatformAccountId(platform, selector);
 }
 
 /** IBKR selectors display in full only when the raw value is a valid ID; anything else keeps the suffix mask. */

@@ -6,6 +6,7 @@ import type { CredentialItem } from "../contract/types";
 import { displayName } from "../../../../display_names.js";
 import {
   getPlatformDescriptor,
+  isPlatformPaperAccountId,
   platformLabel as canonicalPlatformLabel,
   platformShortCode,
 } from "../../../../platform_adapters.js";
@@ -184,24 +185,19 @@ export function fxConversionTitle(nativeText: string, zh: boolean): string {
 }
 
 function isPaperAccountIdentity(row: N1BookRow): boolean {
-  return row.execution_mode === "paper"
-    || row.account_ref.trim().toLowerCase() === "paper"
+  const ref = row.account_ref.trim();
+  return /^paper$/i.test(ref)
+    || isPlatformPaperAccountId(row.platform, ref)
     || row.target_id.trim().toLowerCase().endsWith("/paper");
-}
-
-function isPaperBookRow(row: N1BookRow): boolean {
-  return isPaperAccountIdentity(row)
-    || (row.mode.status === "known" && row.mode.value === "paper");
 }
 
 export type AccountRoleKind = "managed" | "paper" | "observe";
 
-/** Clear user-facing classification badge for each account row. */
+/** Formal account classification badge derived from broker account identity and trading status. */
 export function accountRoleBadge(row: N1BookRow, zh: boolean): { kind: AccountRoleKind; label: string } {
-  // Distinguish real Paper accounts from live observe-only accounts whose runtime happens to be dry-run.
   if (isPaperAccountIdentity(row)) return { kind: "paper", label: zh ? "模拟账户" : "Paper" };
-  if (isTrading(row)) return { kind: "managed", label: zh ? "量化管理" : "Quant-managed" };
-  return { kind: "observe", label: zh ? "只看不下单" : "View only" };
+  if (isTrading(row)) return { kind: "managed", label: zh ? "量化托管" : "Managed" };
+  return { kind: "observe", label: zh ? "只读观测" : "Observe-only" };
 }
 
 /**
@@ -217,11 +213,11 @@ export function adjustTotalsForRetiredUnobserved(
   isRetired: (platform: string) => boolean,
 ): N1Overview["totals"] {
   const retiredUnobservedLive = rawBook.filter(
-    row => isRetired(row.platform) && !isPaperBookRow(row) && row.nav.status === "unknown",
+    row => isRetired(row.platform) && !isPaperAccountIdentity(row) && row.nav.status === "unknown",
   ).length;
   if (retiredUnobservedLive <= 0) return totals;
   const activeBookCount = rawBook.length - retiredUnobservedLive;
-  const liveBookCount = rawBook.filter(row => !isPaperBookRow(row)).length;
+  const liveBookCount = rawBook.filter(row => !isPaperAccountIdentity(row)).length;
   const activeLiveCount = liveBookCount - retiredUnobservedLive;
   const obs = totals.observed_live;
   return {
