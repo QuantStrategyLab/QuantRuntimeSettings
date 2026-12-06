@@ -61,6 +61,14 @@ export function bookSparkline(member, nav, end) {
   return { points: points.map(point => point.text), dates_from: datesFrom, dates_to: datesTo, gap_dates: gaps };
 }
 
+function normalizeBrokerAccountType(row) {
+  const raw = typeof row?.broker_account_type?.value === "string"
+    ? row.broker_account_type.value.trim().toLowerCase()
+    : "";
+  if (raw === "cash" || raw === "margin") return raw;
+  return null;
+}
+
 /** v1 Nav from one stored snapshot; several balances or a missing one stay unknown. */
 export function bookNav(row, facts, now) {
   if (!facts.ok) return legacyUnknown("read_failed");
@@ -435,6 +443,7 @@ export function overviewProjection({ config, facts, credential, summary, busines
       && observedCurveRow.day_change.currency === nav.currency
       ? observedCurveRow.day_change
       : null;
+    const brokerAccountType = normalizeBrokerAccountType(row);
     return {
       target_id: target.id,
       platform: target.platform,
@@ -452,6 +461,7 @@ export function overviewProjection({ config, facts, credential, summary, busines
       config: { state: "unknown", drift_count: unknown("not_supported", coverage("unavailable", 0, 1, ["not_supported"])), checked_at: null },
       last_run: lastRun(summary, summaryRowFor(summary, target), now),
       return_basis: rowReturnBasis,
+      ...(brokerAccountType !== null ? { broker_account_type: brokerAccountType } : {}),
       ...(rt !== null ? {
         execution_mode: rt.execution_mode,
         runtime_enabled: rt.runtime_enabled,

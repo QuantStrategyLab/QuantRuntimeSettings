@@ -4,7 +4,7 @@ import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
-import { accountName, accountRoleBadge, accountShort, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, isTrading } from "./model";
+import { accountDisplayBadge, accountName, accountShort, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, isTrading } from "./model";
 
 interface AccountsListProps {
   book: readonly N1BookRow[];
@@ -41,7 +41,7 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
         {book.length === 0 ? <p className="mrd-v5note">{zh ? "还没有可显示的账户。" : "No accounts to show yet."}</p> : null}
         {book.map(row => {
           const trading = isTrading(row);
-          const role = accountRoleBadge(row, zh);
+          const badge = accountDisplayBadge(row, zh);
           const snapshot = row.nav.status === "known" || row.nav.status === "stale" ? row.nav.observed_at : null;
           const when = relative(snapshot, zh);
           const paused = String(row.scheduler_state ?? "").toLowerCase() === "paused" ? (zh ? "已暂停" : "Paused") : null;
@@ -65,7 +65,7 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
               <span className="mrd-v5row-main">
                 <span className="mrd-v5row-title">
                   <b>{accountName(row, language)}</b>
-                  <span className="mrd-v5role" data-role={role.kind}>{role.label}</span>
+                  {badge ? <span className="mrd-v5role" data-role={badge.kind}>{badge.label}</span> : null}
                 </span>
                 <small>
                   {base}{when ? ` · ${when}${zh ? "对账" : " reconciled"}` : ""}

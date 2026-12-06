@@ -165,6 +165,7 @@ const BOOK_RUNTIME_FIELDS: Record<string, Check> = {
   scheduler_state: nullable(isString),
   deployment_observed_at: nullable(isIso),
   ttl_seconds: nullable(isCount),
+  broker_account_type: nullable(oneOf("cash", "margin")),
 };
 
 // ---------------------------------------------------------------- ribbon
