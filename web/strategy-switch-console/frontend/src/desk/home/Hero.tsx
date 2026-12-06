@@ -72,7 +72,8 @@ export function Hero(props: HeroProps) {
   const currency = row ? (navKnown?.currency ?? reportingCurrency) : reportingCurrency;
   const parts = amount === null ? null : moneyParts(amount, currency, 2);
   const day = row ? row.day_change : totals.day_change;
-  const dayAmount = day ? formatMoney(day.amount, reportingCurrency, { digits: 0, signed: true }) : null;
+  // The day change is in the same currency as the headline (the selected account's own, or the reporting one).
+  const dayAmount = day ? formatMoney(day.amount, currency, { digits: 0, signed: true }) : null;
   const included = usingObserved ? observed.included : totals.coverage.included;
   const total = usingObserved ? observed.eligible : totals.coverage.total;
   const updated = freshness.age_seconds === null ? (zh ? "更新未知" : "Update time unknown")

@@ -55,7 +55,7 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
                 <small>
                   {base}{!trading ? ` · ${paused ?? (zh ? "只读快照" : "Snapshot only")}` : ""}{when ? ` · ${when}${zh ? "对账" : " reconciled"}` : ""}
                   {stale ? <> · <em className="mrd-v5warn">{zh ? "没有新数据" : "No new data"}</em></> : null}
-                  {credential && credDays !== null ? <> · <em className="mrd-v5warn">{zh ? `令牌 ${credDays} 天后到期` : `Token in ${credDays} d`}</em></> : null}
+                  {credential && credDays !== null ? <> · <em className="mrd-v5warn">{credDays <= 0 || credential.phase === "expired" ? (zh ? "令牌已过期" : "Token expired") : (zh ? `令牌 ${credDays} 天后到期` : `Token in ${credDays} d`)}</em></> : null}
                   {drift ? <> · <em className="mrd-v5warn">{zh ? "设置与券商不一致" : "Settings differ from broker"}</em></> : null}
                 </small>
               </span>

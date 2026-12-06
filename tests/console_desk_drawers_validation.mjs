@@ -218,6 +218,8 @@ for (const language of ["zh", "en"]) {
   assert.equal((home.match(/Date\.now\(\)/g) ?? []).length, 1, "only the relative 'minutes ago' label reads the device clock");
   assert.match(src("home/AccountsList.tsx"), /signedDaysLeft\(/);
   assert.doesNotMatch(src("home/AccountsList.tsx"), /function daysLeft/, "no second day-difference helper");
+  assert.match(src("home/AccountsList.tsx"), /credDays <= 0 \|\| credential\.phase === "expired" \? \(zh \? "令牌已过期" : "Token expired"\)/, "an expired token reads as expired, not as a negative countdown");
+  assert.match(src("home/Hero.tsx"), /const dayAmount = day \? formatMoney\(day\.amount, currency,/, "the day change uses the headline currency");
   assert.doesNotMatch(src("home/Drawers.tsx"), /86_400_000/, "no inline day arithmetic in the drawers");
 }
 
