@@ -610,7 +610,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
         credential_id: "cred_schwab_live_stale", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
         label: "Schwab Stale Metadata", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:stale",
         renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
-        platform_verified: true, observed_at: staleObservedAt, evaluated_at: READ_AT, expires_at: at(5),
+        platform_verified: true, observed_at: staleObservedAt, evaluated_at: staleObservedAt, expires_at: at(5),
         phase: "due_7d", days_remaining: 5, requires_action: true, investigation_required: false,
         reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
       },
@@ -623,16 +623,31 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
         reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
       },
     ],
-  });
+  }, [], READ_AT);
   assert.equal(autoItems[0].renewal?.mode, "auto", "freshly verified oauth_refresh token in fresh half of cycle gets auto-renewal status");
   assert.equal(autoItems[0].renewal?.last_success_at, null, "auto-renewal never fabricates last_success_at from observed_at");
   assert.equal(attentionCredentials([autoItems[0]], READ_AT).length, 0, "healthy auto-renewing oauth_refresh token does not nag operator");
   assert.equal(autoItems[1].renewal, undefined, "oauth_refresh token past half-life (<= 3d of 7d) fails closed without suppression");
   assert.equal(attentionCredentials([autoItems[1]], READ_AT).length, 1, "stalled oauth_refresh token alerts with 3+ days runway");
-  assert.equal(autoItems[2].renewal, undefined, "stale observation metadata (> 72h) fails closed without suppression");
+  assert.equal(autoItems[2].renewal, undefined, "stale record with both observed_at and record.evaluated_at > 72h old fails closed");
   assert.equal(attentionCredentials([autoItems[2]], READ_AT).length, 1, "stale metadata still alerts operator");
   assert.equal(autoItems[3].renewal, undefined, "manual 90-day access token never gets auto-renewal suppression");
   assert.equal(attentionCredentials([autoItems[3]], READ_AT).length, 1, "manual expiring token still triggers attention");
+  const staleCalendarItems = credentialItemsFromCalendar({
+    ...CALENDAR,
+    evaluated_at: staleObservedAt,
+    records: [
+      {
+        credential_id: "cred_schwab_live_main", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
+        label: "Schwab", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:main",
+        renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: READ_AT, evaluated_at: READ_AT, expires_at: at(5),
+        phase: "due_7d", days_remaining: 5, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
+      },
+    ],
+  }, [], READ_AT);
+  assert.equal(staleCalendarItems[0].renewal, undefined, "stale calendar.evaluated_at (> 72h behind nowIso) fails closed");
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");

@@ -191,8 +191,10 @@ function isPaperBookRow(row: N1BookRow): boolean {
 
 /**
  * Exclude retired unobserved live rows from the displayed Hero account denominator
- * without altering the underlying BFF totals contract. Guards against double-subtraction
- * if the backend stops counting retired unobserved rows in coverage.total / observed_live.eligible.
+ * without altering the underlying BFF totals contract. Relies on the BFF N1 overview
+ * contract where rawBook contains the full cohort counted by coverage.total /
+ * observed_live.eligible, so guarding against > activeBookCount / > activeLiveCount
+ * prevents double-subtraction if the backend later excludes retired rows itself.
  */
 export function adjustTotalsForRetiredUnobserved(
   totals: N1Overview["totals"],

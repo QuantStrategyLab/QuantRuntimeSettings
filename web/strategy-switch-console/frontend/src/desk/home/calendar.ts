@@ -82,7 +82,9 @@ function recordExpiry(record: CredentialCalendarRecord): CredentialItem["expiry"
  * Healthy platform-verified OAuth refresh tokens (e.g., 7-day Schwab tokens rotated automatically
  * every ~3 days) stay calm only while:
  *   1. platform_verified === true and evidence_source === "platform_metadata"
- *   2. observed_at is fresh (<= 72h old relative to nowMs)
+ *   2. both record.observed_at and calendar.evaluated_at (when present) are fresh (<= 72h relative
+ *      to the caller's server-clock nowIso, falling back to calendar.evaluated_at; never anchored
+ *      to per-record record.evaluated_at)
  *   3. remaining lifetime exceeds half of limit_days (for a 7-day token: >= 4 days left, proving
  *      the token is still inside the fresh half of its rotation cycle; missing even one 3-day
  *      rotation drops it to <= 3 days and immediately surfaces operator alerts with 3+ days runway).
@@ -108,18 +110,22 @@ function baseItemFor(record: CredentialCalendarRecord, baseItems: readonly Crede
 export function credentialItemsFromCalendar(
   calendar: CredentialCalendar,
   baseItems: readonly CredentialItem[] = [],
+  nowIso?: string,
 ): CredentialItem[] {
+  const calendarEvalIso = typeof calendar.evaluated_at === "string" ? calendar.evaluated_at : "";
+  const refMs = Date.parse(nowIso ?? calendarEvalIso);
+  const calendarEvalMs = calendarEvalIso ? Date.parse(calendarEvalIso) : NaN;
+  const calendarFresh = Number.isFinite(refMs)
+    && (!calendarEvalIso || (Number.isFinite(calendarEvalMs)
+      && calendarEvalMs <= refMs + 60_000
+      && refMs - calendarEvalMs <= AUTO_RENEWAL_MAX_OBSERVATION_AGE_MS));
   return calendar.records.map(record => {
     const base = baseItemFor(record, baseItems);
     const suppressed = record.applicability === "not_applicable" || record.applicability === "unsupported";
     const phase = CALENDAR_TO_DESK_PHASE[record.phase] ?? "unknown";
     const observedAtMs = typeof record.observed_at === "string" ? Date.parse(record.observed_at) : NaN;
-    const evalAt = typeof record.evaluated_at === "string"
-      ? record.evaluated_at
-      : typeof calendar.evaluated_at === "string" ? calendar.evaluated_at : "";
-    const refMs = Date.parse(evalAt);
-    const observationFresh = Number.isFinite(observedAtMs)
-      && Number.isFinite(refMs)
+    const observationFresh = calendarFresh
+      && Number.isFinite(observedAtMs)
       && observedAtMs <= refMs + 60_000
       && refMs - observedAtMs <= AUTO_RENEWAL_MAX_OBSERVATION_AGE_MS;
     const halfLifeFloor = typeof record.limit_days === "number" && record.limit_days > 0
@@ -170,9 +176,9 @@ export function credentialItemsFromCalendar(
 }
 
 /** Cards to render: the multi-platform calendar when usable, otherwise the legacy items. */
-export function effectiveCredentialItems(data: Credentials): CredentialItem[] {
+export function effectiveCredentialItems(data: Credentials, nowIso?: string): CredentialItem[] {
   const calendar = usableCalendar(data);
-  if (calendar) return credentialItemsFromCalendar(calendar, data.items);
+  if (calendar) return credentialItemsFromCalendar(calendar, data.items, nowIso ?? data.generated_at);
   return data.items;
 }
 

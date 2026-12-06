@@ -86,7 +86,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const ribbonMock = sourceIsMock(ribbon);
   // A credentials read that failed or has not returned is unknown, never an empty list.
   const credentialsUnknown = credentials.load.state !== "ready";
-  const items = (credentialsData ? effectiveCredentialItems(credentialsData) : []).filter(item => !isPlatformRetired(item.platform));
+  const items = (credentialsData ? effectiveCredentialItems(credentialsData, nowIso) : []).filter(item => !isPlatformRetired(item.platform));
   const needsRead = overviewData ? readValue(overviewData.needs_you) : null;
   // The badge counts what the drawer still lists: items hidden for now are not pending on this page.
   const approvalCount = pendingApprovals(needsRead, dismissedNeeds);
