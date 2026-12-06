@@ -174,7 +174,7 @@ const compiled = require("esbuild").buildSync({
     resolveDir: join(frontend, "src"),
     loader: "tsx",
     contents: `
-      export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
+      export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, safeInternalRoute } from "./desk/home/Drawers";
       export { AccountsList } from "./desk/home/AccountsList";
       export { accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve } from "./desk/home/model";
       export { isPlatformRetired } from "../../platform_adapters.js";
@@ -192,7 +192,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve, isPlatformRetired, RiskCard, TokensCard, Drawer, Hero, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, safeInternalRoute, accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve, isPlatformRetired, RiskCard, TokensCard, Drawer, Hero, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 
 for (const language of ["zh", "en"]) {
@@ -639,7 +639,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   }));
   assert.ok(!runStaleHtml.includes("已观测 4 次") && !runStaleHtml.includes("4 次"), "RunDrawer does not present stale earlier-day runs_today as today's count");
   const quietTokensHtml = render(h(TokensCard, { items: [], readAt: READ_AT, language: "zh", onOpen: () => {} }));
-  assert.ok(quietTokensHtml.includes('data-quiet="true"') && quietTokensHtml.includes("全部正常"), "TokensCard renders quiet compact row when all credentials are healthy");
+  assert.equal(quietTokensHtml, "", "TokensCard hides itself on the home page when all credentials are healthy");
   const maskedSettingsHtml = render(h(SettingsDrawer, {
     open: true,
     language: "zh",
@@ -806,6 +806,101 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     ],
   }, [], READ_AT);
   assert.equal(boundaryItems[0].renewal?.mode, "auto", "71h-old verified observation stays within the 72h freshness window");
+
+  // Internal rotation route button renders on CredentialsDrawer only for safe same-origin paths.
+  assert.equal(safeInternalRoute("/?page=health#credential-rotation"), "/?page=health#credential-rotation");
+  assert.equal(safeInternalRoute("//evil.example/x"), null);
+  assert.equal(safeInternalRoute("javascript:alert(1)"), null);
+  assert.equal(safeInternalRoute("https://evil.example/"), null);
+  const flexRotateHtml = render(h(CredentialsDrawer, {
+    open: true,
+    items: [{
+      id: "cred_ibkr_flex_live_a1", platform: "ibkr", label: "IBKR Flex", kind: "flex_token",
+      expiry: { status: "known", at: at(281), source: "operator_provided" }, limit_days: 365, phase: "not_due", requires_action: false,
+      rotation: { supported: true, route: "/?page=health#credential-rotation" }, runbook: null, last_rotated_at: null,
+    }],
+    readAt: READ_AT, language: "zh", timeZone: "Asia/Shanghai", onClose: () => {},
+  }));
+  assert.ok(
+    flexRotateHtml.includes('href="/?page=health#credential-rotation"') && flexRotateHtml.includes("更新令牌"),
+    "CredentialsDrawer renders permanent Update token entry for credentials with supported internal rotation route",
+  );
+
+  // SettingsDrawer: unconnected placeholder rows (no-trade band, tax preference) are removed;
+  // loaded settings with no custom cash reserve show "按策略默认"; switch summary uses unified role labels.
+  const defaultCashSettingsHtml = render(h(SettingsDrawer, {
+    open: true,
+    language: "zh",
+    theme: "light",
+    masked: false,
+    onLanguage: () => {},
+    onTheme: () => {},
+    onClose: () => {},
+    liveSettings: {
+      selectedTarget: null,
+      book: [
+        { ...sgdRow, target_id: "ibkr/live", platform: "ibkr", execution_mode: "live", mode: { status: "known", value: "live", observed_at: READ_AT }, runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000001" },
+        { ...sgdRow, target_id: "longbridge/sg", platform: "longbridge", execution_mode: "live", mode: { status: "known", value: "live", observed_at: READ_AT }, runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "sg" },
+        { ...sgdRow, target_id: "longbridge/paper", platform: "longbridge", execution_mode: "paper", mode: { status: "known", value: "paper", observed_at: READ_AT }, runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
+      ],
+      settingsByTarget: {
+        "ibkr/live": { reservedCashFloor: { status: "unknown" }, reservedCashRatio: { status: "unknown" }, brokerEnvironment: { status: "known", value: "live" }, strategyProfile: { status: "unknown" } },
+        "longbridge/sg": { reservedCashFloor: { status: "unknown" }, reservedCashRatio: { status: "unknown" }, brokerEnvironment: { status: "known", value: "live" }, strategyProfile: { status: "unknown" } },
+        "longbridge/paper": { reservedCashFloor: { status: "unknown" }, reservedCashRatio: { status: "unknown" }, brokerEnvironment: { status: "known", value: "paper" }, strategyProfile: { status: "unknown" } },
+      },
+    },
+  }));
+  assert.ok(
+    !defaultCashSettingsHtml.includes("不调仓范围")
+      && !defaultCashSettingsHtml.includes("税务偏好")
+      && defaultCashSettingsHtml.includes("按策略默认")
+      && defaultCashSettingsHtml.includes("1 托管开启 · 1 只读/暂停 · 1 模拟"),
+    "SettingsDrawer drops unconnected placeholders, shows strategy default for unconfigured cash reserve, and unifies switch labels",
+  );
+
+  // RunDrawer: weekend closed market shows next US open + Market closed, source_unavailable drift shows Not checked,
+  // and live activity feed uses ribbon.tape + alertDelivery with zero sample markers.
+  const weekendRunHtml = render(h(RunDrawer, {
+    open: true,
+    ribbon: {
+      ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-ribbon.ok.json", import.meta.url), "utf8")),
+      sessions: [{ market: "US", state: "closed", open_utc: null, close_utc: null, next_change_at: "2026-12-07T14:30:00Z", holiday: null }],
+      next_run: { status: "unknown", reason: "source_unavailable", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["source_unavailable"] } },
+      tape: {
+        status: "known",
+        value: [{ id: "ibkr/live#r1", at: "2026-12-05T15:00:00Z", target_id: "ibkr/live", label: "IBKR", kind: "runtime_run", outcome: "no_op", outcome_detail: null, state: "done", source_business_date: "2026-12-05", source_timezone: "America/New_York" }],
+        observed_at: "2026-12-05T15:05:00Z",
+        coverage: { state: "complete", included: 1, total: 1, reasons: [] },
+      },
+    },
+    totals: {
+      ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals,
+      runs_today: { status: "unknown", reason: "source_unavailable", observed_at: null, coverage: { state: "unavailable", included: 0, total: 1, reasons: ["source_unavailable"] } },
+      config_drift: { status: "unknown", reason: "source_unavailable", observed_at: null, coverage: { state: "unavailable", included: 0, total: 1, reasons: ["source_unavailable"] } },
+    },
+    accounts: [{ ...sgdRow, target_id: "ibkr/live", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000001" }],
+    alerts: null,
+    logs: null,
+    alertDelivery: {
+      ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: READ_AT,
+      channel: { name: "QuantSentinel · Telegram", status: { status: "known", value: "ok", observed_at: READ_AT } },
+      last_delivery: { at: "2026-12-06T23:00:00Z", outcome: "ok", recipients: 1 },
+      digest: null,
+    },
+    nowIso: "2026-12-06T22:00:00Z",
+    language: "zh",
+    timeZone: "Asia/Shanghai",
+    onClose: () => {},
+  }));
+  assert.ok(
+    weekendRunHtml.includes("休市 · 下次开盘")
+      && weekendRunHtml.includes("今日休市")
+      && weekendRunHtml.includes("未核对")
+      && weekendRunHtml.includes("无需调仓")
+      && weekendRunHtml.includes("通知已发送")
+      && !weekendRunHtml.includes("示例数据"),
+    "RunDrawer renders weekend closed state, unchecked drift label, and live tape + delivery activity without sample markers",
+  );
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");

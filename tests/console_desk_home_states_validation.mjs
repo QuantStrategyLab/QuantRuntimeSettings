@@ -44,7 +44,7 @@ const live = data => ({ data, source: "live", scenario: null });
 const mock = data => ({ data, source: "mock", scenario: "ok" });
 const baseResults = () => ({
   overview: live(overviewData), credentials: live(credentialsOk), performance: live(fixture("n1-performance.ok")),
-  ribbon: live(fixture("n1-ribbon.ok")), alerts: live({ ok: true, items: [] }), logs: live({ ok: true, items: [] }), overviewFx: {},
+  ribbon: live(fixture("n1-ribbon.ok")), alertDelivery: live({ ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: NOW, channel: { name: "Telegram", status: { status: "unknown", reason: "never_read", observed_at: null } }, last_delivery: null, digest: null }), overviewFx: {},
 });
 const page = ({ results = {}, drawer = null, language = "en" } = {}) => {
   globalThis.__deskResults = { ...baseResults(), ...results };
