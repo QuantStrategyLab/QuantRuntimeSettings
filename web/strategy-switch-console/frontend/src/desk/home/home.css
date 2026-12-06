@@ -91,7 +91,7 @@
 .mrd-v5row-main b { display: block; font-weight: 450; font-size: 15px; }
 .mrd-v5role { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap; }
 .mrd-v5role[data-role="managed"] { background: color-mix(in srgb, var(--mrd-p) 12%, var(--mrd-panel)); color: var(--mrd-p); }
-.mrd-v5role[data-role="paper"] { background: color-mix(in srgb, var(--mrd-warn) 16%, var(--mrd-panel)); color: var(--mrd-warn); }
+.mrd-v5role[data-role="paper"] { background: color-mix(in srgb, var(--mrd-amber) 16%, var(--mrd-panel)); color: var(--mrd-amber); }
 .mrd-v5role[data-role="observe"] { background: var(--mrd-bg); color: var(--mrd-ink-2); }
 .mrd-v5row-main small { display: block; color: var(--mrd-ink-3); font-size: 13px; }
 .mrd-v5row-main em { font-style: normal; }
