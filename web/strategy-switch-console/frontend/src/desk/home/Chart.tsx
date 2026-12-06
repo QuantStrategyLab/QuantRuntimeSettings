@@ -21,8 +21,8 @@ interface ChartProps {
 
 // Phones draw on a narrow canvas instead of shrinking the desktop one, so axis
 // text keeps its size; end labels then show only the change.
-const WIDE = { W: 1000, H: 300, PAD: { top: 18, right: 152, bottom: 28, left: 50 } };
-const NARROW = { W: 360, H: 240, PAD: { top: 14, right: 72, bottom: 26, left: 44 } };
+const WIDE = { W: 1000, H: 292, PAD: { top: 14, right: 144, bottom: 26, left: 48 } };
+const NARROW = { W: 360, H: 232, PAD: { top: 12, right: 64, bottom: 24, left: 42 } };
 
 function shortDayLabel(iso: string): string {
   const parts = iso.split("-");

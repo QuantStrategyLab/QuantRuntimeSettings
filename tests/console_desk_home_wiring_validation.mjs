@@ -133,7 +133,7 @@ globalThis.window = { location: { search: "?menu=1" } };
   assert.match(negative, /All accounts<span>−\$50\.00<\/span>/, "the menu keeps the minus sign");
   // A positive total still works and carries coverage.
   const positive = plain(await session({ overview: observedOverview([{ currency: "USD", amount: "80.00" }]) }).render());
-  assert.ok(positive.includes("$80") && positive.includes("2 / 3 accounts included"), "the observed total and its coverage render");
+  assert.ok(positive.includes("$80") && positive.includes("2 / 3 live accounts included"), "the observed total and its coverage render");
   // An unknown book never shows the observed fallback, through the page's own prop wiring.
   const unknownBook = observedOverview([{ currency: "USD", amount: "80.00" }], { book: { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } } });
   const unknownHtml = await session({ overview: unknownBook }).render();

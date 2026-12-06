@@ -310,15 +310,46 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
     ...(logs?.items ?? []).map(item => ({ at: item.at, text: logText(item.message, zh), tone: item.level === "error" ? "attn" : "ok", sample: logsMock })),
   ].sort((a, b) => instantMs(b.at) - instantMs(a.at)).slice(0, 6);
   const nextWho = next ? accounts.find(item => item.target_id === next.target_id) : null;
+  const roleCounts = accounts.reduce(
+    (acc, item) => {
+      const kind = accountRoleBadge(item, zh).kind;
+      acc[kind] += 1;
+      return acc;
+    },
+    { managed: 0, observe: 0, paper: 0 },
+  );
+  const liveCount = roleCounts.managed + roleCounts.observe;
+  const accountsSummary = roleCounts.paper > 0 && liveCount > 0
+    ? (zh ? `${accounts.length}（${liveCount} 实盘 · ${roleCounts.paper} 模拟）` : `${accounts.length} (${liveCount} live · ${roleCounts.paper} paper)`)
+    : String(accounts.length);
+  const modeSummary = (() => {
+    if (accounts.length > 0 && (roleCounts.managed > 0 || roleCounts.observe > 0 || roleCounts.paper > 0)) {
+      const parts: string[] = [];
+      if (roleCounts.managed) parts.push(zh ? `${roleCounts.managed} 量化托管` : `${roleCounts.managed} managed`);
+      if (roleCounts.observe) parts.push(zh ? `${roleCounts.observe} 只读观测` : `${roleCounts.observe} observe-only`);
+      if (roleCounts.paper) parts.push(zh ? `${roleCounts.paper} 模拟` : `${roleCounts.paper} paper`);
+      return parts.join(" · ");
+    }
+    return mode ? (zh ? { dry_run: "关 / 关", paper: "关 / 开", live: "开 / 关" }[mode] : mode) : (zh ? "未知" : "Unknown");
+  })();
+  const runsRead = totals?.runs_today;
+  const runsValue = runsRead && (runsRead.status === "known" || runsRead.status === "partial" || runsRead.status === "stale") ? runsRead.value : null;
+  const runsSummary = runsValue
+    ? (runsValue.expected !== null
+      ? `${runsValue.done ?? "?"} / ${runsValue.expected}`
+      : runsValue.done !== null
+        ? (zh ? `已完成 ${runsValue.done} 次` : `${runsValue.done} completed`)
+        : "—")
+    : "—";
   return (
     <Drawer open={open} language={language} title={zh ? "运行情况" : "How it is running"} subtitle={zoneSubtitle(language, zone)} onClose={onClose}>
       {ribbonMock ? <p className="mrd-v5sample" data-sample="true">{sampleLabel(zh)}</p> : null}
       <dl className="mrd-v5kv">
-        <div><dt>{zh ? "实盘 / 模拟盘" : "Live / paper"}</dt><dd>{mode ? (zh ? { dry_run: "关 / 关", paper: "关 / 开", live: "开 / 关" }[mode] : mode) : (zh ? "未知" : "Unknown")}</dd></div>
+        <div><dt>{zh ? "运行分布" : "Fleet mode"}</dt><dd>{modeSummary}</dd></div>
         <div><dt>{zh ? "下次运行" : "Next run"}</dt><dd>{next ? `${formatZonedTime(next.due_at, language, zone) ?? "—"}${nextWho ? ` · ${accountName(nextWho, language)}` : ""}` : (zh ? "未知" : "Unknown")}</dd></div>
-        <div><dt>{zh ? "今天已运行" : "Runs today"}</dt><dd>{totals?.runs_today.status === "known" && totals.runs_today.value ? `${totals.runs_today.value.done ?? "?"} / ${totals.runs_today.value.expected ?? "?"}` : "—"}</dd></div>
+        <div><dt>{zh ? "今天已运行" : "Runs today"}</dt><dd>{runsSummary}</dd></div>
         <div><dt>{zh ? "设置与券商不一致" : "Settings differ from broker"}</dt><dd>{drift?.status === "known" && drift.value.count !== null ? drift.value.count > 0 ? `${drift.value.count}` : (zh ? "无" : "None") : (zh ? "未知" : "Unknown")}</dd></div>
-        <div><dt>{zh ? "账户" : "Accounts"}</dt><dd>{accounts.length}</dd></div>
+        <div><dt>{zh ? "账户" : "Accounts"}</dt><dd>{accountsSummary}</dd></div>
       </dl>
       <h3 className="mrd-v5drawer-sec">{zh ? "最近动态" : "Recent"}</h3>
       {activity.length === 0 ? <p className="mrd-v5note">{zh ? "还没有可显示的动态。" : "No activity to show yet."}</p> : (
@@ -449,7 +480,7 @@ function summarizeLiveAdvancedRow(
   };
 }
 
-export function SettingsDrawer({ open, language, theme, masked, onToggleMask, onOpenRun, onOpenApprovals, approvals, liveSettings, onLanguage, onTheme, onClose }: {
+export function SettingsDrawer({ open, language, theme, masked, onToggleMask, onOpenRun, onOpenApprovals, onOpenCred, approvals, liveSettings, onLanguage, onTheme, onClose }: {
   open: boolean;
   language: Language;
   theme: "light" | "dark";
@@ -457,6 +488,7 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
   onToggleMask?: () => void;
   onOpenRun?: () => void;
   onOpenApprovals?: () => void;
+  onOpenCred?: () => void;
   approvals?: number | null;
   liveSettings?: SettingsLiveContext | null;
   onLanguage: (language: Language) => void;
@@ -504,6 +536,12 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
           <button type="button" aria-pressed={theme === "dark"} onClick={() => onTheme("dark")}>{zh ? "深色" : "Dark"}</button>
         </span>
       </div>
+      {onOpenCred ? (
+        <div className="mrd-v5setting">
+          <span>{zh ? "登录令牌" : "Login tokens"}</span>
+          <button type="button" className="mrd-v5pill" onClick={onOpenCred}>{zh ? "查看" : "Open"}</button>
+        </div>
+      ) : null}
       <h3 className="mrd-v5drawer-sec">{zh ? "高级设置" : "Advanced settings"}</h3>
       <p className="mrd-v5note mrd-v5caution">{zh ? ADVANCED_CAUTION_ZH : ADVANCED_CAUTION_EN}</p>
       {ADVANCED_ROWS.map(row => {

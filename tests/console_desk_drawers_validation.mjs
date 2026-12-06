@@ -547,6 +547,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     language: "zh",
     theme: "light",
     masked: false,
+    onOpenCred: () => {},
     onLanguage: () => {},
     onTheme: () => {},
     onClose: () => {},
@@ -563,7 +564,36 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       },
     },
   }));
-  assert.ok(liveSettingsHtml.includes("5%") && liveSettingsHtml.includes("$500") && liveSettingsHtml.includes("只读"), "SettingsDrawer renders live read-only values when liveSettings is provided");
+  assert.ok(
+    liveSettingsHtml.includes("5%") && liveSettingsHtml.includes("$500") && liveSettingsHtml.includes("只读") && liveSettingsHtml.includes("登录令牌"),
+    "SettingsDrawer renders live read-only values and Login tokens quick entry when onOpenCred is provided",
+  );
+  const runBreakdownHtml = render(h(RunDrawer, {
+    open: true,
+    ribbon: null,
+    totals: {
+      ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals,
+      runs_today: { status: "partial", value: { done: 3, expected: null, pending: null, source_business_date: "2026-12-06", source_timezone: "America/New_York" }, observed_at: READ_AT, coverage: { state: "partial", included: 1, total: 2, reasons: ["not_supported"] } },
+    },
+    accounts: [
+      { ...sgdRow, target_id: "ibkr/u0", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000000" },
+      { ...sgdRow, target_id: "longbridge/sg", platform: "longbridge", execution_mode: "live", runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "sg" },
+      { ...sgdRow, target_id: "longbridge/paper", platform: "longbridge", execution_mode: "paper", runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
+    ],
+    alerts: null,
+    logs: null,
+    language: "zh",
+    timeZone: "Asia/Shanghai",
+    onClose: () => {},
+  }));
+  assert.ok(
+    runBreakdownHtml.includes("3（2 实盘 · 1 模拟）")
+      && runBreakdownHtml.includes("1 量化托管 · 1 只读观测 · 1 模拟")
+      && runBreakdownHtml.includes("已完成 3 次"),
+    "RunDrawer reconciles live vs paper account counts and displays partial runs_today count",
+  );
+  const quietTokensHtml = render(h(TokensCard, { items: [], readAt: READ_AT, language: "zh", onOpen: () => {} }));
+  assert.ok(quietTokensHtml.includes('data-quiet="true"') && quietTokensHtml.includes("全部正常"), "TokensCard renders quiet compact row when all credentials are healthy");
   const maskedSettingsHtml = render(h(SettingsDrawer, {
     open: true,
     language: "zh",
