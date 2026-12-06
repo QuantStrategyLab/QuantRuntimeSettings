@@ -6,7 +6,7 @@ import { readValue } from "../api/n1.ts";
 import type { Alerts, CredentialItem, Logs, NeedsYouItem } from "../contract/types";
 import { deskText, deskTranslator } from "../i18n/index.ts";
 import { formatMoney, formatRatio, formatZonedHm, formatZonedTime, resolveTimeZone, zoneLabel } from "../format.ts";
-import { accountName, credentialsUnknownLabel, isTrading, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type RiskTierId } from "./model";
+import { accountIdentifier, accountName, credentialsUnknownLabel, isTrading, resolvedFleetMode, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type RiskTierId } from "./model";
 import { Drawer, ConfirmDialog } from "./Drawer";
 import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
@@ -92,16 +92,35 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
   const ratio = percentText(row.drawdown?.ratio ?? null);
   const limit = percentText(row.drawdown?.limit_ratio ?? null);
   const credentialLeft = credential?.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, readAt) : null;
+  const observedMode = row.mode.status === "known" ? row.mode.value : null;
+  const identifier = accountIdentifier(row, language);
+  const modeLabel = observedMode
+    ? (zh ? { dry_run: "演练", paper: "模拟盘", live: "实盘" }[observedMode] : { dry_run: "Dry run", paper: "Paper", live: "Live" }[observedMode])
+    : (zh ? "未知" : "Unknown");
   const facts: [string, string][] = [
-    [zh ? "账户号" : "Account number", row.account_suffix || (row.account_ref.includes("•") ? (zh ? "未提供" : "Not provided") : row.account_ref)],
+    [zh ? "账户标识" : "Account ID", identifier || (zh ? "未提供" : "Not provided")],
     [zh ? "策略" : "Strategy", row.strategy.status === "known" ? strategyDisplayName(row.strategy.value.profile, row.strategy.value.label, language) : (zh ? "未知" : "Unknown")],
-    [zh ? "运行模式" : "Mode", row.mode.status === "known" ? (zh ? { dry_run: "演练", paper: "模拟盘", live: "实盘" }[row.mode.value] : row.mode.value) : (zh ? "未知" : "Unknown")],
+    [zh ? "运行模式" : "Mode", modeLabel],
     [zh ? "今日变动" : "Today", row.day_change ? percentText(row.day_change.ratio, 2) : "—"],
     [zh ? "回撤 / 上限" : "Drawdown / limit", `${ratio} / ${limit}`],
     ...(row.config.state === "drift" ? [[zh ? "设置" : "Settings", zh ? `与券商有 ${row.config.drift_count.status === "known" ? row.config.drift_count.value : "?"} 处不同` : `${row.config.drift_count.status === "known" ? row.config.drift_count.value : "?"} differences from broker`] as [string, string]] : []),
     [zh ? "最近一次运行" : "Last run", when(readValue(row.last_run)?.at)],
     [zh ? "数据时间" : "As of", when(row.nav.status === "unknown" ? null : row.nav.observed_at)],
   ];
+  const credBadge = (() => {
+    if (!credential) return null;
+    const app = credential.calendar?.applicability;
+    if (app === "not_applicable") return { cls: "mrd-v5tag", text: zh ? "无需处理" : "No action needed" };
+    if (app === "unsupported") return { cls: "mrd-v5tag", text: zh ? "无法自动读取" : "Expiry unavailable" };
+    if (credential.phase === "expired" || (credentialLeft !== null && credentialLeft <= 0)) {
+      return { cls: "mrd-v5tag mrd-v5blk", text: zh ? "已过期" : "Expired" };
+    }
+    if (credentialLeft !== null) {
+      return { cls: credentialLeft <= 30 ? "mrd-v5tag mrd-v5attn" : "mrd-v5tag", text: `${credentialLeft} ${zh ? "天" : "d"}` };
+    }
+    if (credential.phase === "unknown") return { cls: "mrd-v5tag", text: zh ? "状态未读取" : "Not read yet" };
+    return { cls: "mrd-v5tag mrd-v5attn", text: zh ? "需要注意" : "Needs attention" };
+  })();
   return (
     <Drawer open={open} language={language} title={accountName(row, language)}
       subtitle={`${isTrading(row) ? (zh ? "可下单" : "Trading") : (zh ? "只看不下单" : "View only")}${paused ? ` · ${zh ? "已暂停" : "Paused"}` : ""} · ${zoneSubtitle(language, zone)}`}
@@ -112,7 +131,7 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
         <span className="mrd-v5tag">{isTrading(row) ? (zh ? "可下单" : "Trading") : (zh ? "只看不下单" : "View only")}</span>
         {paused ? <span className="mrd-v5tag">{zh ? "已暂停" : "Paused"}</span> : null}
         <span className="mrd-v5tag">{zh ? "快照" : "Snapshot"} · {when(row.nav.status === "unknown" ? null : row.nav.observed_at)}</span>
-        {credential ? <span className={credential.phase === "expired" || (credentialLeft !== null && credentialLeft <= 0) ? "mrd-v5tag mrd-v5blk" : "mrd-v5tag mrd-v5attn"}>{zh ? "登录令牌" : "Login token"} · {credential.phase === "expired" || (credentialLeft !== null && credentialLeft <= 0) ? (zh ? "已过期" : "Expired") : credentialLeft !== null ? `${credentialLeft} ${zh ? "天" : "d"}` : (zh ? "需要注意" : "Needs attention")}</span> : null}
+        {credBadge ? <span className={credBadge.cls}>{zh ? "登录令牌" : "Login token"} · {credBadge.text}</span> : null}
       </div>
       <h3 className="mrd-v5drawer-sec">{zh ? "账户信息" : "Account facts"}</h3>
       <dl className="mrd-v5kv">
@@ -275,7 +294,8 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
 }) {
   const zh = language === "zh";
   const zone = resolveTimeZone(timeZone);
-  const mode = ribbon?.console_state.mode.status === "known" ? ribbon.console_state.mode.value : null;
+  const modeRead = resolvedFleetMode(ribbon);
+  const mode = modeRead?.status === "known" ? modeRead.value : null;
   const next = ribbon && (ribbon.next_run.status === "known" || ribbon.next_run.status === "stale") ? upcomingRun(ribbon.next_run, nowIso) : null;
   const drift = totals?.config_drift;
   const activity = [
@@ -321,10 +341,15 @@ export const NOT_CONNECTED_EN = "Not connected";
 export const READ_ONLY_TIP_ZH = "接口接入后可改";
 export const READ_ONLY_TIP_EN = "Available once connected";
 
-export function SettingsDrawer({ open, language, theme, onLanguage, onTheme, onClose }: {
+export function SettingsDrawer({ open, language, theme, masked, onToggleMask, onOpenRun, onOpenApprovals, approvals, onLanguage, onTheme, onClose }: {
   open: boolean;
   language: Language;
   theme: "light" | "dark";
+  masked?: boolean;
+  onToggleMask?: () => void;
+  onOpenRun?: () => void;
+  onOpenApprovals?: () => void;
+  approvals?: number | null;
   onLanguage: (language: Language) => void;
   onTheme: (theme: "light" | "dark") => void;
   onClose: () => void;
@@ -332,6 +357,29 @@ export function SettingsDrawer({ open, language, theme, onLanguage, onTheme, onC
   const zh = language === "zh";
   return (
     <Drawer open={open} language={language} title={zh ? "设置" : "Settings"} onClose={onClose}>
+      {onToggleMask || onOpenRun || onOpenApprovals ? (
+        <div className="mrd-v5mobile-only">
+          <h3 className="mrd-v5drawer-sec">{zh ? "快捷操作" : "Quick actions"}</h3>
+          {onOpenRun ? (
+            <div className="mrd-v5setting">
+              <span>{zh ? "运行情况" : "How it is running"}</span>
+              <button type="button" className="mrd-v5pill" onClick={onOpenRun}>{zh ? "查看" : "Open"}</button>
+            </div>
+          ) : null}
+          {onOpenApprovals ? (
+            <div className="mrd-v5setting">
+              <span>{zh ? "审批" : "Approvals"}{typeof approvals === "number" && approvals > 0 ? ` (${approvals})` : ""}</span>
+              <button type="button" className="mrd-v5pill" onClick={onOpenApprovals}>{zh ? "查看" : "Open"}</button>
+            </div>
+          ) : null}
+          {onToggleMask ? (
+            <div className="mrd-v5setting">
+              <span>{zh ? "金额显示" : "Amounts"}</span>
+              <button type="button" className="mrd-v5pill" onClick={onToggleMask}>{masked ? (zh ? "显示金额" : "Show amounts") : (zh ? "隐藏金额" : "Hide amounts")}</button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <h3 className="mrd-v5drawer-sec">{zh ? "外观" : "Appearance"}</h3>
       <div className="mrd-v5setting">
         <span>{zh ? "语言" : "Language"}</span>

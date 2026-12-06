@@ -22,7 +22,7 @@ import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTierSafely, type 
 
 const DEFAULT_BENCHMARKS = ["spx", "ndx"];
 
-export function HomePage({ api, t, language, masked, theme, drawer, drawerAccount, timeZone, nowIso, onDrawer, onCloseDrawer, onTheme, onLanguage, onApprovals }: {
+export function HomePage({ api, t, language, masked, theme, drawer, drawerAccount, timeZone, nowIso, onToggleMask, onDrawer, onCloseDrawer, onTheme, onLanguage, onApprovals }: {
   api: DeskApi;
   t: DeskTranslate;
   language: Language;
@@ -32,6 +32,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   drawerAccount: string | null;
   timeZone?: string;
   nowIso?: string;
+  onToggleMask?: () => void;
   onDrawer: (drawer: HomeDrawer, account?: string | null) => void;
   onCloseDrawer: () => void;
   onTheme: (theme: "light" | "dark") => void;
@@ -237,6 +238,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         nowIso={nowIso}
         language={language} timeZone={timeZone} onClose={onCloseDrawer} />
       <SettingsDrawer open={drawer === "pref"} language={language} theme={theme}
+        masked={masked} onToggleMask={onToggleMask} onOpenRun={() => onDrawer("run")} onOpenApprovals={() => onDrawer("appr")} approvals={approvalCount}
         onLanguage={onLanguage} onTheme={onTheme} onClose={onCloseDrawer} />
       <RiskChangeDrawer open={drawer === "risk"} targetName={drawerTarget ? (() => { const target = book.find(row => row.target_id === drawerTarget); return target ? accountName(target, language) : drawerTarget; })() : (zh ? "全部账户" : "All accounts")}
         from={drawerTarget ? risk.saved[drawerTarget] ?? null : commonTier} to={pending?.tier ?? null} language={language}

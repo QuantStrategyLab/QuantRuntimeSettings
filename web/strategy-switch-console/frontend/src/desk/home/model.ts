@@ -26,21 +26,88 @@ export function tierById(id: string | null | undefined) {
 }
 
 
+const CANONICAL_PLATFORM_LABEL: Record<string, string> = {
+  ibkr: "IBKR",
+  longbridge: "LongBridge",
+  schwab: "Schwab",
+  firstrade: "Firstrade",
+  binance: "Binance",
+};
+
+const LONGBRIDGE_SCOPES: Record<string, string> = {
+  sg: "SG",
+  hk: "HK",
+  paper: "Paper",
+  live: "Live",
+};
+
+const EXPLICIT_LIVE_SCOPES = new Set(["live", "main", "default", "spot"]);
+
 /**
- * Full account name: the configured display name, else the display-name map, else
- * broker plus its own account suffix. Projections that mask the raw reference still
- * carry the suffix, so the desk never shows a masked number.
+ * Single canonical account identifier for both card titles and the Account drawer:
+ * - IBKR: validated U/DU numeric broker ID (uppercase), "Paper", or explicit unavailable;
+ *   raw slugs ("live-u...") and strategy aliases ("soxl", "tqqq") never pass through.
+ * - LongBridge: normalized scope token ("SG" | "HK" | "Paper" | "Live"); unrecognized
+ *   scopes stay empty rather than defaulting to "Live".
+ * - Other brokers: explicit "Paper" or explicit live scopes ("Live"); unrecognized/masked
+ *   inputs never default to "Live".
  */
-export function accountName(row: Pick<N1BookRow, "platform" | "target_id" | "platform_label" | "account_suffix" | "account_ref">, language: Language = "en"): string {
-  const zh = language === "zh";
-  // Names come from the generated display-name projection (display-names.config.json).
-  const alias = String(row.target_id ?? "").split("/")[1] ?? "";
-  const configured = alias ? configuredAccountName(alias, row.platform, zh ? "zh-CN" : "en", "") : "";
-  if (configured) return configured.toLowerCase().startsWith(String(row.platform_label).toLowerCase()) ? configured : `${row.platform_label} ${configured}`;
-  const suffix = String(row.account_suffix ?? "").trim();
-  if (suffix) return `${row.platform_label} ${suffix}`;
+export function accountIdentifier(
+  row: Pick<N1BookRow, "platform" | "target_id" | "account_suffix" | "account_ref">,
+  language: Language = "en",
+): string {
+  const platform = String(row.platform ?? "").trim().toLowerCase();
   const ref = String(row.account_ref ?? "").trim();
-  return ref && !ref.includes("•") ? `${row.platform_label} ${ref}` : row.platform_label;
+  const suffix = String(row.account_suffix ?? "").trim();
+  const alias = String(row.target_id ?? "").split("/")[1]?.trim() ?? "";
+
+  if (platform === "ibkr") {
+    if (/^(?:DU|U)\d+$/i.test(ref)) return ref.toUpperCase();
+    if (/^paper$/i.test(ref)) return "Paper";
+    if (ref.includes("不可用") || ref.toLowerCase().includes("unavailable")) return ref;
+    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
+    return "";
+  }
+
+  if (platform === "longbridge") {
+    for (const candidate of [ref, alias]) {
+      const normalized = LONGBRIDGE_SCOPES[candidate.toLowerCase()];
+      if (normalized) return normalized;
+    }
+    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
+    return "";
+  }
+
+  if (platform === "schwab" || platform === "firstrade" || platform === "binance") {
+    if (/^paper$/i.test(ref) || /^paper$/i.test(alias)) return "Paper";
+    if (EXPLICIT_LIVE_SCOPES.has(ref.toLowerCase()) || EXPLICIT_LIVE_SCOPES.has(alias.toLowerCase())) return "Live";
+    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
+    return "";
+  }
+
+  const configured = alias ? configuredAccountName(alias, row.platform, language === "zh" ? "zh-CN" : "en", "") : "";
+  if (configured) return configured;
+  if (ref && !ref.includes("•")) return ref;
+  return "";
+}
+
+/**
+ * Full canonical account display name:
+ * - IBKR: `IBKR U18308207` (validated U/DU numeric ID)
+ * - LongBridge: `LongBridge SG`, `LongBridge HK`, `LongBridge Paper`
+ * - Other brokers: `Schwab Live`, `Firstrade Live`, `Binance Live`
+ */
+export function accountName(
+  row: Pick<N1BookRow, "platform" | "target_id" | "platform_label" | "account_suffix" | "account_ref">,
+  language: Language = "en",
+): string {
+  const platformKey = String(row.platform ?? "").trim().toLowerCase();
+  const platformLabel = CANONICAL_PLATFORM_LABEL[platformKey] ?? String(row.platform_label ?? row.platform ?? "").trim();
+  const id = accountIdentifier(row, language);
+  if (!id) return platformLabel;
+  if (id.toLowerCase().startsWith(platformLabel.toLowerCase())) return id;
+  if (id.includes("不可用") || id.toLowerCase().includes("unavailable")) return `${platformLabel} (${id})`;
+  return `${platformLabel} ${id}`;
 }
 
 /** Strategy name in the UI language; the display-name map wins when it has an entry. */
@@ -148,6 +215,42 @@ export function attentionCredentials(items: readonly CredentialItem[], generated
     if (!Number.isFinite(at) || !Number.isFinite(read)) return true;
     return Math.floor((at - read) / 86_400_000) <= 30;
   });
+}
+
+/** Applicable credentials whose expiry has never been read yet (never presented as healthy). */
+export function unreadCredentials(items: readonly CredentialItem[]): CredentialItem[] {
+  return items.filter(item => {
+    const app = item.calendar?.applicability;
+    if (app === "not_applicable" || app === "unsupported") return false;
+    return item.phase === "unknown";
+  });
+}
+
+/**
+ * Shared fleet-mode fallback for TopBar and RunDrawer: only promotes `fleet_mode_summary`
+ * when every cohort target is freshly observed in a single mode with a valid observation timestamp.
+ */
+export function resolvedFleetMode(
+  ribbon: Pick<import("../contract/n1").N1Ribbon, "console_state" | "fleet_mode_summary"> | null | undefined,
+): import("../contract/n1").N1Read<import("../contract/types").Mode> | null {
+  if (!ribbon) return null;
+  if (ribbon.console_state.mode.status === "known") return ribbon.console_state.mode;
+  const fleet = ribbon.fleet_mode_summary;
+  if (
+    fleet?.status === "single_mode"
+    && fleet.mode
+    && fleet.observed_at
+    && fleet.cohort_count > 0
+    && fleet.observed_count === fleet.cohort_count
+  ) {
+    return {
+      status: "known",
+      value: fleet.mode,
+      observed_at: fleet.observed_at,
+      coverage: { state: "complete", included: fleet.observed_count, total: fleet.cohort_count, reasons: [] },
+    };
+  }
+  return ribbon.console_state.mode;
 }
 
 /** The one sample-data marker text, shared by every surface that shows fixture-sourced data. */

@@ -9,6 +9,7 @@
 // a combined NAV. Missing sources stay unknown; empty lists are never offered
 // as "nothing to do" or "no accounts".
 import { RUNTIME_DAILY_TIMEZONE } from "../../runtime_daily_contract.js";
+import { displayName } from "../../display_names.js";
 import {
   FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, overviewAccountRef, platformLabel, readConfig, readCredential, readFactsModel,
 } from "./accounts.js";
@@ -413,14 +414,29 @@ export function overviewProjection({ config, facts, credential, summary, busines
           now,
         )
       : null;
+    const rtObservedAt = rt?.data_status === "ready" ? utcInstant(rt.deployment_observed_at) : null;
+    const observedStrategy = rtObservedAt !== null && typeof rt.strategy_profile === "string" && rt.strategy_profile.trim()
+      ? {
+          status: "known",
+          value: {
+            profile: rt.strategy_profile.trim(),
+            label: displayName("strategies", rt.strategy_profile.trim(), "en", rt.strategy_profile.trim()),
+          },
+          observed_at: rtObservedAt,
+        }
+      : legacyUnknown("never_read");
+    const observedMode = rtObservedAt !== null && rt.execution_mode
+      ? { status: "known", value: rt.execution_mode, observed_at: rtObservedAt }
+      : legacyUnknown("not_supported");
     return {
       target_id: target.id,
       platform: target.platform,
       platform_label: label,
       ...overviewAccountRef(target.platform, target.config, target.key, label),
-      // Configuration is not evidence of the running strategy, mode or runtime.
-      strategy: legacyUnknown("never_read"),
-      mode: legacyUnknown("not_supported"),
+      // Configuration is not evidence of the running strategy, mode or runtime;
+      // only ready producer observations from runtimeLifecycle populate them.
+      strategy: observedStrategy,
+      mode: observedMode,
       runtime: legacyUnknown("not_supported"),
       nav,
       day_change: null,
