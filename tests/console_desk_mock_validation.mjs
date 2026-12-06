@@ -500,7 +500,8 @@ Object.assign(DESK_SOURCES, originalSources);
   assert.equal(again.ok, false);
   assert.equal(failingPosts.length, 1, "no second POST with a stale revision");
   assert.match(home, /saveRiskTier\(\{ target: drawerTarget,/, "the page saves exactly the account the drawer names, through the tested path");
-  assert.match(home, /const drawerTarget = pending\?\.target \?\? drawerAccount \?\? selected;/, "the drawer names the pending, route or selected account");
+  assert.match(home, /const drawerTarget = pending \? pending\.target : \(drawerAccount \?\? selected\);/, "a pending change keeps its own target, even an explicit all-accounts null");
+  assert.match(home, /target: routeTarget/, "a route-opened drawer targets the account named in the route");
   // A drawer opened by route in mock mode shows the sample reason and cannot be confirmed.
   for (const language of ["zh", "en"]) {
     const reason = language === "zh" ? "示例数据 / Sample data" : "Sample data";

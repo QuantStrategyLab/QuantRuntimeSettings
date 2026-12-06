@@ -57,8 +57,10 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     // Only an explicit ?tier=N opens the risk drawer; an absent parameter is not tier 0.
     const raw = query.get("tier");
     const index = raw !== null && /^\d+$/.test(raw) ? Number(raw) : NaN;
-    if (Number.isInteger(index) && RISK_TIERS[index]) return { tier: RISK_TIERS[index].id, target: null };
-    if (query.get("final") === "risk") return { tier: RISK_TIERS[0].id, target: null };
+    // A route-opened drawer targets the account in the route; no account there means none was chosen.
+    const routeTarget = query.get("acctd") || query.get("acct") || null;
+    if (Number.isInteger(index) && RISK_TIERS[index]) return { tier: RISK_TIERS[index].id, target: routeTarget };
+    if (query.get("final") === "risk") return { tier: RISK_TIERS[0].id, target: routeTarget };
     return null;
   });
   const [saving, setSaving] = useState(false);
@@ -142,7 +144,8 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const approvalNeeds = readValue(overviewData.needs_you) ?? [];
   const visibleNeeds = approvalNeeds.filter(item => !dismissedNeeds.has(item.id));
   const blockedReason = riskBlockedReason({ mock, target: selected, allowed: risk.allowed, loading: risk.loading, zh });
-  const drawerTarget = pending?.target ?? drawerAccount ?? selected;
+  // A pending change keeps its own target, including an explicit null (all accounts), which the save refuses.
+  const drawerTarget = pending ? pending.target : (drawerAccount ?? selected);
   const commonTier = (() => {
     const values = book.map(row => risk.saved[row.target_id]).filter(Boolean);
     return values.length > 0 && new Set(values).size === 1 ? values[0] : null;
