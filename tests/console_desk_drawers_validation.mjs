@@ -180,6 +180,7 @@ const compiled = require("esbuild").buildSync({
       export { isPlatformRetired } from "../../platform_adapters.js";
       export { RiskCard, TokensCard } from "./desk/home/SideCards";
       export { Drawer } from "./desk/home/Drawer";
+      export { Hero } from "./desk/home/Hero";
       export { TopBar } from "./desk/shell/TopBar";
       export { AuthPage } from "./desk/pages/AuthPage";
     `,
@@ -191,7 +192,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve, isPlatformRetired, RiskCard, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve, isPlatformRetired, RiskCard, TokensCard, Drawer, Hero, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 
 for (const language of ["zh", "en"]) {
@@ -547,6 +548,9 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     language: "zh",
     theme: "light",
     masked: false,
+    approvals: 2,
+    onOpenApprovals: () => {},
+    onOpenCred: () => {},
     onLanguage: () => {},
     onTheme: () => {},
     onClose: () => {},
@@ -563,7 +567,76 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       },
     },
   }));
-  assert.ok(liveSettingsHtml.includes("5%") && liveSettingsHtml.includes("$500") && liveSettingsHtml.includes("只读"), "SettingsDrawer renders live read-only values when liveSettings is provided");
+  assert.ok(
+    liveSettingsHtml.includes("5%")
+      && liveSettingsHtml.includes("$500")
+      && liveSettingsHtml.includes("只读")
+      && liveSettingsHtml.includes("登录令牌")
+      && liveSettingsHtml.includes('class="mrd-v5count">2</b>'),
+    "SettingsDrawer renders live read-only values, Login tokens entry, and numeric approval badge",
+  );
+  const zeroSettingsHtml = render(h(SettingsDrawer, {
+    open: true, language: "zh", theme: "light", masked: false, approvals: 0,
+    onOpenApprovals: () => {}, onLanguage: () => {}, onTheme: () => {}, onClose: () => {},
+  }));
+  assert.ok(zeroSettingsHtml.includes('class="mrd-v5count-muted">0</span>'), "SettingsDrawer renders muted 0 badge when no approvals are pending");
+  const topBarZero = render(h(TopBar, {
+    t: k => k, language: "zh", approvals: 0, onOpenApprovals: () => {}, onOpenSettings: () => {},
+  }));
+  assert.ok(topBarZero.includes('data-top="approvals" data-empty="true"') && !topBarZero.includes("mrd-v5geardot"), "TopBar marks empty approvals button and omits gear dot when approvals === 0");
+  const topBarPending = render(h(TopBar, {
+    t: k => k, language: "zh", approvals: 2, onOpenApprovals: () => {}, onOpenSettings: () => {},
+  }));
+  assert.ok(!topBarPending.includes('data-empty="true"') && topBarPending.includes("mrd-v5geardot"), "TopBar shows gear dot only when pending approvals > 0");
+  const missingDayHero = render(h(Hero, {
+    book: [sgdRow], selected: null, onSelect: () => {},
+    totals: { ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals, day_change: null },
+    reportingCurrency: "USD", freshness: { data_status: "ready", age_seconds: 60 },
+    range: "1Y", onRange: () => {}, selectedBenchmarks: [], onToggleBenchmark: () => {},
+    lines: [], yearPct: -0.0001, hideAmounts: false, language: "zh", menuOpen: false,
+  }));
+  assert.ok(missingDayHero.includes('class="mrd-v5unk">—</b>') && !missingDayHero.includes("−0.00%"), "Hero uses neutral mrd-v5unk for missing day_change and normalizes -0.00% to 0.00%");
+  const runBreakdownHtml = render(h(RunDrawer, {
+    open: true,
+    ribbon: null,
+    totals: {
+      ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals,
+      runs_today: { status: "partial", value: { done: 3, expected: null, pending: null, source_business_date: "2026-12-06", source_timezone: "America/New_York" }, observed_at: READ_AT, coverage: { state: "partial", included: 1, total: 2, reasons: ["not_supported"] } },
+    },
+    accounts: [
+      { ...sgdRow, target_id: "ibkr/u0", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000000" },
+      { ...sgdRow, target_id: "longbridge/sg", platform: "longbridge", execution_mode: "live", runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "sg" },
+      { ...sgdRow, target_id: "longbridge/paper", platform: "longbridge", execution_mode: "paper", runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
+    ],
+    alerts: null,
+    logs: null,
+    language: "zh",
+    timeZone: "Asia/Shanghai",
+    onClose: () => {},
+  }));
+  assert.ok(
+    runBreakdownHtml.includes("3（2 实盘 · 1 模拟）")
+      && runBreakdownHtml.includes("1 量化托管 · 1 只读观测 · 1 模拟")
+      && runBreakdownHtml.includes('data-read="partial">已观测 3 次（部分覆盖）</dd>'),
+    "RunDrawer reconciles live vs paper account counts and explicitly qualifies partial runs_today count",
+  );
+  const runStaleHtml = render(h(RunDrawer, {
+    open: true,
+    ribbon: null,
+    totals: {
+      ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals,
+      runs_today: { status: "stale", value: { done: 4, expected: null, pending: null, source_business_date: "2026-12-05", source_timezone: "America/New_York" }, observed_at: READ_AT, age_seconds: 90000, coverage: { state: "complete", included: 2, total: 2, reasons: [] } },
+    },
+    accounts: [],
+    alerts: null,
+    logs: null,
+    language: "zh",
+    timeZone: "Asia/Shanghai",
+    onClose: () => {},
+  }));
+  assert.ok(!runStaleHtml.includes("已观测 4 次") && !runStaleHtml.includes("4 次"), "RunDrawer does not present stale earlier-day runs_today as today's count");
+  const quietTokensHtml = render(h(TokensCard, { items: [], readAt: READ_AT, language: "zh", onOpen: () => {} }));
+  assert.ok(quietTokensHtml.includes('data-quiet="true"') && quietTokensHtml.includes("全部正常"), "TokensCard renders quiet compact row when all credentials are healthy");
   const maskedSettingsHtml = render(h(SettingsDrawer, {
     open: true,
     language: "zh",
