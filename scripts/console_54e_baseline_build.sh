@@ -6,6 +6,9 @@ umask 077
 readonly source_sha=54e146fcef01fecc6c7ec2d4cfd858b9946679eb
 readonly tree_sha=2d56d262d5d3d9675eb4c5318cf5af6ad192658d
 readonly asset_blob=5ece59e56b5c9a6499a3ef4e36933120e4747b6e
+# The release branch that held source_sha was deleted, so a fresh clone may lack it; fetch it by id.
+git cat-file -e "${source_sha}^{commit}" 2>/dev/null \
+  || git fetch --quiet --no-tags --depth=1 origin "$source_sha"
 [[ "$(git rev-parse "${source_sha}^{tree}")" == "$tree_sha" ]]
 [[ "$(git rev-parse "${source_sha}:web/strategy-switch-console/v2_asset_map.js")" == "$asset_blob" ]]
 readonly temp="$(mktemp -d "${RUNNER_TEMP:?}/qrs54e-source.XXXXXXXX")"
