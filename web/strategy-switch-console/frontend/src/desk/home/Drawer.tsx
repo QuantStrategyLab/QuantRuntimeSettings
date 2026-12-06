@@ -11,6 +11,8 @@ export function Drawer({ open, title, subtitle, onClose, children, footer, langu
   footer?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const titleId = useId();
   const closeLabel = language === "zh" ? "关闭" : "Close";
   useEffect(() => {
@@ -22,12 +24,21 @@ export function Drawer({ open, title, subtitle, onClose, children, footer, langu
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    const close = () => onClose();
+    // Ignore programmatic dialog.close() fired when switching from one drawer to another.
+    const close = () => { if (openRef.current) onClose(); };
     dialog.addEventListener("close", close);
     return () => dialog.removeEventListener("close", close);
   }, [onClose]);
   return (
-    <dialog ref={ref} className="mrd-v5drawer" aria-labelledby={titleId} aria-modal="true">
+    <dialog ref={ref} className="mrd-v5drawer" aria-labelledby={titleId} aria-modal="true"
+      onClick={event => {
+        const dialog = ref.current;
+        if (!dialog || event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+          dialog.close();
+        }
+      }}>
       <header className="mrd-v5drawer-head">
         <div>
           <h2 id={titleId}>{title}</h2>

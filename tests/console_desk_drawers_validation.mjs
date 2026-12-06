@@ -176,9 +176,9 @@ const compiled = require("esbuild").buildSync({
     contents: `
       export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
       export { AccountsList } from "./desk/home/AccountsList";
-      export { accountIdentifier, accountName, readRiskSettings, resolvedFleetMode, unreadCredentials } from "./desk/home/model";
+      export { accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve } from "./desk/home/model";
       export { isPlatformRetired } from "../../platform_adapters.js";
-      export { TokensCard } from "./desk/home/SideCards";
+      export { RiskCard, TokensCard } from "./desk/home/SideCards";
       export { Drawer } from "./desk/home/Drawer";
       export { TopBar } from "./desk/shell/TopBar";
       export { AuthPage } from "./desk/pages/AuthPage";
@@ -191,7 +191,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, readRiskSettings, resolvedFleetMode, unreadCredentials, isPlatformRetired, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve, isPlatformRetired, RiskCard, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 
 for (const language of ["zh", "en"]) {
@@ -461,7 +461,18 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     usdRates,
     onOpen: () => {},
   }));
-  assert.ok(listHtml.includes("≈ $300") && listHtml.includes("SGD 390"), "non-USD account displays unified USD primary with native subtitle");
+  assert.ok(listHtml.includes("$300") && !listHtml.includes("≈ $300") && listHtml.includes("SGD 390"), "non-USD account displays clean unified USD primary with native subtitle");
+  const maskedListHtml = render(h(AccountsList, {
+    book: [sgdRow],
+    credentials: [],
+    credentialsReadAt: READ_AT,
+    tiers: {},
+    language: "zh",
+    hideAmounts: true,
+    usdRates,
+    onOpen: () => {},
+  }));
+  assert.ok(maskedListHtml.includes("••••") && !maskedListHtml.includes("SGD 390") && !maskedListHtml.includes("$300"), "masked AccountsList omits native amount from both text and title tooltip");
   const sgdDrawerHtml = render(h(AccountDrawer, {
     open: true,
     row: sgdRow,
@@ -538,6 +549,120 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.deepEqual(extracted.settings["longbridge/sg"].reservedCashFloor, { status: "known", value: "500" });
   assert.deepEqual(extracted.settings["longbridge/sg"].strategyProfile, { status: "unknown" });
   assert.equal(extracted.settings["ibkr/unmatched"], undefined, "missing payload.effective does not fabricate a known settings record");
+
+  // 1W range slicing, observed drawdown meter, and auto-renewing platform_metadata suppression.
+  assert.equal(rangeStart("1W", "2026-12-06"), "2026-11-29");
+  const sliced1W = windowCurve({
+    dates: ["2026-11-18", "2026-11-25", "2026-12-01", "2026-12-06"],
+    portfolio_indexed: ["100", "102", "101", "100.5"],
+  }, "1W");
+  assert.deepEqual(sliced1W.dates, ["2026-12-01", "2026-12-06"]);
+  assert.equal(Number(observedDrawdownPercent(["100", "105", "99.75"]).toFixed(2)), 5);
+  const riskObsHtml = render(h(RiskCard, {
+    book: [sgdRow], selected: null, tiers: {}, gateOpen: true,
+    totals: { drawdown: null }, observedDrawdownPct: 0.42, language: "zh", onPick: () => {},
+  }));
+  assert.ok(riskObsHtml.includes("观察回撤 0.42%") && !riskObsHtml.includes("已用未知"), "RiskCard shows observed drawdown when 1Y TWR drawdown is unavailable");
+
+  const adjustedTotals = adjustTotalsForRetiredUnobserved(
+    { coverage: { included: 2, total: 3 }, observed_live: { included: 1, eligible: 2 } },
+    [
+      sgdRow,
+      { ...sgdRow, target_id: "binance/spot", platform: "binance", execution_mode: "live", nav: { status: "unknown" } },
+      { ...sgdRow, target_id: "binance/paper", platform: "binance", execution_mode: "paper", nav: { status: "unknown" } },
+    ],
+    isPlatformRetired,
+  );
+  assert.deepEqual(adjustedTotals.coverage, { included: 2, total: 2 }, "retired unobserved live row excluded from Hero coverage total");
+  assert.deepEqual(adjustedTotals.observed_live, { included: 1, eligible: 1 }, "retired unobserved live row excluded from observed_live eligible");
+  const alreadyExcludedTotals = adjustTotalsForRetiredUnobserved(
+    { coverage: { included: 2, total: 2 }, observed_live: { included: 1, eligible: 1 } },
+    [
+      sgdRow,
+      { ...sgdRow, target_id: "binance/spot", platform: "binance", execution_mode: "live", nav: { status: "unknown" } },
+      { ...sgdRow, target_id: "binance/paper", platform: "binance", execution_mode: "paper", nav: { status: "unknown" } },
+    ],
+    isPlatformRetired,
+  );
+  assert.deepEqual(alreadyExcludedTotals.coverage, { included: 2, total: 2 }, "does not double-subtract if backend already excludes retired row");
+
+  const staleObservedAt = new Date(Date.parse(READ_AT) - 80 * 60 * 60 * 1000).toISOString();
+  const autoItems = credentialItemsFromCalendar({
+    ...CALENDAR,
+    records: [
+      {
+        credential_id: "cred_schwab_live_main", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
+        label: "Schwab", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:main",
+        renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: READ_AT, evaluated_at: READ_AT, expires_at: at(5),
+        phase: "due_7d", days_remaining: 5, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
+      },
+      {
+        credential_id: "cred_schwab_live_stalled", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
+        label: "Schwab Stalled", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:alt",
+        renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: READ_AT, evaluated_at: READ_AT, expires_at: at(3),
+        phase: "due_7d", days_remaining: 3, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
+      },
+      {
+        credential_id: "cred_schwab_live_stale", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
+        label: "Schwab Stale Metadata", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:stale",
+        renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: staleObservedAt, evaluated_at: staleObservedAt, expires_at: at(5),
+        phase: "due_7d", days_remaining: 5, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
+      },
+      {
+        credential_id: "cred_longbridge_paper_pilot_90d", platform: "longbridge", credential_type: "longbridge_paper_access_token_90d",
+        label: "LongBridge Paper", kind: "access_token", limit_days: 90, environment: "paper", account_slot: "longbridge:paper:pilot",
+        renewal_runbook_ref: "runbook:cred:lb-paper:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: READ_AT, evaluated_at: READ_AT, expires_at: at(5),
+        phase: "due_7d", days_remaining: 5, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
+      },
+    ],
+  }, [], READ_AT);
+  assert.equal(autoItems[0].renewal?.mode, "auto", "freshly verified oauth_refresh token in fresh half of cycle gets auto-renewal status");
+  assert.equal(autoItems[0].renewal?.last_success_at, null, "auto-renewal never fabricates last_success_at from observed_at");
+  assert.equal(attentionCredentials([autoItems[0]], READ_AT).length, 0, "healthy auto-renewing oauth_refresh token does not nag operator");
+  assert.equal(autoItems[1].renewal, undefined, "oauth_refresh token past half-life (<= 3d of 7d) fails closed without suppression");
+  assert.equal(attentionCredentials([autoItems[1]], READ_AT).length, 1, "stalled oauth_refresh token alerts with 3+ days runway");
+  assert.equal(autoItems[2].renewal, undefined, "stale record with both observed_at and record.evaluated_at > 72h old fails closed");
+  assert.equal(attentionCredentials([autoItems[2]], READ_AT).length, 1, "stale metadata still alerts operator");
+  assert.equal(autoItems[3].renewal, undefined, "manual 90-day access token never gets auto-renewal suppression");
+  assert.equal(attentionCredentials([autoItems[3]], READ_AT).length, 1, "manual expiring token still triggers attention");
+  const staleCalendarItems = credentialItemsFromCalendar({
+    ...CALENDAR,
+    evaluated_at: staleObservedAt,
+    records: [
+      {
+        credential_id: "cred_schwab_live_main", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
+        label: "Schwab", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:main",
+        renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: READ_AT, evaluated_at: READ_AT, expires_at: at(5),
+        phase: "due_7d", days_remaining: 5, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
+      },
+    ],
+  }, [], READ_AT);
+  assert.equal(staleCalendarItems[0].renewal, undefined, "stale calendar.evaluated_at (> 72h behind nowIso) fails closed");
+  const boundaryFreshAt = new Date(Date.parse(READ_AT) - 71 * 60 * 60 * 1000).toISOString();
+  const boundaryItems = credentialItemsFromCalendar({
+    ...CALENDAR,
+    records: [
+      {
+        credential_id: "cred_schwab_live_main", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
+        label: "Schwab", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:main",
+        renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: boundaryFreshAt, evaluated_at: READ_AT, expires_at: at(5),
+        phase: "due_7d", days_remaining: 5, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
+      },
+    ],
+  }, [], READ_AT);
+  assert.equal(boundaryItems[0].renewal?.mode, "auto", "71h-old verified observation stays within the 72h freshness window");
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");
