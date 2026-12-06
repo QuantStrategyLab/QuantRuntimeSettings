@@ -14,6 +14,7 @@ import { AccessCard, DeskShell } from "./shell/DeskShell";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
 import type { FreshnessChipState } from "./components/stateModel.ts";
 import { HomePage } from "./home/HomePage";
+import { resolvedFleetMode } from "./home/model";
 import "./styles/desk.css";
 import "./home/home.css";
 
@@ -171,7 +172,7 @@ export default function DeskApp() {
   const ribbonReady = ribbon.state === "ready" ? ribbon.result.data : null;
   const gateway: GatewayChip = ribbonReady ? { kind: "read", read: ribbonReady.console_state.gateways }
     : { kind: ribbon.state === "failed" ? "failed" : "loading" };
-  const modeRead = ribbonReady ? ribbonReady.console_state.mode : null;
+  const modeRead = resolvedFleetMode(ribbonReady);
   const nextRun = ribbonReady ? ribbonReady.next_run : null;
   const exposure = fixtureExposure("home", scenario);
   const mock = exposure === "none" ? null : (scenario ?? "ok");
@@ -206,7 +207,7 @@ export default function DeskApp() {
     >
       {access === "open" ? (
         <HomePage api={api} t={t} language={language} masked={masked} drawer={drawer} drawerAccount={drawerAccount} timeZone={timeZone} nowIso={nowIso} theme={theme}
-          onDrawer={openDrawer} onCloseDrawer={closeDrawer} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
+          onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={closeDrawer} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
       ) : access === "loading" ? (
         <section className="mrd-card mrd-access" aria-busy="true"><p>{t("access.loading")}</p></section>
       ) : (

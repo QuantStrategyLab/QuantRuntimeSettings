@@ -8,6 +8,7 @@ import { join } from "node:path";
 import {
   calendarState, credentialItemsFromCalendar, effectiveCredentialItems, renewalLine, renewalHidesControls,
 } from "../web/strategy-switch-console/frontend/src/desk/home/calendar.ts";
+import { overviewProjection } from "../web/strategy-switch-console/application/desk/overview.js";
 import { deskTranslator } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const src = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${path}`, import.meta.url), "utf8");
@@ -173,7 +174,9 @@ const compiled = require("esbuild").buildSync({
     resolveDir: join(frontend, "src"),
     loader: "tsx",
     contents: `
-      export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
+      export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl } from "./desk/home/Drawers";
+      export { accountIdentifier, accountName, resolvedFleetMode, unreadCredentials } from "./desk/home/model";
+      export { TokensCard } from "./desk/home/SideCards";
       export { Drawer } from "./desk/home/Drawer";
       export { TopBar } from "./desk/shell/TopBar";
       export { AuthPage } from "./desk/pages/AuthPage";
@@ -186,7 +189,7 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, SettingsDrawer, safeHttpsUrl, Drawer, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, accountIdentifier, accountName, resolvedFleetMode, unreadCredentials, TokensCard, Drawer, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 
 for (const language of ["zh", "en"]) {
@@ -358,6 +361,80 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.equal(check({ ...response, credential_calendar: { ...calendar, counts: { ...counts, total: -1 } } }), false, "counts stay non-negative integers");
   const { total: _dropped, ...missing } = counts;
   assert.equal(check({ ...response, credential_calendar: { ...calendar, counts: missing } }), false, "required count keys are kept");
+}
+
+// Canonical desk naming, fail-closed unknown scopes, live runtime projections, fleet mode, and unread credentials.
+{
+  const syntheticRows = [
+    { target_id: "ibkr/soxl", platform: "ibkr", platform_label: "IBKR", account_ref: "U00000001", account_suffix: "0001", expectedId: "U00000001", expectedName: "IBKR U00000001" },
+    { target_id: "ibkr/tqqq", platform: "ibkr", platform_label: "IBKR", account_ref: "u00000002", account_suffix: "0002", expectedId: "U00000002", expectedName: "IBKR U00000002" },
+    { target_id: "ibkr/live-u00000003", platform: "ibkr", platform_label: "IBKR", account_ref: "live-u00000003", account_suffix: "0003", expectedId: "", expectedName: "IBKR" },
+    { target_id: "ibkr/tqqq", platform: "ibkr", platform_label: "IBKR", account_ref: "tqqq", account_suffix: "tqqq", expectedId: "", expectedName: "IBKR" },
+    { target_id: "longbridge/paper", platform: "longbridge", platform_label: "LongBridge", account_ref: "paper", account_suffix: "APER", expectedId: "Paper", expectedName: "LongBridge Paper" },
+    { target_id: "longbridge/sg", platform: "longbridge", platform_label: "LongBridge", account_ref: "sg", account_suffix: "sg", expectedId: "SG", expectedName: "LongBridge SG" },
+    { target_id: "longbridge/hk", platform: "longbridge", platform_label: "LongBridge", account_ref: "HK", account_suffix: "HK", expectedId: "HK", expectedName: "LongBridge HK" },
+    { target_id: "longbridge/custom", platform: "longbridge", platform_label: "LongBridge", account_ref: "unknown_scope", account_suffix: "", expectedId: "", expectedName: "LongBridge" },
+    { target_id: "schwab/live", platform: "schwab", platform_label: "Schwab", account_ref: "live", account_suffix: "live", expectedId: "Live", expectedName: "Schwab Live" },
+    { target_id: "schwab/custom", platform: "schwab", platform_label: "Schwab", account_ref: "Schwab ••••", account_suffix: "", expectedId: "", expectedName: "Schwab" },
+    { target_id: "firstrade/live", platform: "firstrade", platform_label: "Firstrade", account_ref: "live", account_suffix: "rade", expectedId: "Live", expectedName: "Firstrade Live" },
+    { target_id: "binance/live", platform: "binance", platform_label: "Binance", account_ref: "live", account_suffix: "Binance", expectedId: "Live", expectedName: "Binance Live" },
+  ];
+  for (const row of syntheticRows) {
+    for (const lang of ["zh", "en"]) {
+      assert.equal(accountIdentifier(row, lang), row.expectedId, `${row.target_id} (${lang}) identifier`);
+      assert.equal(accountName(row, lang), row.expectedName, `${row.target_id} (${lang}) display name`);
+    }
+  }
+
+  // Overview projection populates strategy & mode only from ready runtimeLifecycle observations.
+  const now = Date.parse("2030-01-08T15:00:00Z");
+  const observed = "2030-01-08T14:50:00Z";
+  const proj = overviewProjection({
+    config: { ok: true, value: { options: { ibkr: [{ key: "tqqq", target_name: "tqqq", account_selector: "U00000001", broker_environment: "live", runtime_status_target_id: "ibkr.tqqq" }] } } },
+    facts: { ok: false }, credential: { ok: false }, summary: null, businessDate: "2030-01-08",
+    performance: { equity: { status: "unknown", reason: "source_unavailable", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["source_unavailable"] } } },
+    now,
+    runtimeLifecycle: {
+      errors: [],
+      targets: [{
+        observed_at: observed, evidence_valid_for_seconds: 3600,
+        freshness: { data_status: "ready" }, deployment_freshness: { data_status: "ready" },
+        target: { target_id: "ibkr.tqqq", target: { platform: "ibkr" }, deployment: { observed_at: observed, runtime_enabled: true, scheduler_state: "enabled", strategy_profile: "tqqq_growth_income", execution_mode: "live" } },
+      }],
+    },
+  });
+  assert.deepEqual([proj.book.value[0].strategy.status, proj.book.value[0].strategy.value.profile, proj.book.value[0].strategy.observed_at], ["known", "tqqq_growth_income", observed]);
+  assert.deepEqual([proj.book.value[0].mode.status, proj.book.value[0].mode.value, proj.book.value[0].mode.observed_at], ["known", "live", observed]);
+
+  // Shared fleet-mode fallback promotes only complete single_mode cohorts with observed_at.
+  const unknownMode = { status: "unknown", reason: "not_supported", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["not_supported"] } };
+  const completeFleet = { console_state: { mode: unknownMode }, fleet_mode_summary: { status: "single_mode", mode: "live", observed_at: observed, cohort_count: 3, observed_count: 3 } };
+  const partialFleet = { console_state: { mode: unknownMode }, fleet_mode_summary: { status: "single_mode", mode: "live", observed_at: observed, cohort_count: 3, observed_count: 2 } };
+  const undatedFleet = { console_state: { mode: unknownMode }, fleet_mode_summary: { status: "single_mode", mode: "live", observed_at: null, cohort_count: 3, observed_count: 3 } };
+  assert.equal(resolvedFleetMode(completeFleet).status, "known");
+  assert.equal(resolvedFleetMode(completeFleet).value, "live");
+  assert.equal(resolvedFleetMode(partialFleet).status, "unknown", "partial fleet never overstates complete coverage");
+  assert.equal(resolvedFleetMode(undatedFleet).status, "unknown", "undated fleet stays unknown");
+  assert.ok(render(h(RunDrawer, { open: true, ribbon: { ...completeFleet, next_run: unknownMode }, totals: null, accounts: [], alerts: null, logs: null, language: "en", timeZone: "Asia/Shanghai", onClose: () => {} })).includes("live"));
+  assert.ok(render(h(RunDrawer, { open: true, ribbon: { ...partialFleet, next_run: unknownMode }, totals: null, accounts: [], alerts: null, logs: null, language: "en", timeZone: "Asia/Shanghai", onClose: () => {} })).includes("Unknown"));
+
+  // TokensCard & AccountDrawer: unread credentials never claim "nothing needs attention"; unobserved execution_mode stays unknown.
+  const unreadItem = {
+    id: "cred_ibkr_flex_live_a1", platform: "ibkr", label: "IBKR Flex", kind: "flex_token",
+    expiry: { status: "unknown", reason: "never_read" }, limit_days: 365, phase: "unknown", requires_action: false,
+    rotation: { supported: false, route: null }, runbook: null, last_rotated_at: null,
+    calendar: { phase: "unknown", applicability: "applicable", evidence_source: "unobserved", days_remaining: null },
+  };
+  assert.equal(unreadCredentials([unreadItem]).length, 1);
+  const zhCard = render(h(TokensCard, { items: [unreadItem], readAt: READ_AT, language: "zh", onOpen: () => {} }));
+  assert.ok(zhCard.includes("1 个状态未读取") && !zhCard.includes("都不需要处理"));
+  const unobsRow = {
+    ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).book.value[0],
+    platform: "ibkr", platform_label: "IBKR", account_ref: "U00000001", account_suffix: "0001",
+    mode: { status: "unknown", reason: "not_supported" }, execution_mode: "live",
+  };
+  const drawerHtml = render(h(AccountDrawer, { open: true, row: unobsRow, credentials: [unreadItem], readAt: READ_AT, language: "zh", timeZone: "Asia/Shanghai", onClose: () => {}, onOpenCred: () => {} }));
+  assert.ok(drawerHtml.includes("IBKR U00000001") && drawerHtml.includes("状态未读取") && !drawerHtml.includes("<dd>实盘</dd>"), "unobserved execution_mode is not presented as known mode");
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");

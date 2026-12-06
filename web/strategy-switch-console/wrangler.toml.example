@@ -42,7 +42,7 @@ RUNTIME_DAILY_READ_MODEL_ENABLED = "false"
 # Keep the checked-in default closed; use the Environment value as the deployment source of truth.
 CONSOLE_EXTERNAL_FLOW_ENABLED = "false"
 # IANA zone for console time rendering; unset or invalid falls back to this default.
-CONSOLE_TIME_ZONE = "America/New_York"
+CONSOLE_TIME_ZONE = "Asia/Shanghai"
 # Website visibility only; does not disable trading or remove platform support.
 # Comma-separated platform IDs. Set to an empty string to show all platforms.
 STRATEGY_SWITCH_HIDDEN_PLATFORMS = "qmt"
