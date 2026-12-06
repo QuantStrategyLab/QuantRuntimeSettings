@@ -8,7 +8,7 @@ import { deskText, deskTranslator } from "../i18n/index.ts";
 import { formatMoney, formatRatio, formatZonedHm, formatZonedTime, resolveTimeZone, zoneLabel } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
 import { platformLabel } from "../../../../platform_adapters.js";
-import { accountIdentifier, accountName, accountRoleBadge, credentialsUnknownLabel, isTrading, resolvedFleetMode, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type AccountAdvancedSettings, type RiskTierId } from "./model";
+import { accountDisplayBadge, accountIdentifier, accountName, accountRoleBadge, credentialsUnknownLabel, isTrading, resolvedFleetMode, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type AccountAdvancedSettings, type RiskTierId } from "./model";
 import { Drawer, ConfirmDialog } from "./Drawer";
 import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
@@ -116,13 +116,13 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
     if (credential.phase === "unknown") return { cls: "mrd-v5tag", text: zh ? "状态未读取" : "Not read yet" };
     return { cls: "mrd-v5tag mrd-v5attn", text: zh ? "需要注意" : "Needs attention" };
   })();
-  const role = accountRoleBadge(row, zh);
+  const badge = accountDisplayBadge(row, zh);
   const runStateLabel = isTrading(row)
     ? (zh ? "实盘运行" : "Live")
     : (paused ? (zh ? "已暂停" : "Paused") : (zh ? "只读快照" : "Snapshot only"));
   return (
     <Drawer open={open} language={language} title={accountName(row, language)}
-      subtitle={`${role.label} · ${runStateLabel} · ${zoneSubtitle(language, zone)}`}
+      subtitle={`${badge ? `${badge.label} · ` : ""}${runStateLabel} · ${zoneSubtitle(language, zone)}`}
       onClose={onClose}
       footer={<><button type="button" className="mrd-v5pill" onClick={onOpenCred}>{zh ? "登录令牌" : "Login tokens"}</button><button type="button" className="mrd-v5pill mrd-v5solid" onClick={onClose}>{zh ? "关闭" : "Close"}</button></>}>
       <p className="mrd-v5drawer-value">
@@ -135,8 +135,8 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
         })()}
       </p>
       <div className="mrd-v5tags">
-        <span className="mrd-v5tag">{role.label}</span>
-        {paused ? <span className="mrd-v5tag">{zh ? "已暂停" : "Paused"}</span> : null}
+        <span className="mrd-v5tag">{runStateLabel}</span>
+        {badge ? <span className="mrd-v5tag">{badge.label}</span> : null}
         <span className="mrd-v5tag">{zh ? "快照" : "Snapshot"} · {when(row.nav.status === "unknown" ? null : row.nav.observed_at)}</span>
         {credBadge ? <span className={credBadge.cls}>{zh ? "登录令牌" : "Login token"} · {credBadge.text}</span> : null}
       </div>

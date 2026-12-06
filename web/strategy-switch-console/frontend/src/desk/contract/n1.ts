@@ -102,6 +102,8 @@ export interface N1BookRow extends Omit<BookRow, "config" | "last_run"> {
   scheduler_state?: string | null;
   deployment_observed_at?: IsoTime | null;
   ttl_seconds?: number | null;
+  /** Broker API-reported account type ("cash" | "margin"); omitted when not reported by broker API. */
+  broker_account_type?: "cash" | "margin" | null;
 }
 
 export interface N1RunsToday {

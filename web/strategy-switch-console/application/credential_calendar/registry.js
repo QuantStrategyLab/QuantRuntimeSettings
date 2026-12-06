@@ -200,7 +200,7 @@ export const REGISTERED_CREDENTIALS = deepFreeze({
     default_environment: "live",
     account_slot: "firstrade:live:main",
     renewal_runbook_ref: "runbook:cred:firstrade-manual-review:v1",
-    expected_ttl_days: null,
+    expected_ttl_days: 7,
   },
 });
 

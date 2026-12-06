@@ -193,11 +193,25 @@ function isPaperAccountIdentity(row: N1BookRow): boolean {
 
 export type AccountRoleKind = "managed" | "paper" | "observe";
 
-/** Formal account classification badge derived from broker account identity and trading status. */
+/** Account classification used for fleet summaries (RunDrawer role counts). */
 export function accountRoleBadge(row: N1BookRow, zh: boolean): { kind: AccountRoleKind; label: string } {
   if (isPaperAccountIdentity(row)) return { kind: "paper", label: zh ? "模拟账户" : "Paper" };
   if (isTrading(row)) return { kind: "managed", label: zh ? "量化托管" : "Managed" };
   return { kind: "observe", label: zh ? "只读观测" : "Observe-only" };
+}
+
+export type AccountDisplayBadgeKind = "paper" | "cash" | "margin";
+
+/**
+ * Concise row badge for AccountsList / AccountDrawer:
+ * - Highlights paper accounts (`模拟账户`), and otherwise displays only
+ *   broker API-verified cash/margin account types (`现金` / `保证金`) when reported.
+ */
+export function accountDisplayBadge(row: N1BookRow, zh: boolean): { kind: AccountDisplayBadgeKind; label: string } | null {
+  if (isPaperAccountIdentity(row)) return { kind: "paper", label: zh ? "模拟账户" : "Paper" };
+  if (row.broker_account_type === "cash") return { kind: "cash", label: zh ? "现金" : "Cash" };
+  if (row.broker_account_type === "margin") return { kind: "margin", label: zh ? "保证金" : "Margin" };
+  return null;
 }
 
 /**

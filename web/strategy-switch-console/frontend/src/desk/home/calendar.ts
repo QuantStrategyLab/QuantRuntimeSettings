@@ -133,7 +133,7 @@ export function credentialItemsFromCalendar(
       : null;
     const autoRenewal = !base?.renewal
       && !suppressed
-      && record.kind === "oauth_refresh"
+      && (record.kind === "oauth_refresh" || record.kind === "session")
       && record.platform_verified === true
       && record.evidence_source === "platform_metadata"
       && observationFresh
