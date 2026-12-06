@@ -79,12 +79,16 @@ function recordExpiry(record: CredentialCalendarRecord): CredentialItem["expiry"
 }
 
 /**
- * Healthy OAuth refresh tokens (e.g., 7-day Schwab tokens rotated automatically every ~3 days)
- * remain calm while well clear of expiry (> 2 days remaining). If rotation stalls (<= 2 days),
- * investigation is flagged, or the token expires, fail closed so operator alerts and manual links
- * stay visible. Never fabricate last_success_at without backend rotation evidence.
+ * Healthy platform-verified OAuth refresh tokens (e.g., 7-day Schwab tokens rotated automatically
+ * every ~3 days) stay calm only while:
+ *   1. platform_verified === true and evidence_source === "platform_metadata"
+ *   2. observed_at is fresh (<= 72h old relative to nowMs)
+ *   3. remaining lifetime exceeds half of limit_days (for a 7-day token: >= 4 days left, proving
+ *      the token is still inside the fresh half of its rotation cycle; missing even one 3-day
+ *      rotation drops it to <= 3 days and immediately surfaces operator alerts with 3+ days runway).
+ * Never fabricates last_success_at without explicit backend rotation evidence.
  */
-const AUTO_RENEWAL_SAFE_DAYS_FLOOR = 2;
+const AUTO_RENEWAL_MAX_OBSERVATION_AGE_MS = 72 * 60 * 60 * 1000;
 
 /**
  * The legacy row and the calendar row carry different ids today. Match on the
@@ -109,14 +113,29 @@ export function credentialItemsFromCalendar(
     const base = baseItemFor(record, baseItems);
     const suppressed = record.applicability === "not_applicable" || record.applicability === "unsupported";
     const phase = CALENDAR_TO_DESK_PHASE[record.phase] ?? "unknown";
+    const observedAtMs = typeof record.observed_at === "string" ? Date.parse(record.observed_at) : NaN;
+    const evalAt = typeof record.evaluated_at === "string"
+      ? record.evaluated_at
+      : typeof calendar.evaluated_at === "string" ? calendar.evaluated_at : "";
+    const refMs = Date.parse(evalAt);
+    const observationFresh = Number.isFinite(observedAtMs)
+      && Number.isFinite(refMs)
+      && observedAtMs <= refMs + 60_000
+      && refMs - observedAtMs <= AUTO_RENEWAL_MAX_OBSERVATION_AGE_MS;
+    const halfLifeFloor = typeof record.limit_days === "number" && record.limit_days > 0
+      ? Math.floor(record.limit_days / 2)
+      : null;
     const autoRenewal = !base?.renewal
       && !suppressed
       && record.kind === "oauth_refresh"
+      && record.platform_verified === true
       && record.evidence_source === "platform_metadata"
+      && observationFresh
       && !record.investigation_required
       && (record.phase === "not_due" || record.phase === "due_30d" || record.phase === "due_14d" || record.phase === "due_7d")
+      && halfLifeFloor !== null
       && typeof record.days_remaining === "number"
-      && record.days_remaining > AUTO_RENEWAL_SAFE_DAYS_FLOOR
+      && record.days_remaining > halfLifeFloor
       ? { mode: "auto" as const, last_success_at: null, last_error: null }
       : undefined;
     const renewal = base?.renewal ?? autoRenewal;

@@ -191,7 +191,8 @@ function isPaperBookRow(row: N1BookRow): boolean {
 
 /**
  * Exclude retired unobserved live rows from the displayed Hero account denominator
- * without altering the underlying BFF totals contract.
+ * without altering the underlying BFF totals contract. Guards against double-subtraction
+ * if the backend stops counting retired unobserved rows in coverage.total / observed_live.eligible.
  */
 export function adjustTotalsForRetiredUnobserved(
   totals: N1Overview["totals"],
@@ -202,19 +203,24 @@ export function adjustTotalsForRetiredUnobserved(
     row => isRetired(row.platform) && !isPaperBookRow(row) && row.nav.status === "unknown",
   ).length;
   if (retiredUnobservedLive <= 0) return totals;
+  const activeBookCount = rawBook.length - retiredUnobservedLive;
+  const liveBookCount = rawBook.filter(row => !isPaperBookRow(row)).length;
+  const activeLiveCount = liveBookCount - retiredUnobservedLive;
   const obs = totals.observed_live;
   return {
     ...totals,
     coverage: {
       ...totals.coverage,
-      total: totals.coverage.total !== null
+      total: totals.coverage.total !== null && totals.coverage.total > activeBookCount
         ? Math.max(totals.coverage.included, totals.coverage.total - retiredUnobservedLive)
-        : null,
+        : totals.coverage.total,
     },
     ...(obs ? {
       observed_live: {
         ...obs,
-        eligible: Math.max(obs.included, obs.eligible - retiredUnobservedLive),
+        eligible: obs.eligible > activeLiveCount
+          ? Math.max(obs.included, obs.eligible - retiredUnobservedLive)
+          : obs.eligible,
       },
     } : {}),
   };

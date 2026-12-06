@@ -33,7 +33,7 @@ function shortDayLabel(iso: string): string {
 /** Dependency-free indexed performance chart with one hover readout. */
 export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDate, formatPct }: ChartProps) {
   const host = useRef<HTMLDivElement>(null);
-  const gradId = useId();
+  const gradId = `mrd-area-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [active, setActive] = useState<number | null>(null);
   const narrow = useNarrow();
   const { W, H, PAD } = narrow ? NARROW : WIDE;

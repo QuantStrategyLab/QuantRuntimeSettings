@@ -565,7 +565,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(riskObsHtml.includes("观察回撤 0.42%") && !riskObsHtml.includes("已用未知"), "RiskCard shows observed drawdown when 1Y TWR drawdown is unavailable");
 
   const adjustedTotals = adjustTotalsForRetiredUnobserved(
-    { coverage: { included: 8, total: 9 }, observed_live: { included: 7, eligible: 8 } },
+    { coverage: { included: 2, total: 3 }, observed_live: { included: 1, eligible: 2 } },
     [
       sgdRow,
       { ...sgdRow, target_id: "binance/spot", platform: "binance", execution_mode: "live", nav: { status: "unknown" } },
@@ -573,15 +573,20 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     ],
     isPlatformRetired,
   );
-  assert.deepEqual(adjustedTotals.coverage, { included: 8, total: 8 }, "retired unobserved live row excluded from Hero coverage total");
-  assert.deepEqual(adjustedTotals.observed_live, { included: 7, eligible: 7 }, "retired unobserved live row excluded from observed_live eligible");
-  const clampedTotals = adjustTotalsForRetiredUnobserved(
-    { coverage: { included: 8, total: 8 }, observed_live: { included: 7, eligible: 7 } },
-    [{ ...sgdRow, target_id: "binance/spot", platform: "binance", execution_mode: "live", nav: { status: "unknown" } }],
+  assert.deepEqual(adjustedTotals.coverage, { included: 2, total: 2 }, "retired unobserved live row excluded from Hero coverage total");
+  assert.deepEqual(adjustedTotals.observed_live, { included: 1, eligible: 1 }, "retired unobserved live row excluded from observed_live eligible");
+  const alreadyExcludedTotals = adjustTotalsForRetiredUnobserved(
+    { coverage: { included: 2, total: 2 }, observed_live: { included: 1, eligible: 1 } },
+    [
+      sgdRow,
+      { ...sgdRow, target_id: "binance/spot", platform: "binance", execution_mode: "live", nav: { status: "unknown" } },
+      { ...sgdRow, target_id: "binance/paper", platform: "binance", execution_mode: "paper", nav: { status: "unknown" } },
+    ],
     isPlatformRetired,
   );
-  assert.deepEqual(clampedTotals.coverage, { included: 8, total: 8 }, "adjusted total never drops below included");
+  assert.deepEqual(alreadyExcludedTotals.coverage, { included: 2, total: 2 }, "does not double-subtract if backend already excludes retired row");
 
+  const staleObservedAt = new Date(Date.parse(READ_AT) - 80 * 60 * 60 * 1000).toISOString();
   const autoItems = credentialItemsFromCalendar({
     ...CALENDAR,
     records: [
@@ -597,8 +602,16 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
         credential_id: "cred_schwab_live_stalled", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
         label: "Schwab Stalled", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:alt",
         renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
-        platform_verified: true, observed_at: READ_AT, evaluated_at: READ_AT, expires_at: at(2),
-        phase: "due_7d", days_remaining: 2, requires_action: true, investigation_required: false,
+        platform_verified: true, observed_at: READ_AT, evaluated_at: READ_AT, expires_at: at(3),
+        phase: "due_7d", days_remaining: 3, requires_action: true, investigation_required: false,
+        reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
+      },
+      {
+        credential_id: "cred_schwab_live_stale", platform: "schwab", credential_type: "schwab_oauth_refresh_token",
+        label: "Schwab Stale Metadata", kind: "oauth_refresh", limit_days: 7, environment: "live", account_slot: "schwab:live:stale",
+        renewal_runbook_ref: "runbook:cred:schwab:v1", applicability: "applicable", evidence_source: "platform_metadata",
+        platform_verified: true, observed_at: staleObservedAt, evaluated_at: READ_AT, expires_at: at(5),
+        phase: "due_7d", days_remaining: 5, requires_action: true, investigation_required: false,
         reminder_suppressed: false, suppression_reason: null, unsupported_visible: false, status_reason: "credential_due_7d",
       },
       {
@@ -611,13 +624,15 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       },
     ],
   });
-  assert.equal(autoItems[0].renewal?.mode, "auto", "healthy oauth_refresh token well clear of expiry gets auto-renewal status");
+  assert.equal(autoItems[0].renewal?.mode, "auto", "freshly verified oauth_refresh token in fresh half of cycle gets auto-renewal status");
   assert.equal(autoItems[0].renewal?.last_success_at, null, "auto-renewal never fabricates last_success_at from observed_at");
   assert.equal(attentionCredentials([autoItems[0]], READ_AT).length, 0, "healthy auto-renewing oauth_refresh token does not nag operator");
-  assert.equal(autoItems[1].renewal, undefined, "stalled oauth_refresh token (<= 2d remaining) fails closed without auto-renewal suppression");
-  assert.equal(attentionCredentials([autoItems[1]], READ_AT).length, 1, "stalled oauth_refresh token triggers urgent operator attention");
-  assert.equal(autoItems[2].renewal, undefined, "manual 90-day access token never gets auto-renewal suppression");
-  assert.equal(attentionCredentials([autoItems[2]], READ_AT).length, 1, "manual expiring token still triggers attention");
+  assert.equal(autoItems[1].renewal, undefined, "oauth_refresh token past half-life (<= 3d of 7d) fails closed without suppression");
+  assert.equal(attentionCredentials([autoItems[1]], READ_AT).length, 1, "stalled oauth_refresh token alerts with 3+ days runway");
+  assert.equal(autoItems[2].renewal, undefined, "stale observation metadata (> 72h) fails closed without suppression");
+  assert.equal(attentionCredentials([autoItems[2]], READ_AT).length, 1, "stale metadata still alerts operator");
+  assert.equal(autoItems[3].renewal, undefined, "manual 90-day access token never gets auto-renewal suppression");
+  assert.equal(attentionCredentials([autoItems[3]], READ_AT).length, 1, "manual expiring token still triggers attention");
 }
 
 console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");

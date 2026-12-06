@@ -15,7 +15,7 @@ interface RiskCardProps {
   /** A status that stays on the page after the drawer closes (e.g. saved but not re-read). */
   notice?: RiskNotice | null;
   totals: N1Overview["totals"];
-  /** Observed peak-to-latest drawdown % from the active curve when 1-year TWR drawdown is unavailable. */
+  /** Observed peak-to-latest drawdown % from the full-history curve when 1-year TWR drawdown is unavailable. */
   observedDrawdownPct?: number | null;
   language: Language;
   onPick: (tier: RiskTierId, target: string | null) => void;
@@ -37,9 +37,9 @@ export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null
   const activeBudgetPct = (() => {
     const t = tierById(current);
     const parsed = t ? Number.parseFloat(t.budget) : NaN;
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 30;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
   })();
-  const observedFill = used === null && observedDrawdownPct !== null && Number.isFinite(observedDrawdownPct)
+  const observedFill = used === null && activeBudgetPct !== null && observedDrawdownPct !== null && Number.isFinite(observedDrawdownPct)
     ? Math.max(0, Math.min(100, Math.round((observedDrawdownPct / activeBudgetPct) * 100)))
     : null;
   const meterLabel = used !== null
