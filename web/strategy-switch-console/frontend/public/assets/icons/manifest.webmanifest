@@ -1,9 +1,11 @@
 {
   "name": "QuantStrategyLab Console / 控制台",
   "short_name": "QSL Console",
-  "description": "QuantStrategyLab Console — 量化策略实验室 · 控制台. Direction A chart-series icon set.",
-  "lang": "en",
+  "description": "QuantStrategyLab 策略控制台",
+  "lang": "zh-CN",
   "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#F3F4F6",
   "theme_color": "#2563EB",
