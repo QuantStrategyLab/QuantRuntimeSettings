@@ -864,12 +864,20 @@ def _portfolio_trading_summary(groups, payload, facts, zh):
         if (row.execution_mode or '').lower() in SIMULATION_MODES:
             continue
         runs_by_key.setdefault((row.platform_id, row.opaque_account_uid, row.target_id, row.strategy_profile), []).append(row)
+    try:
+        is_weekend = date.fromisoformat(str(payload.business_day)).weekday() >= 5
+    except ValueError:
+        is_weekend = False
+    standby_outcomes = {'snapshot_only', 'scheduled_idle', 'market_closed'}
+    if is_weekend:
+        standby_outcomes.add('not_run')
     any_filled = False
     total_fills = 0
     fill_count_exact = True
     any_pending = False
     blocked_count = 0
     unconfirmed_count = 0
+    all_closed_standby = bool(groups) and is_weekend
     for (platform, uid), bindings in groups:
         account_fact = facts.get((platform, uid), {})
         rows = [
@@ -897,13 +905,15 @@ def _portfolio_trading_summary(groups, payload, facts, zh):
         if group_blocked:
             blocked_count += 1
         all_non_trading_standby = all(
-            binding.get('snapshot_only') is True or outcome in {'snapshot_only', 'scheduled_idle', 'market_closed'}
+            binding.get('snapshot_only') is True or outcome in standby_outcomes
             for binding, outcome in bindings
         )
+        if not all_non_trading_standby:
+            all_closed_standby = False
         group_unconfirmed = False
         if not all_non_trading_standby:
             for binding, outcome in bindings:
-                if binding.get('snapshot_only') is True or outcome in {'snapshot_only', 'scheduled_idle', 'market_closed'}:
+                if binding.get('snapshot_only') is True or outcome in standby_outcomes:
                     continue
                 matched = runs_by_key.get((platform, uid, binding['target_id'], binding['strategy_profile']), ())
                 if outcome in {'missing', 'read_failed', 'invalid'} or not matched:
@@ -924,6 +934,8 @@ def _portfolio_trading_summary(groups, payload, facts, zh):
         text = '委托待确认' if zh else 'Orders pending confirmation'
     elif blocked_count or unconfirmed_count:
         text = '交易状态待核实' if zh else 'Trading status unconfirmed'
+    elif all_closed_standby:
+        text = '休市无交易' if zh else 'Market closed; no trades'
     else:
         text = '无交易' if zh else 'No trades'
     return text, blocked_count, unconfirmed_count

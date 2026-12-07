@@ -9,6 +9,7 @@ import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
+import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
 import { deskSwitchStrategiesResponse } from "./application/desk/switch_strategies.js";
 import { todaySummary } from "./application/console_api/operations.js";
@@ -909,20 +910,51 @@ async function digestCredentialExpiryDays(env) {
   }
 }
 
+async function digestFxToBase(env, fetchImpl = fetch) {
+  const hasExplicit = env?.DIGEST_FX_TO_BASE_JSON !== undefined
+    && env?.DIGEST_FX_TO_BASE_JSON !== null
+    && env?.DIGEST_FX_TO_BASE_JSON !== "";
+  if (hasExplicit) return digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON");
+  if (!env?.STRATEGY_SWITCH_CONFIG) return undefined;
+  const fetcher = typeof fetchImpl === "function" ? fetchImpl : fetch;
+  try {
+    // overviewFxResponse caches ECB USD reference rates in-worker and bounds upstream latency via fetchWithTimeout.
+    const res = await overviewFxResponse(new Request("https://console.internal/api/overview-fx"), fetcher);
+    if (!res?.ok) {
+      console.warn("digest_portfolio_context_fx_fetch_failed", res?.status || "non_ok");
+      return undefined;
+    }
+    const parsed = parseOverviewFxToBase(await res.json());
+    if (!parsed) {
+      console.warn("digest_portfolio_context_fx_fetch_failed", "invalid_payload");
+    }
+    return parsed;
+  } catch (error) {
+    console.warn("digest_portfolio_context_fx_fetch_failed", error?.name || "error");
+    return undefined;
+  }
+}
+
 function digestPortfolioContextDeps() {
   return {
     readRiskSummary: (env) => digestEnvObject(env, "DIGEST_PORTFOLIO_RISK_JSON"),
-    // No cold-safe stored performance projection is reachable without widening
-    // the Desk N1 read set, so this source stays absent and omits its fields.
     readPerformanceSummary: () => undefined,
-    readFxToBase: (env) => digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON"),
+    readFxToBase: (env) => digestFxToBase(env),
+    readLiveSnapshot: async (env, _day, fxToBase) => {
+      try {
+        return await readColdSafePortfolioSnapshot(env, deskN1Deps(), { fxToBase });
+      } catch (error) {
+        console.warn("digest_portfolio_context_snapshot_read_failed", error?.name || "error");
+        return undefined;
+      }
+    },
     readCredentialExpiryDays: digestCredentialExpiryDays,
   };
 }
 
 export const __test = {
   deskN1Deps, deskN1ReadCommand, deskStrategyEligibility, DESK_N1_READ_COMMANDS,
-  digestPortfolioContextDeps, digestCredentialExpiryDays,
+  digestPortfolioContextDeps, digestCredentialExpiryDays, digestFxToBase,
   splitSelectorValues,
   deskAuth,
   credentialRotationResponse, runtimeInstanceCommand,
