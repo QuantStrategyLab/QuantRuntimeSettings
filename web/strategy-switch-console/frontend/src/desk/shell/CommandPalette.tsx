@@ -94,16 +94,17 @@ export function CommandPalette({ open, t, items, onClose }: CommandPaletteProps)
         />
         <kbd className="mrd-cmd-kbd">Esc</kbd>
       </div>
-      <ul className="mrd-cmd-list" role="listbox" aria-label={t("cmd.title")}>
+      <ul className="mrd-cmd-list" aria-label={t("cmd.title")}>
         {filtered.length === 0 ? (
           <li className="mrd-cmd-empty">{t("cmd.empty")}</li>
         ) : (
           filtered.map((item, index) => (
-            <li key={item.id} role="option" aria-selected={index === activeIndex}>
+            <li key={item.id}>
               <button
                 type="button"
                 className="mrd-cmd-item"
                 data-active={index === activeIndex ? "true" : undefined}
+                aria-current={index === activeIndex ? "true" : undefined}
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => execute(item)}
               >

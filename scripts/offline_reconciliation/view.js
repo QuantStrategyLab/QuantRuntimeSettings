@@ -532,7 +532,7 @@
     const body = appState.rows.map(row => {
       const cells = DIMS.map(dim => `<td>${markHtml(row.cells[dim], t, false)}</td>`).join('');
       const label = esc(format(t('account_label'), { n: row.ordinal }));
-      return `<tr data-row="${row.ordinal}"><th scope="row" class="pf"><b>${esc(row.platformLabel)}</b>`
+      return `<tr data-row="${row.ordinal}" tabindex="0" aria-selected="false"><th scope="row" class="pf"><b>${esc(row.platformLabel)}</b>`
         + `<span>${label}</span></th>${cells}</tr>`;
     }).join('');
     setMarkup(doc, 'mx', head + `<tbody>${body}</tbody>`);
@@ -675,6 +675,22 @@
     }
   }
 
+  function toggleRowHighlight(doc, target) {
+    if (!target || !doc.querySelectorAll) return;
+    const key = target.getAttribute('data-row');
+    const already = target.classList && target.classList.contains('is-linked');
+    doc.querySelectorAll('tr[data-row].is-linked').forEach(row => {
+      if (row.classList) row.classList.remove('is-linked');
+      if (row.hasAttribute && row.hasAttribute('aria-selected')) row.setAttribute('aria-selected', 'false');
+    });
+    if (!already && key) {
+      doc.querySelectorAll(`tr[data-row="${key}"]`).forEach(row => {
+        if (row.classList) row.classList.add('is-linked');
+        if (row.hasAttribute && row.hasAttribute('aria-selected')) row.setAttribute('aria-selected', 'true');
+      });
+    }
+  }
+
   function bindRowHighlight(doc) {
     const mx = doc.getElementById('mx');
     if (!mx || typeof mx.addEventListener !== 'function' || mx.__qslRowBound) return;
@@ -682,17 +698,15 @@
     mx.addEventListener('click', event => {
       const target = event.target && typeof event.target.closest === 'function'
         ? event.target.closest('tbody tr[data-row]') : null;
-      if (!target || !doc.querySelectorAll) return;
-      const key = target.getAttribute('data-row');
-      const already = target.classList && target.classList.contains('is-linked');
-      doc.querySelectorAll('tr[data-row].is-linked').forEach(row => {
-        if (row.classList) row.classList.remove('is-linked');
-      });
-      if (!already && key) {
-        doc.querySelectorAll(`tr[data-row="${key}"]`).forEach(row => {
-          if (row.classList) row.classList.add('is-linked');
-        });
-      }
+      toggleRowHighlight(doc, target);
+    });
+    mx.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const target = event.target && typeof event.target.closest === 'function'
+        ? event.target.closest('tbody tr[data-row]') : null;
+      if (!target) return;
+      event.preventDefault();
+      toggleRowHighlight(doc, target);
     });
   }
 

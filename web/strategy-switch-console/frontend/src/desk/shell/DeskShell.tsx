@@ -44,7 +44,7 @@ export function DeskShell(props: DeskShellProps) {
           <TopBar {...bar} lock={lock} nextRun={lock ? null : nextRun} />
         </div>
       </div>
-      <main className="mrd-main mrd-v5main" id="mrd-main">
+      <main className="mrd-main mrd-v5main" id="mrd-main" tabIndex={-1}>
         {children}
       </main>
     </div>
