@@ -621,6 +621,34 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertIn('Daily Report · 2026-12-04 (UTC+8)', en)
         self.assertIn('real-time alerts', en)
 
+    def test_weekend_not_run_renders_market_closed_without_attention(self):
+        expected = [
+            {'platform_id': 'ibkr', 'opaque_account_uid': 'acct-a', 'target_id': 'ibkr/a', 'strategy_profile': 'v2_s0'},
+        ]
+        facts = {('ibkr', 'acct-a'): {'snapshots': [{'as_of': '2026-12-06T19:00:00+08:00', 'equity': 1000.0, 'equity_currency': 'USD'}]}}
+        weekend_zh = digest.render_portfolio_daily(
+            SimpleNamespace(business_day='2026-12-06', locale='zh', runs=[]), expected, ['not_run'], facts=facts,
+            portfolio_context={'total_equity': 1000.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
+        )
+        self.assertIn('今日交易  休市无交易', weekend_zh)
+        self.assertNotIn('【需要关注】', weekend_zh)
+        self.assertNotIn('交易状态待核实', weekend_zh)
+
+        weekend_en = digest.render_portfolio_daily(
+            SimpleNamespace(business_day='2026-12-06', locale='en', runs=[]), expected, ['not_run'], facts=facts,
+            portfolio_context={'total_equity': 1000.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
+        )
+        self.assertIn('Trading    Market closed; no trades', weekend_en)
+        self.assertNotIn('[Attention]', weekend_en)
+
+        # Weekday not_run still fails closed as unconfirmed with an attention alert.
+        weekday_zh = digest.render_portfolio_daily(
+            SimpleNamespace(business_day='2026-12-07', locale='zh', runs=[]), expected, ['not_run'], facts=facts,
+            portfolio_context={'total_equity': 1000.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
+        )
+        self.assertIn('交易状态待核实', weekday_zh)
+        self.assertIn('【需要关注】', weekday_zh)
+
 
 if __name__ == '__main__':
     unittest.main()
