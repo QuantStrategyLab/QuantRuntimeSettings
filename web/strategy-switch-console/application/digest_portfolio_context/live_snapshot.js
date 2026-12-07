@@ -4,6 +4,7 @@ import { buildObservedCurves, readCohortHistories } from "../desk/performance.js
 import { readbackTargets } from "../desk/readback.js";
 
 const DAY_MS = 86_400_000;
+const RETURN_1D_MAX_GAP_DAYS = 4;
 const RETURN_30D_BASE_TOLERANCE_DAYS = 7;
 
 function normLower(value) {
@@ -117,10 +118,15 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
       const perf = {};
       const last = values[values.length - 1];
       const prev = values[values.length - 2];
-      perf.return_1d_pct = Number((((last / prev) - 1) * 100).toFixed(4));
-
       const lastDate = observed.dates[observed.dates.length - 1];
+      const prevDate = observed.dates[observed.dates.length - 2];
       const lastMs = Date.parse(`${lastDate}T00:00:00Z`);
+      const prevMs = Date.parse(`${prevDate}T00:00:00Z`);
+      if (Number.isFinite(lastMs) && Number.isFinite(prevMs)
+          && lastMs > prevMs && (lastMs - prevMs) <= RETURN_1D_MAX_GAP_DAYS * DAY_MS) {
+        perf.return_1d_pct = Number((((last / prev) - 1) * 100).toFixed(4));
+      }
+
       if (Number.isFinite(lastMs)) {
         const cutoffMs = lastMs - 30 * DAY_MS;
         const cutoff30 = new Date(cutoffMs).toISOString().slice(0, 10);
@@ -164,9 +170,15 @@ export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase } = {}
   }
   const now = typeof deps.now === "function" ? deps.now() : Date.now();
   const config = await readConfig(env, deps);
-  if (!config.ok) return undefined;
+  if (!config.ok) {
+    console.warn("digest_portfolio_context_snapshot_read_failed", "config_unreadable");
+    return undefined;
+  }
   const facts = await readFactsModel(env, deps, config, now);
-  if (!facts.ok) return undefined;
+  if (!facts.ok) {
+    console.warn("digest_portfolio_context_snapshot_read_failed", "facts_unreadable");
+    return undefined;
+  }
   const targets = readbackTargets(config.value);
   const members = await readCohortHistories(env, deps, { config, facts });
   return computePortfolioDigestMetrics({

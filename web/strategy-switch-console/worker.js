@@ -924,7 +924,11 @@ async function digestFxToBase(env, fetchImpl = fetch) {
       console.warn("digest_portfolio_context_fx_fetch_failed", res?.status || "non_ok");
       return undefined;
     }
-    return parseOverviewFxToBase(await res.json());
+    const parsed = parseOverviewFxToBase(await res.json());
+    if (!parsed) {
+      console.warn("digest_portfolio_context_fx_fetch_failed", "invalid_payload");
+    }
+    return parsed;
   } catch (error) {
     console.warn("digest_portfolio_context_fx_fetch_failed", error?.name || "error");
     return undefined;
@@ -941,7 +945,7 @@ function digestPortfolioContextDeps() {
         return await readColdSafePortfolioSnapshot(env, deskN1Deps(), { fxToBase });
       } catch (error) {
         console.warn("digest_portfolio_context_snapshot_read_failed", error?.name || "error");
-        throw error;
+        return undefined;
       }
     },
     readCredentialExpiryDays: digestCredentialExpiryDays,

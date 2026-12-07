@@ -445,6 +445,22 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   assert.equal(sparseMetrics.performance.return_1d_pct, 5);
   assert.equal("return_30d_pct" in sparseMetrics.performance, false, "base point older than 7d tolerance omits return_30d_pct");
 
+  // Stale multi-day gap (> 4 days) between the last two points omits return_1d_pct instead of mislabeling.
+  const gappedMetrics = computePortfolioDigestMetrics({
+    targets: [targets[0]],
+    factsModel,
+    members: [{
+      target_id: "ibkr/a", platform: "ibkr", failure: null,
+      series: [{ currency: "USD", points: [
+        { date: "2026-11-20", value: 1000 },
+        { date: "2026-12-03", value: 1050 },
+      ] }],
+    }],
+    fxToBase: {},
+  });
+  assert.equal("return_1d_pct" in gappedMetrics.performance, false, "gap > 4d between last two observations omits return_1d_pct");
+  assert.equal(gappedMetrics.performance.drawdown_pct, 0);
+
   // Missing FX for foreign account fails closed on that account (covered 1/2, never treats HKD as USD).
   const noFxMetrics = computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: {} });
   assert.deepEqual(noFxMetrics.equity, { total_equity: 1000, currency: "USD", covered_accounts: 1, total_accounts: 2 });
