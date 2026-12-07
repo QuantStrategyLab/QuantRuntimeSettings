@@ -156,21 +156,20 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
     return json({ ok: false, error: "digest_portfolio_context_window_invalid" }, 400, PRIVATE_NO_STORE);
   }
 
-  const [risk, performanceDirect, fx, equityDirect, credentialExpiryDays] = await Promise.all([
+  const [risk, performanceDirect, fx, credentialExpiryDays] = await Promise.all([
     readOptional(deps.readRiskSummary, env, day),
     readOptional(deps.readPerformanceSummary, env, day),
     readOptional(deps.readFxToBase, env, day),
-    readOptional(deps.readEquitySummary, env, day),
     readOptional(deps.readCredentialExpiryDays, env, day),
   ]);
 
-  let equity = equityDirect;
+  let equity;
   let performance = performanceDirect;
-  if (typeof deps.readLiveSnapshot === "function" && (equity === undefined || performance === undefined)) {
+  if (typeof deps.readLiveSnapshot === "function") {
     const fxMap = normalizedFx(fx)?.fx_to_base ?? {};
     const snapshot = await readOptional((e, d) => deps.readLiveSnapshot(e, d, fxMap), env, day);
     if (snapshot && typeof snapshot === "object") {
-      if (equity === undefined && snapshot.equity !== undefined) equity = snapshot.equity;
+      if (snapshot.equity !== undefined) equity = snapshot.equity;
       if (performance === undefined && snapshot.performance !== undefined) performance = snapshot.performance;
     }
   }

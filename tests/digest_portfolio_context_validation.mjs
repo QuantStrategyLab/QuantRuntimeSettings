@@ -8,6 +8,7 @@ import {
 import {
   computePortfolioDigestMetrics,
   parseOverviewFxToBase,
+  readColdSafePortfolioSnapshot,
 } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
 import { DESK_READ_DO_PATH } from "../web/strategy-switch-console/kv_directory.js";
 import worker, { RuntimeInstances, __test } from "../web/strategy-switch-console/worker.js";
@@ -370,16 +371,20 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
 
 // Live snapshot helpers: FX inversion, multi-currency live equity cohort, observed returns & drawdown, and readLiveSnapshot wiring.
 {
-  assert.deepEqual(
-    parseOverviewFxToBase({ base: "USD", rates: { HKD: 8, SGD: 1.25, BAD: 0, lower: 2 } }),
-    { base_currency: "USD", fx_to_base: { HKD: 0.125, SGD: 0.8 } },
-  );
+  const parsedFx = parseOverviewFxToBase({ base: "USD", rates: { HKD: 8, SGD: 1.25, KRW: 1400, BAD: 0, lower: 2 } });
+  assert.equal(parsedFx.base_currency, "USD");
+  assert.equal(parsedFx.fx_to_base.HKD, 0.125);
+  assert.equal(parsedFx.fx_to_base.SGD, 0.8);
+  assert.equal(parsedFx.fx_to_base.KRW, 1 / 1400, "preserves full IEEE-754 precision for high-rate currencies");
+  assert.equal("BAD" in parsedFx.fx_to_base, false);
+  assert.equal("lower" in parsedFx.fx_to_base, false);
   assert.equal(parseOverviewFxToBase({ base: "EUR", rates: { USD: 1.1 } }), undefined);
 
   const targets = [
-    { id: "ibkr/a", platform: "ibkr", key: "a", config: { broker_environment: "live" } },
-    { id: "longbridge/hk", platform: "longbridge", key: "hk", config: { broker_environment: "live" } },
-    { id: "longbridge/paper", platform: "longbridge", key: "paper", config: { broker_environment: "paper" } },
+    { id: "ibkr/a", platform: "ibkr", key: "a", config: { broker_environment: "live", account_selector: "U00000001" } },
+    { id: "longbridge/hk", platform: "longbridge", key: "hk", config: { broker_environment: "live", account_selector: "hk" } },
+    { id: "longbridge/paper", platform: "longbridge", key: "paper", config: { broker_environment: "PAPER", account_selector: "paper" } },
+    { id: "ibkr/du", platform: "ibkr", key: "du", config: { account_selector: "DU0000001" } },
     { id: "binance/spot", platform: "binance", key: "spot", config: { broker_environment: "live" } },
   ];
   const factsModel = {
@@ -387,6 +392,7 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
       { platform: "ibkr", account_key: "a", binding_status: "bound", identity_mismatch: false, data_status: "fresh", balances: [{ currency: "USD", net_assets: "1000.00" }] },
       { platform: "longbridge", account_key: "hk", binding_status: "bound", identity_mismatch: false, data_status: "fresh", balances: [{ currency: "HKD", net_assets: "800.00" }] },
       { platform: "longbridge", account_key: "paper", binding_status: "bound", identity_mismatch: false, data_status: "fresh", balances: [{ currency: "HKD", net_assets: "99999.00" }] },
+      { platform: "ibkr", account_key: "du", binding_status: "bound", identity_mismatch: false, data_status: "fresh", balances: [{ currency: "USD", net_assets: "50000.00" }] },
     ],
   };
   const members = [
@@ -406,6 +412,15 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
         { date: "2026-12-03", value: 800 },
       ] }],
     },
+    // Paper member must be excluded from live portfolio returns even if passed in members.
+    {
+      target_id: "ibkr/du", platform: "ibkr", failure: null,
+      series: [{ currency: "USD", points: [
+        { date: "2026-11-01", value: 50000 },
+        { date: "2026-12-02", value: 50000 },
+        { date: "2026-12-03", value: 100000 },
+      ] }],
+    },
   ];
   const metrics = computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: { HKD: 0.125 } });
   assert.deepEqual(metrics.equity, { total_equity: 1100, currency: "USD", covered_accounts: 2, total_accounts: 2 });
@@ -413,9 +428,116 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   assert.equal(metrics.performance.return_30d_pct, Number((((1145 / 1100) - 1) * 100).toFixed(4)));
   assert.equal(metrics.performance.drawdown_pct, Number((((1145 / 1200) - 1) * 100).toFixed(4)));
 
+  // Sparse history whose only point <= cutoff is > 7 days stale omits return_30d_pct instead of mislabeling.
+  const sparseMetrics = computePortfolioDigestMetrics({
+    targets: [targets[0]],
+    factsModel,
+    members: [{
+      target_id: "ibkr/a", platform: "ibkr", failure: null,
+      series: [{ currency: "USD", points: [
+        { date: "2026-09-01", value: 800 },
+        { date: "2026-12-02", value: 1000 },
+        { date: "2026-12-03", value: 1050 },
+      ] }],
+    }],
+    fxToBase: {},
+  });
+  assert.equal(sparseMetrics.performance.return_1d_pct, 5);
+  assert.equal("return_30d_pct" in sparseMetrics.performance, false, "base point older than 7d tolerance omits return_30d_pct");
+
   // Missing FX for foreign account fails closed on that account (covered 1/2, never treats HKD as USD).
   const noFxMetrics = computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: {} });
   assert.deepEqual(noFxMetrics.equity, { total_equity: 1000, currency: "USD", covered_accounts: 1, total_accounts: 2 });
+
+  // Integration: digestFxToBase fallback uses overviewFxResponse (cached) and warns cleanly on upstream failure.
+  const fxWarnings = [];
+  const origWarn = console.warn;
+  console.warn = (...args) => fxWarnings.push(args);
+  try {
+    __test.resetOverviewFxCache();
+    const okFx = await __test.digestFxToBase(
+      { STRATEGY_SWITCH_CONFIG: {} },
+      async () => new Response(JSON.stringify({ base: "USD", rates: { HKD: 8, SGD: 1.25 } }), { status: 200 }),
+    );
+    assert.deepEqual(okFx, { base_currency: "USD", fx_to_base: { HKD: 0.125, SGD: 0.8 } });
+
+    __test.resetOverviewFxCache();
+    const failedFx = await __test.digestFxToBase(
+      { STRATEGY_SWITCH_CONFIG: {} },
+      async () => { throw new Error("upstream_down"); },
+    );
+    assert.equal(failedFx, undefined);
+    assert.ok(fxWarnings.some(entry => entry[0] === "digest_portfolio_context_fx_fetch_failed"), "FX fetch failures emit sanitized warning");
+  } finally {
+    console.warn = origWarn;
+    __test.resetOverviewFxCache();
+  }
+
+  // Integration: readColdSafePortfolioSnapshot reads KV + DESK_READ_DO_PATH with zero writes.
+  const doCalls = [];
+  const coldEnv = {
+    ACCOUNT_FACTS_READ_MODEL_ENABLED: "true",
+    STRATEGY_SWITCH_CONFIG: {
+      get: async () => null,
+    },
+    STRATEGY_SWITCH_RUNTIME_INSTANCES: {
+      idFromName: () => "runtime-instances",
+      get: () => ({ fetch: async () => new Response("{}", { status: 200 }) }),
+    },
+  };
+  const SB_ID = "1".repeat(64);
+  const makeSnap = (obsDate, amount, finishedAt) => ({
+    schema_version: "firstrade_account_snapshot_history.v1",
+    snapshot_schema_version: "firstrade_account_snapshot.v1",
+    account_scope: "live",
+    target_id: "fake-0",
+    broker_account_id: "fake-native-0",
+    source_binding: { id: SB_ID, kind: "deployment_runtime_account", status: "bound" },
+    observed_started_at: new Date(Date.parse(finishedAt) - 60000).toISOString(),
+    observed_finished_at: finishedAt,
+    observation_date: obsDate,
+    snapshot_atomic: false,
+    broker_reported_balances: [{ currency: "USD", net_assets: amount }],
+    cash: [],
+  });
+  const liveSnap = await readColdSafePortfolioSnapshot(coldEnv, {
+    now: () => NOW,
+    options: async () => ({
+      revision: 1,
+      options: {
+        firstrade: [{
+          key: "fake-0", target_name: "target0", service_name: "fake-0-service", deployment_selector: "fake-0",
+          account_selector: "default", account_scope: "live", broker_environment: "live", supported_domains: ["us_equity"],
+        }],
+      },
+    }),
+    factsBindings: async () => ({
+      schema_version: "qsl_account_facts_bindings.v1",
+      bindings: [{
+        platform: "firstrade", account_key: "fake-0", target_name: "target0", service_name: "fake-0-service",
+        deployment_selector: "fake-0", account_selector: "default", account_scope: "live",
+        target_id: "fake-0", broker_account_id: "fake-native-0", source_binding: { id: SB_ID, kind: "deployment_runtime_account" },
+      }],
+    }),
+    factsStored: async () => new Map([["firstrade:fake-0", makeSnap("2026-12-04", "1234.56", "2026-12-04T11:55:00.000Z")]]),
+    command: async (_e, cmd) => {
+      doCalls.push(cmd.action);
+      if (cmd.action === "account_facts_history_read") {
+        return {
+          ok: true,
+          days: [
+            { observation_date: "2026-12-02", target_id: "fake-0", account_scope: "live", source_binding_id: SB_ID, payload: makeSnap("2026-12-02", "1200.00", "2026-12-02T21:00:00.000Z") },
+            { observation_date: "2026-12-03", target_id: "fake-0", account_scope: "live", source_binding_id: SB_ID, payload: makeSnap("2026-12-03", "1234.56", "2026-12-03T21:00:00.000Z") },
+          ],
+        };
+      }
+      throw new Error(`unexpected command ${cmd.action}`);
+    },
+  }, { fxToBase: {} });
+  assert.deepEqual(doCalls, ["account_facts_history_read"]);
+  assert.deepEqual(liveSnap.equity, { total_equity: 1234.56, currency: "USD", covered_accounts: 1, total_accounts: 1 });
+  assert.equal(liveSnap.performance.return_1d_pct, Number((((1234.56 / 1200) - 1) * 100).toFixed(4)));
+  assert.equal(liveSnap.performance.drawdown_pct, 0);
 
   // Response merges readLiveSnapshot equity & performance cleanly when direct sources are absent.
   const snapRes = await call({}, {

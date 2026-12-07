@@ -1,15 +1,22 @@
-import { isPlatformRetired } from "../../platform_adapters.js";
+import { isPlatformPaperAccountId, isPlatformRetired } from "../../platform_adapters.js";
 import { factsRowFor, readConfig, readFactsModel } from "../desk/accounts.js";
 import { buildObservedCurves, readCohortHistories } from "../desk/performance.js";
 import { readbackTargets } from "../desk/readback.js";
 
 const DAY_MS = 86_400_000;
+const RETURN_30D_BASE_TOLERANCE_DAYS = 7;
+
+function normLower(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
 
 function isPaperTarget(target, row) {
-  return target?.config?.broker_environment === "paper"
-    || target?.config?.account_scope === "paper"
-    || row?.broker_environment === "paper"
-    || row?.account_scope === "paper";
+  const selector = target?.config?.account_selector ?? row?.account_selector ?? "";
+  return normLower(target?.config?.broker_environment) === "paper"
+    || normLower(target?.config?.account_scope) === "paper"
+    || normLower(row?.broker_environment) === "paper"
+    || normLower(row?.account_scope) === "paper"
+    || isPlatformPaperAccountId(target?.platform, selector);
 }
 
 /**
@@ -25,7 +32,7 @@ export function parseOverviewFxToBase(payload) {
   for (const [code, rate] of Object.entries(rawRates)) {
     if (!/^[A-Z]{3,4}$/.test(code)) continue;
     if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) continue;
-    fxToBase[code] = Number((1 / rate).toFixed(8));
+    fxToBase[code] = 1 / rate;
   }
   return Object.keys(fxToBase).length ? { base_currency: "USD", fx_to_base: fxToBase } : undefined;
 }
@@ -39,7 +46,8 @@ function usdRateFor(currency, fxToBase) {
 /**
  * Pure portfolio digest projection matching the Console Home live-account cohort:
  * - Total USD equity across all non-paper, non-retired bound accounts (using fxToBase for non-USD).
- * - Observed portfolio 1-day return, 30-day return (only when >= 30d history exists), and peak-to-latest drawdown.
+ * - Observed portfolio 1-day return, 30-day return (only when a base point exists within 7d of -30d),
+ *   and peak-to-latest drawdown over the same live non-paper cohort.
  */
 export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase } = {}) {
   const targetList = Array.isArray(targets) ? targets : [];
@@ -48,12 +56,14 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
   let eligibleCount = 0;
   let coveredCount = 0;
   let totalUsd = 0;
+  const liveTargetIds = new Set();
 
   for (const target of targetList) {
     if (!target || isPlatformRetired(target.platform)) continue;
     const row = factsModel ? factsRowFor(factsModel, target) : null;
     if (isPaperTarget(target, row)) continue;
     eligibleCount += 1;
+    liveTargetIds.add(target.id);
     if (!row || row.binding_status !== "bound" || row.identity_mismatch) continue;
     if (!["fresh", "stale"].includes(row.data_status)) continue;
     const balances = Array.isArray(row.balances) ? row.balances : [];
@@ -80,6 +90,7 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
   const usdMembers = [];
   for (const member of Array.isArray(members) ? members : []) {
     if (!member || member.failure || isPlatformRetired(member.platform)) continue;
+    if (!liveTargetIds.has(member.target_id)) continue;
     if (!Array.isArray(member.series) || member.series.length !== 1) continue;
     const series = member.series[0];
     if (!series || typeof series.currency !== "string" || !Array.isArray(series.points)) continue;
@@ -111,15 +122,18 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
       const lastDate = observed.dates[observed.dates.length - 1];
       const lastMs = Date.parse(`${lastDate}T00:00:00Z`);
       if (Number.isFinite(lastMs)) {
-        const cutoff30 = new Date(lastMs - 30 * DAY_MS).toISOString().slice(0, 10);
+        const cutoffMs = lastMs - 30 * DAY_MS;
+        const cutoff30 = new Date(cutoffMs).toISOString().slice(0, 10);
         if (observed.dates[0] <= cutoff30) {
           let baseIdx = 0;
           for (let i = 0; i < observed.dates.length; i += 1) {
             if (observed.dates[i] <= cutoff30) baseIdx = i;
             else break;
           }
+          const baseMs = Date.parse(`${observed.dates[baseIdx]}T00:00:00Z`);
           const base30 = values[baseIdx];
-          if (base30 > 0) {
+          if (base30 > 0 && Number.isFinite(baseMs)
+              && (cutoffMs - baseMs) <= RETURN_30D_BASE_TOLERANCE_DAYS * DAY_MS) {
             perf.return_30d_pct = Number((((last / base30) - 1) * 100).toFixed(4));
           }
         }
