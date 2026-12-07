@@ -5,6 +5,10 @@ import {
   buildPortfolioContext,
   digestPortfolioContextResponse,
 } from "../web/strategy-switch-console/application/digest_portfolio_context/http.js";
+import {
+  computePortfolioDigestMetrics,
+  parseOverviewFxToBase,
+} from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
 import { DESK_READ_DO_PATH } from "../web/strategy-switch-console/kv_directory.js";
 import worker, { RuntimeInstances, __test } from "../web/strategy-switch-console/worker.js";
 
@@ -362,6 +366,75 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   } finally {
     console.warn = originalWarn;
   }
+}
+
+// Live snapshot helpers: FX inversion, multi-currency live equity cohort, observed returns & drawdown, and readLiveSnapshot wiring.
+{
+  assert.deepEqual(
+    parseOverviewFxToBase({ base: "USD", rates: { HKD: 8, SGD: 1.25, BAD: 0, lower: 2 } }),
+    { base_currency: "USD", fx_to_base: { HKD: 0.125, SGD: 0.8 } },
+  );
+  assert.equal(parseOverviewFxToBase({ base: "EUR", rates: { USD: 1.1 } }), undefined);
+
+  const targets = [
+    { id: "ibkr/a", platform: "ibkr", key: "a", config: { broker_environment: "live" } },
+    { id: "longbridge/hk", platform: "longbridge", key: "hk", config: { broker_environment: "live" } },
+    { id: "longbridge/paper", platform: "longbridge", key: "paper", config: { broker_environment: "paper" } },
+    { id: "binance/spot", platform: "binance", key: "spot", config: { broker_environment: "live" } },
+  ];
+  const factsModel = {
+    accounts: [
+      { platform: "ibkr", account_key: "a", binding_status: "bound", identity_mismatch: false, data_status: "fresh", balances: [{ currency: "USD", net_assets: "1000.00" }] },
+      { platform: "longbridge", account_key: "hk", binding_status: "bound", identity_mismatch: false, data_status: "fresh", balances: [{ currency: "HKD", net_assets: "800.00" }] },
+      { platform: "longbridge", account_key: "paper", binding_status: "bound", identity_mismatch: false, data_status: "fresh", balances: [{ currency: "HKD", net_assets: "99999.00" }] },
+    ],
+  };
+  const members = [
+    {
+      target_id: "ibkr/a", platform: "ibkr", failure: null,
+      series: [{ currency: "USD", points: [
+        { date: "2026-11-01", value: 1000 },
+        { date: "2026-12-02", value: 1100 },
+        { date: "2026-12-03", value: 1045 },
+      ] }],
+    },
+    {
+      target_id: "longbridge/hk", platform: "longbridge", failure: null,
+      series: [{ currency: "HKD", points: [
+        { date: "2026-11-01", value: 800 },
+        { date: "2026-12-02", value: 800 },
+        { date: "2026-12-03", value: 800 },
+      ] }],
+    },
+  ];
+  const metrics = computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: { HKD: 0.125 } });
+  assert.deepEqual(metrics.equity, { total_equity: 1100, currency: "USD", covered_accounts: 2, total_accounts: 2 });
+  assert.equal(metrics.performance.return_1d_pct, Number((((1145 / 1200) - 1) * 100).toFixed(4)));
+  assert.equal(metrics.performance.return_30d_pct, Number((((1145 / 1100) - 1) * 100).toFixed(4)));
+  assert.equal(metrics.performance.drawdown_pct, Number((((1145 / 1200) - 1) * 100).toFixed(4)));
+
+  // Missing FX for foreign account fails closed on that account (covered 1/2, never treats HKD as USD).
+  const noFxMetrics = computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: {} });
+  assert.deepEqual(noFxMetrics.equity, { total_equity: 1000, currency: "USD", covered_accounts: 1, total_accounts: 2 });
+
+  // Response merges readLiveSnapshot equity & performance cleanly when direct sources are absent.
+  const snapRes = await call({}, {
+    deps: {
+      now: () => NOW,
+      readRiskSummary: () => ({ risk_tier: "growth_compounding", risk_state: "normal" }),
+      readPerformanceSummary: () => undefined,
+      readFxToBase: () => ({ base_currency: "USD", fx_to_base: { HKD: 0.125 } }),
+      readLiveSnapshot: (_e, _d, fxMap) => computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: fxMap }),
+      readCredentialExpiryDays: () => [],
+    },
+  });
+  assert.equal(snapRes.response.status, 200);
+  assert.equal(snapRes.body.portfolio_context.total_equity, 1100);
+  assert.equal(snapRes.body.portfolio_context.currency, "USD");
+  assert.equal(snapRes.body.portfolio_context.covered_accounts, 2);
+  assert.equal(snapRes.body.portfolio_context.total_accounts, 2);
+  assert.equal(snapRes.body.portfolio_context.return_1d_pct, metrics.performance.return_1d_pct);
+  assert.equal(snapRes.body.portfolio_context.return_30d_pct, metrics.performance.return_30d_pct);
 }
 
 console.log("digest_portfolio_context_validation: PASS");

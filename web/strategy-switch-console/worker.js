@@ -9,6 +9,7 @@ import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
+import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
 import { deskSwitchStrategiesResponse } from "./application/desk/switch_strategies.js";
 import { todaySummary } from "./application/console_api/operations.js";
@@ -909,13 +910,27 @@ async function digestCredentialExpiryDays(env) {
   }
 }
 
+async function digestFxToBase(env) {
+  const hasExplicit = env?.DIGEST_FX_TO_BASE_JSON !== undefined
+    && env?.DIGEST_FX_TO_BASE_JSON !== null
+    && env?.DIGEST_FX_TO_BASE_JSON !== "";
+  if (hasExplicit) return digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON");
+  if (!env?.STRATEGY_SWITCH_CONFIG) return undefined;
+  try {
+    const res = await overviewFxResponse(new Request("https://console.internal/api/overview-fx"));
+    if (!res?.ok) return undefined;
+    return parseOverviewFxToBase(await res.json());
+  } catch {
+    return undefined;
+  }
+}
+
 function digestPortfolioContextDeps() {
   return {
     readRiskSummary: (env) => digestEnvObject(env, "DIGEST_PORTFOLIO_RISK_JSON"),
-    // No cold-safe stored performance projection is reachable without widening
-    // the Desk N1 read set, so this source stays absent and omits its fields.
     readPerformanceSummary: () => undefined,
-    readFxToBase: (env) => digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON"),
+    readFxToBase: digestFxToBase,
+    readLiveSnapshot: (env, _day, fxToBase) => readColdSafePortfolioSnapshot(env, deskN1Deps(), { fxToBase }),
     readCredentialExpiryDays: digestCredentialExpiryDays,
   };
 }

@@ -76,10 +76,11 @@ function expiryAttentionItems(entries) {
   return days.map((value) => ({ kind: "credential_expiry", days_remaining: value }));
 }
 
-export function buildPortfolioContext({ risk, performance, fx, credentialExpiryDays } = {}) {
+export function buildPortfolioContext({ risk, performance, fx, equity, credentialExpiryDays } = {}) {
   const context = {};
   const riskSource = record(risk);
   const performanceSource = record(performance);
+  const equitySource = record(equity);
 
   const tier = allowedKey(riskSource.risk_tier, RISK_TIERS);
   if (tier) context.risk_tier = tier;
@@ -87,6 +88,21 @@ export function buildPortfolioContext({ risk, performance, fx, credentialExpiryD
   if (exposure !== undefined && exposure >= 0 && exposure <= 100) context.exposure_pct = exposure;
   const state = allowedKey(riskSource.risk_state, RISK_STATES);
   if (state) context.risk_state = state;
+
+  const totalEquity = finiteNumber(equitySource.total_equity);
+  const equityCcy = typeof equitySource.currency === "string" && /^[A-Z]{3}$/.test(equitySource.currency)
+    ? equitySource.currency
+    : undefined;
+  if (totalEquity !== undefined && totalEquity >= 0 && equityCcy) {
+    context.total_equity = totalEquity;
+    context.currency = equityCcy;
+    const covered = equitySource.covered_accounts;
+    const total = equitySource.total_accounts;
+    if (Number.isSafeInteger(covered) && Number.isSafeInteger(total) && covered >= 0 && total > 0 && covered <= total) {
+      context.covered_accounts = covered;
+      context.total_accounts = total;
+    }
+  }
 
   for (const field of ["return_1d_pct", "return_30d_pct", "drawdown_pct"]) {
     const value = finiteNumber(performanceSource[field]);
@@ -140,18 +156,30 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
     return json({ ok: false, error: "digest_portfolio_context_window_invalid" }, 400, PRIVATE_NO_STORE);
   }
 
-  const [risk, performance, fx, credentialExpiryDays] = await Promise.all([
+  const [risk, performanceDirect, fx, equityDirect, credentialExpiryDays] = await Promise.all([
     readOptional(deps.readRiskSummary, env, day),
     readOptional(deps.readPerformanceSummary, env, day),
     readOptional(deps.readFxToBase, env, day),
+    readOptional(deps.readEquitySummary, env, day),
     readOptional(deps.readCredentialExpiryDays, env, day),
   ]);
+
+  let equity = equityDirect;
+  let performance = performanceDirect;
+  if (typeof deps.readLiveSnapshot === "function" && (equity === undefined || performance === undefined)) {
+    const fxMap = normalizedFx(fx)?.fx_to_base ?? {};
+    const snapshot = await readOptional((e, d) => deps.readLiveSnapshot(e, d, fxMap), env, day);
+    if (snapshot && typeof snapshot === "object") {
+      if (equity === undefined && snapshot.equity !== undefined) equity = snapshot.equity;
+      if (performance === undefined && snapshot.performance !== undefined) performance = snapshot.performance;
+    }
+  }
 
   return json({
     ok: true,
     schema_version: DIGEST_PORTFOLIO_CONTEXT_SCHEMA,
     business_day: day,
     as_of: new Date(nowMs).toISOString(),
-    portfolio_context: buildPortfolioContext({ risk, performance, fx, credentialExpiryDays }),
+    portfolio_context: buildPortfolioContext({ risk, performance, fx, equity, credentialExpiryDays }),
   }, 200, PRIVATE_NO_STORE);
 }
