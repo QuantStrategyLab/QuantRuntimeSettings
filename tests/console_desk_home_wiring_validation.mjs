@@ -71,7 +71,7 @@ function session({ overview, fx = {}, language = "en", settings = {}, post = asy
   globalThis.__captured = {};
   globalThis.__deskResults = {
     overview: live(overview), credentials: live({ ok: true, schema_version: "qsl.desk.credentials.v1", generated_at: NOW, items: [] }),
-    performance: live(fixture("n1-performance.ok")), ribbon: live(fixture("n1-ribbon.ok")), alerts: live({ ok: true, items: [] }), logs: live({ ok: true, items: [] }),
+    performance: live(fixture("n1-performance.ok")), ribbon: live(fixture("n1-ribbon.ok")), alertDelivery: live({ ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: NOW, channel: { name: "Telegram", status: { status: "unknown", reason: "never_read", observed_at: null } }, last_delivery: null, digest: null }),
     overviewFx: fx,
   };
   globalThis.__api = { loadAccountSettings: async (platform, key) => { const value = settings[`${platform}/${key}`]; if (typeof value === "function") return value(); return structuredClone(value); }, postJson: post };

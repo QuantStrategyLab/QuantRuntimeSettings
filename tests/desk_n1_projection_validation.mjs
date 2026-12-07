@@ -1952,6 +1952,50 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(byTarget.get("schwab/margin_acct").broker_account_type, "margin", "MARGIN account_facts normalizes to margin");
   assert.equal("broker_account_type" in byTarget.get("schwab/malformed_acct"), false, "unrecognized broker_account_type is omitted");
   assert.equal("broker_account_type" in byTarget.get("schwab/absent_acct"), false, "absent broker_account_type is omitted");
+
+  // Overview config_drift projection from stored readbacks9a: empty -> source_unavailable; all match -> known(0); partial drift -> partial(1).
+  const cfgTwo = {
+    ok: true,
+    value: {
+      revision: 7,
+      options: {
+        schwab: [
+          { key: "a", label: "A", target_name: "a", broker_environment: "live", account_selector: "1111" },
+          { key: "b", label: "B", target_name: "b", broker_environment: "live", account_selector: "2222" },
+        ],
+      },
+    },
+  };
+  const emptyPerf = {
+    range: "6M", history: { first_date: null }, return_basis: { kind: "unavailable", per_target: {} },
+    equity: unknown("source_unavailable", coverage("unavailable", 0, 2, ["source_unavailable"])),
+  };
+  const baseOv = { config: cfgTwo, facts: { ok: false }, credential: { ok: false }, summary: null, businessDate: "2030-01-08", performance: emptyPerf, now: NOW };
+  const uncheckedOv = overviewProjection({ ...baseOv, readbacks9a: {} });
+  assert.equal(uncheckedOv.totals.config_drift.status, "unknown");
+  assert.equal(uncheckedOv.totals.config_drift.reason, "source_unavailable");
+
+  const makeRb = (suffix, status) => ({
+    saved_revision: 7,
+    identity: { broker_environment: "live", account_suffix: suffix },
+    read_at: "2030-01-08T14:55:00Z",
+    overall: status,
+    observed_deployment: { data_status: "ready", observed_at: "2030-01-08T14:55:00Z", ttl_seconds: 3600 },
+    comparisons: {
+      saved_vs_platform: { status, compared_fields: ["enabled"], mismatched_fields: status === "drift" ? ["enabled"] : [] },
+      platform_vs_observed: { status: "match", compared_fields: ["execution_mode"], mismatched_fields: [] },
+      saved_vs_observed: { status: "match", compared_fields: ["execution_mode"], mismatched_fields: [] },
+    },
+  });
+  const syncedOv = overviewProjection({ ...baseOv, readbacks9a: { "schwab/a": makeRb("1111", "match"), "schwab/b": makeRb("2222", "match") } });
+  assert.equal(syncedOv.totals.config_drift.status, "known");
+  assert.deepEqual(syncedOv.totals.config_drift.value, { count: 0, target_ids: [] });
+  assert.equal(syncedOv.book.value[0].config.state, "synced");
+
+  const partialDriftOv = overviewProjection({ ...baseOv, readbacks9a: { "schwab/a": makeRb("1111", "drift") } });
+  assert.equal(partialDriftOv.totals.config_drift.status, "partial");
+  assert.deepEqual(partialDriftOv.totals.config_drift.value, { count: 1, target_ids: ["schwab/a"] });
+  assert.equal(partialDriftOv.book.value.find(r => r.target_id === "schwab/a").config.state, "drift");
 }
 
 console.log("Desk N1 projection validation passed: five read routes, golden payloads, read allowlist and zero writes");
