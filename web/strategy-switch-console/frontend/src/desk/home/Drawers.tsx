@@ -24,11 +24,16 @@ export function safeHttpsUrl(value: unknown): string | null {
   }
 }
 
-/** Only a relative same-origin path (leading `/`, never `//`) becomes an internal route link. */
+/** Only a relative same-origin path (leading `/`, never `//` or backslashes) becomes an internal route link. */
 export function safeInternalRoute(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
-  return /^\/(?!\/)[^\s"'<>]*$/.test(trimmed) ? trimmed : null;
+  if (!/^\/(?![/\\])[^\s"'<>\\]*$/.test(trimmed)) return null;
+  try {
+    return new URL(trimmed, "https://same-origin.invalid").origin === "https://same-origin.invalid" ? trimmed : null;
+  } catch {
+    return null;
+  }
 }
 
 function platformName(platform: string): string {

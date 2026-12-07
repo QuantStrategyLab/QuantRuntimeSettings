@@ -810,6 +810,8 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   // Internal rotation route button renders on CredentialsDrawer only for safe same-origin paths.
   assert.equal(safeInternalRoute("/?page=health#credential-rotation"), "/?page=health#credential-rotation");
   assert.equal(safeInternalRoute("//evil.example/x"), null);
+  assert.equal(safeInternalRoute("/\\evil.example/x"), null);
+  assert.equal(safeInternalRoute("/a\\b"), null);
   assert.equal(safeInternalRoute("javascript:alert(1)"), null);
   assert.equal(safeInternalRoute("https://evil.example/"), null);
   const flexRotateHtml = render(h(CredentialsDrawer, {
