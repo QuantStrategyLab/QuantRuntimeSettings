@@ -344,8 +344,8 @@ Object.assign(DESK_SOURCES, originalSources);
     assert.ok(liveRow.includes(language === "zh" ? "定投订单已成交" : "DCA order filled") && !liveRow.includes("Sample data"), `${language}: live activity carries no marker`);
   }
   const home = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/HomePage.tsx", import.meta.url), "utf8");
-  assert.match(home, /logsMock=\{logs\.load\.state === "ready" && logs\.load\.result\.source === "mock"\}/, "HomePage passes the logs source, independent of overview");
-  assert.match(home, /alertsMock=\{alerts\.load\.state === "ready" && alerts\.load\.result\.source === "mock"\}/, "HomePage passes the alerts source");
+  assert.match(home, /alertDeliveryMock=\{alertDelivery\.load\.state === "ready" && alertDelivery\.load\.result\.source === "mock"\}/, "HomePage passes the alertDelivery source, independent of overview");
+  assert.doesNotMatch(home, /api\.logs\(\)|api\.alerts\(\)/, "HomePage does not pull mock alerts/logs fixtures into the live run drawer");
 }
 // The real HomePage wiring: a live overview with mock logs marks the run drawer's activity row, and a mock
 // overview marks the approvals drawer. useDeskLoad is replaced by a synchronous stub so the page renders in SSR.
@@ -371,20 +371,20 @@ Object.assign(DESK_SOURCES, originalSources);
   const mod = { exports: {} };
   new Function("require", "module", "exports", compiled)(feRequire, mod, mod.exports);
   const fixture = name => JSON.parse(readFileSync(new URL(`./fixtures/desk/${name}.json`, import.meta.url), "utf8"));
-  const logsFixture = await import("../web/strategy-switch-console/frontend/src/desk/api/fixtures/logs.ts");
-  const logsData = { ...structuredClone(logsFixture.ok), items: [{ id: "l1", at: "2030-01-07T14:30:03Z", level: "info", source: "binance/spot", run_id: "r", message: "DCA order filled: 1 fill, 0.0012 BTC" }] };
+  const alertDeliveryFixture = await import("../web/strategy-switch-console/frontend/src/desk/api/fixtures/alertDelivery.ts");
+  const deliveryData = structuredClone(alertDeliveryFixture.ok);
   const needs = { id: "alr_demo_0001", kind: "config_drift", severity: "critical", target_id: null, title: "Alert title", detail: "Alert detail", action: { label: "Go", route: "/accounts" } };
   const overviewData = structuredClone(fixture("n1-overview.ok"));
   overviewData.needs_you = { ...overviewData.needs_you, status: "known", value: [needs] };
-  const page = ({ overviewSource, logsSource, drawer }) => {
+  const ribbonNoTape = { ...structuredClone(fixture("n1-ribbon.ok")), tape: { status: "known", value: [], observed_at: "2030-01-08T14:30:00Z", coverage: { state: "verified_empty", included: 0, total: 0, reasons: [] } } };
+  const page = ({ overviewSource, deliverySource, drawer }) => {
     globalThis.__deskCalls = [];
     globalThis.__deskResults = {
       overview: { data: overviewData, source: overviewSource, scenario: overviewSource === "mock" ? "ok" : null },
       credentials: { data: { ok: true, schema_version: "qsl.desk.credentials.v1", generated_at: "2030-01-08T15:00:00Z", items: [] }, source: "live", scenario: null },
       performance: { data: fixture("n1-performance.ok"), source: "live", scenario: null },
-      ribbon: { data: fixture("n1-ribbon.ok"), source: "live", scenario: null },
-      alerts: { data: { ok: true, items: [] }, source: "live", scenario: null },
-      logs: { data: logsData, source: logsSource, scenario: logsSource === "mock" ? "ok" : null },
+      ribbon: { data: ribbonNoTape, source: "live", scenario: null },
+      alertDelivery: { data: deliveryData, source: deliverySource, scenario: deliverySource === "mock" ? "ok" : null },
       overviewFx: {},
     };
     const probe = Object.fromEntries(Object.keys(globalThis.__deskResults).map(name => [name, () => name]));
@@ -393,19 +393,19 @@ Object.assign(DESK_SOURCES, originalSources);
       api: probe, t: (key) => key, language: "en", masked: false, drawer, drawerAccount: null, timeZone: "UTC", nowIso: "2030-01-08T15:00:00Z",
       onDrawer() {}, onCloseDrawer() {}, onTheme() {}, onLanguage() {}, onApprovals() {},
     }));
-    assert.deepEqual([...globalThis.__deskCalls].sort(), ["alerts", "credentials", "logs", "overview", "overviewFx", "performance", "ribbon"], "HomePage reads exactly the desk endpoints (six reads plus the FX rates)");
+    assert.deepEqual([...globalThis.__deskCalls].sort(), ["alertDelivery", "credentials", "overview", "overviewFx", "performance", "ribbon"], "HomePage reads exactly the live desk endpoints (five reads plus the FX rates)");
     return html;
   };
   const row = html => html.match(/<li>.*?<\/li>/s)?.[0] ?? "";
-  const mockLogs = row(page({ overviewSource: "live", logsSource: "mock", drawer: "run" }));
-  assert.ok(mockLogs.includes("DCA order filled"), "the live-overview page renders the mock activity row");
-  assert.ok(mockLogs.includes("Sample data") && mockLogs.includes('data-sample="true"'), "the marker sits inside the mock activity row although the overview is live");
-  const liveLogs = row(page({ overviewSource: "live", logsSource: "live", drawer: "run" }));
-  assert.ok(liveLogs.includes("DCA order filled") && !liveLogs.includes("Sample data"), "live logs carry no marker");
-  const mockApprovals = page({ overviewSource: "mock", logsSource: "live", drawer: "appr" });
+  const mockDelivery = row(page({ overviewSource: "live", deliverySource: "mock", drawer: "run" }));
+  assert.ok(mockDelivery.includes("Notification sent"), "the live-overview page renders the mock delivery activity row when alertDelivery is mocked");
+  assert.ok(mockDelivery.includes("Sample data") && mockDelivery.includes('data-sample="true"'), "the marker sits inside the mock activity row although the overview is live");
+  const liveDelivery = row(page({ overviewSource: "live", deliverySource: "live", drawer: "run" }));
+  assert.ok(liveDelivery.includes("Notification sent") && !liveDelivery.includes("Sample data"), "live alertDelivery carries no marker");
+  const mockApprovals = page({ overviewSource: "mock", deliverySource: "live", drawer: "appr" });
   assert.ok(mockApprovals.includes("Alert title"), "the approvals drawer lists the mock need");
   assert.ok(mockApprovals.includes('data-sample="true"'), "the approvals drawer carries its own sample marker for mock needs");
-  const liveApprovals = page({ overviewSource: "live", logsSource: "live", drawer: "appr" });
+  const liveApprovals = page({ overviewSource: "live", deliverySource: "live", drawer: "appr" });
   assert.ok(liveApprovals.includes("Alert title") && !liveApprovals.includes('data-sample="true"'), "live needs carry no marker");
   // Risk level: sample data neither fabricates a saved tier nor offers a change; the reason is the sample wording.
   const mockRisk = page({ overviewSource: "mock", logsSource: "live", drawer: null }).match(/<section[^>]*mrd-v5risk[\s\S]*?<\/section>/)?.[0] ?? "";

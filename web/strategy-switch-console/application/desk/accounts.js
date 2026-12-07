@@ -204,6 +204,58 @@ function brokerConfigFromReadback9a(ownTargets, readback9a, definitiveCount) {
   };
 }
 
+const readbackTargetHasDrift = (r) => r.overall === "drift"
+  || r.comparisons?.saved_vs_platform?.status === "drift"
+  || r.comparisons?.platform_vs_observed?.status === "drift"
+  || r.comparisons?.saved_vs_observed?.status === "drift";
+const readbackTargetAllMatch = (r) => r.comparisons?.saved_vs_platform?.status === "match"
+  && r.comparisons?.platform_vs_observed?.status === "match"
+  && r.comparisons?.saved_vs_observed?.status === "match";
+
+export function targetConfigFromReadback9a(target, readbacks9a, now) {
+  return brokerReadback9aSummary([target], readbacks9a, now).config;
+}
+
+/**
+ * Aggregate stored, revision-bound `readback_9a` comparisons across all targets
+ * into the `totals.config_drift` N1 read shape (`{ count, target_ids }`).
+ * Returns null when no readback store was supplied so callers preserve `not_supported`.
+ */
+export function overviewConfigDriftFromReadbacks9a(targets, readbacks9a, now) {
+  if (!readbacks9a || typeof readbacks9a !== "object") return null;
+  if (!targets.length) {
+    return known({ count: 0, target_ids: [] }, now, coverage("verified_empty", 0, 0));
+  }
+  const matched = targets
+    .map(t => [t, readbacks9a[t.id]])
+    .filter(([t, readback]) => Boolean(readback) && readbackMatchesCurrentTarget(readback, t))
+    .map(([t, readback]) => [t, withCurrentDeploymentEvidence(readback, now)]);
+  if (!matched.length) {
+    return unknown("source_unavailable", coverage("unavailable", 0, targets.length, ["source_unavailable"]));
+  }
+  const driftedIds = matched.filter(([, r]) => readbackTargetHasDrift(r)).map(([t]) => t.id);
+  const allMatch = driftedIds.length === 0
+    && matched.length === targets.length
+    && matched.every(([, r]) => readbackTargetAllMatch(r));
+  const definitiveCount = matched.filter(([, r]) => readbackTargetHasDrift(r) || readbackTargetAllMatch(r)).length;
+  const matchedInstants = matched.map(([, r]) => utcInstant(r.observed_deployment?.observed_at || r.read_at));
+  const observedAt = matchedInstants.every(Boolean)
+    ? matchedInstants.sort((a, b) => Date.parse(a) - Date.parse(b))[0]
+    : null;
+  if (allMatch || driftedIds.length > 0) {
+    if (observedAt === null) {
+      return unknown("time_basis_unavailable", coverage("unavailable", 0, targets.length, ["time_basis_unavailable"]));
+    }
+    if (allMatch) {
+      return known({ count: 0, target_ids: [] }, observedAt, coverage("complete", targets.length, targets.length));
+    }
+    return definitiveCount === targets.length
+      ? known({ count: driftedIds.length, target_ids: driftedIds }, observedAt, coverage("complete", targets.length, targets.length))
+      : partial({ count: driftedIds.length, target_ids: driftedIds }, observedAt, coverage("partial", definitiveCount, targets.length, ["coverage_incomplete"]));
+  }
+  return unknown("coverage_incomplete", coverage("unavailable", 0, targets.length, ["coverage_incomplete"]));
+}
+
 function brokerReadback9aSummary(ownTargets, readbacks9a, now) {
   if (!readbacks9a || typeof readbacks9a !== "object") {
     return { readback9a: undefined, config: brokerConfigFromReadback9a(ownTargets, undefined, 0) };
@@ -229,16 +281,9 @@ function brokerReadback9aSummary(ownTargets, readbacks9a, now) {
     };
     return { readback9a, config: brokerConfigFromReadback9a(ownTargets, readback9a, 0) };
   }
-  const targetHasDrift = (r) => r.overall === "drift"
-    || r.comparisons?.saved_vs_platform?.status === "drift"
-    || r.comparisons?.platform_vs_observed?.status === "drift"
-    || r.comparisons?.saved_vs_observed?.status === "drift";
-  const targetAllMatch = (r) => r.comparisons?.saved_vs_platform?.status === "match"
-    && r.comparisons?.platform_vs_observed?.status === "match"
-    && r.comparisons?.saved_vs_observed?.status === "match";
-  const hasDrift = matched.some(targetHasDrift);
-  const allMatch = !hasDrift && matched.length === ownTargets.length && matched.every(targetAllMatch);
-  const definitiveCount = matched.filter(r => targetHasDrift(r) || targetAllMatch(r)).length;
+  const hasDrift = matched.some(readbackTargetHasDrift);
+  const allMatch = !hasDrift && matched.length === ownTargets.length && matched.every(readbackTargetAllMatch);
+  const definitiveCount = matched.filter(r => readbackTargetHasDrift(r) || readbackTargetAllMatch(r)).length;
   const matchedInstants = matched.map(r => utcInstant(r.observed_deployment?.observed_at || r.read_at));
   const observedAt = matchedInstants.every(Boolean)
     ? matchedInstants.sort((a, b) => Date.parse(a) - Date.parse(b))[0]
@@ -253,7 +298,7 @@ function brokerReadback9aSummary(ownTargets, readbacks9a, now) {
       observed_deployment: matched.some(r => r.observed_deployment?.data_status === "ready"),
     },
     compared_target_count: matched.length,
-    drift_target_count: matched.filter(targetHasDrift).length,
+    drift_target_count: matched.filter(readbackTargetHasDrift).length,
     observed_at: observedAt,
     actions: {
       reapply_saved: { status: "not_enabled", allowed: false, reason_code: "not_enabled" },
