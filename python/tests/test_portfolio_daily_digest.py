@@ -649,6 +649,57 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertIn('交易状态待核实', weekday_zh)
         self.assertIn('【需要关注】', weekday_zh)
 
+    def test_no_action_zero_order_with_unknown_fill_count_does_not_false_alarm(self):
+        expected = [_binding('ibkr', 'acct-1', 't-1', 'tqqq_growth_income')]
+        facts = {('ibkr', 'acct-1'): {'snapshots': [{'equity': 1500.0, 'equity_currency': 'USD'}]}}
+        no_action_payload = SimpleNamespace(
+            business_day='2026-12-07',
+            locale='zh',
+            runs=[_run(
+                'ibkr', 'acct-1', 't-1', 'tqqq_growth_income',
+                order_count=0, order_count_status='known',
+                fill_count=None, fill_count_status='unknown',
+                execution_status='no_action',
+            )],
+        )
+        rendered = digest.render_portfolio_daily(
+            no_action_payload, expected, ['present'], facts=facts,
+            portfolio_context={'total_equity': 1500.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
+        )
+        self.assertIn('今日交易  无交易', rendered)
+        self.assertNotIn('交易状态待核实', rendered)
+        self.assertNotIn('【需要关注】', rendered)
+
+        # Known non-zero order_count, unknown order_count, degraded/unconfirmed, or non-ok status still fail closed.
+        for label, overrides in (
+            ('nonzero_orders', {'order_count': 2, 'order_count_status': 'known'}),
+            ('unknown_orders', {'order_count': None, 'order_count_status': 'unknown'}),
+            ('degraded', {'order_count': 0, 'order_count_status': 'known', 'degraded': True}),
+            ('unconfirmed', {'order_count': 0, 'order_count_status': 'known', 'unconfirmed': True}),
+            ('non_ok_status', {'order_count': 0, 'order_count_status': 'known', 'status': 'error'}),
+        ):
+            with self.subTest(case=label):
+                run = _run(
+                    'ibkr', 'acct-1', 't-1', 'tqqq_growth_income',
+                    order_count=overrides['order_count'],
+                    order_count_status=overrides['order_count_status'],
+                    fill_count=None, fill_count_status='unknown',
+                    execution_status='no_action',
+                )
+                for attr in ('degraded', 'unconfirmed', 'status'):
+                    if attr in overrides:
+                        setattr(run, attr, overrides[attr])
+                fail_closed = digest.render_portfolio_daily(
+                    SimpleNamespace(business_day='2026-12-07', locale='zh', runs=[run]),
+                    expected, ['present'], facts=facts,
+                    portfolio_context={'total_equity': 1500.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
+                )
+                self.assertIn('• 1 项执行状态未确认', fail_closed)
+                if label != 'nonzero_orders':
+                    self.assertIn('今日交易  交易状态待核实', fail_closed)
+                else:
+                    self.assertIn('今日交易  委托待确认', fail_closed)
+
 
 if __name__ == '__main__':
     unittest.main()
