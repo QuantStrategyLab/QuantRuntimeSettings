@@ -3,11 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>对账观测簿</title>
 <link rel="stylesheet" href="/offline-reconciliation.css">
 </head>
 <body>
 <div class="wrap">
+  <a class="skip-link" href="#main" data-i18n="skip_to_main">跳到正文</a>
   <div class="util">
     <span data-i18n="u_left"></span>
     <div class="tg" role="group" aria-label="Language and theme">
@@ -55,7 +57,7 @@
   </section>
 
   <div class="body">
-    <main>
+    <main id="main">
       <div class="sec-h"><h3 data-i18n="x_title"></h3><span class="cap" id="x-cap"></span></div>
       <div class="table-wrap"><table class="mx" id="mx"></table></div>
       <div class="cards" id="cards"></div>
