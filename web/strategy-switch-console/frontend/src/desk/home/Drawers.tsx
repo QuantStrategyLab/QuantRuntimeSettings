@@ -3,7 +3,7 @@ import type { Language } from "../../lib/prefs";
 import { parseRoute } from "../../app/router";
 import type { N1BookRow, N1Overview, N1Ribbon } from "../contract/n1";
 import { readValue } from "../api/n1.ts";
-import type { Alerts, CredentialItem, Logs, NeedsYouItem } from "../contract/types";
+import type { AlertDelivery, Alerts, CredentialItem, Logs, NeedsYouItem } from "../contract/types";
 import { deskText, deskTranslator } from "../i18n/index.ts";
 import { formatMoney, formatRatio, formatZonedHm, formatZonedTime, resolveTimeZone, zoneLabel } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
@@ -19,6 +19,18 @@ export function safeHttpsUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
   try {
     return new URL(value).protocol === "https:" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Only a relative same-origin path (leading `/`, never `//` or backslashes) becomes an internal route link. */
+export function safeInternalRoute(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!/^\/(?![/\\])[^\s"'<>\\]*$/.test(trimmed)) return null;
+  try {
+    return new URL(trimmed, "https://same-origin.invalid").origin === "https://same-origin.invalid" ? trimmed : null;
   } catch {
     return null;
   }
@@ -181,6 +193,7 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, unk
               const left = item.expiry.status === "known" ? signedDaysLeft(item.expiry.at, readAt) : null;
               const brokerUrl = safeHttpsUrl(item.links?.broker_portal);
               const secretUrl = safeHttpsUrl(item.links?.secret_version);
+              const rotateRoute = item.rotation.supported ? safeInternalRoute(item.rotation.route) : null;
               const expired = left !== null && left <= 0;
               const tone = expired || item.phase === "expired" ? "blk" : left !== null && left <= 30 ? "attn" : "";
               const state = calendarState(item, t, language);
@@ -196,6 +209,7 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, unk
                   </div>
                   {state?.note ? <p className="mrd-v5note">{state.note}</p> : null}
                   {renewal ? <p className={renewal.tone === "error" ? "mrd-v5note mrd-v5dn" : "mrd-v5note"}>{renewal.text}</p> : null}
+                  {rotateRoute && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={rotateRoute}>{zh ? "更新令牌" : "Update token"}</a> : null}
                   {brokerUrl && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={brokerUrl} target="_blank" rel="noopener noreferrer">{zh ? "去券商后台重置" : "Reset at broker"}</a> : null}
                   {secretUrl && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={secretUrl} target="_blank" rel="noopener noreferrer">{zh ? "去云端粘贴新版本" : "Add new version in cloud"}</a> : null}
                 </article>
@@ -281,16 +295,19 @@ export function ApprovalsDrawer({ open, needs, sample = false, onHide, onNavigat
   );
 }
 
-export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertsMock = false, logsMock = false, ribbonMock = false, nowIso = "", language, timeZone, onClose }: {
+export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertDelivery = null, alertsMock = false, logsMock = false, alertDeliveryMock = false, ribbonMock = false, nowIso = "", language, timeZone, onClose }: {
   open: boolean;
   ribbon: N1Ribbon | null;
   totals: N1Overview["totals"] | null;
   accounts: N1BookRow[];
   alerts: Alerts | null;
   logs: Logs | null;
+  /** Live sender-log delivery & digest state (`GET /api/desk/alerts/delivery`). */
+  alertDelivery?: AlertDelivery | null;
   /** True when that list came from the sample fixtures; its rows then carry the sample marker. */
   alertsMock?: boolean;
   logsMock?: boolean;
+  alertDeliveryMock?: boolean;
   /** True when the run state (mode, next run) came from the sample fixtures. */
   ribbonMock?: boolean;
   /** The console clock; a next run at or before it is unknown, as in the top bar. */
@@ -304,12 +321,111 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
   const modeRead = resolvedFleetMode(ribbon);
   const mode = modeRead?.status === "known" ? modeRead.value : null;
   const next = ribbon && (ribbon.next_run.status === "known" || ribbon.next_run.status === "stale") ? upcomingRun(ribbon.next_run, nowIso) : null;
+  const usSession = ribbon?.sessions?.find(item => item.market === "US") ?? null;
+  const marketClosed = usSession?.state === "closed";
+  const nextOpenIso = (() => {
+    if (!marketClosed || !usSession?.next_change_at) return null;
+    const openMs = Date.parse(usSession.next_change_at);
+    if (!Number.isFinite(openMs)) return null;
+    const nowMs = nowIso ? Date.parse(nowIso) : NaN;
+    if (Number.isFinite(nowMs) && openMs <= nowMs) return null;
+    return usSession.next_change_at;
+  })();
   const drift = totals?.config_drift;
-  const activity = [
+  const tapeRows = (() => {
+    const entries = ribbon?.tape ? (readValue(ribbon.tape) ?? []) : [];
+    return entries.map(entry => {
+      const acct = accounts.find(item => item.target_id === entry.target_id);
+      const who = acct ? accountName(acct, language) : entry.label;
+      const outcomeLabel = entry.outcome === "filled"
+        ? (zh ? "已成交" : "Filled")
+        : entry.outcome === "no_op"
+          ? (zh ? "无需调仓" : "No action needed")
+          : entry.outcome === "error"
+            ? (zh ? "运行异常" : "Run error")
+            : entry.state === "done"
+              ? (zh ? "已完成运行" : "Run completed")
+              : (zh ? "运行状态未知" : "Run status unknown");
+      return {
+        at: entry.at,
+        text: zh ? `${who}：${outcomeLabel}` : `${who}: ${outcomeLabel}`,
+        tone: entry.outcome === "error" ? "attn" : "ok",
+        sample: ribbonMock,
+      };
+    });
+  })();
+  const deliveryRows = (() => {
+    if (!alertDelivery) return [];
+    const items = alertDelivery.source?.items ?? [];
+    const fromSource = items
+      .filter(item => typeof item.workflow_updated_at === "string" && item.workflow_updated_at.length > 0)
+      .map(item => {
+        const ok = item.sender_status === "delivered" || item.sender_accepted === true;
+        const tag = item.report_date || item.business_day;
+        const label = ok
+          ? (zh ? "每日通知已发送" : "Daily alert delivered")
+          : (zh ? "每日通知投递异常" : "Daily alert delivery issue");
+        return {
+          at: item.workflow_updated_at as string,
+          text: tag ? `${label} (${tag})` : label,
+          tone: ok ? "ok" : "attn",
+          sample: alertDeliveryMock,
+        };
+      });
+    if (fromSource.length > 0) return fromSource;
+    const fallback: Array<{ at: string; text: string; tone: string; sample: boolean }> = [];
+    if (alertDelivery.last_delivery?.at) {
+      const ok = alertDelivery.last_delivery.outcome === "ok";
+      const channel = alertDelivery.channel?.name || (zh ? "通知渠道" : "Alert channel");
+      fallback.push({
+        at: alertDelivery.last_delivery.at,
+        text: ok
+          ? (zh ? `${channel} · 通知已发送` : `${channel} · Notification sent`)
+          : (zh ? `${channel} · 通知发送失败` : `${channel} · Notification failed`),
+        tone: ok ? "ok" : "attn",
+        sample: alertDeliveryMock,
+      });
+    } else if (alertDelivery.digest?.last_composed_at) {
+      fallback.push({
+        at: alertDelivery.digest.last_composed_at,
+        text: zh
+          ? `每日摘要已生成（${alertDelivery.digest.targets} 个目标，${alertDelivery.digest.runs} 次运行）`
+          : `Daily digest composed (${alertDelivery.digest.targets} targets, ${alertDelivery.digest.runs} runs)`,
+        tone: "ok",
+        sample: alertDeliveryMock,
+      });
+    }
+    return fallback;
+  })();
+  const legacyActivity = [
     ...(alerts?.items ?? []).map(item => ({ at: item.last_seen_at, text: deskText(language, item.title), tone: item.severity === "critical" ? "attn" : "ok", sample: alertsMock })),
     ...(logs?.items ?? []).map(item => ({ at: item.at, text: logText(item.message, zh), tone: item.level === "error" ? "attn" : "ok", sample: logsMock })),
-  ].sort((a, b) => instantMs(b.at) - instantMs(a.at)).slice(0, 6);
+  ];
+  const activity = (legacyActivity.length > 0 ? legacyActivity : [...tapeRows, ...deliveryRows])
+    .sort((a, b) => instantMs(b.at) - instantMs(a.at))
+    .slice(0, 6);
   const nextWho = next ? accounts.find(item => item.target_id === next.target_id) : null;
+  const nextRunSummary = (() => {
+    if (next) return `${formatZonedTime(next.due_at, language, zone) ?? "—"}${nextWho ? ` · ${accountName(nextWho, language)}` : ""}`;
+    if (nextOpenIso) {
+      const openText = formatZonedTime(nextOpenIso, language, zone);
+      if (openText) return zh ? `休市 · 下次开盘 ${openText}` : `Closed · Next open ${openText}`;
+    }
+    if (marketClosed) return zh ? "今日休市" : "Market closed";
+    return zh ? "未知" : "Unknown";
+  })();
+  const driftSummary = (() => {
+    if (drift?.status === "known" && drift.value.count !== null) {
+      return drift.value.count > 0 ? (zh ? `${drift.value.count} 处` : `${drift.value.count}`) : (zh ? "无" : "None");
+    }
+    if (drift?.status === "partial" && drift.value.count !== null && drift.value.count > 0) {
+      return zh ? `${drift.value.count} 处（部分核对）` : `${drift.value.count} (partial)`;
+    }
+    if (drift?.status === "unknown" && drift.reason === "source_unavailable") {
+      return zh ? "未核对" : "Not checked";
+    }
+    return zh ? "未知" : "Unknown";
+  })();
   const roleCounts = accounts.reduce(
     (acc, item) => {
       const kind = accountRoleBadge(item, zh).kind;
@@ -336,7 +452,7 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
   const runsState = runsRead?.status === "known" || runsRead?.status === "partial" ? runsRead.status : null;
   const runsValue = runsRead && (runsRead.status === "known" || runsRead.status === "partial") ? runsRead.value : null;
   const runsSummary = (() => {
-    if (!runsValue) return "—";
+    if (!runsValue) return marketClosed ? (zh ? "今日休市" : "Market closed") : "—";
     if (runsState === "known") {
       return runsValue.expected !== null
         ? `${runsValue.done ?? "?"} / ${runsValue.expected}`
@@ -353,13 +469,13 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
       {ribbonMock ? <p className="mrd-v5sample" data-sample="true">{sampleLabel(zh)}</p> : null}
       <dl className="mrd-v5kv">
         <div><dt>{zh ? "运行分布" : "Fleet mode"}</dt><dd>{modeSummary}</dd></div>
-        <div><dt>{zh ? "下次运行" : "Next run"}</dt><dd>{next ? `${formatZonedTime(next.due_at, language, zone) ?? "—"}${nextWho ? ` · ${accountName(nextWho, language)}` : ""}` : (zh ? "未知" : "Unknown")}</dd></div>
+        <div><dt>{zh ? "下次运行" : "Next run"}</dt><dd>{nextRunSummary}</dd></div>
         <div><dt>{zh ? "今天已运行" : "Runs today"}</dt><dd data-read={runsState === "partial" ? "partial" : undefined}>{runsSummary}</dd></div>
-        <div><dt>{zh ? "设置与券商不一致" : "Settings differ from broker"}</dt><dd>{drift?.status === "known" && drift.value.count !== null ? drift.value.count > 0 ? `${drift.value.count}` : (zh ? "无" : "None") : (zh ? "未知" : "Unknown")}</dd></div>
+        <div><dt>{zh ? "设置与券商不一致" : "Settings differ from broker"}</dt><dd>{driftSummary}</dd></div>
         <div><dt>{zh ? "账户" : "Accounts"}</dt><dd>{accountsSummary}</dd></div>
       </dl>
       <h3 className="mrd-v5drawer-sec">{zh ? "最近动态" : "Recent"}</h3>
-      {activity.length === 0 ? <p className="mrd-v5note">{zh ? "还没有可显示的动态。" : "No activity to show yet."}</p> : (
+      {activity.length === 0 ? <p className="mrd-v5note">{zh ? "近期暂无运行或告警动态。" : "No recent runs or alerts yet."}</p> : (
         <ol className="mrd-v5feed">
           {activity.map((item, index) => (
             <li key={index}><time>{formatZonedHm(item.at, zone) ?? "—"}</time><span><i className={item.tone === "attn" ? "mrd-v5attn-dot" : "mrd-v5ok-dot"} />{item.text}{item.sample ? <small className="mrd-v5sample" data-sample="true"> · {zh ? "示例数据 / Sample data" : "Sample data"}</small> : null}</span></li>
@@ -373,8 +489,6 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alerts
 export interface AdvancedRow { id: string; zh: string; en: string; valueZh: string; valueEn: string; tipZh: string; tipEn: string }
 
 export const ADVANCED_ROWS: readonly AdvancedRow[] = [
-  { id: "band", zh: "不调仓范围", en: "No-trade band", valueZh: "± 2.0%", valueEn: "± 2.0%", tipZh: "各部分离目标比例都在 2% 以内时不买不卖，省手续费，也避免来回小额交易。", tipEn: "If every part is within 2% of target, nothing is bought or sold." },
-  { id: "tax", zh: "税务偏好", en: "Tax preference", valueZh: "未设置", valueEn: "Not set", tipZh: "只决定卖出时先卖哪一批持仓，目标比例不变。", tipEn: "Only decides which lots are sold first." },
   { id: "cash", zh: "预留现金", en: "Cash reserve", valueZh: "5%", valueEn: "5%", tipZh: "这部分钱一直留作现金，不用于投资，用于手续费和临时取用。", tipEn: "This share always stays in cash." },
   { id: "switch", zh: "交易开关", en: "Trading switches", valueZh: "全部关闭", valueEn: "All off", tipZh: "实盘、模拟盘、Kelly 仓位和止损。关着时只计算和记录，不会下单。", tipEn: "Live, paper, Kelly sizing and stop-loss. While off, nothing is traded." },
 ];
@@ -407,6 +521,14 @@ function summarizeLiveAdvancedRow(
       .filter((cfg): cfg is AccountAdvancedSettings => cfg !== null
         && (cfg.reservedCashRatio.status === "known" || cfg.reservedCashFloor.status === "known"));
     if (!knownEntries.length) {
+      const allLoaded = scopeRows.length > 0 && scopeRows.every(row => row.target_id in live.settingsByTarget);
+      if (allLoaded) {
+        return {
+          value: zh ? "按策略默认" : "Strategy default",
+          note: zh ? "未单独设置预留现金" : "No custom cash reserve configured",
+          unknown: false,
+        };
+      }
       return { value: zh ? "状态未读取" : "Not read", note: zh ? "账户预留现金尚未读取" : "Cash reserve setting not read yet", unknown: true };
     }
     const labels = [...new Set(knownEntries.map(cfg => {
@@ -439,20 +561,21 @@ function summarizeLiveAdvancedRow(
       return { value: zh ? "无账户" : "No accounts", note: zh ? "当前无已配置账户" : "No configured accounts", unknown: true };
     }
     let liveOn = 0;
-    let paperOn = 0;
+    let paperCount = 0;
     let pausedOrReadOnly = 0;
     let unknownCount = 0;
     for (const row of scopeRows) {
       const mode = row.mode.status === "known" ? row.mode.value : null;
+      const role = accountRoleBadge(row, zh).kind;
       const schedulerPaused = String(row.scheduler_state ?? "").toLowerCase() === "paused";
-      if (row.runtime_enabled === false || schedulerPaused) {
+      if (role === "paper") {
+        paperCount += 1;
+      } else if (row.runtime_enabled === false || schedulerPaused || mode === "dry_run") {
         pausedOrReadOnly += 1;
-      } else if (mode === "paper") {
-        paperOn += 1;
       } else if (mode === "live") {
         liveOn += 1;
-      } else if (mode === "dry_run") {
-        pausedOrReadOnly += 1;
+      } else if (mode === "paper") {
+        paperCount += 1;
       } else {
         unknownCount += 1;
       }
@@ -461,18 +584,18 @@ function summarizeLiveAdvancedRow(
       if (unknownCount === 1) {
         return { value: zh ? "状态未读取" : "Not read", note: zh ? "尚未读到该账户运行状态" : "Runtime state not read yet", unknown: true };
       }
-      const text = liveOn ? (zh ? "实盘已开启" : "Live enabled")
-        : paperOn ? (zh ? "模拟盘开启" : "Paper enabled")
+      const text = liveOn ? (zh ? "托管开启" : "Managed live")
+        : paperCount ? (zh ? "模拟账户" : "Paper account")
           : (zh ? "只读 / 已暂停" : "Read-only / paused");
       return { value: text, note: zh ? "由安全门禁与审批流程控制" : "Controlled via safety gates & approvals", unknown: false };
     }
-    if (liveOn === 0 && paperOn === 0 && pausedOrReadOnly === 0) {
+    if (liveOn === 0 && paperCount === 0 && pausedOrReadOnly === 0) {
       return { value: zh ? "状态未读取" : "Not read", note: zh ? "尚未读到账户运行状态" : "Runtime state not read yet", unknown: true };
     }
     const summaryParts: string[] = [];
-    if (liveOn) summaryParts.push(zh ? `${liveOn} 实盘` : `${liveOn} live`);
-    if (paperOn) summaryParts.push(zh ? `${paperOn} 模拟` : `${paperOn} paper`);
+    if (liveOn) summaryParts.push(zh ? `${liveOn} 托管开启` : `${liveOn} managed`);
     if (pausedOrReadOnly) summaryParts.push(zh ? `${pausedOrReadOnly} 只读/暂停` : `${pausedOrReadOnly} view-only/paused`);
+    if (paperCount) summaryParts.push(zh ? `${paperCount} 模拟` : `${paperCount} paper`);
     if (unknownCount) summaryParts.push(zh ? `${unknownCount} 未读取` : `${unknownCount} unread`);
     return {
       value: summaryParts.join(" · "),

@@ -12,7 +12,8 @@ import { RUNTIME_DAILY_TIMEZONE } from "../../runtime_daily_contract.js";
 import { isPlatformPaperAccountId } from "../../platform_adapters.js";
 import { displayName } from "../../display_names.js";
 import {
-  FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, overviewAccountRef, platformLabel, readConfig, readCredential, readFactsModel,
+  FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, overviewAccountRef, overviewConfigDriftFromReadbacks9a,
+  platformLabel, readConfig, readCredential, readFactsModel, targetConfigFromReadback9a,
 } from "./accounts.js";
 import { DeskError } from "./http.js";
 import { performanceProjection, readPerformanceSources } from "./performance.js";
@@ -382,7 +383,7 @@ function equityCurve(performance) {
 
 export { projectFleetExecutionMode };
 
-export function overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members = [], historyEnd = null, runtimeLifecycle = undefined, ownerQueueSources = undefined }) {
+export function overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members = [], historyEnd = null, runtimeLifecycle = undefined, ownerQueueSources = undefined, readbacks9a = null }) {
   if (!config.ok) {
     const failed = unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"]));
     return {
@@ -458,7 +459,9 @@ export function overviewProjection({ config, facts, credential, summary, busines
       day_change: rowDayChange,
       sparkline_30d: bookSparkline(member, nav, historyEnd),
       drawdown: { ratio: null, limit_ratio: null, state: "unknown" },
-      config: { state: "unknown", drift_count: unknown("not_supported", coverage("unavailable", 0, 1, ["not_supported"])), checked_at: null },
+      config: readbacks9a
+        ? targetConfigFromReadback9a(target, readbacks9a, now)
+        : { state: "unknown", drift_count: unknown("not_supported", coverage("unavailable", 0, 1, ["not_supported"])), checked_at: null },
       last_run: lastRun(summary, summaryRowFor(summary, target), now),
       return_basis: rowReturnBasis,
       ...(brokerAccountType !== null ? { broker_account_type: brokerAccountType } : {}),
@@ -492,8 +495,9 @@ export function overviewProjection({ config, facts, credential, summary, busines
       ...totals,
       day_change: observedDayChange,
       runs_today: runsToday({ targets, summary, businessDate, now }),
-      // Drift needs a stored, identity-bound readback comparison; none is read here.
-      config_drift: unknown("not_supported", coverage("unavailable", 0, targets.length, ["not_supported"])),
+      // Aggregate stored, identity-bound readback comparisons when available; otherwise stay not_supported.
+      config_drift: overviewConfigDriftFromReadbacks9a(targets, readbacks9a, now)
+        ?? unknown("not_supported", coverage("unavailable", 0, targets.length, ["not_supported"])),
       data_age_seconds: fresh.age_seconds,
     },
     book,
@@ -505,7 +509,7 @@ export function overviewProjection({ config, facts, credential, summary, busines
 }
 
 export async function deskOverviewResponse(request, env, deps) {
-  return n1Route(request, env, deps, async (url) => {
+  return n1Route(request, env, deps, async (url, session) => {
     if ([...url.searchParams.keys()].length) throw new DeskError("invalid_query", 400);
     const now = deps.now();
     const config = await readConfig(env, deps);
@@ -520,6 +524,7 @@ export async function deskOverviewResponse(request, env, deps) {
     const { performance, members, end } = await readPerformanceSources(env, deps, { range: OVERVIEW_RANGE, now, config, facts });
     let runtimeLifecycle;
     let ownerQueueSources;
+    let readbacks9a = null;
     if (config.ok) {
       if (typeof deps.runtimeLifecycle === "function") {
         const lc = await readOnce(() => deps.runtimeLifecycle(env));
@@ -533,12 +538,16 @@ export async function deskOverviewResponse(request, env, deps) {
           ? q.value
           : { owner_decisions: null, promotion_applications: null, reconciliation_recovery: null, credential_maintenance: null };
       }
+      if (typeof deps.readbacks9a === "function") {
+        const rb = await readOnce(() => deps.readbacks9a(request, env, session));
+        readbacks9a = rb.ok && rb.value && typeof rb.value === "object" ? rb.value : null;
+      }
     }
     return n1Response("overview", {
       time_basis: timeBasis("UTC", [
         ["account_facts", "UTC"], ["account_facts_history", "Asia/Shanghai"], ["runtime_daily", RUNTIME_DAILY_TIMEZONE],
       ]),
-      ...overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members, historyEnd: end, runtimeLifecycle, ownerQueueSources }),
+      ...overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members, historyEnd: end, runtimeLifecycle, ownerQueueSources, readbacks9a }),
     }, { now });
   });
 }
