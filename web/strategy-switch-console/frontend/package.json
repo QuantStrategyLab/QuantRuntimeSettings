@@ -21,6 +21,6 @@
     "dependency-cruiser": "18.9.0",
     "knip": "5.88.1",
     "typescript": "5.9.2",
-    "vite": "7.3.7"
+    "vite": "8.4.1"
   }
 }
