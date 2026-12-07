@@ -461,6 +461,30 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
     );
     assert.deepEqual(okFx, { base_currency: "USD", fx_to_base: { HKD: 0.125, SGD: 0.8 } });
 
+    // Regression: passing a business-day string as 2nd arg (via readOptional(deps.readFxToBase, env, day))
+    // must never override fetchImpl with a string; verify through digestPortfolioContextResponse + digestPortfolioContextDeps.
+    const origGlobalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ base: "USD", rates: { HKD: 8, SGD: 1.25 } }), { status: 200 });
+    try {
+      __test.resetOverviewFxCache();
+      const wiredDeps = __test.digestPortfolioContextDeps();
+      const viaDeps = await digestPortfolioContextResponse(
+        makeRequest(),
+        { ...BASE_ENV, STRATEGY_SWITCH_CONFIG: {} },
+        new URL(`https://console.example${DIGEST_PORTFOLIO_CONTEXT_PATH}?business_day=${DAY}`),
+        { ...wiredDeps, now: () => NOW, readLiveSnapshot: () => undefined, readCredentialExpiryDays: () => [] },
+      );
+      assert.equal(viaDeps.status, 200);
+      const viaDepsBody = await viaDeps.json();
+      assert.deepEqual(viaDepsBody.portfolio_context, { base_currency: "USD", fx_to_base: { HKD: 0.125, SGD: 0.8 } });
+      // Also verify direct non-function 2nd argument falls back to global fetch cleanly.
+      __test.resetOverviewFxCache();
+      const nonFnArg = await __test.digestFxToBase({ STRATEGY_SWITCH_CONFIG: {} }, DAY);
+      assert.deepEqual(nonFnArg, { base_currency: "USD", fx_to_base: { HKD: 0.125, SGD: 0.8 } });
+    } finally {
+      globalThis.fetch = origGlobalFetch;
+    }
+
     __test.resetOverviewFxCache();
     const failedFx = await __test.digestFxToBase(
       { STRATEGY_SWITCH_CONFIG: {} },

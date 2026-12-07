@@ -916,9 +916,10 @@ async function digestFxToBase(env, fetchImpl = fetch) {
     && env?.DIGEST_FX_TO_BASE_JSON !== "";
   if (hasExplicit) return digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON");
   if (!env?.STRATEGY_SWITCH_CONFIG) return undefined;
+  const fetcher = typeof fetchImpl === "function" ? fetchImpl : fetch;
   try {
     // overviewFxResponse caches ECB USD reference rates in-worker and bounds upstream latency via fetchWithTimeout.
-    const res = await overviewFxResponse(new Request("https://console.internal/api/overview-fx"), fetchImpl);
+    const res = await overviewFxResponse(new Request("https://console.internal/api/overview-fx"), fetcher);
     if (!res?.ok) {
       console.warn("digest_portfolio_context_fx_fetch_failed", res?.status || "non_ok");
       return undefined;
@@ -934,8 +935,15 @@ function digestPortfolioContextDeps() {
   return {
     readRiskSummary: (env) => digestEnvObject(env, "DIGEST_PORTFOLIO_RISK_JSON"),
     readPerformanceSummary: () => undefined,
-    readFxToBase: digestFxToBase,
-    readLiveSnapshot: (env, _day, fxToBase) => readColdSafePortfolioSnapshot(env, deskN1Deps(), { fxToBase }),
+    readFxToBase: (env) => digestFxToBase(env),
+    readLiveSnapshot: async (env, _day, fxToBase) => {
+      try {
+        return await readColdSafePortfolioSnapshot(env, deskN1Deps(), { fxToBase });
+      } catch (error) {
+        console.warn("digest_portfolio_context_snapshot_read_failed", error?.name || "error");
+        throw error;
+      }
+    },
     readCredentialExpiryDays: digestCredentialExpiryDays,
   };
 }
