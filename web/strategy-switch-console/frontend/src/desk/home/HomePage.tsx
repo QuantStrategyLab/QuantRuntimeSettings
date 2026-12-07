@@ -5,7 +5,7 @@ import { postJson } from "../../api/client";
 import type { DeskApi, DeskResult } from "../api/endpoints.ts";
 import type { N1BookRow, N1Overview, N1Performance, N1Ribbon } from "../contract/n1";
 import { readValue } from "../api/n1.ts";
-import type { Alerts, Credentials, Logs } from "../contract/types";
+import type { AlertDelivery, Credentials } from "../contract/types";
 import { deskText, type DeskTranslate } from "../i18n/index.ts";
 import { useDeskLoad } from "../components/useDeskLoad.ts";
 import { effectiveCredentialItems } from "./calendar.ts";
@@ -45,8 +45,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const credentials = useDeskLoad<DeskResult<Credentials>>(() => api.credentials(), [api]);
   const performance = useDeskLoad<DeskResult<N1Performance>>(() => api.performance(), [api]);
   const ribbon = useDeskLoad<DeskResult<N1Ribbon>>(() => api.ribbon(), [api]);
-  const alerts = useDeskLoad<DeskResult<Alerts>>(() => api.alerts(), [api]);
-  const logs = useDeskLoad<DeskResult<Logs>>(() => api.logs(), [api]);
+  const alertDelivery = useDeskLoad<DeskResult<AlertDelivery>>(() => api.alertDelivery(), [api]);
   // Foreign -> USD rates for the observed live total; a failed or missing read is empty (fails closed).
   const fx = useDeskLoad<Readonly<Record<string, string>>>(() => api.overviewFx ? api.overviewFx() : Promise.resolve({}), [api]);
   const usdRates = fx.load.state === "ready" && fx.load.result ? fx.load.result : {};
@@ -253,11 +252,11 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
       <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} language={language}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <RunDrawer open={drawer === "run"} ribbon={ribbonData} totals={overviewData.totals} accounts={book}
-        alerts={alerts.load.state === "ready" ? alerts.load.result.data : null}
-        logs={logs.load.state === "ready" ? logs.load.result.data : null}
-        alertsMock={alerts.load.state === "ready" && alerts.load.result.source === "mock"}
+        alerts={null}
+        logs={null}
+        alertDelivery={alertDelivery.load.state === "ready" ? alertDelivery.load.result.data : null}
+        alertDeliveryMock={alertDelivery.load.state === "ready" && alertDelivery.load.result.source === "mock"}
         ribbonMock={ribbonMock}
-        logsMock={logs.load.state === "ready" && logs.load.result.source === "mock"}
         nowIso={nowIso}
         language={language} timeZone={timeZone} onClose={onCloseDrawer} />
       <SettingsDrawer open={drawer === "pref"} language={language} theme={theme}

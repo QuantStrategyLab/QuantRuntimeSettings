@@ -49,9 +49,8 @@ export const DESK_SOURCES: Record<MockEndpoint, DeskSource> = {
     this map, not just the two global reads: a page with one live endpoint must
     still name the fixtures it shows. Keep in sync with the pages' api.* calls. */
 export const DESK_PAGE_ENDPOINTS: Record<string, readonly MockEndpoint[]> = {
-  // Home renders live overview, accounts, credentials, performance and ribbon.
-  // RunDrawer marks mock alerts/logs rows individually inside the drawer when opened.
-  home: ["overview", "accounts", "credentials", "performance", "ribbon"],
+  // Home renders live overview, accounts, credentials, performance, ribbon and alertDelivery.
+  home: ["overview", "accounts", "credentials", "performance", "ribbon", "alertDelivery"],
   overview: ["overview", "ribbon"],
   accounts: ["accounts", "credentials"],
   switch: ["switchTargets", "switchStrategies"],
