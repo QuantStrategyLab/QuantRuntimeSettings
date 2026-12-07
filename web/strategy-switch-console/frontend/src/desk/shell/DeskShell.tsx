@@ -38,12 +38,13 @@ export function DeskShell(props: DeskShellProps) {
   const { lock, nextRun = null, children, ...bar } = props;
   return (
     <div className="mrd" data-page="home" data-access={lock ? "locked" : "open"}>
+      <a className="mrd-skip-link" href="#mrd-main">{props.t("shell.skip_to_main")}</a>
       <div className="mrd-shell-bar mrd-v5shell">
         <div className="mrd-shell-bar-inner mrd-v5shell-inner">
           <TopBar {...bar} lock={lock} nextRun={lock ? null : nextRun} />
         </div>
       </div>
-      <main className="mrd-main mrd-v5main" id="mrd-main">
+      <main className="mrd-main mrd-v5main" id="mrd-main" tabIndex={-1}>
         {children}
       </main>
     </div>

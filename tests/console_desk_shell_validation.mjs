@@ -277,6 +277,12 @@ for (const token of ["--mrd-on-accent", "--mrd-unknown", "--mrd-violet", "--mrd-
   const defs = tokensCss.match(new RegExp(`${token}\\s*:`, "g")) || [];
   assert.ok(defs.length >= 2, `${token} must be defined for both light and dark themes in app/tokens.css`);
 }
+// 11. DeskShell pairs skip-link #mrd-main with <main id="mrd-main">, and DeskApp wires CommandPalette + Cmd/Ctrl+K.
+assert.ok(unlockedShell.includes('class="mrd-skip-link" href="#mrd-main"'), "DeskShell renders skip-link targeting #mrd-main");
+assert.ok(unlockedShell.includes('id="mrd-main"'), "DeskShell renders #mrd-main landmark target");
+assert.match(src("desk/DeskApp.tsx"), /<CommandPalette\b/, "DeskApp mounts CommandPalette");
+assert.match(src("desk/DeskApp.tsx"), /event\.key\.toLowerCase\(\)\s*===\s*"k"/, "DeskApp binds Cmd/Ctrl+K shortcut");
+assert.doesNotMatch(src("desk/shell/CommandPalette.tsx"), /role="listbox"|role="option"/, "CommandPalette avoids nesting buttons inside role=option");
 console.log("desk gateway rendering validation passed");
 
 }
