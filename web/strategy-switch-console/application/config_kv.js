@@ -35,9 +35,14 @@ export async function readConfigJsonBatch(env, keys) {
     if (chunk.length > 1 && typeof store.getWithMetadata === "function") {
       try {
         const candidate = await store.get(chunk);
-        if (candidate instanceof Map) rawMap = candidate;
+        if (candidate instanceof Map) {
+          rawMap = candidate;
+        } else {
+          console.warn("kv_bulk_get_fallback", "non_map_result");
+        }
       } catch (error) {
         if (!(error instanceof TypeError)) throw error;
+        console.warn("kv_bulk_get_fallback", "type_error");
       }
     }
     if (rawMap instanceof Map) {
@@ -58,6 +63,7 @@ export async function readConfigJsonBatch(env, keys) {
         try {
           out.set(key, { ok: true, value: await readConfigJson(env, key) });
         } catch (error) {
+          if (error instanceof TypeError || error instanceof ReferenceError) throw error;
           out.set(key, { ok: false, error });
         }
       }));

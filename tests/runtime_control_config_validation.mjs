@@ -828,21 +828,50 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   assert.equal(loaded.options.longbridge[0].observation_role, "paused");
   assert.equal(loaded.options.longbridge[1].observation_role, "paused");
 
-  // Fail closed to paused when bulk KV read throws a transient error
+  // Fail closed to paused when bulk KV read throws a transient error (exercises kvFailed bulk branch)
+  let bulkThrowCalls = 0;
   const brokenEnv = {
     STRATEGY_SWITCH_CONFIG: {
       async get(keyOrKeys) {
         if (keyOrKeys === "account_options") return bulkData.account_options;
-        throw new Error("kv_transient_outage");
+        if (Array.isArray(keyOrKeys)) {
+          bulkThrowCalls += 1;
+          throw new Error("kv_transient_outage");
+        }
+        throw new Error("unexpected_single_key_fallback");
       },
+      async getWithMetadata() { return { value: null, metadata: null }; },
       async put() {},
     },
   };
   const degraded = await loadAccountOptionsConfig(brokenEnv);
+  assert.equal(bulkThrowCalls, 1);
   assert.equal(degraded.options.firstrade[0].observation_role, "paused");
   assert.equal(degraded.options.longbridge[0].observation_role, "paused");
 
-  // Legacy string-only KV mock fallback works seamlessly
+  // Bulk TypeError fallback (store with getWithMetadata that rejects array keys) degrades safely to per-key reads
+  let typeErrorBulkAttempts = 0;
+  const typeErrorFallbackEnv = {
+    STRATEGY_SWITCH_CONFIG: {
+      async get(keyOrKeys) {
+        if (Array.isArray(keyOrKeys)) {
+          typeErrorBulkAttempts += 1;
+          throw new TypeError("array_not_supported");
+        }
+        return bulkData[keyOrKeys] ?? null;
+      },
+      async getWithMetadata() { return { value: null, metadata: null }; },
+      async put() {},
+    },
+  };
+  const teBatch = await readConfigJsonBatch(typeErrorFallbackEnv, [
+    "account_observation_roles",
+    "account_observation_role:firstrade/live",
+  ]);
+  assert.equal(typeErrorBulkAttempts, 1);
+  assert.equal(teBatch.get("account_observation_role:firstrade/live").value.observation_role, "active");
+
+  // Legacy string-only KV mock fallback (without getWithMetadata) never passes arrays to store.get
   const stringOnlyEnv = {
     STRATEGY_SWITCH_CONFIG: {
       async get(key) {
@@ -857,6 +886,34 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
     "account_observation_role:firstrade/live",
   ]);
   assert.equal(fallbackBatch.get("account_observation_role:firstrade/live").value.observation_role, "active");
+
+  // Real Cloudflare workerd/Miniflare KV binding verification: confirms store.get(arrayOfKeys) returns a Map natively
+  const { createRequire } = await import("node:module");
+  const consoleRequire = createRequire(new URL("../web/strategy-switch-console/package.json", import.meta.url));
+  const { Miniflare } = consoleRequire(process.env.QRT_MINIFLARE_MODULE || "miniflare");
+  const mf = new Miniflare({
+    modules: true,
+    compatibilityDate: "2026-06-08",
+    kvNamespaces: ["STRATEGY_SWITCH_CONFIG"],
+    script: `export default { async fetch() { return new Response("ok"); } }`,
+  });
+  try {
+    const kvBinding = await mf.getKVNamespace("STRATEGY_SWITCH_CONFIG");
+    await kvBinding.put("account_observation_roles", JSON.stringify({ "longbridge/hk": "paused" }));
+    await kvBinding.put("account_observation_role:firstrade/live", JSON.stringify({ observation_role: "active" }));
+    assert.equal(typeof kvBinding.getWithMetadata, "function");
+    const rawMap = await kvBinding.get(["account_observation_roles", "account_observation_role:firstrade/live", "missing_key"]);
+    assert.equal(rawMap instanceof Map, true);
+    const realBatch = await readConfigJsonBatch(
+      { STRATEGY_SWITCH_CONFIG: kvBinding },
+      ["account_observation_roles", "account_observation_role:firstrade/live", "missing_key"],
+    );
+    assert.equal(realBatch.get("account_observation_roles").value["longbridge/hk"], "paused");
+    assert.equal(realBatch.get("account_observation_role:firstrade/live").value.observation_role, "active");
+    assert.equal(realBatch.get("missing_key").value, null);
+  } finally {
+    await mf.dispose();
+  }
 }
 
 console.log("runtime_control_config_validation: OK");
