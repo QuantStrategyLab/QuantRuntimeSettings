@@ -84,10 +84,10 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     accountIdPattern: null,
     paperAccountIdPattern: null,
     sourceKinds: Object.freeze(["deployment_runtime_account"]),
-    externalFlowSource: null,
+    externalFlowSource: "firstrade_history",
     capabilities: Object.freeze({
       history: true,
-      externalFlow: false,
+      externalFlow: true,
       runtimeControl: true,
       storedCredentialMaintenance: false,
     }),

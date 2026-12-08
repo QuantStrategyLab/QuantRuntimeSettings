@@ -1,5 +1,7 @@
 import { json } from "../http_response.js";
 import { targetObservationRole } from "../desk/readback.js";
+import { PLATFORM_CONFIG } from "../../config.js";
+import { isPlatformPaperAccountId } from "../../platform_adapters.js";
 
 export const RUNTIME_CONTROL_CONFIG_PATH = "/api/internal/runtime-control-config";
 export const OBSERVATION_ROLES_PATH = "/api/desk/observation-roles";
@@ -117,7 +119,26 @@ export function resolveRuntimeControlConfig({ platform, account, accountOptions,
       : "paused";
 
   const strategyProfile = cleanString(entry.default_strategy_profile) || null;
-  const rawExecMode = cleanString(entry.default_execution_mode || entry.broker_environment).toLowerCase();
+  const entryKey = cleanString(entry.key);
+  const entryLabel = cleanString(entry.label);
+  const entryScope = cleanString(entry.account_scope).toLowerCase();
+  const entryEnv = cleanString(entry.broker_environment).toLowerCase();
+  const isPaperEntry = entryEnv === "paper"
+    || entryScope === "paper"
+    || isPlatformPaperAccountId(platform, entryKey)
+    || /(?:^|[-_\s])(?:paper|papertrading|sim|demo|sandbox)(?:$|[-_\s\d])/i.test(entryKey)
+    || /(?:^|[-_\s])(?:paper|papertrading|sim|demo|sandbox)(?:$|[-_\s\d])/i.test(entryLabel);
+  const platformDefaults = PLATFORM_CONFIG && typeof PLATFORM_CONFIG === "object" ? PLATFORM_CONFIG[platform] : null;
+  const rawExecMode = isPaperEntry
+    ? "paper"
+    : cleanString(
+        entry.default_execution_mode
+        || entry.execution_mode
+        || entryEnv
+        || (entry.dry_run_only === true ? "dry_run" : "")
+        || platformDefaults?.default_execution_mode
+        || platformDefaults?.execution_mode,
+      ).toLowerCase();
   const isSnapshotStrategy = strategyProfile !== null && strategyProfile.toLowerCase() === "snapshot_only";
 
   let executionMode = "paused";
@@ -314,31 +335,111 @@ export async function saveAccountObservationRoleResponse(request, env, deps = {}
 }
 
 const CASH_FLOW_KEY_PREFIX = "account_cash_flows:";
+const AUTO_CASH_FLOW_KEY_PREFIX = "account_external_flows_auto:";
 const CASH_FLOW_TYPES = new Set(["deposit", "withdrawal"]);
 const CASH_FLOW_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const CASH_FLOW_CURRENCY_PATTERN = /^[A-Z]{3,4}$/;
 const MAX_CASH_FLOW_ENTRIES = 250;
+const MAX_AUTO_CASH_FLOW_ENTRIES = 500;
+
+function validStoredCashFlow(item) {
+  return Boolean(
+    item && typeof item === "object"
+    && typeof item.date === "string" && CASH_FLOW_DATE_PATTERN.test(item.date)
+    && CASH_FLOW_TYPES.has(item.type)
+    && typeof item.amount === "number" && Number.isFinite(item.amount) && item.amount > 0
+    && typeof item.currency === "string" && CASH_FLOW_CURRENCY_PATTERN.test(item.currency),
+  );
+}
+
+function cashFlowFingerprint(item) {
+  return `${item.date}|${item.type}|${item.currency}|${Math.round(Number(item.amount) * 100)}`;
+}
+
+export async function mirrorExternalFlowsToKv(env, { targetId, externalFlow, readConfigJson, writeConfigJson } = {}) {
+  if (
+    typeof targetId !== "string" || !targetId.includes("/")
+    || !externalFlow || !Array.isArray(externalFlow.windows)
+    || typeof readConfigJson !== "function" || typeof writeConfigJson !== "function"
+  ) {
+    return { mirrored: false, count: 0 };
+  }
+  const incoming = [];
+  for (const w of externalFlow.windows) {
+    const currency = cleanString(w?.currency).toUpperCase();
+    const source = cleanString(w?.source);
+    if (!CASH_FLOW_CURRENCY_PATTERN.test(currency) || !Array.isArray(w?.records)) continue;
+    for (const r of w.records) {
+      const ref = cleanString(r?.source_ref);
+      const rawDate = cleanString(r?.effective_date || (typeof r?.effective_at === "string" ? r.effective_at.slice(0, 10) : ""));
+      const rawAmt = Number(r?.amount);
+      const type = r?.type === "deposit" || r?.type === "transfer_in"
+        ? "deposit"
+        : (r?.type === "withdrawal" || r?.type === "transfer_out" ? "withdrawal" : "");
+      if (!ref || !CASH_FLOW_DATE_PATTERN.test(rawDate) || !type || !Number.isFinite(rawAmt) || rawAmt === 0) continue;
+      const absAmt = Math.round(Math.abs(rawAmt) * 100) / 100;
+      if (absAmt <= 0) continue;
+      incoming.push({
+        id: `auto:${ref}`,
+        source_ref: ref,
+        date: rawDate,
+        type,
+        amount: absAmt,
+        currency,
+        source,
+      });
+    }
+  }
+  if (incoming.length === 0) return { mirrored: true, count: 0, unchanged: true };
+
+  const kvKey = `${AUTO_CASH_FLOW_KEY_PREFIX}${targetId}`;
+  const existing = await readConfigJson(env, kvKey);
+  const byRef = new Map();
+  if (Array.isArray(existing)) {
+    for (const item of existing) {
+      if (validStoredCashFlow(item) && typeof item.source_ref === "string" && item.source_ref) {
+        byRef.set(item.source_ref, item);
+      }
+    }
+  }
+  const beforeJson = JSON.stringify([...byRef.values()].sort((a, b) => a.date.localeCompare(b.date) || a.source_ref.localeCompare(b.source_ref)));
+  for (const item of incoming) {
+    byRef.set(item.source_ref, item);
+  }
+  const nextList = [...byRef.values()]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.source_ref.localeCompare(b.source_ref))
+    .slice(-MAX_AUTO_CASH_FLOW_ENTRIES);
+  if (JSON.stringify(nextList) === beforeJson) {
+    return { mirrored: true, count: nextList.length, unchanged: true };
+  }
+  await writeConfigJson(env, kvKey, nextList);
+  return { mirrored: true, count: nextList.length, unchanged: false };
+}
 
 export async function readAccountCashFlows(env, targetIds, readConfigJson) {
   if (!Array.isArray(targetIds) || targetIds.length === 0 || typeof readConfigJson !== "function") return {};
   const uniqueIds = [...new Set(targetIds.filter((id) => typeof id === "string" && id.includes("/")))];
   const entries = await Promise.all(uniqueIds.map(async (targetId) => {
-    try {
-      const stored = await readConfigJson(env, `${CASH_FLOW_KEY_PREFIX}${targetId}`);
-      if (!Array.isArray(stored)) return [targetId, []];
-      const valid = stored.filter((item) => (
-        item && typeof item === "object"
-        && typeof item.date === "string" && CASH_FLOW_DATE_PATTERN.test(item.date)
-        && CASH_FLOW_TYPES.has(item.type)
-        && typeof item.amount === "number" && Number.isFinite(item.amount) && item.amount > 0
-        && typeof item.currency === "string" && CASH_FLOW_CURRENCY_PATTERN.test(item.currency)
-      ));
-      return [targetId, valid];
-    } catch (error) {
-      if (error instanceof TypeError || error instanceof ReferenceError) throw error;
-      console.warn("read_account_cash_flows_failed", error?.name || "error");
-      return [targetId, []];
-    }
+    const readSafe = async (key) => {
+      try {
+        const stored = await readConfigJson(env, key);
+        return Array.isArray(stored) ? stored.filter(validStoredCashFlow) : [];
+      } catch (error) {
+        if (error instanceof TypeError || error instanceof ReferenceError) throw error;
+        console.warn("read_account_cash_flows_failed", error?.name || "error");
+        return [];
+      }
+    };
+    const [autoList, manualList] = await Promise.all([
+      readSafe(`${AUTO_CASH_FLOW_KEY_PREFIX}${targetId}`),
+      readSafe(`${CASH_FLOW_KEY_PREFIX}${targetId}`),
+    ]);
+    const autoFingerprints = new Set(autoList.map(cashFlowFingerprint));
+    const merged = [
+      ...autoList,
+      ...manualList.filter((item) => !autoFingerprints.has(cashFlowFingerprint(item))),
+    ].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    return [targetId, merged];
   }));
   return Object.fromEntries(entries.filter(([, list]) => list.length > 0));
 }
