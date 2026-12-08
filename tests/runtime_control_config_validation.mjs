@@ -799,6 +799,7 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
         }
         return bulkData[keyOrKeys] ?? null;
       },
+      async getWithMetadata() { return { value: null, metadata: null }; },
       async put() {},
     },
   };

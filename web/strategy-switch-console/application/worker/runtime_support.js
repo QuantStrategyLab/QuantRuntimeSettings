@@ -7123,7 +7123,7 @@ export async function readConfigJsonBatch(env, keys) {
   for (let i = 0; i < uniqueKeys.length; i += KV_BULK_GET_LIMIT) {
     const chunk = uniqueKeys.slice(i, i + KV_BULK_GET_LIMIT);
     let rawMap = null;
-    if (chunk.length > 1) {
+    if (chunk.length > 1 && typeof store.getWithMetadata === "function") {
       try {
         const candidate = await store.get(chunk);
         if (candidate instanceof Map) rawMap = candidate;
