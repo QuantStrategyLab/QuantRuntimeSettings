@@ -887,7 +887,7 @@ def _portfolio_trading_summary(groups, payload, facts, zh):
         is_weekend = date.fromisoformat(str(payload.business_day)).weekday() >= 5
     except ValueError:
         is_weekend = False
-    standby_outcomes = {'snapshot_only', 'scheduled_idle', 'market_closed'}
+    standby_outcomes = {'snapshot_only', 'scheduled_idle', 'market_closed', 'paused'}
     if is_weekend:
         standby_outcomes.add('not_run')
     any_filled = False
