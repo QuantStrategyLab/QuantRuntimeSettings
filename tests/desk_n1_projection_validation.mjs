@@ -1027,7 +1027,7 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(platformLabel("longbridge"), "LongBridge");
   assert.equal(platformShortCode("firstrade"), "FT");
   assert.equal(platformExternalFlowSource("schwab"), "schwab_transactions");
-  assert.equal(platformExternalFlowSource("firstrade"), null);
+  assert.equal(platformExternalFlowSource("firstrade"), "firstrade_history");
   assert.equal(platformSupportsHistory("binance"), false);
   assert.equal(platformDefaultObservationRole("binance"), "snapshot_only");
   assert.equal(getPlatformDescriptor("ibkr")?.identityStyle, "account_id");

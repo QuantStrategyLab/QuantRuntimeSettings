@@ -5,6 +5,7 @@ import {
   OBSERVATION_ROLES_PATH,
   RUNTIME_CONTROL_CONFIG_PATH,
   RUNTIME_CONTROL_CONFIG_SCHEMA,
+  mirrorExternalFlowsToKv,
   readAccountCashFlows,
   resolveRuntimeControlConfig,
   runtimeControlConfigResponse,
@@ -12,6 +13,7 @@ import {
   saveAccountObservationRoleResponse,
 } from "../web/strategy-switch-console/application/runtime_control_config/http.js";
 import { buildObservedCurves } from "../web/strategy-switch-console/application/desk/performance.js";
+import { normalizeExternalFlow } from "../web/strategy-switch-console/application/account_facts/external_flow.js";
 import worker from "../web/strategy-switch-console/worker.js";
 import { loadAccountOptionsConfig } from "../web/strategy-switch-console/application/worker/runtime_support.js";
 
@@ -595,9 +597,96 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
       return raw ? JSON.parse(raw) : null;
     },
   );
-  assert.deepEqual(kvReads, ["account_cash_flows:longbridge/example-lb-hk", "account_cash_flows:ibkr/example-ibkr-usd"]);
+  assert.deepEqual(kvReads.sort(), [
+    "account_cash_flows:ibkr/example-ibkr-usd",
+    "account_cash_flows:longbridge/example-lb-hk",
+    "account_external_flows_auto:ibkr/example-ibkr-usd",
+    "account_external_flows_auto:longbridge/example-lb-hk",
+  ]);
   assert.equal(roMap["longbridge/example-lb-hk"].length, 1);
   assert.equal(roMap["ibkr/example-ibkr-usd"], undefined);
+}
+
+// 9. Platform-default live execution_mode fallback + paper guard + auto external-flow KV mirroring & dedup
+{
+  // When a live account option omits default_execution_mode/broker_environment, active role inherits platform default ("live")
+  const ftActive = resolveRuntimeControlConfig({
+    platform: "firstrade",
+    account: "live",
+    accountOptions: {
+      firstrade: [{ key: "live", observation_role: "active", default_strategy_profile: "ibit_smart_dca" }],
+    },
+  });
+  assert.equal(ftActive.found, true);
+  assert.equal(ftActive.execution_mode, "live");
+  assert.equal(ftActive.trading_enabled, true);
+
+  // Paper accounts NEVER inherit live execution_mode even if role=active
+  const lbPaper = resolveRuntimeControlConfig({
+    platform: "longbridge",
+    account: "paper",
+    accountOptions: {
+      longbridge: [{ key: "paper", observation_role: "active", default_strategy_profile: "core_portfolio" }],
+    },
+  });
+  assert.equal(lbPaper.execution_mode, "paper");
+  assert.equal(lbPaper.trading_enabled, false);
+
+  // Normalize firstrade_history external_flow.v2 and mirror into auto KV + dedup against manual entry
+  const ref = "f".repeat(64);
+  const flow = normalizeExternalFlow({
+    schema_version: "external_flow.v2",
+    windows: [{
+      currency: "USD",
+      date: "2026-12-08",
+      period_start: "2026-12-01",
+      period_end: "2026-12-08",
+      coverage: "reported",
+      source: "firstrade_history",
+      time_precision: "date",
+      records: [{
+        source_ref: ref,
+        type: "deposit",
+        amount: "200.00",
+        effective_date: "2026-12-08",
+        settlement_date: null,
+        transfer_ref: null,
+      }],
+    }],
+  }, { now: Date.parse("2026-12-09T00:00:00Z") });
+  const kv = new Map([
+    ["account_cash_flows:firstrade/live", [
+      // Duplicate of auto-synced 200 USD deposit on 2026-12-08 (must be deduped)
+      { id: "cf_manual_dup", date: "2026-12-08", type: "deposit", amount: 200, currency: "USD" },
+      // Distinct manual entry on earlier date (must be preserved)
+      { id: "cf_manual_old", date: "2026-12-01", type: "deposit", amount: 50, currency: "USD" },
+    ]],
+  ]);
+  const r1 = await mirrorExternalFlowsToKv({}, {
+    targetId: "firstrade/live",
+    externalFlow: flow,
+    readConfigJson: async (_e, k) => kv.get(k) ?? null,
+    writeConfigJson: async (_e, k, v) => { kv.set(k, v); },
+  });
+  assert.equal(r1.mirrored, true);
+  assert.equal(r1.unchanged, false);
+  assert.equal(r1.count, 1);
+
+  // Re-mirroring identical payload is idempotent (unchanged=true)
+  const r2 = await mirrorExternalFlowsToKv({}, {
+    targetId: "firstrade/live",
+    externalFlow: flow,
+    readConfigJson: async (_e, k) => kv.get(k) ?? null,
+    writeConfigJson: async (_e, k, v) => { kv.set(k, v); },
+  });
+  assert.equal(r2.unchanged, true);
+
+  const merged = await readAccountCashFlows({}, ["firstrade/live"], async (_e, k) => kv.get(k) ?? null);
+  assert.equal(merged["firstrade/live"].length, 2);
+  assert.deepEqual(
+    merged["firstrade/live"].map((x) => `${x.date}:${x.amount}`),
+    ["2026-12-01:50", "2026-12-08:200"],
+  );
 }
 
 console.log("runtime_control_config_validation: OK");

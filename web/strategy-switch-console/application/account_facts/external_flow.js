@@ -4,7 +4,7 @@ import { dateMs } from "../../performance_math.js";
 export const EXTERNAL_FLOW_SCHEMA = "external_flow.v1";
 export const DATED_FLOW_SCHEMA = "external_flow.v2";
 const DAY = 86400000;
-const SOURCES = new Set(["ibkr_flex", "schwab_transactions", "longbridge_cashflow", "binance_history"]);
+const SOURCES = new Set(["ibkr_flex", "schwab_transactions", "longbridge_cashflow", "firstrade_history", "binance_history"]);
 const TYPES = new Set(["deposit", "withdrawal", "transfer_in", "transfer_out"]);
 const HASH = /^[a-f0-9]{64}$/;
 const MONEY = /^-?(?:0|[1-9]\d{0,11})(?:\.\d{1,8})?$/;

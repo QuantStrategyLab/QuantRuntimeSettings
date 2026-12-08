@@ -50,6 +50,7 @@ export async function syncAccountFactsResponse(request, env, deps, { historical 
     readBoundedJson,
     requireDedicatedAccountFactsSyncToken,
     accountFactsErrorResponse,
+    mirrorExternalFlows,
   } = deps;
   if (!accountFactsReadModelEnabled(env)) {
     return json({ ok: false, error: "account_facts_disabled" }, 404);
@@ -185,6 +186,13 @@ export async function syncAccountFactsResponse(request, env, deps, { historical 
     });
   } catch (error) {
     return accountFactsErrorResponse(error);
+  }
+  if (externalFlow && typeof mirrorExternalFlows === "function") {
+    try {
+      await mirrorExternalFlows(env, `${resolved.binding.platform}/${resolved.binding.account_key}`, externalFlow);
+    } catch (error) {
+      console.error("mirror_external_flows_failed", error?.name || "error");
+    }
   }
   return json({
     ok: true,

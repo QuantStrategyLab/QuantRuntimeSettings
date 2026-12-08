@@ -145,6 +145,7 @@ import {
 import {
   syncAccountFactsResponse as syncAccountFactsResponseImpl,
 } from "../account_facts/sync.js";
+import { mirrorExternalFlowsToKv } from "../runtime_control_config/http.js";
 import {
   OWNER_DECISION_INTENT_PREFIX,
   OWNER_DECISION_CURRENT_PREFIX,
@@ -4134,7 +4135,16 @@ export async function syncAccountExternalFlowResponse(request, env) {
     const resolved = resolveTrustedAccountFactsBinding(bindings, raw.target_id, raw.source_binding_id);
     if (!resolved.ok || resolved.binding.platform !== platform) throw new HttpError("account_facts_identity_mismatch", 409);
     const binding = resolved.binding;
-    if (raw.account_scope !== binding.account_scope || raw.account_selector !== binding.account_selector) {
+    if (!accountFactsScopesMatchForPlatform(platform, binding.account_scope, raw.account_scope)) {
+      throw new HttpError("account_facts_identity_mismatch", 409);
+    }
+    const selectorMatches = raw.account_selector === binding.account_selector
+      || (platform !== IBKR_ACCOUNT_FACTS_PLATFORM && (
+        String(raw.account_selector || "").toUpperCase() === String(binding.account_scope || "").toUpperCase()
+        || raw.account_selector === "default"
+        || (platform === FIRSTRADE_ACCOUNT_FACTS_PLATFORM && raw.account_selector === binding.broker_account_id)
+      ));
+    if (!selectorMatches) {
       throw new HttpError("account_facts_identity_mismatch", 409);
     }
     const config = await loadAccountOptionsConfig(env);
@@ -4142,7 +4152,7 @@ export async function syncAccountExternalFlowResponse(request, env) {
     if (options.length !== 1 || !accountFactsOptionMatchesBinding(options[0], binding)) throw new HttpError("account_facts_account_unattributed", 409);
     const flow = normalizeExternalFlow(raw.externalFlow);
     if (!externalFlowEnabled(env) && !dateOnlyExternalFlow(flow)) throw new HttpError("external_flow_disabled", 409);
-    const source = { ibkr: "ibkr_flex", schwab: "schwab_transactions", longbridge: "longbridge_cashflow" }[platform];
+    const source = { ibkr: "ibkr_flex", schwab: "schwab_transactions", longbridge: "longbridge_cashflow", firstrade: "firstrade_history" }[platform];
     if (!source || flow.windows.some(w => w.source !== source)) throw new HttpError("external_flow_source_mismatch", 409);
     const stored = await runtimeInstanceCommand(env, { action: "account_external_flow_put", platform,
       account_key: binding.account_key, account_scope: binding.account_scope, account_selector: binding.account_selector,
@@ -4150,6 +4160,16 @@ export async function syncAccountExternalFlowResponse(request, env) {
       ...(platform === SCHWAB_ACCOUNT_FACTS_PLATFORM ? { broker_account_hash: binding.broker_account_hash } : {}),
       ...(platform === FIRSTRADE_ACCOUNT_FACTS_PLATFORM ? { broker_account_id: binding.broker_account_id } : {}),
       externalFlow: flow });
+    try {
+      await mirrorExternalFlowsToKv(env, {
+        targetId: `${platform}/${binding.account_key}`,
+        externalFlow: flow,
+        readConfigJson,
+        writeConfigJson,
+      });
+    } catch (error) {
+      console.error("mirror_external_flows_failed", error?.name || "error");
+    }
     return json({ ok: true, stored: true, unchanged: stored.unchanged === true, readback_verified: stored.readback_verified === true,
       account_key: binding.account_key, window_count: flow.windows.length,
       record_count: new Set(flow.windows.flatMap(w => w.records.map(r => r.source_ref))).size });
@@ -4221,6 +4241,12 @@ export async function syncAccountFactsResponse(request, env, options) {
     requireDedicatedAccountFactsSyncToken,
     accountFactsErrorResponse: (error) => accountFactsErrorResponse(
       error, options?.historical ? "history_sync" : "current_sync"),
+    mirrorExternalFlows: (e, targetId, externalFlow) => mirrorExternalFlowsToKv(e, {
+      targetId,
+      externalFlow,
+      readConfigJson,
+      writeConfigJson,
+    }),
   }, options);
 }
 
