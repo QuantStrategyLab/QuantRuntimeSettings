@@ -858,6 +858,25 @@ def _portfolio_return_line(portfolio_context, zh):
     return 'Return     ' + ' | '.join(parts)
 
 
+_CONFIRMED_NO_ACTION_STATUSES = frozenset({'no_action', 'no_op', 'no_signal', 'no_rebalance'})
+
+
+def _confirmed_zero_order_no_action(row):
+    status = str(getattr(row, 'execution_status', '') or '').strip().lower()
+    fill_status = str(getattr(row, 'fill_count_status', '') or '').strip().lower()
+    fill_count = getattr(row, 'fill_count', None)
+    return (
+        getattr(row, 'status', '') == 'ok'
+        and status in _CONFIRMED_NO_ACTION_STATUSES
+        and _known_count(row, 'order')
+        and getattr(row, 'order_count', None) == 0
+        and fill_status == 'unknown'
+        and (fill_count is None or (type(fill_count) is int and fill_count == 0))
+        and not getattr(row, 'degraded', False)
+        and not getattr(row, 'unconfirmed', False)
+    )
+
+
 def _portfolio_trading_summary(groups, payload, facts, zh):
     runs_by_key = {}
     for row in payload.runs:
@@ -919,7 +938,11 @@ def _portfolio_trading_summary(groups, payload, facts, zh):
                 if outcome in {'missing', 'read_failed', 'invalid'} or not matched:
                     group_unconfirmed = True
                     break
-                if any(_execution_unconfirmed(row) or not _known_count(row, 'fill') for row in matched):
+                if any(
+                    _execution_unconfirmed(row)
+                    or (not _known_count(row, 'fill') and not _confirmed_zero_order_no_action(row))
+                    for row in matched
+                ):
                     group_unconfirmed = True
                     break
         if group_unconfirmed and not group_blocked:
