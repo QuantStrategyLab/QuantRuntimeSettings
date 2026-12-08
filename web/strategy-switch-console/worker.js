@@ -9,6 +9,7 @@ import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
+import { readConfigJsonBatch } from "./application/config_kv.js";
 import { readAccountCashFlows, runtimeControlConfigResponse, saveAccountCashFlowResponse, saveAccountObservationRoleResponse } from "./application/runtime_control_config/http.js";
 import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
@@ -293,7 +294,6 @@ const {
   loadAccountFactsBindings,
   loadStoredAccountFactsMap,
   readConfigJson,
-  readConfigJsonBatch,
   writeConfigJson,
   appendAuditLog,
   trustedBinanceFactsBinding,

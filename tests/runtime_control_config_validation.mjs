@@ -770,8 +770,11 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
 
 // 11. Bulk KV subrequest budget: readConfigJsonBatch + readAccountCashFlows + loadAccountOptionsConfig
 {
-  const { loadAccountOptionsConfig, readConfigJson, readConfigJsonBatch } = await import(
+  const { loadAccountOptionsConfig, readConfigJson } = await import(
     "../web/strategy-switch-console/application/worker/runtime_support.js"
+  );
+  const { readConfigJsonBatch } = await import(
+    "../web/strategy-switch-console/application/config_kv.js"
   );
   const bulkData = {
     account_options: JSON.stringify({
