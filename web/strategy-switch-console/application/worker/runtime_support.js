@@ -4135,15 +4135,20 @@ export async function syncAccountExternalFlowResponse(request, env) {
     const resolved = resolveTrustedAccountFactsBinding(bindings, raw.target_id, raw.source_binding_id);
     if (!resolved.ok || resolved.binding.platform !== platform) throw new HttpError("account_facts_identity_mismatch", 409);
     const binding = resolved.binding;
-    if (!accountFactsScopesMatchForPlatform(platform, binding.account_scope, raw.account_scope)) {
+    if (
+      typeof raw.account_scope !== "string" || !raw.account_scope.trim()
+      || typeof raw.account_selector !== "string" || !raw.account_selector.trim()
+      || !accountFactsScopesMatchForPlatform(platform, binding.account_scope, raw.account_scope)
+    ) {
       throw new HttpError("account_facts_identity_mismatch", 409);
     }
     const selectorMatches = raw.account_selector === binding.account_selector
-      || (platform !== IBKR_ACCOUNT_FACTS_PLATFORM && (
-        String(raw.account_selector || "").toUpperCase() === String(binding.account_scope || "").toUpperCase()
-        || raw.account_selector === "default"
-        || (platform === FIRSTRADE_ACCOUNT_FACTS_PLATFORM && raw.account_selector === binding.broker_account_id)
-      ));
+      || (platform === "longbridge"
+        && typeof binding.account_scope === "string" && binding.account_scope.trim() !== ""
+        && raw.account_selector.trim().toUpperCase() === binding.account_scope.trim().toUpperCase())
+      || (platform === FIRSTRADE_ACCOUNT_FACTS_PLATFORM
+        && typeof binding.broker_account_id === "string" && binding.broker_account_id.trim() !== ""
+        && raw.account_selector === binding.broker_account_id);
     if (!selectorMatches) {
       throw new HttpError("account_facts_identity_mismatch", 409);
     }

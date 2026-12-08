@@ -621,16 +621,22 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   assert.equal(ftActive.execution_mode, "live");
   assert.equal(ftActive.trading_enabled, true);
 
-  // Paper accounts NEVER inherit live execution_mode even if role=active
-  const lbPaper = resolveRuntimeControlConfig({
-    platform: "longbridge",
-    account: "paper",
-    accountOptions: {
-      longbridge: [{ key: "paper", observation_role: "active", default_strategy_profile: "core_portfolio" }],
-    },
-  });
-  assert.equal(lbPaper.execution_mode, "paper");
-  assert.equal(lbPaper.trading_enabled, false);
+  // Paper / sim / DU accounts NEVER inherit live execution_mode even if role=active
+  for (const [plat, acct, opt] of [
+    ["longbridge", "paper", { key: "paper", observation_role: "active", default_strategy_profile: "core_portfolio" }],
+    ["ibkr", "DU123456", { key: "DU123456", observation_role: "active", default_strategy_profile: "core_portfolio" }],
+    ["schwab", "PaperTrading", { key: "PaperTrading", observation_role: "active", default_strategy_profile: "schd_dividend" }],
+    ["firstrade", "sim-1", { key: "sim-1", observation_role: "active", default_strategy_profile: "ibit_smart_dca" }],
+    ["schwab", "live", { key: "live", broker_environment: "paper", observation_role: "active", default_strategy_profile: "schd_dividend" }],
+  ]) {
+    const res = resolveRuntimeControlConfig({
+      platform: plat,
+      account: acct,
+      accountOptions: { [plat]: [opt] },
+    });
+    assert.equal(res.execution_mode, "paper", `${plat}/${acct} must stay paper`);
+    assert.equal(res.trading_enabled, false, `${plat}/${acct} must never enable live trading`);
+  }
 
   // Normalize firstrade_history external_flow.v2 and mirror into auto KV + dedup against manual entry
   const ref = "f".repeat(64);
@@ -687,6 +693,79 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
     merged["firstrade/live"].map((x) => `${x.date}:${x.amount}`),
     ["2026-12-01:50", "2026-12-08:200"],
   );
+}
+
+// 10. Real worker /api/account-facts/external-flow/sync selector guard (firstrade & longbridge) + auto KV mirror
+{
+  const ftTok = "synthetic_ft_sync_token_0000000000000001";
+  const lbTok = "synthetic_lb_sync_token_0000000000000001";
+  const ftHash = "c".repeat(64);
+  const lbHash = "d".repeat(64);
+  const kvMap = new Map([
+    ["account_options", JSON.stringify({
+      firstrade: [{ key: "live", label: "FT", target_name: "firstrade-homepage", service_name: "ft-svc", deployment_selector: "firstrade", account_scope: "US", account_selector: "default", supported_domains: ["us_equity"] }],
+      longbridge: [{ key: "hk", label: "LB HK", target_name: "hk-live", service_name: "lb-hk-svc", deployment_selector: "hk", account_scope: "HK", account_selector: "HK", supported_domains: ["us_equity"] }],
+    })],
+    ["account_facts_bindings", JSON.stringify({
+      schema_version: "qsl_account_facts_bindings.v1",
+      bindings: [
+        { platform: "firstrade", account_key: "live", target_id: "firstrade-homepage", target_name: "firstrade-homepage", service_name: "ft-svc", deployment_selector: "firstrade", account_scope: "US", account_selector: "default", broker_account_id: "synthetic-ft-acct-1", source_binding: { kind: "deployment_runtime_account", id: ftHash } },
+        { platform: "longbridge", account_key: "hk", target_id: "hk-live", target_name: "hk-live", service_name: "lb-hk-svc", deployment_selector: "hk", account_scope: "HK", account_selector: "HK", source_binding: { kind: "deployment_scope_token_version", id: lbHash } },
+      ],
+    })],
+  ]);
+  const fakeEnv = {
+    ACCOUNT_FACTS_READ_MODEL_ENABLED: "true",
+    FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN: ftTok,
+    ACCOUNT_FACTS_SYNC_TOKEN: lbTok,
+    STRATEGY_SWITCH_CONFIG: {
+      async get(k, type) {
+        const raw = kvMap.get(k);
+        if (raw == null) return null;
+        return type === "json" ? JSON.parse(raw) : raw;
+      },
+      async put(k, v) { kvMap.set(k, v); },
+    },
+    STRATEGY_SWITCH_RUNTIME_INSTANCES: {
+      idFromName() { return "do-id"; },
+      get() {
+        return {
+          async fetch() {
+            return new Response(JSON.stringify({ ok: true, unchanged: false, readback_verified: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+          },
+        };
+      },
+    },
+  };
+  const postFlow = (tok, body) => worker.fetch(
+    new Request("https://console.example/api/account-facts/external-flow/sync", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+    fakeEnv,
+  );
+  const mkFlow = (source, currency, amt) => ({
+    schema_version: "external_flow.v2",
+    windows: [{
+      currency, date: "2026-12-08", period_start: "2026-12-01", period_end: "2026-12-08",
+      coverage: "reported", source, time_precision: "date",
+      records: [{ source_ref: "e".repeat(64), type: "deposit", amount: amt, effective_date: "2026-12-08", settlement_date: null, transfer_ref: null }],
+    }],
+  });
+
+  // Firstrade accepts exact binding selector ("default") and broker_account_id, rejects wrong/empty selector (409)
+  assert.equal((await postFlow(ftTok, { schema_version: "account_external_flow.v1", target_id: "firstrade-homepage", source_binding_id: ftHash, account_scope: "US", account_selector: "wrong-acct", externalFlow: mkFlow("firstrade_history", "USD", "100") })).status, 409);
+  assert.equal((await postFlow(ftTok, { schema_version: "account_external_flow.v1", target_id: "firstrade-homepage", source_binding_id: ftHash, account_scope: "US", account_selector: "", externalFlow: mkFlow("firstrade_history", "USD", "100") })).status, 409);
+  const ftOk = await postFlow(ftTok, { schema_version: "account_external_flow.v1", target_id: "firstrade-homepage", source_binding_id: ftHash, account_scope: "US", account_selector: "default", externalFlow: mkFlow("firstrade_history", "USD", "100") });
+  assert.equal(ftOk.status, 200);
+  assert.equal(JSON.parse(kvMap.get("account_external_flows_auto:firstrade/live")).length, 1);
+
+  // LongBridge accepts uppercase scope selector ("HK") matching lowercase binding ("hk"), rejects "default" (409)
+  assert.equal((await postFlow(lbTok, { schema_version: "account_external_flow.v1", target_id: "hk-live", source_binding_id: lbHash, account_scope: "HK", account_selector: "default", externalFlow: mkFlow("longbridge_cashflow", "HKD", "500") })).status, 409);
+  const lbOk = await postFlow(lbTok, { schema_version: "account_external_flow.v1", target_id: "hk-live", source_binding_id: lbHash, account_scope: "HK", account_selector: "HK", externalFlow: mkFlow("longbridge_cashflow", "HKD", "500") });
+  assert.equal(lbOk.status, 200);
+  assert.equal(JSON.parse(kvMap.get("account_external_flows_auto:longbridge/hk")).length, 1);
 }
 
 console.log("runtime_control_config_validation: OK");

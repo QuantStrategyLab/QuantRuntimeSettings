@@ -839,11 +839,13 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
                   const isActive = obsRole === "active";
                   const isBusy = switchBusyTarget === acct.target_id;
                   const label = accountName(acct, language);
+                  const stateKind = isReadOnly ? "readonly" : isActive ? "active" : "paused";
                   return (
-                    <div key={acct.target_id} className="mrd-v5switch-row" data-switch-target={acct.target_id}>
+                    <div key={acct.target_id} className="mrd-v5switch-row" data-switch-target={acct.target_id} data-switch-state={stateKind}>
                       <span className="mrd-v5switch-info">
                         <b>{label}</b>
-                        <small>
+                        <small className="mrd-v5switch-state" data-state={stateKind}>
+                          <i aria-hidden="true" />
                           {obsRole === "archived"
                             ? (zh ? "已归档（只读）" : "Archived (read-only)")
                             : obsRole === "snapshot_only"
@@ -854,11 +856,11 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
                         </small>
                       </span>
                       {isReadOnly ? (
-                        <span className="mrd-v5unk">{zh ? "只读" : "Read-only"}</span>
+                        <span className="mrd-v5switch-ro">{zh ? "只读" : "Read-only"}</span>
                       ) : (
                         <button
                           type="button"
-                          className={isActive ? "mrd-v5pill" : "mrd-v5pill mrd-v5solid"}
+                          className={isActive ? "mrd-v5switch-btn mrd-v5switch-btn-pause" : "mrd-v5switch-btn mrd-v5switch-btn-enable"}
                           disabled={Boolean(switchBusyTarget)}
                           onClick={() => {
                             if (isActive) {

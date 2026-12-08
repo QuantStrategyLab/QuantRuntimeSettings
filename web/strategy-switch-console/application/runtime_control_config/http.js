@@ -1,6 +1,7 @@
 import { json } from "../http_response.js";
 import { targetObservationRole } from "../desk/readback.js";
 import { PLATFORM_CONFIG } from "../../config.js";
+import { isPlatformPaperAccountId } from "../../platform_adapters.js";
 
 export const RUNTIME_CONTROL_CONFIG_PATH = "/api/internal/runtime-control-config";
 export const OBSERVATION_ROLES_PATH = "/api/desk/observation-roles";
@@ -119,17 +120,21 @@ export function resolveRuntimeControlConfig({ platform, account, accountOptions,
 
   const strategyProfile = cleanString(entry.default_strategy_profile) || null;
   const entryKey = cleanString(entry.key);
-  const isPaperEntry = cleanString(entry.broker_environment).toLowerCase() === "paper"
-    || cleanString(entry.account_scope).toLowerCase() === "paper"
-    || /^paper(?:$|[-_])/i.test(entryKey)
-    || /^DU\d+$/i.test(entryKey);
+  const entryLabel = cleanString(entry.label);
+  const entryScope = cleanString(entry.account_scope).toLowerCase();
+  const entryEnv = cleanString(entry.broker_environment).toLowerCase();
+  const isPaperEntry = entryEnv === "paper"
+    || entryScope === "paper"
+    || isPlatformPaperAccountId(platform, entryKey)
+    || /(?:^|[-_\s])(?:paper|papertrading|sim|demo|sandbox)(?:$|[-_\s\d])/i.test(entryKey)
+    || /(?:^|[-_\s])(?:paper|papertrading|sim|demo|sandbox)(?:$|[-_\s\d])/i.test(entryLabel);
   const platformDefaults = PLATFORM_CONFIG && typeof PLATFORM_CONFIG === "object" ? PLATFORM_CONFIG[platform] : null;
   const rawExecMode = isPaperEntry
     ? "paper"
     : cleanString(
         entry.default_execution_mode
         || entry.execution_mode
-        || entry.broker_environment
+        || entryEnv
         || (entry.dry_run_only === true ? "dry_run" : "")
         || platformDefaults?.default_execution_mode
         || platformDefaults?.execution_mode,
