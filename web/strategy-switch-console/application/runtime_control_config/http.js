@@ -47,10 +47,9 @@ function matchAccountEntry(entries, account) {
     if (!item || typeof item !== "object") continue;
     const candidates = [
       item.key,
-      item.value,
+      item.target_name,
       item.account_scope,
       item.service_name,
-      item.target_name,
     ];
     if (candidates.some((c) => cleanString(c).toLowerCase() === target)) {
       return item;
@@ -65,19 +64,25 @@ function matchRiskTier(bindings, platform, accountEntry, account) {
     [
       account,
       accountEntry?.key,
-      accountEntry?.value,
+      accountEntry?.target_name,
       accountEntry?.account_scope,
       accountEntry?.service_name,
     ]
       .map((v) => cleanString(v).toLowerCase())
       .filter(Boolean),
   );
+  const exactScopes = new Set();
+  for (const key of keys) {
+    exactScopes.add(key);
+    exactScopes.add(`${platform}:${key}`);
+    exactScopes.add(`${platform}/${key}`);
+  }
   for (const binding of bindings) {
     if (!binding || typeof binding !== "object") continue;
     if (cleanString(binding.platform).toLowerCase() !== platform) continue;
     const targetName = cleanString(binding.target_name).toLowerCase();
     const scopeId = cleanString(binding.scope_id).toLowerCase();
-    if (keys.has(targetName) || keys.has(scopeId) || [...keys].some((k) => scopeId.endsWith(`:${k}`) || scopeId.endsWith(`/${k}`))) {
+    if (keys.has(targetName) || exactScopes.has(scopeId)) {
       const tier = cleanString(binding.profile_selection?.risk_preference).toUpperCase();
       if (RISK_TIERS.has(tier)) return tier;
     }
@@ -108,9 +113,9 @@ export function resolveRuntimeControlConfig({ platform, account, accountOptions,
       ? rawRole
       : "paused";
 
-  const strategyProfile = cleanString(entry.strategy_profile || entry.default_strategy || entry.strategy) || null;
-  const rawExecMode = cleanString(entry.execution_mode || entry.broker_environment).toLowerCase();
-  const isSnapshotStrategy = strategyProfile === "snapshot_only";
+  const strategyProfile = cleanString(entry.default_strategy_profile) || null;
+  const rawExecMode = cleanString(entry.default_execution_mode || entry.broker_environment).toLowerCase();
+  const isSnapshotStrategy = strategyProfile !== null && strategyProfile.toLowerCase() === "snapshot_only";
 
   let executionMode = "paused";
   if (observationRole === "snapshot_only" || isSnapshotStrategy) {
@@ -125,12 +130,13 @@ export function resolveRuntimeControlConfig({ platform, account, accountOptions,
     executionMode = "paused";
   }
 
+  // Strictly live-only: paper/dry_run/paused/snapshot_only never enable live order execution.
   const tradingEnabled = Boolean(
     observationRole === "active"
     && !snapshotOnly
     && strategyProfile
     && !isSnapshotStrategy
-    && (executionMode === "live" || executionMode === "paper"),
+    && executionMode === "live",
   );
 
   const riskTier = matchRiskTier(riskBindings, platform, entry, account);

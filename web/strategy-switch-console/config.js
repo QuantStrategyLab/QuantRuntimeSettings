@@ -162,7 +162,7 @@ export const RUNTIME_CATALOG_PROJECTION = {
   "data_status": "catalog_only",
   "source": {
     "path": "platform-config.json",
-    "content_sha256": "sha256:7662a7aa1dffef6845f7ba3496d2f0f665e90995544c4c8afc583d1535f6275b",
+    "content_sha256": "sha256:5e0ff9d25d95ba9153f56672b54ee4d01e987e48d7c13681bac8ba0edd444ee5",
     "catalog_as_of": "2026-08-19"
   },
   "policy": {

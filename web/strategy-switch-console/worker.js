@@ -289,6 +289,7 @@ const {
   isDegradedCurrentStrategies,
   json,
   loadAccountOptionsConfig,
+  loadRiskProfileBindings,
   loadAccountFactsBindings,
   loadStoredAccountFactsMap,
   readConfigJson,

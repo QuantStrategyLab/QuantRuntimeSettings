@@ -1263,6 +1263,10 @@
         "dry_run"
       ],
       "blocked_live_reason": "snapshot_only_observation",
+      "live_continuity": {
+        "eligible": false,
+        "allowed_platforms": []
+      },
       "features": {
         "income_layer": false,
         "option_overlay": false,
