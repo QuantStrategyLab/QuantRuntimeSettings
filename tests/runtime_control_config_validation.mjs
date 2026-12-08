@@ -573,6 +573,31 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   );
   assert.equal(degradedAuditRes.status, 200);
   assert.equal((await degradedAuditRes.json()).audit_logged, false);
+
+  // Read-only boundary check: readAccountCashFlows only issues point KV gets (zero put/delete/list)
+  const kvReads = [];
+  const readOnlyKv = {
+    async get(key) {
+      kvReads.push(key);
+      return key === "account_cash_flows:longbridge/example-lb-hk"
+        ? JSON.stringify([{ date: "2026-12-08", type: "withdrawal", amount: 500, currency: "HKD" }])
+        : null;
+    },
+    async put() { throw new Error("forbidden_kv_write_on_observation_read"); },
+    async delete() { throw new Error("forbidden_kv_delete_on_observation_read"); },
+    async list() { throw new Error("forbidden_kv_list_on_observation_read"); },
+  };
+  const roMap = await readAccountCashFlows(
+    { STRATEGY_SWITCH_KV: readOnlyKv },
+    ["longbridge/example-lb-hk", "ibkr/example-ibkr-usd"],
+    async (e, k) => {
+      const raw = await e.STRATEGY_SWITCH_KV.get(k);
+      return raw ? JSON.parse(raw) : null;
+    },
+  );
+  assert.deepEqual(kvReads, ["account_cash_flows:longbridge/example-lb-hk", "account_cash_flows:ibkr/example-ibkr-usd"]);
+  assert.equal(roMap["longbridge/example-lb-hk"].length, 1);
+  assert.equal(roMap["ibkr/example-ibkr-usd"], undefined);
 }
 
 console.log("runtime_control_config_validation: OK");
