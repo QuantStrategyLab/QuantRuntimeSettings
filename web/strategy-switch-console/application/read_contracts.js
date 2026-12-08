@@ -47,6 +47,7 @@ export const PUBLIC_ROUTES = Object.freeze([
   { id: "console api group", match: '["/api/decisions-inbox", "/api/owner-decisions/history", "/api/accounts", "/api/account-settings/diff", "/api/account-settings/history", "/api/account-settings/draft", "/api/runtime/today", "/api/strategies/summary", "/api/notifications/send-log", "/api/desk/alerts/delivery", "/api/accounts/run-controls"].includes(url.pathname)', handler: "consoleApiResponse", effects: { GET: ["B1", "B3", "B0"], POST: "command" }, scope: "undeclared" },
   { id: "/api/desk/credentials", match: 'url.pathname === "/api/desk/credentials"', handler: "deskCredentialsResponse", effects: { GET: "B0" }, scope: "undeclared" },
   { id: "/api/desk/switch/targets", match: 'url.pathname === "/api/desk/switch/targets"', handler: "deskSwitchTargetsResponse", effects: { GET: "B0" }, scope: "undeclared" },
+  { id: "/api/desk/observation-roles", match: 'url.pathname === "/api/desk/observation-roles" && request.method === "POST"', handler: "saveAccountObservationRoleResponse", effects: { POST: "command" }, scope: "command" },
   { id: "/api/desk/ribbon", match: 'url.pathname === "/api/desk/ribbon"', handler: "deskRibbonResponse", effects: { GET: "observation" }, scope: N1 },
   { id: "/api/desk/overview", match: 'url.pathname === "/api/desk/overview"', handler: "deskOverviewResponse", effects: { GET: "observation" }, scope: N1 },
   { id: "/api/desk/accounts", match: 'url.pathname === "/api/desk/accounts"', handler: "deskAccountsResponse", effects: { GET: "observation" }, scope: N1 },

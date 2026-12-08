@@ -166,6 +166,7 @@ const BOOK_RUNTIME_FIELDS: Record<string, Check> = {
   deployment_observed_at: nullable(isIso),
   ttl_seconds: nullable(isCount),
   broker_account_type: nullable(oneOf("cash", "margin")),
+  observation_role: nullable(oneOf("active", "paused", "snapshot_only", "archived")),
 };
 
 // ---------------------------------------------------------------- ribbon

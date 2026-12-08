@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { normalizeAccountOptionsPayload } from "../web/strategy-switch-console/account_options_schema.js";
 import {
+  OBSERVATION_ROLES_PATH,
   RUNTIME_CONTROL_CONFIG_PATH,
   RUNTIME_CONTROL_CONFIG_SCHEMA,
   resolveRuntimeControlConfig,
   runtimeControlConfigResponse,
+  saveAccountObservationRoleResponse,
 } from "../web/strategy-switch-console/application/runtime_control_config/http.js";
 import worker from "../web/strategy-switch-console/worker.js";
 
@@ -231,6 +233,59 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   assert.equal(body.control.observation_role, "paused");
   assert.equal(body.control.strategy_profile, "schd_dividend");
   assert.equal(body.control.trading_enabled, false);
+}
+
+// 5. Interactive observation-role toggle command (POST /api/desk/observation-roles)
+{
+  const kv = new Map([["account_observation_roles", { "ibkr/example-ibkr-1": "paused" }]]);
+  const audits = [];
+  const options = {
+    ibkr: [{ key: "example-ibkr-1", broker_environment: "live", observation_role: "paused" }],
+    longbridge: [
+      { key: "example-lb-ro", broker_environment: "live", snapshot_only: true, observation_role: "snapshot_only" },
+      { key: "example-lb-paper", broker_environment: "paper" },
+    ],
+  };
+  const makeDeps = (session) => ({
+    requireSameOrigin: () => {},
+    readSession: async () => session,
+    loadAccountOptions: async () => ({ options, revision: 1 }),
+    readConfigJson: async (_env, key) => kv.get(key) ?? null,
+    writeConfigJson: async (_env, key, value) => { kv.set(key, value); },
+    appendAuditLog: async (_env, entry) => { audits.push(entry); },
+    now: () => Date.parse("2026-12-08T14:00:00Z"),
+  });
+  const postRole = (body, session = { login: "example-owner", admin: true }) => saveAccountObservationRoleResponse(
+    new Request(`https://console.example${OBSERVATION_ROLES_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://console.example" },
+      body: JSON.stringify(body),
+    }),
+    {},
+    makeDeps(session),
+  );
+
+  // Unauthenticated & non-admin rejected
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, null)).status, 401);
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, { login: "viewer", admin: false })).status, 403);
+
+  // Snapshot-only & paper targets cannot be toggled
+  assert.equal((await postRole({ target_id: "longbridge/example-lb-ro", observation_role: "active" })).status, 409);
+  assert.equal((await postRole({ target_id: "longbridge/example-lb-paper", observation_role: "paused" })).status, 409);
+  assert.equal((await postRole({ target_id: "ibkr/unknown-account", observation_role: "paused" })).status, 404);
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "snapshot_only" })).status, 400);
+
+  // Valid toggle active -> paused persists to KV and records audit
+  const res = await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.target_id, "ibkr/example-ibkr-1");
+  assert.equal(body.observation_role, "active");
+  assert.equal(body.trading_enabled, true);
+  assert.equal(kv.get("account_observation_roles")["ibkr/example-ibkr-1"], "active");
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, "save_account_observation_role");
 }
 
 console.log("runtime_control_config_validation: OK");

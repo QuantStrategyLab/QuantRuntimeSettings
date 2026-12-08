@@ -1,6 +1,7 @@
 import { json } from "../http_response.js";
 
 export const RUNTIME_CONTROL_CONFIG_PATH = "/api/internal/runtime-control-config";
+export const OBSERVATION_ROLES_PATH = "/api/desk/observation-roles";
 export const RUNTIME_CONTROL_CONFIG_SCHEMA = "qsl.runtime_control_config.v1";
 
 const READ_TOKEN = "RUNTIME_CONTROL_CONFIG_READ_TOKEN";
@@ -205,6 +206,104 @@ export async function runtimeControlConfigResponse(request, env, url, deps = {})
       platform,
       account,
       control,
+    },
+    200,
+    PRIVATE_NO_STORE,
+  );
+}
+
+const MUTABLE_OBSERVATION_ROLES = new Set(["active", "paused"]);
+const OBSERVATION_ROLES_KV_KEY = "account_observation_roles";
+
+export async function saveAccountObservationRoleResponse(request, env, deps = {}) {
+  if (request.method !== "POST") {
+    return json({ ok: false, error: "method_not_allowed" }, 405, PRIVATE_NO_STORE);
+  }
+  if (typeof deps.requireSameOrigin === "function") {
+    deps.requireSameOrigin(request, { requireOrigin: true });
+  }
+  const session = typeof deps.readSession === "function" ? await deps.readSession(request, env) : null;
+  if (!session) return json({ ok: false, error: "login_required" }, 401, PRIVATE_NO_STORE);
+  if (!session.admin) return json({ ok: false, error: "admin_required" }, 403, PRIVATE_NO_STORE);
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "invalid_json" }, 400, PRIVATE_NO_STORE);
+  }
+
+  const targetId = cleanString(body?.target_id);
+  const observationRole = cleanString(body?.observation_role).toLowerCase();
+  const slashIndex = targetId.indexOf("/");
+  if (slashIndex <= 0 || slashIndex === targetId.length - 1 || !MUTABLE_OBSERVATION_ROLES.has(observationRole)) {
+    return json({ ok: false, error: "invalid_observation_role_request" }, 400, PRIVATE_NO_STORE);
+  }
+  const platform = targetId.slice(0, slashIndex).toLowerCase();
+  const accountKey = targetId.slice(slashIndex + 1);
+  if (!ALLOWED_PLATFORMS.has(platform) || !ACCOUNT_PARAM_PATTERN.test(accountKey)) {
+    return json({ ok: false, error: "invalid_observation_role_request" }, 400, PRIVATE_NO_STORE);
+  }
+
+  let optionsState = null;
+  try {
+    optionsState = typeof deps.loadAccountOptions === "function" ? await deps.loadAccountOptions(env) : null;
+  } catch {
+    return json({ ok: false, error: "account_options_unavailable" }, 503, PRIVATE_NO_STORE);
+  }
+  const entries = optionsState?.options && typeof optionsState.options === "object" ? optionsState.options[platform] : null;
+  const entry = Array.isArray(entries) ? entries.find((item) => cleanString(item?.key) === accountKey) : null;
+  if (!entry) {
+    return json({ ok: false, error: "unknown_target_id" }, 404, PRIVATE_NO_STORE);
+  }
+  if (entry.snapshot_only === true || cleanString(entry.observation_role).toLowerCase() === "snapshot_only") {
+    return json({ ok: false, error: "snapshot_only_target_cannot_toggle" }, 409, PRIVATE_NO_STORE);
+  }
+  if (cleanString(entry.broker_environment).toLowerCase() === "paper" || cleanString(entry.account_scope).toLowerCase() === "paper") {
+    return json({ ok: false, error: "paper_target_cannot_toggle" }, 409, PRIVATE_NO_STORE);
+  }
+
+  if (typeof deps.readConfigJson !== "function" || typeof deps.writeConfigJson !== "function") {
+    return json({ ok: false, error: "observation_roles_store_unavailable" }, 503, PRIVATE_NO_STORE);
+  }
+  let existing = null;
+  try {
+    existing = await deps.readConfigJson(env, OBSERVATION_ROLES_KV_KEY);
+  } catch {
+    existing = null;
+  }
+  const next = existing && typeof existing === "object" && !Array.isArray(existing) ? { ...existing } : {};
+  const canonicalTargetId = `${platform}/${entry.key}`;
+  const previousRole = cleanString(next[canonicalTargetId] ?? entry.observation_role).toLowerCase() || "active";
+  next[canonicalTargetId] = observationRole;
+
+  try {
+    await deps.writeConfigJson(env, OBSERVATION_ROLES_KV_KEY, next);
+  } catch {
+    return json({ ok: false, error: "observation_roles_write_failed" }, 503, PRIVATE_NO_STORE);
+  }
+
+  if (typeof deps.appendAuditLog === "function") {
+    try {
+      await deps.appendAuditLog(env, {
+        ts: new Date(typeof deps.now === "function" ? deps.now() : Date.now()).toISOString(),
+        login: session.login,
+        action: "save_account_observation_role",
+        target_id: canonicalTargetId,
+        previous_role: previousRole,
+        observation_role: observationRole,
+      });
+    } catch {
+      // Non-fatal: KV write already succeeded.
+    }
+  }
+
+  return json(
+    {
+      ok: true,
+      target_id: canonicalTargetId,
+      observation_role: observationRole,
+      trading_enabled: observationRole === "active",
     },
     200,
     PRIVATE_NO_STORE,

@@ -17,7 +17,7 @@ import {
 } from "./accounts.js";
 import { DeskError } from "./http.js";
 import { performanceProjection, readPerformanceSources } from "./performance.js";
-import { isScheduledControlTarget, readbackTargets } from "./readback.js";
+import { isScheduledControlTarget, readbackTargets, targetObservationRole } from "./readback.js";
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { projectUnifiedOwnerQueue12A } from "../console_api/inbox.js";
 import { configuredAccounts, projectFleetExecutionMode, runRowReadIncomplete, tapeOutcome } from "./ribbon.js";
@@ -445,6 +445,10 @@ export function overviewProjection({ config, facts, credential, summary, busines
       ? observedCurveRow.day_change
       : null;
     const brokerAccountType = normalizeBrokerAccountType(row);
+    const explicitObservationRole = (typeof target.config?.observation_role === "string" && target.config.observation_role.trim())
+      || target.config?.snapshot_only === true
+      ? targetObservationRole(target)
+      : null;
     return {
       target_id: target.id,
       platform: target.platform,
@@ -464,6 +468,7 @@ export function overviewProjection({ config, facts, credential, summary, busines
         : { state: "unknown", drift_count: unknown("not_supported", coverage("unavailable", 0, 1, ["not_supported"])), checked_at: null },
       last_run: lastRun(summary, summaryRowFor(summary, target), now),
       return_basis: rowReturnBasis,
+      ...(explicitObservationRole !== null ? { observation_role: explicitObservationRole } : {}),
       ...(brokerAccountType !== null ? { broker_account_type: brokerAccountType } : {}),
       ...(rt !== null ? {
         execution_mode: rt.execution_mode,

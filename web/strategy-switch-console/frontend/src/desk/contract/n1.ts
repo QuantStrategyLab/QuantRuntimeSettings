@@ -104,6 +104,7 @@ export interface N1BookRow extends Omit<BookRow, "config" | "last_run"> {
   ttl_seconds?: number | null;
   /** Broker API-reported account type ("cash" | "margin"); omitted when not reported by broker API. */
   broker_account_type?: "cash" | "margin" | null;
+  observation_role?: "active" | "paused" | "snapshot_only" | "archived" | null;
 }
 
 export interface N1RunsToday {

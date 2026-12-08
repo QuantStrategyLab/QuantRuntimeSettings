@@ -9,7 +9,7 @@ import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
-import { runtimeControlConfigResponse } from "./application/runtime_control_config/http.js";
+import { runtimeControlConfigResponse, saveAccountObservationRoleResponse } from "./application/runtime_control_config/http.js";
 import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
 import { deskSwitchStrategiesResponse } from "./application/desk/switch_strategies.js";
@@ -293,6 +293,8 @@ const {
   loadAccountFactsBindings,
   loadStoredAccountFactsMap,
   readConfigJson,
+  writeConfigJson,
+  appendAuditLog,
   trustedBinanceFactsBinding,
   isFrozenStrategyProfile,
   isDcaProfile,
@@ -487,6 +489,9 @@ export default {
       }
       if (url.pathname === "/api/desk/switch/targets") {
         return await deskSwitchTargetsResponse(request, env, { auth: deskAuth, options: loadAccountOptionsConfig });
+      }
+      if (url.pathname === "/api/desk/observation-roles" && request.method === "POST") {
+        return await saveAccountObservationRoleResponse(request, env, runtimeControlConfigDeps());
       }
       // N1 read projections: five exact GET paths over already-stored sources only.
       if (url.pathname === "/api/desk/ribbon") return await deskRibbonResponse(request, env, deskN1Deps());
@@ -944,6 +949,11 @@ function runtimeControlConfigDeps() {
   return {
     loadAccountOptions: (env) => loadAccountOptionsConfig(env),
     loadRiskBindings: (env) => loadRiskProfileBindings(env),
+    requireSameOrigin,
+    readSession,
+    readConfigJson,
+    writeConfigJson,
+    appendAuditLog,
   };
 }
 
