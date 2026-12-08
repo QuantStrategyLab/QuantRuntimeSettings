@@ -376,7 +376,7 @@ export const REVIEWED = {
     "import:./application/desk/switch_strategies.js": ["deskSwitchStrategiesResponse"],
     "import:./application/desk/switch_targets.js": ["deskSwitchTargetsResponse"],
     "import:./application/digest_portfolio_context/http.js": ["digestPortfolioContextResponse"],
-    "import:./application/runtime_control_config/http.js": ["readAccountCashFlows", "runtimeControlConfigResponse", "saveAccountCashFlowResponse", "saveAccountObservationRoleResponse"],
+    "import:./application/runtime_control_config/http.js": ["runtimeControlConfigResponse", "saveAccountCashFlowResponse", "saveAccountObservationRoleResponse"],
     "import:./application/runtime_instances/command.js": ["runtimeInstanceCommand"],
     "import:./application/ux1/research.js": [
       "ux1DraftGet", "ux1DraftPost", "ux1IntentPost", "ux1JobClaimPost", "ux1JobResultPost", "ux1PreviewPost",
