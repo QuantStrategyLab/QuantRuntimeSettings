@@ -343,7 +343,7 @@
           "additionalProperties": false,
           "required": ["basis", "currency", "dates", "indexed", "included", "total", "history_starts", "day_change"],
           "properties": {
-            "basis": { "const": "nav_change_unadjusted" },
+            "basis": { "enum": ["nav_change_unadjusted", "cash_flow_adjusted"] },
             "currency": { "type": "string", "pattern": "^[A-Z]{3,4}$" },
             "dates": { "type": "array", "items": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Date" } },
             "indexed": { "type": "array", "items": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Decimal" } },
@@ -369,7 +369,7 @@
               "additionalProperties": false,
               "required": ["basis", "currency", "dates", "indexed", "history_starts", "day_change"],
               "properties": {
-                "basis": { "const": "nav_change_unadjusted" },
+                "basis": { "enum": ["nav_change_unadjusted", "cash_flow_adjusted"] },
                 "currency": { "type": "string", "pattern": "^[A-Z]{3,4}$" },
                 "dates": { "type": "array", "items": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Date" } },
                 "indexed": { "type": "array", "items": { "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Decimal" } },

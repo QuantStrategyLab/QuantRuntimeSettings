@@ -125,6 +125,11 @@ export function isTrading(row: N1BookRow): boolean {
   return bookGroup(row) === "trading";
 }
 
+export function isAccountPaused(row: N1BookRow): boolean {
+  return row.observation_role === "paused"
+    || String(row.scheduler_state ?? "").toLowerCase() === "paused";
+}
+
 export type RangeId = "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
 
 export const RANGES: readonly { id: RangeId; zh: string; en: string }[] = [

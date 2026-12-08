@@ -3,6 +3,7 @@ import { targetObservationRole } from "../desk/readback.js";
 
 export const RUNTIME_CONTROL_CONFIG_PATH = "/api/internal/runtime-control-config";
 export const OBSERVATION_ROLES_PATH = "/api/desk/observation-roles";
+export const CASH_FLOWS_PATH = "/api/desk/cash-flows";
 export const RUNTIME_CONTROL_CONFIG_SCHEMA = "qsl.runtime_control_config.v1";
 
 const READ_TOKEN = "RUNTIME_CONTROL_CONFIG_READ_TOKEN";
@@ -306,6 +307,194 @@ export async function saveAccountObservationRoleResponse(request, env, deps = {}
       ok: true,
       target_id: canonicalTargetId,
       observation_role: observationRole,
+    },
+    200,
+    PRIVATE_NO_STORE,
+  );
+}
+
+const CASH_FLOW_KEY_PREFIX = "account_cash_flows:";
+const CASH_FLOW_TYPES = new Set(["deposit", "withdrawal"]);
+const CASH_FLOW_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const CASH_FLOW_CURRENCY_PATTERN = /^[A-Z]{3,4}$/;
+const MAX_CASH_FLOW_ENTRIES = 250;
+
+export async function readAccountCashFlows(env, targetIds, readConfigJson) {
+  if (!Array.isArray(targetIds) || targetIds.length === 0 || typeof readConfigJson !== "function") return {};
+  const uniqueIds = [...new Set(targetIds.filter((id) => typeof id === "string" && id.includes("/")))];
+  const entries = await Promise.all(uniqueIds.map(async (targetId) => {
+    try {
+      const stored = await readConfigJson(env, `${CASH_FLOW_KEY_PREFIX}${targetId}`);
+      if (!Array.isArray(stored)) return [targetId, []];
+      const valid = stored.filter((item) => (
+        item && typeof item === "object"
+        && typeof item.date === "string" && CASH_FLOW_DATE_PATTERN.test(item.date)
+        && CASH_FLOW_TYPES.has(item.type)
+        && typeof item.amount === "number" && Number.isFinite(item.amount) && item.amount > 0
+        && typeof item.currency === "string" && CASH_FLOW_CURRENCY_PATTERN.test(item.currency)
+      ));
+      return [targetId, valid];
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof ReferenceError) throw error;
+      console.warn("read_account_cash_flows_failed", error?.name || "error");
+      return [targetId, []];
+    }
+  }));
+  return Object.fromEntries(entries.filter(([, list]) => list.length > 0));
+}
+
+export async function saveAccountCashFlowResponse(request, env, deps = {}) {
+  if (request.method !== "POST") {
+    return json({ ok: false, error: "method_not_allowed" }, 405, PRIVATE_NO_STORE);
+  }
+  if (typeof deps.requireSameOrigin !== "function") {
+    return json({ ok: false, error: "origin_guard_unavailable" }, 503, PRIVATE_NO_STORE);
+  }
+  deps.requireSameOrigin(request, { requireOrigin: true });
+  const session = typeof deps.readSession === "function" ? await deps.readSession(request, env) : null;
+  if (!session) return json({ ok: false, error: "login_required" }, 401, PRIVATE_NO_STORE);
+  if (!session.admin) return json({ ok: false, error: "admin_required" }, 403, PRIVATE_NO_STORE);
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: "invalid_json" }, 400, PRIVATE_NO_STORE);
+  }
+
+  const targetId = cleanString(body?.target_id);
+  const slashIndex = targetId.indexOf("/");
+  if (slashIndex <= 0 || slashIndex === targetId.length - 1) {
+    return json({ ok: false, error: "invalid_cash_flow_request" }, 400, PRIVATE_NO_STORE);
+  }
+  const platform = targetId.slice(0, slashIndex).toLowerCase();
+  const accountKey = targetId.slice(slashIndex + 1);
+  if (!ALLOWED_PLATFORMS.has(platform) || !ACCOUNT_PARAM_PATTERN.test(accountKey)) {
+    return json({ ok: false, error: "invalid_cash_flow_request" }, 400, PRIVATE_NO_STORE);
+  }
+
+  if (typeof deps.loadAccountOptions !== "function") {
+    return json({ ok: false, error: "account_options_unavailable" }, 503, PRIVATE_NO_STORE);
+  }
+  let optionsState = null;
+  try {
+    optionsState = await deps.loadAccountOptions(env);
+  } catch {
+    return json({ ok: false, error: "account_options_unavailable" }, 503, PRIVATE_NO_STORE);
+  }
+  const entries = optionsState?.options && typeof optionsState.options === "object" ? optionsState.options[platform] : null;
+  const entry = Array.isArray(entries) ? entries.find((item) => cleanString(item?.key) === accountKey) : null;
+  if (!entry) {
+    return json({ ok: false, error: "unknown_target_id" }, 404, PRIVATE_NO_STORE);
+  }
+  if (typeof deps.readConfigJson !== "function" || typeof deps.writeConfigJson !== "function") {
+    return json({ ok: false, error: "cash_flow_store_unavailable" }, 503, PRIVATE_NO_STORE);
+  }
+
+  const canonicalTargetId = `${platform}/${entry.key}`;
+  const kvKey = `${CASH_FLOW_KEY_PREFIX}${canonicalTargetId}`;
+  let existing;
+  try {
+    existing = await deps.readConfigJson(env, kvKey);
+  } catch {
+    return json({ ok: false, error: "cash_flow_read_failed" }, 503, PRIVATE_NO_STORE);
+  }
+  if (existing !== null && existing !== undefined && !Array.isArray(existing)) {
+    return json({ ok: false, error: "cash_flow_store_corrupt" }, 503, PRIVATE_NO_STORE);
+  }
+  const currentList = Array.isArray(existing) ? [...existing] : [];
+  const action = cleanString(body?.action || "add").toLowerCase();
+  const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  let nextList = currentList;
+  let savedEntry = null;
+  let deletedEntry = null;
+  if (action === "delete") {
+    const entryId = cleanString(body?.id);
+    if (!entryId) return json({ ok: false, error: "invalid_cash_flow_request" }, 400, PRIVATE_NO_STORE);
+    deletedEntry = currentList.find((item) => item?.id === entryId) ?? null;
+    nextList = currentList.filter((item) => item?.id !== entryId);
+  } else if (action === "add") {
+    const date = cleanString(body?.date);
+    const type = cleanString(body?.type).toLowerCase();
+    const amount = Number(body?.amount);
+    const currency = cleanString(body?.currency).toUpperCase();
+    const note = cleanString(body?.note).slice(0, 120);
+    const parsedDate = Date.parse(`${date}T00:00:00Z`);
+    if (
+      !CASH_FLOW_DATE_PATTERN.test(date)
+      || !Number.isFinite(parsedDate)
+      || new Date(parsedDate).toISOString().slice(0, 10) !== date
+      || !CASH_FLOW_TYPES.has(type)
+      || !Number.isFinite(amount) || amount <= 0 || amount > 1e10
+      || !CASH_FLOW_CURRENCY_PATTERN.test(currency)
+    ) {
+      return json({ ok: false, error: "invalid_cash_flow_request" }, 400, PRIVATE_NO_STORE);
+    }
+    savedEntry = {
+      id: `cf_${nowMs}_${Math.random().toString(36).slice(2, 8)}`,
+      date,
+      type,
+      amount: Math.round(amount * 100) / 100,
+      currency,
+      ...(note ? { note } : {}),
+      created_at: nowIso,
+      created_by: session.login,
+    };
+    nextList = [...currentList, savedEntry]
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      .slice(-MAX_CASH_FLOW_ENTRIES);
+  } else {
+    return json({ ok: false, error: "invalid_cash_flow_request" }, 400, PRIVATE_NO_STORE);
+  }
+
+  try {
+    await deps.writeConfigJson(env, kvKey, nextList);
+  } catch {
+    return json({ ok: false, error: "cash_flow_write_failed" }, 503, PRIVATE_NO_STORE);
+  }
+
+  if (typeof deps.appendAuditLog === "function") {
+    try {
+      await deps.appendAuditLog(env, {
+        ts: nowIso,
+        login: session.login,
+        action: "save_account_cash_flow",
+        operation: action,
+        target_id: canonicalTargetId,
+        ...(savedEntry
+          ? {
+              id: savedEntry.id,
+              date: savedEntry.date,
+              type: savedEntry.type,
+              amount: savedEntry.amount,
+              currency: savedEntry.currency,
+              ...(savedEntry.note ? { note: savedEntry.note } : {}),
+            }
+          : {
+              id: cleanString(body?.id),
+              ...(deletedEntry
+                ? {
+                    date: deletedEntry.date,
+                    type: deletedEntry.type,
+                    amount: deletedEntry.amount,
+                    currency: deletedEntry.currency,
+                  }
+                : {}),
+            }),
+      });
+    } catch (error) {
+      console.warn("save_account_cash_flow_audit_failed", error?.name || "error");
+    }
+  }
+
+  return json(
+    {
+      ok: true,
+      target_id: canonicalTargetId,
+      count: nextList.length,
+      ...(savedEntry ? { entry: savedEntry } : {}),
     },
     200,
     PRIVATE_NO_STORE,

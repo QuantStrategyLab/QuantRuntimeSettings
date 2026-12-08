@@ -9,7 +9,7 @@ import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
-import { runtimeControlConfigResponse, saveAccountObservationRoleResponse } from "./application/runtime_control_config/http.js";
+import { readAccountCashFlows, runtimeControlConfigResponse, saveAccountCashFlowResponse, saveAccountObservationRoleResponse } from "./application/runtime_control_config/http.js";
 import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
 import { deskSwitchStrategiesResponse } from "./application/desk/switch_strategies.js";
@@ -493,6 +493,9 @@ export default {
       if (url.pathname === "/api/desk/observation-roles" && request.method === "POST") {
         return await saveAccountObservationRoleResponse(request, env, runtimeControlConfigDeps());
       }
+      if (url.pathname === "/api/desk/cash-flows" && request.method === "POST") {
+        return await saveAccountCashFlowResponse(request, env, runtimeControlConfigDeps());
+      }
       // N1 read projections: five exact GET paths over already-stored sources only.
       if (url.pathname === "/api/desk/ribbon") return await deskRibbonResponse(request, env, deskN1Deps());
       if (url.pathname === "/api/desk/overview") return await deskOverviewResponse(request, env, deskN1Deps());
@@ -861,6 +864,7 @@ function deskN1Deps() {
       const res = await deskN1ReadCommand(e, { action: "desk_readback_latest", owner, actor: session.login });
       return res?.readbacks || {};
     },
+    cashFlows: (e, targetIds) => readAccountCashFlows(e, targetIds, readConfigJson),
   };
 }
 

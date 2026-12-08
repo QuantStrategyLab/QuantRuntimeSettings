@@ -14,28 +14,22 @@ export function isDeskHash(hash: string): boolean {
   return DESK_HASH.test(hash);
 }
 
-/** Old console pages still reachable by explicit deep link outside #/desk. */
-const LEGACY_CONSOLE_PAGES: readonly string[] = ["performance", "decisions", "accounts", "strategies", "health"];
-
 /**
- * True only for an explicit legacy console deep link outside #/desk: "?page=<legacy page>"
- * (the Worker still emits "/?page=health#credential-rotation") or the older
- * "?workspace=research|accounts" form. Everything else opens the single-page desk.
+ * Legacy multi-page console is retired: every URL mounts the single-page Meridian Desk.
+ * Kept exported as a constant-false helper for callers/tests checking legacy boot status.
  */
-export function bootsLegacyConsole(search: string, hash: string): boolean {
-  if (DESK_HASH.test(hash)) return false;
-  const params = new URLSearchParams(search);
-  const page = params.get("page");
-  if (page) return LEGACY_CONSOLE_PAGES.includes(page);
-  const workspace = params.get("workspace");
-  return workspace === "research" || workspace === "accounts";
+export function bootsLegacyConsole(_search: string, _hash: string): boolean {
+  return false;
 }
 
-/** Old page segment -> the drawer that replaces it. */
+/** Old page segment / ?page= query -> the Meridian Desk drawer that replaces it. */
 const LEGACY_DRAWER: Record<string, HomeDrawer> = {
   accounts: "acct",
   performance: null,
   switch: "pref",
+  strategies: "pref",
+  health: "cred",
+  decisions: "appr",
   alerts: "appr",
   logs: "run",
   overview: null,
@@ -80,17 +74,24 @@ export function parseDeskHash(hash: string): DeskRoute {
   };
 }
 
-/** Review/deep-link overrides on the query string, as in the console-v5 prototype. */
-export function searchDrawer(search: string): { drawer: HomeDrawer; account: string | null } {
+/** Review/deep-link overrides on the query string, including retired ?page= deep links. */
+export function searchDrawer(search: string): { drawer: HomeDrawer; account: string | null; decision: string | null } {
   const params = new URLSearchParams(search);
   const explicit = drawerOf(params.get("drawer"));
   const wantsRisk = params.get("tier") !== null || params.get("final") !== null;
   const wantsPref = params.get("adv") === "1";
-  return { drawer: explicit ?? (wantsRisk ? "risk" : wantsPref ? "pref" : null), account: params.get("acctd") ?? params.get("acct") };
+  const legacyPage = (params.get("page") ?? "").trim().toLowerCase();
+  const fromLegacyPage = legacyPage ? (LEGACY_DRAWER[legacyPage] ?? null) : null;
+  const rawDecision = params.get("decision")?.trim() ?? "";
+  return {
+    drawer: explicit ?? (wantsRisk ? "risk" : wantsPref ? "pref" : fromLegacyPage),
+    account: params.get("acctd") ?? params.get("acct"),
+    decision: rawDecision || null,
+  };
 }
 
 /** Query params that open a drawer on load; closing a drawer removes them. */
-const DRAWER_PARAMS = ["drawer", "acctd", "acct", "tier", "final", "adv"] as const;
+const DRAWER_PARAMS = ["drawer", "acctd", "acct", "tier", "final", "adv", "page", "decision"] as const;
 
 /** Any other hash form (e.g. "#/overview?drawer=run") keeps its path and loses only the drawer params. */
 function closedHash(hash: string): string {

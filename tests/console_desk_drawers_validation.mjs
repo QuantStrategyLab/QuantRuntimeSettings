@@ -851,8 +851,12 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     },
   }));
   assert.ok(
-    pausedSwitchHtml.includes("1 托管开启 · 2 只读/暂停") && pausedSwitchHtml.includes(">管理</button>"),
-    "SettingsDrawer counts observation_role=paused and snapshot_only as read-only/paused and renders interactive Manage button",
+    pausedSwitchHtml.includes("1 托管开启 · 2 只读/暂停")
+      && pausedSwitchHtml.includes('data-testid="trading-switch-list"')
+      && pausedSwitchHtml.includes("开启托管")
+      && pausedSwitchHtml.includes("暂停交易")
+      && pausedSwitchHtml.includes("仅快照（只读）"),
+    "SettingsDrawer counts observation_role=paused and snapshot_only accurately and renders trading switch controls directly",
   );
 
   // SettingsDrawer: unconnected placeholder rows (no-trade band, tax preference) are removed;

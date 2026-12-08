@@ -3,6 +3,7 @@
   "entry": [
     "worker.js",
     "frontend/src/main.tsx",
+    "frontend/src/app/App.tsx",
     "../../tests/**/*.{js,mjs}",
     "../../scripts/**/*.mjs",
     "backup_ibkr_primary_binding.mjs",

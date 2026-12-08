@@ -23,7 +23,7 @@ import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTierSafely, type 
 
 const DEFAULT_BENCHMARKS = ["spx", "ndx"];
 
-export function HomePage({ api, t, language, masked, theme, drawer, drawerAccount, timeZone, nowIso, onToggleMask, onDrawer, onCloseDrawer, onTheme, onLanguage, onApprovals }: {
+export function HomePage({ api, t, language, masked, theme, drawer, drawerAccount, drawerDecision = null, timeZone, nowIso, onToggleMask, onDrawer, onCloseDrawer, onTheme, onLanguage, onApprovals }: {
   api: DeskApi;
   t: DeskTranslate;
   language: Language;
@@ -31,6 +31,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   theme: "light" | "dark";
   drawer: HomeDrawer;
   drawerAccount: string | null;
+  drawerDecision?: string | null;
   timeZone?: string;
   nowIso?: string;
   onToggleMask?: () => void;
@@ -99,14 +100,14 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const displaySeries = useMemo(() => {
     if (selected) {
       return observedSelected && observedSelected.dates.length >= 2
-        ? { dates: observedSelected.dates, portfolio_indexed: observedSelected.indexed, unadjusted: true }
+        ? { dates: observedSelected.dates, portfolio_indexed: observedSelected.indexed, unadjusted: observedSelected.basis !== "cash_flow_adjusted" }
         : null;
     }
     if (equity && equity.dates.length >= 2) {
       return { dates: equity.dates, portfolio_indexed: equity.portfolio_indexed, unadjusted: false };
     }
     if (observedPortfolio && observedPortfolio.dates.length >= 2) {
-      return { dates: observedPortfolio.dates, portfolio_indexed: observedPortfolio.indexed, unadjusted: true };
+      return { dates: observedPortfolio.dates, portfolio_indexed: observedPortfolio.indexed, unadjusted: observedPortfolio.basis !== "cash_flow_adjusted" };
     }
     return null;
   }, [selected, observedSelected, equity, observedPortfolio]);
@@ -221,6 +222,13 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     }
   };
 
+  const recordCashFlow = async (entry: { target_id: string; date: string; type: "deposit" | "withdrawal"; amount: number; currency: string; note?: string }) => {
+    if (mock) return;
+    await postJson("/api/desk/cash-flows", { action: "add", ...entry });
+    overview.reload();
+    performance.reload();
+  };
+
   const readAt = credentialsData?.generated_at ?? "";
 
   return (
@@ -250,7 +258,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         onToggleBenchmark={id => setBenchmarks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])}
         lines={lines} yearPct={yearPct}
         unadjustedCurve={Boolean(displaySeries?.unadjusted)}
-        unadjustedDay={selectedRow ? Boolean(observedSelected?.day_change || selectedRow.return_basis === "nav_change_unadjusted") : Boolean(displaySeries?.unadjusted)}
+        unadjustedDay={selectedRow ? Boolean((observedSelected?.day_change && observedSelected.basis !== "cash_flow_adjusted") || (!observedSelected && selectedRow.return_basis === "nav_change_unadjusted")) : Boolean(displaySeries?.unadjusted)}
         hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} language={language} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />
       <div className="mrd-v5cols">
@@ -264,9 +272,10 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
       </div>
 
       <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} language={language} timeZone={timeZone} hideAmounts={masked} usdRates={usdRates}
+        onRecordCashFlow={mock ? undefined : recordCashFlow}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} language={language} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onRotated={credentials.reload} onClose={onCloseDrawer} />
-      <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} language={language}
+      <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} highlightedDecisionId={drawerDecision} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} language={language}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <RunDrawer open={drawer === "run"} ribbon={ribbonData} totals={overviewData.totals} accounts={book}
         alerts={null}

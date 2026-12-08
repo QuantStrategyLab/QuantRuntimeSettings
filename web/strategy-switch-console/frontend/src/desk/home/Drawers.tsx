@@ -8,7 +8,7 @@ import { deskText, deskTranslator } from "../i18n/index.ts";
 import { formatMoney, formatRatio, formatZonedHm, formatZonedTime, resolveTimeZone, zoneLabel } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
 import { platformLabel } from "../../../../platform_adapters.js";
-import { accountDisplayBadge, accountIdentifier, accountName, accountRoleBadge, credentialsUnknownLabel, isTrading, resolvedFleetMode, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type AccountAdvancedSettings, type RiskTierId } from "./model";
+import { accountDisplayBadge, accountIdentifier, accountName, accountRoleBadge, credentialsUnknownLabel, isAccountPaused, isTrading, resolvedFleetMode, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type AccountAdvancedSettings, type RiskTierId } from "./model";
 import { Drawer, ConfirmDialog } from "./Drawer";
 import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
@@ -77,7 +77,7 @@ function zoneSubtitle(language: Language, timeZone: string | undefined): string 
   return language === "zh" ? `时间为${zoneLabel(zone, "zh")}` : `Times in ${zoneLabel(zone, "en")}`;
 }
 
-export function AccountDrawer({ open, row, credentials, readAt, language, timeZone, hideAmounts = false, usdRates = {}, onClose, onOpenCred }: {
+export function AccountDrawer({ open, row, credentials, readAt, language, timeZone, hideAmounts = false, usdRates = {}, onRecordCashFlow, onClose, onOpenCred }: {
   open: boolean;
   row: N1BookRow | null;
   credentials: readonly CredentialItem[];
@@ -88,13 +88,29 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
   /** The amount mask: NAV renders as •••• while it is on. */
   hideAmounts?: boolean;
   usdRates?: Readonly<Record<string, string>>;
+  onRecordCashFlow?: (entry: { target_id: string; date: string; type: "deposit" | "withdrawal"; amount: number; currency: string; note?: string }) => Promise<void>;
   onClose: () => void;
   onOpenCred: () => void;
 }) {
   const zh = language === "zh";
+  const [cfOpen, setCfOpen] = useState(false);
+  const [cfDate, setCfDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [cfType, setCfType] = useState<"deposit" | "withdrawal">("withdrawal");
+  const [cfAmount, setCfAmount] = useState("");
+  const [cfNote, setCfNote] = useState("");
+  const [cfBusy, setCfBusy] = useState(false);
+  const [cfMsg, setCfMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    if (!open) {
+      setCfOpen(false);
+      setCfMsg(null);
+      setCfAmount("");
+      setCfNote("");
+    }
+  }, [open]);
   if (!row) return null;
   const zone = resolveTimeZone(timeZone);
-  const paused = String(row.scheduler_state ?? "").toLowerCase() === "paused";
+  const paused = isAccountPaused(row);
   const credential = credentials.find(item => item.platform === row.platform) ?? null;
   const when = (iso: string | null | undefined) => formatZonedTime(iso, language, zone) ?? "—";
   const ratio = percentText(row.drawdown?.ratio ?? null);
@@ -157,6 +173,77 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
       <dl className="mrd-v5kv">
         {facts.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
       </dl>
+      {onRecordCashFlow && row.nav.status !== "unknown" && accountRoleBadge(row, zh).kind !== "paper" ? (
+        <section>
+          <div className="mrd-v5setting">
+            <span>{zh ? "出入金记录（修正收益曲线）" : "Cash flow (adjusts curve)"}</span>
+            <button type="button" className="mrd-v5pill" onClick={() => setCfOpen(v => !v)}>
+              {cfOpen ? (zh ? "收起" : "Close") : (zh ? "记录出入金" : "Record flow")}
+            </button>
+          </div>
+          {cfOpen ? (
+            <div className="mrd-v5rot" data-testid="cash-flow-form">
+              <div className="mrd-v5rot-row">
+                <label className="mrd-v5rot-field">
+                  <span>{zh ? "类型" : "Type"}</span>
+                  <select value={cfType} onChange={e => setCfType(e.target.value as "deposit" | "withdrawal")} disabled={cfBusy}>
+                    <option value="withdrawal">{zh ? "取出 / 提现" : "Withdrawal"}</option>
+                    <option value="deposit">{zh ? "存入 / 入金" : "Deposit"}</option>
+                  </select>
+                </label>
+                <label className="mrd-v5rot-field">
+                  <span>{zh ? "日期" : "Date"}</span>
+                  <input type="date" value={cfDate} onChange={e => setCfDate(e.target.value)} disabled={cfBusy} />
+                </label>
+              </div>
+              <div className="mrd-v5rot-row">
+                <label className="mrd-v5rot-field">
+                  <span>{zh ? `金额（${row.nav.currency}）` : `Amount (${row.nav.currency})`}</span>
+                  <input type="number" min="0.01" step="0.01" value={cfAmount} onChange={e => setCfAmount(e.target.value)} disabled={cfBusy} placeholder="0.00" />
+                </label>
+                <label className="mrd-v5rot-field">
+                  <span>{zh ? "备注（可选）" : "Note (optional)"}</span>
+                  <input type="text" maxLength={120} value={cfNote} onChange={e => setCfNote(e.target.value)} disabled={cfBusy} />
+                </label>
+              </div>
+              {cfMsg ? <p className={cfMsg.ok ? "mrd-v5note mrd-v5ok" : "mrd-v5note mrd-v5dn"} role="status">{cfMsg.text}</p> : null}
+              <div className="mrd-v5rot-acts">
+                <button
+                  type="button"
+                  className="mrd-v5pill mrd-v5solid"
+                  disabled={cfBusy || !cfDate || !(Number(cfAmount) > 0)}
+                  onClick={async () => {
+                    const num = Number(cfAmount);
+                    if (!Number.isFinite(num) || num <= 0 || row.nav.status === "unknown") return;
+                    setCfBusy(true);
+                    setCfMsg(null);
+                    try {
+                      await onRecordCashFlow({
+                        target_id: row.target_id,
+                        date: cfDate,
+                        type: cfType,
+                        amount: num,
+                        currency: row.nav.currency,
+                        note: cfNote.trim() || undefined,
+                      });
+                      setCfAmount("");
+                      setCfNote("");
+                      setCfMsg({ ok: true, text: zh ? "已记录，曲线将按扣除出入金后重新计算。" : "Saved. Curve recalculated excluding this cash flow." });
+                    } catch (err) {
+                      const msg = err instanceof Error ? err.message : String(err);
+                      setCfMsg({ ok: false, text: zh ? `保存失败（${msg}）` : `Save failed (${msg})` });
+                    } finally {
+                      setCfBusy(false);
+                    }
+                  }}
+                >
+                  {cfBusy ? (zh ? "保存中…" : "Saving…") : (zh ? "保存记录" : "Save")}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
     </Drawer>
   );
 }
@@ -262,8 +349,10 @@ export function hideNeed(id: string, hideLocally: (id: string) => void, onHide?:
   onHide?.(id);
 }
 
-export function ApprovalsDrawer({ open, needs, sample = false, onHide, onNavigate = url => window.location.assign(url), language, onClose, onOpenCred }: {
+export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sample = false, onHide, onNavigate = url => window.location.assign(url), language, onClose, onOpenCred }: {
   open: boolean;
+  /** Optional decision id carried from a ?page=decisions&decision=<id> deep link. */
+  highlightedDecisionId?: string | null;
   /** True when `needs` came from the sample fixtures; the marker then sits inside the drawer. */
   sample?: boolean;
   /** Called when an item is hidden for now, so the page can keep its pending count in step. */
@@ -277,7 +366,14 @@ export function ApprovalsDrawer({ open, needs, sample = false, onHide, onNavigat
 }) {
   const zh = language === "zh";
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
-  const items = (needs ?? []).filter(item => !done.has(item.id));
+  const rawItems = (needs ?? []).filter(item => !done.has(item.id));
+  const matchesTarget = (item: NeedsYouItem) => Boolean(
+    highlightedDecisionId && (decisionIdOf(item) === highlightedDecisionId || item.id === highlightedDecisionId),
+  );
+  const items = highlightedDecisionId
+    ? [...rawItems.filter(matchesTarget), ...rawItems.filter(item => !matchesTarget(item))]
+    : rawItems;
+  const targetFound = Boolean(highlightedDecisionId && rawItems.some(matchesTarget));
   // Confirm and Decline both go to the existing decision flow, which asks for its own confirmation.
   const decide = (item: { id: string; action: { route: string } }, decisionId?: string) => {
     const destination = approvalDestination(item, decisionId);
@@ -287,11 +383,17 @@ export function ApprovalsDrawer({ open, needs, sample = false, onHide, onNavigat
   return (
     <Drawer open={open} language={language} title={zh ? "审批" : "Approvals"} subtitle={zh ? "需要你决定的事都在这里" : "Everything that needs your decision"} onClose={onClose}>
       {sample ? <p className="mrd-v5sample" data-sample="true">{zh ? "示例数据 / Sample data" : "Sample data"}</p> : null}
+      {highlightedDecisionId && !targetFound ? (
+        <p className="mrd-v5note" role="status" data-decision-missing="true">
+          {zh ? `该审批项（${highlightedDecisionId}）已不在待处理队列中。` : `Decision ${highlightedDecisionId} is no longer in the pending queue.`}
+        </p>
+      ) : null}
       {items.length === 0 ? <p className="mrd-v5note">{zh ? "现在没有等你决定的事。" : "Nothing is waiting for your decision."}</p> : null}
       {items.map(item => {
         const decisionId = decisionIdOf(item);
+        const selected = matchesTarget(item);
         return (
-          <article key={item.id} className="mrd-v5decision" data-kind={item.kind}>
+          <article key={item.id} className="mrd-v5decision" data-kind={item.kind} data-selected-decision={selected ? "true" : undefined}>
             <div className="mrd-v5decision-head"><b>{deskText(language, item.title)}</b><span className="mrd-v5tag">{item.severity === "critical" ? (zh ? "重要" : "Critical") : (zh ? "待处理" : "Open")}</span></div>
             <p>{deskText(language, item.detail)}</p>
             <div className="mrd-v5decision-actions">
@@ -442,19 +544,28 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertD
   const roleCounts = accounts.reduce(
     (acc, item) => {
       const kind = accountRoleBadge(item, zh).kind;
-      acc[kind] += 1;
+      if (kind === "paper") {
+        acc.paper += 1;
+      } else if (item.observation_role === "paused") {
+        acc.paused += 1;
+      } else if (item.observation_role === "snapshot_only" || item.observation_role === "archived") {
+        acc.observe += 1;
+      } else {
+        acc[kind] += 1;
+      }
       return acc;
     },
-    { managed: 0, observe: 0, paper: 0 },
+    { managed: 0, paused: 0, observe: 0, paper: 0 },
   );
-  const liveCount = roleCounts.managed + roleCounts.observe;
+  const liveCount = roleCounts.managed + roleCounts.paused + roleCounts.observe;
   const accountsSummary = roleCounts.paper > 0 && liveCount > 0
     ? (zh ? `${accounts.length}（${liveCount} 实盘 · ${roleCounts.paper} 模拟）` : `${accounts.length} (${liveCount} live · ${roleCounts.paper} paper)`)
     : String(accounts.length);
   const modeSummary = (() => {
-    if (accounts.length > 0 && (roleCounts.managed > 0 || roleCounts.observe > 0 || roleCounts.paper > 0)) {
+    if (accounts.length > 0 && (roleCounts.managed > 0 || roleCounts.paused > 0 || roleCounts.observe > 0 || roleCounts.paper > 0)) {
       const parts: string[] = [];
       if (roleCounts.managed) parts.push(zh ? `${roleCounts.managed} 量化托管` : `${roleCounts.managed} managed`);
+      if (roleCounts.paused) parts.push(zh ? `${roleCounts.paused} 已暂停` : `${roleCounts.paused} paused`);
       if (roleCounts.observe) parts.push(zh ? `${roleCounts.observe} 只读观测` : `${roleCounts.observe} observe-only`);
       if (roleCounts.paper) parts.push(zh ? `${roleCounts.paper} 模拟` : `${roleCounts.paper} paper`);
       return parts.join(" · ");
@@ -643,7 +754,6 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
   onClose: () => void;
 }) {
   const zh = language === "zh";
-  const [switchExpanded, setSwitchExpanded] = useState(false);
   const [confirmEnable, setConfirmEnable] = useState<{ targetId: string; label: string } | null>(null);
   useEffect(() => {
     if (!open) {
@@ -716,15 +826,11 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
               <span className={resolved && !resolved.unknown ? "mrd-v5adv-value" : "mrd-v5adv-value mrd-v5unk"}>
                 {resolved ? resolved.value : (zh ? NOT_CONNECTED_ZH : NOT_CONNECTED_EN)}
               </span>
-              {canManageSwitch ? (
-                <button type="button" className="mrd-v5pill" onClick={() => setSwitchExpanded(v => !v)}>
-                  {switchExpanded ? (zh ? "收起" : "Hide") : (zh ? "管理" : "Manage")}
-                </button>
-              ) : (
+              {!canManageSwitch ? (
                 <span className="mrd-v5adv-flag">{resolved ? resolved.note : (zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN)}</span>
-              )}
+              ) : null}
             </div>
-            {canManageSwitch && switchExpanded ? (
+            {canManageSwitch ? (
               <div className="mrd-v5switch-list" data-testid="trading-switch-list">
                 {switchError ? <p className="mrd-v5note mrd-v5dn" role="alert">{switchError}</p> : null}
                 {switchRows.map(acct => {

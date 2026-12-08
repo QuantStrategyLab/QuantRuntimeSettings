@@ -317,7 +317,7 @@ const RISK_KEYS = ["return_ratio", "vs_benchmark_pts", "volatility_ann_ratio", "
   "time_under_water_days", "best_day_ratio", "worst_day_ratio"] as const;
 
 const isObservedPortfolioCurve = (value: unknown) => closed(value, {
-  basis: v => v === "nav_change_unadjusted",
+  basis: oneOf("nav_change_unadjusted", "cash_flow_adjusted"),
   currency: c => isString(c) && /^[A-Z]{3,4}$/.test(c),
   dates: arrayOf(isDate),
   indexed: arrayOf(isDecimal),
@@ -328,7 +328,7 @@ const isObservedPortfolioCurve = (value: unknown) => closed(value, {
 }) && (value as { dates: unknown[] }).dates.length === (value as { indexed: unknown[] }).indexed.length;
 
 const isObservedTargetCurve = (value: unknown) => closed(value, {
-  basis: v => v === "nav_change_unadjusted",
+  basis: oneOf("nav_change_unadjusted", "cash_flow_adjusted"),
   currency: c => isString(c) && /^[A-Z]{3,4}$/.test(c),
   dates: arrayOf(isDate),
   indexed: arrayOf(isDecimal),

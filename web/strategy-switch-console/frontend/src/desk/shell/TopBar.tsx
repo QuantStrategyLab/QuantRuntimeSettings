@@ -49,7 +49,9 @@ function gatewayView(chip: GatewayChip | undefined): { key: DeskKey; tone: strin
   if (!chip || chip.kind === "loading") return { key: "gateway.loading", tone: "unknown" };
   if (chip.kind === "failed") return { key: "gateway.failed", tone: "unknown" };
   const read = chip.read;
-  if (read.status === "unknown") return { key: "gateway.unknown", tone: "unknown" };
+  if (read.status === "unknown") {
+    return { key: "gateway.unknown", tone: read.reason === "not_supported" ? "unsupported" : "unknown" };
+  }
   if (read.status === "stale") return { key: "gateway.stale", tone: "attn", ageSeconds: read.age_seconds };
   const tone = read.value === "all_reachable" ? "ok" : read.value === "degraded" ? "attn" : "block";
   return { key: `gateway.${read.value}` as DeskKey, tone };
@@ -124,11 +126,13 @@ export function TopBar({
   const modeKnown = mode !== null && mode.status === "known" ? mode.value : null;
   // Derive the unknown flag from the single mode read; a second prop can drift.
   const modeUnknown = modeKnown === null;
+  const nextUnsupported = nextRun?.status === "unknown"
+    && (nextRun.reason === "not_supported" || nextRun.reason === "source_unavailable");
   const tone = worstTone([
-    chip.tone,
+    chip.tone === "unsupported" ? null : chip.tone,
     freshnessTone(freshness),
     modeUnknown ? "unknown" : null,
-    next?.tone === "unknown" ? "unknown" : null,
+    next?.tone === "unknown" && !nextUnsupported ? "unknown" : null,
   ]);
   const shortLabel = t(STATUS_LABEL[tone]);
   const detail = t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" });

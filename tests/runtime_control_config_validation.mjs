@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { normalizeAccountOptionsPayload } from "../web/strategy-switch-console/account_options_schema.js";
 import {
+  CASH_FLOWS_PATH,
   OBSERVATION_ROLES_PATH,
   RUNTIME_CONTROL_CONFIG_PATH,
   RUNTIME_CONTROL_CONFIG_SCHEMA,
+  readAccountCashFlows,
   resolveRuntimeControlConfig,
   runtimeControlConfigResponse,
+  saveAccountCashFlowResponse,
   saveAccountObservationRoleResponse,
 } from "../web/strategy-switch-console/application/runtime_control_config/http.js";
+import { buildObservedCurves } from "../web/strategy-switch-console/application/desk/performance.js";
 import worker from "../web/strategy-switch-console/worker.js";
 import { loadAccountOptionsConfig } from "../web/strategy-switch-console/application/worker/runtime_support.js";
 
@@ -468,6 +472,79 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   const failClosedBody = await failClosedRes.json();
   assert.equal(failClosedBody.control.observation_role, "paused");
   assert.equal(failClosedBody.control.trading_enabled, false);
+}
+
+// 8. Manual external cash-flow recording (POST /api/desk/cash-flows) + TWR curve adjustment
+{
+  const cfStore = new Map();
+  const cfAudits = [];
+  const cfOptions = {
+    longbridge: [{ key: "example-lb-hk", broker_environment: "live", snapshot_only: true }],
+    ibkr: [{ key: "example-ibkr-usd", broker_environment: "live" }],
+  };
+  const postCf = (body, session = { login: "example-owner", admin: true }, overrides = {}) => saveAccountCashFlowResponse(
+    new Request(`https://console.example${CASH_FLOWS_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://console.example" },
+      body: JSON.stringify(body),
+    }),
+    {},
+    {
+      requireSameOrigin: () => {},
+      readSession: async () => session,
+      loadAccountOptions: async () => ({ options: cfOptions, revision: 1 }),
+      readConfigJson: async (_e, k) => cfStore.get(k) ?? null,
+      writeConfigJson: async (_e, k, v) => { cfStore.set(k, v); },
+      appendAuditLog: async (_e, entry) => { cfAudits.push(entry); },
+      now: () => Date.parse("2026-12-08T15:00:00Z"),
+      ...overrides,
+    },
+  );
+
+  // Auth (401/403), validation (400/404), and fail-closed (503) checks
+  assert.equal((await postCf({ target_id: "longbridge/example-lb-hk", date: "2026-12-08", type: "withdrawal", amount: 500, currency: "HKD" }, null)).status, 401);
+  assert.equal((await postCf({ target_id: "longbridge/example-lb-hk", date: "2026-12-08", type: "withdrawal", amount: 500, currency: "HKD" }, { login: "viewer", admin: false })).status, 403);
+  assert.equal((await postCf({ target_id: "longbridge/unknown", date: "2026-12-08", type: "withdrawal", amount: 500, currency: "HKD" })).status, 404);
+  assert.equal((await postCf({ target_id: "longbridge/example-lb-hk", date: "2026-12-08", type: "withdrawal", amount: -10, currency: "HKD" })).status, 400);
+  assert.equal((await postCf({ target_id: "longbridge/example-lb-hk", date: "2026-12-08", type: "withdrawal", amount: 500, currency: "HKD" }, { login: "example-owner", admin: true }, {
+    readConfigJson: async () => { throw new Error("kv_err"); },
+  })).status, 503);
+  assert.equal((await postCf({ target_id: "longbridge/example-lb-hk", date: "2026-12-08", type: "withdrawal", amount: 500, currency: "HKD" }, { login: "example-owner", admin: true }, {
+    readConfigJson: async () => ({ corrupt: true }),
+  })).status, 503);
+
+  // Save a 500 HKD withdrawal on 2026-12-08 and verify buildObservedCurves marks basis="cash_flow_adjusted"
+  const addRes = await postCf({ target_id: "longbridge/example-lb-hk", date: "2026-12-08", type: "withdrawal", amount: 500, currency: "HKD", note: "withdrawal" });
+  assert.equal(addRes.status, 200);
+  const addBody = await addRes.json();
+  assert.equal(cfAudits.length, 1);
+  assert.equal(cfAudits[0].amount, 500);
+  assert.equal(cfAudits[0].note, "withdrawal");
+
+  const flowsByTarget = await readAccountCashFlows({}, ["longbridge/example-lb-hk"], async (_e, k) => cfStore.get(k) ?? null);
+  const seriesMembers = [
+    {
+      target_id: "longbridge/example-lb-hk",
+      failure: null,
+      series: [{ currency: "HKD", points: [{ date: "2026-12-07", value: 1000 }, { date: "2026-12-08", value: 520 }] }],
+    },
+  ];
+  const unadjusted = buildObservedCurves(seriesMembers, null);
+  assert.equal(unadjusted.by_target["longbridge/example-lb-hk"].basis, "nav_change_unadjusted");
+
+  const curves = buildObservedCurves(seriesMembers, flowsByTarget);
+  // NAV dropped from 1000 to 520 with a 500 withdrawal => true gain is +20 (+2.00%), indexed 102
+  assert.equal(curves.by_target["longbridge/example-lb-hk"].basis, "cash_flow_adjusted");
+  assert.equal(curves.by_target["longbridge/example-lb-hk"].indexed[1], "102");
+  assert.equal(curves.by_target["longbridge/example-lb-hk"].day_change.amount, "20");
+  assert.equal(curves.by_target["longbridge/example-lb-hk"].day_change.ratio, "0.02");
+
+  // Delete entry removes it from KV and logs the deleted amount
+  const delRes = await postCf({ action: "delete", target_id: "longbridge/example-lb-hk", id: addBody.entry.id });
+  assert.equal(delRes.status, 200);
+  assert.equal((await delRes.json()).count, 0);
+  assert.equal(cfAudits.length, 2);
+  assert.equal(cfAudits[1].amount, 500);
 }
 
 console.log("runtime_control_config_validation: OK");
