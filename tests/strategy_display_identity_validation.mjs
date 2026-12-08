@@ -11,11 +11,11 @@ const configHash = "843ab4e93e81985c2b3becc61a2f0b971508ccf25afa59acf402e75f5745
 const ready = value => ({ value: { data_status: "ready", ...value } });
 const freeze = value => { for (const child of Object.values(value)) if (child && typeof child === "object") freeze(child); return Object.freeze(value); };
 freeze(profiles);
-assert.equal(profiles.length, 27);
+assert.equal(profiles.length, 30);
 for (const language of ["zh", "en"]) {
   const key = language === "zh" ? "label_zh" : "label_en";
   for (const profile of profiles) assert.equal(strategySelectionName(profile, profiles, language), profile[key]);
-  assert.equal(new Set(profiles.map(profile => strategySelectionName(profile, profiles, language))).size, 27);
+  assert.equal(new Set(profiles.map(profile => strategySelectionName(profile, profiles, language))).size, 30);
   assert.equal(strategySelectionName(null, [], language), language === "zh" ? "未命名策略" : "Unnamed strategy");
   const duplicates = [{ profile: "a", label_zh: "同名", label_en: "Same" }, { profile: "b", label_zh: "同名", label_en: "Same" }];
   assert.equal(strategySelectionName(duplicates[0], duplicates, language), `${duplicates[0][key]} · a`);
