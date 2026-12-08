@@ -416,6 +416,13 @@ export async function saveAccountCashFlowResponse(request, env, deps = {}) {
     deletedEntry = currentList.find((item) => item?.id === entryId) ?? null;
     nextList = currentList.filter((item) => item?.id !== entryId);
   } else if (action === "add") {
+    if (currentList.length >= MAX_CASH_FLOW_ENTRIES) {
+      return json(
+        { ok: false, error: "cash_flow_limit_reached", max_entries: MAX_CASH_FLOW_ENTRIES },
+        409,
+        PRIVATE_NO_STORE,
+      );
+    }
     const date = cleanString(body?.date);
     const type = cleanString(body?.type).toLowerCase();
     const amount = Number(body?.amount);
@@ -443,8 +450,7 @@ export async function saveAccountCashFlowResponse(request, env, deps = {}) {
       created_by: session.login,
     };
     nextList = [...currentList, savedEntry]
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-      .slice(-MAX_CASH_FLOW_ENTRIES);
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   } else {
     return json({ ok: false, error: "invalid_cash_flow_request" }, 400, PRIVATE_NO_STORE);
   }
@@ -455,7 +461,9 @@ export async function saveAccountCashFlowResponse(request, env, deps = {}) {
     return json({ ok: false, error: "cash_flow_write_failed" }, 503, PRIVATE_NO_STORE);
   }
 
+  let auditLogged = null;
   if (typeof deps.appendAuditLog === "function") {
+    auditLogged = true;
     try {
       await deps.appendAuditLog(env, {
         ts: nowIso,
@@ -485,7 +493,8 @@ export async function saveAccountCashFlowResponse(request, env, deps = {}) {
             }),
       });
     } catch (error) {
-      console.warn("save_account_cash_flow_audit_failed", error?.name || "error");
+      auditLogged = false;
+      console.error("save_account_cash_flow_audit_failed", error?.name || "error");
     }
   }
 
@@ -495,6 +504,7 @@ export async function saveAccountCashFlowResponse(request, env, deps = {}) {
       target_id: canonicalTargetId,
       count: nextList.length,
       ...(savedEntry ? { entry: savedEntry } : {}),
+      ...(auditLogged !== null ? { audit_logged: auditLogged } : {}),
     },
     200,
     PRIVATE_NO_STORE,

@@ -52,6 +52,10 @@ for (const language of ["zh", "en"]) {
     assert.ok(past.includes(t("next_run.unknown")) && past.includes('data-next-run="unknown"'), "a time already past is not upcoming");
     const unknownChip = chip({ status: "unknown", reason: "source_unavailable", observed_at: null, coverage: cover("unavailable", 0, null, ["source_unavailable"]) });
     assert.ok(unknownChip.includes(t("next_run.unknown")), "unknown is '?', never 'no run'");
+    // When gateway & next_run are unsupported/unavailable but freshness is ready and mode is known,
+    // the top-bar status pill must stay healthy ("ok") rather than raising a permanent "部分未知" false alarm.
+    assert.ok(unknownChip.includes('data-tone="ok"'), "unsupported gateway/next_run does not force unknown status pill");
+    assert.equal(unknownChip.includes(t("topbar.pill.unknown")), false, "no permanent partial-unknown pill on ready desk");
     assert.ok(chip({ ...nextRead("known"), value: null }).includes(t("next_run.unknown")), "a null value never proves no future run");
     assert.equal(barRender(barH(TopBar, bar)).includes("data-next-run"), false, "no chip without a ribbon read");
     const shell = lock => barRender(barH(DeskShell, { ...bar, nextRun: nextRead("known"), lock, children: null }));

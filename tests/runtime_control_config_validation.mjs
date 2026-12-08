@@ -542,9 +542,37 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   // Delete entry removes it from KV and logs the deleted amount
   const delRes = await postCf({ action: "delete", target_id: "longbridge/example-lb-hk", id: addBody.entry.id });
   assert.equal(delRes.status, 200);
-  assert.equal((await delRes.json()).count, 0);
+  const delBody = await delRes.json();
+  assert.equal(delBody.count, 0);
+  assert.equal(delBody.audit_logged, true);
   assert.equal(cfAudits.length, 2);
   assert.equal(cfAudits[1].amount, 500);
+
+  // Reject add with 409 at the 250-entry cap instead of silently evicting oldest entries
+  const fullList = Array.from({ length: 250 }, (_, idx) => ({
+    id: `cf_seed_${idx}`,
+    date: "2026-01-01",
+    type: "deposit",
+    amount: 10,
+    currency: "HKD",
+  }));
+  cfStore.set("account_cash_flows:longbridge/example-lb-hk", fullList);
+  const capRes = await postCf({ target_id: "longbridge/example-lb-hk", date: "2026-12-08", type: "deposit", amount: 100, currency: "HKD" });
+  assert.equal(capRes.status, 409);
+  const capBody = await capRes.json();
+  assert.equal(capBody.error, "cash_flow_limit_reached");
+  assert.equal(cfStore.get("account_cash_flows:longbridge/example-lb-hk").length, 250);
+  assert.equal(cfStore.get("account_cash_flows:longbridge/example-lb-hk")[0].id, "cf_seed_0");
+
+  // Surface audit_logged=false when audit append fails after KV write
+  cfStore.delete("account_cash_flows:longbridge/example-lb-hk");
+  const degradedAuditRes = await postCf(
+    { target_id: "longbridge/example-lb-hk", date: "2026-12-08", type: "deposit", amount: 50, currency: "HKD" },
+    { login: "example-owner", admin: true },
+    { appendAuditLog: async () => { throw new Error("audit_kv_timeout"); } },
+  );
+  assert.equal(degradedAuditRes.status, 200);
+  assert.equal((await degradedAuditRes.json()).audit_logged, false);
 }
 
 console.log("runtime_control_config_validation: OK");
