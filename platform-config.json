@@ -1198,6 +1198,81 @@
         "combo": true,
         "combo_mode": "dynamic"
       }
+    },
+    "core_portfolio": {
+      "label": "核心组合",
+      "label_en": "Core Portfolio",
+      "domain": "us_equity",
+      "runtime_enabled": true,
+      "lifecycle_stage": "runtime_enabled",
+      "can_switch_live": true,
+      "allowed_execution_modes": [
+        "paper",
+        "dry_run",
+        "live"
+      ],
+      "blocked_live_reason": null,
+      "live_continuity": {
+        "eligible": true,
+        "allowed_platforms": [
+          "ibkr"
+        ]
+      },
+      "features": {
+        "income_layer": false,
+        "option_overlay": false,
+        "dca": false,
+        "combo": false
+      }
+    },
+    "schd_dividend": {
+      "label": "红利定投 (SCHD)",
+      "label_en": "SCHD Dividend",
+      "domain": "us_equity",
+      "runtime_enabled": true,
+      "lifecycle_stage": "runtime_enabled",
+      "can_switch_live": true,
+      "allowed_execution_modes": [
+        "paper",
+        "dry_run",
+        "live"
+      ],
+      "blocked_live_reason": null,
+      "live_continuity": {
+        "eligible": true,
+        "allowed_platforms": [
+          "schwab",
+          "ibkr"
+        ]
+      },
+      "features": {
+        "income_layer": false,
+        "option_overlay": false,
+        "dca": true,
+        "combo": false
+      }
+    },
+    "snapshot_only": {
+      "label": "只读观测",
+      "label_en": "Snapshot Only",
+      "domain": "us_equity",
+      "runtime_enabled": true,
+      "lifecycle_stage": "runtime_enabled",
+      "can_switch_live": false,
+      "allowed_execution_modes": [
+        "dry_run"
+      ],
+      "blocked_live_reason": "snapshot_only_observation",
+      "live_continuity": {
+        "eligible": false,
+        "allowed_platforms": []
+      },
+      "features": {
+        "income_layer": false,
+        "option_overlay": false,
+        "dca": false,
+        "combo": false
+      }
     }
   }
 }

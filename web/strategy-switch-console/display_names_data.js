@@ -137,6 +137,10 @@ export const DISPLAY_NAMES = {
       "en": "CN Stock Momentum Rotation",
       "zh": "A股股票动量轮动"
     },
+    "core_portfolio": {
+      "en": "Core Portfolio",
+      "zh": "核心组合"
+    },
     "crypto_btc_dca": {
       "en": "BTC DCA",
       "zh": "BTC定投"
@@ -192,6 +196,14 @@ export const DISPLAY_NAMES = {
     "russell_top50_leader_rotation": {
       "en": "Russell Top50 Leaders",
       "zh": "罗素Top50领涨"
+    },
+    "schd_dividend": {
+      "en": "SCHD Dividend",
+      "zh": "红利定投 (SCHD)"
+    },
+    "snapshot_only": {
+      "en": "Snapshot Only",
+      "zh": "只读观测"
     },
     "soxl_soxx_core_only_p2_v7_longterm_compounding_cash_reserve": {
       "en": "SOXL/SOXX Core Compounding (Cash Reserve)",

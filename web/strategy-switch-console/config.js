@@ -162,7 +162,7 @@ export const RUNTIME_CATALOG_PROJECTION = {
   "data_status": "catalog_only",
   "source": {
     "path": "platform-config.json",
-    "content_sha256": "sha256:d77483858341951bfe8ff59f3f7f042c0ff8d3f6c98a4850ade49dcf4225b581",
+    "content_sha256": "sha256:5e0ff9d25d95ba9153f56672b54ee4d01e987e48d7c13681bac8ba0edd444ee5",
     "catalog_as_of": "2026-08-19"
   },
   "policy": {
@@ -185,13 +185,13 @@ export const RUNTIME_CATALOG_PROJECTION = {
     "p4_p6_definition": "UNDEFINED"
   },
   "summary": {
-    "strategy_profile_count": 27,
-    "runtime_enabled_count": 5,
-    "live_switchable_count": 5,
+    "strategy_profile_count": 30,
+    "runtime_enabled_count": 8,
+    "live_switchable_count": 7,
     "lifecycle_stage_counts": {
       "live_candidate": 1,
       "research_active": 17,
-      "runtime_enabled": 5,
+      "runtime_enabled": 8,
       "shadow_active": 4
     }
   },
@@ -607,6 +607,52 @@ export const RUNTIME_CATALOG_PROJECTION = {
         "dry_run"
       ],
       "blocked_live_reason": "research_backtest_only_requires_evidence_package"
+    },
+    {
+      "profile": "core_portfolio",
+      "label": "核心组合",
+      "label_en": "Core Portfolio",
+      "label_zh": "核心组合",
+      "domain": "us_equity",
+      "lifecycle_stage": "runtime_enabled",
+      "runtime_enabled": true,
+      "can_switch_live": true,
+      "allowed_execution_modes": [
+        "paper",
+        "dry_run",
+        "live"
+      ],
+      "blocked_live_reason": ""
+    },
+    {
+      "profile": "schd_dividend",
+      "label": "红利定投 (SCHD)",
+      "label_en": "SCHD Dividend",
+      "label_zh": "红利定投 (SCHD)",
+      "domain": "us_equity",
+      "lifecycle_stage": "runtime_enabled",
+      "runtime_enabled": true,
+      "can_switch_live": true,
+      "allowed_execution_modes": [
+        "paper",
+        "dry_run",
+        "live"
+      ],
+      "blocked_live_reason": ""
+    },
+    {
+      "profile": "snapshot_only",
+      "label": "只读观测",
+      "label_en": "Snapshot Only",
+      "label_zh": "只读观测",
+      "domain": "us_equity",
+      "lifecycle_stage": "runtime_enabled",
+      "runtime_enabled": true,
+      "can_switch_live": false,
+      "allowed_execution_modes": [
+        "dry_run"
+      ],
+      "blocked_live_reason": "snapshot_only_observation"
     }
   ]
 };
@@ -963,6 +1009,24 @@ export const STRATEGY_FEATURES = {
     "option_overlay": false,
     "dca": false,
     "combo": true
+  },
+  "core_portfolio": {
+    "income_layer": false,
+    "option_overlay": false,
+    "dca": false,
+    "combo": false
+  },
+  "schd_dividend": {
+    "income_layer": false,
+    "option_overlay": false,
+    "dca": true,
+    "combo": false
+  },
+  "snapshot_only": {
+    "income_layer": false,
+    "option_overlay": false,
+    "dca": false,
+    "combo": false
   }
 };
 

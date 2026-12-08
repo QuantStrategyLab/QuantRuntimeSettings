@@ -715,12 +715,12 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
 
         self.assertEqual(report["status"], "attention_required")
         self.assertEqual(report["schema_version"], "platform_health_report.v1")
-        self.assertEqual(report["summary"]["runtime_enabled_switchable_count"], 5)
+        self.assertEqual(report["summary"]["runtime_enabled_switchable_count"], 7)
         self.assertIn("codex_repair_context", report)
         self.assertIn("automation_registry", report)
         self.assertIn("automation_lane_counts", report["summary"])
         self.assertEqual(report["summary"]["dry_run_uncovered_strategy_count"], 0)
-        self.assertEqual(report["summary"]["dry_run_covered_strategy_count"], 14)
+        self.assertEqual(report["summary"]["dry_run_covered_strategy_count"], 17)
         self.assertGreater(report["summary"]["dry_run_route_count"], 0)
         self.assertGreater(
             report["summary"]["declared_dry_run_route_count"],
@@ -761,8 +761,8 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         self.assertEqual(route["buildable_dry_run_platforms"], [])
         self.assertEqual(route["blocked_reason"], "frozen_for_new_selection")
         self.assertNotIn("hk_low_vol_dividend_quality_snapshot", coverage["artifact_blocked_profiles"])
-        self.assertEqual(coverage["summary"]["declared_dry_run_route_count"], 63)
-        self.assertEqual(coverage["summary"]["buildable_dry_run_route_count"], 44)
+        self.assertEqual(coverage["summary"]["declared_dry_run_route_count"], 75)
+        self.assertEqual(coverage["summary"]["buildable_dry_run_route_count"], 56)
 
     def test_feature_snapshot_platform_coverage_matches_runtime_injection(self):
         self.assertEqual(
@@ -1096,7 +1096,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             projection["summary"]["strategy_profile_count"],
             len(config["strategies"]),
         )
-        self.assertEqual(projection["summary"]["live_switchable_count"], 5)
+        self.assertEqual(projection["summary"]["live_switchable_count"], 7)
         self.assertEqual(
             projection["source"]["content_sha256"],
             build_platform_config._config_content_sha256(config),

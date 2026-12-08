@@ -22,7 +22,7 @@
   "schema_version": "qsl.runtime_catalog_projection.v1",
   "source": {
     "catalog_as_of": "2026-08-19",
-    "content_sha256": "sha256:d77483858341951bfe8ff59f3f7f042c0ff8d3f6c98a4850ade49dcf4225b581",
+    "content_sha256": "sha256:5e0ff9d25d95ba9153f56672b54ee4d01e987e48d7c13681bac8ba0edd444ee5",
     "path": "platform-config.json"
   },
   "strategies": [
@@ -437,17 +437,63 @@
       "lifecycle_stage": "research_active",
       "profile": "crypto_equity_combo",
       "runtime_enabled": false
+    },
+    {
+      "allowed_execution_modes": [
+        "paper",
+        "dry_run",
+        "live"
+      ],
+      "blocked_live_reason": "",
+      "can_switch_live": true,
+      "domain": "us_equity",
+      "label": "核心组合",
+      "label_en": "Core Portfolio",
+      "label_zh": "核心组合",
+      "lifecycle_stage": "runtime_enabled",
+      "profile": "core_portfolio",
+      "runtime_enabled": true
+    },
+    {
+      "allowed_execution_modes": [
+        "paper",
+        "dry_run",
+        "live"
+      ],
+      "blocked_live_reason": "",
+      "can_switch_live": true,
+      "domain": "us_equity",
+      "label": "红利定投 (SCHD)",
+      "label_en": "SCHD Dividend",
+      "label_zh": "红利定投 (SCHD)",
+      "lifecycle_stage": "runtime_enabled",
+      "profile": "schd_dividend",
+      "runtime_enabled": true
+    },
+    {
+      "allowed_execution_modes": [
+        "dry_run"
+      ],
+      "blocked_live_reason": "snapshot_only_observation",
+      "can_switch_live": false,
+      "domain": "us_equity",
+      "label": "只读观测",
+      "label_en": "Snapshot Only",
+      "label_zh": "只读观测",
+      "lifecycle_stage": "runtime_enabled",
+      "profile": "snapshot_only",
+      "runtime_enabled": true
     }
   ],
   "summary": {
     "lifecycle_stage_counts": {
       "live_candidate": 1,
       "research_active": 17,
-      "runtime_enabled": 5,
+      "runtime_enabled": 8,
       "shadow_active": 4
     },
-    "live_switchable_count": 5,
-    "runtime_enabled_count": 5,
-    "strategy_profile_count": 27
+    "live_switchable_count": 7,
+    "runtime_enabled_count": 8,
+    "strategy_profile_count": 30
   }
 }
