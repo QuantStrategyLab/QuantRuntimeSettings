@@ -6806,13 +6806,26 @@ const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
 
 async function applyOptionalObservationRoleOverrides(env, options) {
   if (!options || typeof options !== "object" || !hasConfigStore(env)) return options;
-  let overrides = null;
+  const perTargetKeys = [];
+  for (const [platform, list] of Object.entries(options)) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const declaredRole = typeof item.observation_role === "string" ? item.observation_role.trim().toLowerCase() : "";
+      if (item.snapshot_only === true || declaredRole === "snapshot_only" || declaredRole === "archived") continue;
+      perTargetKeys.push(`account_observation_role:${platform}/${item.key}`);
+    }
+  }
+  let batch = null;
+  let kvFailed = false;
   try {
-    overrides = await readConfigJson(env, "account_observation_roles");
+    batch = await readConfigJsonBatch(env, ["account_observation_roles", ...perTargetKeys]);
   } catch (error) {
     if (error instanceof TypeError || error instanceof ReferenceError) throw error;
-    overrides = null;
+    kvFailed = true;
   }
+  const mapEntry = batch?.get("account_observation_roles");
+  const overrides = mapEntry?.ok ? mapEntry.value : null;
   const mapOverrides = overrides && typeof overrides === "object" && !Array.isArray(overrides) ? overrides : null;
   const out = {};
   for (const [platform, list] of Object.entries(options)) {
@@ -6820,23 +6833,23 @@ async function applyOptionalObservationRoleOverrides(env, options) {
       out[platform] = list;
       continue;
     }
-    out[platform] = await Promise.all(list.map(async (item) => {
+    out[platform] = list.map((item) => {
       if (!item || typeof item !== "object") return item;
       const declaredRole = typeof item.observation_role === "string" ? item.observation_role.trim().toLowerCase() : "";
       if (item.snapshot_only === true || declaredRole === "snapshot_only" || declaredRole === "archived") return item;
+      if (kvFailed) return { ...item, observation_role: "paused" };
       const targetId = `${platform}/${item.key}`;
-      let rawRole = undefined;
-      try {
-        const perTarget = await readConfigJson(env, `account_observation_role:${targetId}`);
-        if (typeof perTarget === "string") {
-          rawRole = perTarget;
-        } else if (perTarget && typeof perTarget === "object" && typeof perTarget.observation_role === "string") {
-          rawRole = perTarget.observation_role;
-        }
-      } catch (error) {
-        if (error instanceof TypeError || error instanceof ReferenceError) throw error;
-        // Fail closed on transient KV read errors so a paused live account never reverts to active.
+      const perEntry = batch?.get(`account_observation_role:${targetId}`);
+      if (perEntry && !perEntry.ok) {
+        // Fail closed on corrupt/unreadable per-target KV entry so a paused live account never reverts to active.
         return { ...item, observation_role: "paused" };
+      }
+      const perTarget = perEntry?.value ?? null;
+      let rawRole = undefined;
+      if (typeof perTarget === "string") {
+        rawRole = perTarget;
+      } else if (perTarget && typeof perTarget === "object" && typeof perTarget.observation_role === "string") {
+        rawRole = perTarget.observation_role;
       }
       if (rawRole === undefined && item.observation_role === undefined && mapOverrides && Object.hasOwn(mapOverrides, targetId)) {
         rawRole = mapOverrides[targetId];
@@ -6846,7 +6859,7 @@ async function applyOptionalObservationRoleOverrides(env, options) {
       if (!OBSERVATION_ROLE_SET.has(normalized)) return item;
       if (normalized === "active" && item.snapshot_only === true) return item;
       return { ...item, observation_role: normalized };
-    }));
+    });
   }
   return out;
 }
@@ -7098,6 +7111,50 @@ export async function readConfigJson(env, key) {
   } catch (error) {
     throw new Error(`STRATEGY_SWITCH_CONFIG.${key} must be valid JSON`);
   }
+}
+
+const KV_BULK_GET_LIMIT = 100;
+
+export async function readConfigJsonBatch(env, keys) {
+  const out = new Map();
+  const store = configStore(env);
+  if (!store || !Array.isArray(keys) || keys.length === 0) return out;
+  const uniqueKeys = [...new Set(keys.filter((key) => typeof key === "string" && key.length > 0))];
+  for (let i = 0; i < uniqueKeys.length; i += KV_BULK_GET_LIMIT) {
+    const chunk = uniqueKeys.slice(i, i + KV_BULK_GET_LIMIT);
+    let rawMap = null;
+    if (chunk.length > 1) {
+      try {
+        const candidate = await store.get(chunk);
+        if (candidate instanceof Map) rawMap = candidate;
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+      }
+    }
+    if (rawMap instanceof Map) {
+      for (const key of chunk) {
+        const text = rawMap.get(key);
+        if (!text) {
+          out.set(key, { ok: true, value: null });
+          continue;
+        }
+        try {
+          out.set(key, { ok: true, value: JSON.parse(text) });
+        } catch {
+          out.set(key, { ok: false, error: new Error(`STRATEGY_SWITCH_CONFIG.${key} must be valid JSON`) });
+        }
+      }
+    } else {
+      await Promise.all(chunk.map(async (key) => {
+        try {
+          out.set(key, { ok: true, value: await readConfigJson(env, key) });
+        } catch (error) {
+          out.set(key, { ok: false, error });
+        }
+      }));
+    }
+  }
+  return out;
 }
 
 export async function writeConfigJson(env, key, value) {

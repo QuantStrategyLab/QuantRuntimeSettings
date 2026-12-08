@@ -293,6 +293,7 @@ const {
   loadAccountFactsBindings,
   loadStoredAccountFactsMap,
   readConfigJson,
+  readConfigJsonBatch,
   writeConfigJson,
   appendAuditLog,
   trustedBinanceFactsBinding,
@@ -828,14 +829,16 @@ function deskStrategyEligibility(platform, option, profile, profiles, domains) {
 }
 
 function deskN1Deps() {
+  let cachedOptionsPromise = null;
+  const options = (e) => (cachedOptionsPromise ??= loadAccountOptionsConfig(e));
   const dailyDeps = {
-    dailyBindings: async e => runtimeDailyReadModelEnabled(e) ? runtimeDailyPublicBindings(e, (await loadAccountOptionsConfig(e)).options) : [],
+    dailyBindings: async e => runtimeDailyReadModelEnabled(e) ? runtimeDailyPublicBindings(e, (await options(e)).options) : [],
     daily: (req, e) => runtimeDailyResponse(req, e, new URL(req.url)),
   };
   return {
     auth: deskAuth,
     now: () => Date.now(),
-    options: loadAccountOptionsConfig,
+    options,
     profiles: loadStrategyProfilesConfig,
     domains: supportedDomainsForAccount,
     eligibility: deskStrategyEligibility,
@@ -864,7 +867,7 @@ function deskN1Deps() {
       const res = await deskN1ReadCommand(e, { action: "desk_readback_latest", owner, actor: session.login });
       return res?.readbacks || {};
     },
-    cashFlows: (e, targetIds) => readAccountCashFlows(e, targetIds, readConfigJson),
+    cashFlows: (e, targetIds) => readAccountCashFlows(e, targetIds, readConfigJson, readConfigJsonBatch),
   };
 }
 

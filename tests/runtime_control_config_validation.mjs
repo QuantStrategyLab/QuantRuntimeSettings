@@ -768,4 +768,91 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   assert.equal(JSON.parse(kvMap.get("account_external_flows_auto:longbridge/hk")).length, 1);
 }
 
+// 11. Bulk KV subrequest budget: readConfigJsonBatch + readAccountCashFlows + loadAccountOptionsConfig
+{
+  const { loadAccountOptionsConfig, readConfigJson, readConfigJsonBatch } = await import(
+    "../web/strategy-switch-console/application/worker/runtime_support.js"
+  );
+  const bulkData = {
+    account_options: JSON.stringify({
+      firstrade: [{ key: "live", label: "Firstrade Live" }],
+      longbridge: [{ key: "hk", label: "LongBridge HK" }, { key: "sg", label: "LongBridge SG" }],
+    }),
+    account_observation_roles: JSON.stringify({ "longbridge/hk": "paused", "longbridge/sg": "paused" }),
+    "account_observation_role:firstrade/live": JSON.stringify({ observation_role: "active" }),
+    "account_external_flows_auto:longbridge/hk": JSON.stringify([
+      { date: "2026-12-08", type: "withdrawal", amount: 500, currency: "HKD" },
+    ]),
+    "account_cash_flows:longbridge/hk": JSON.stringify([
+      { date: "2026-12-08", type: "withdrawal", amount: 500, currency: "HKD" },
+      { date: "2026-12-07", type: "deposit", amount: 200, currency: "HKD" },
+    ]),
+    "account_cash_flows:firstrade/live": "{corrupt-json",
+  };
+  let kvCalls = 0;
+  const bulkEnv = {
+    STRATEGY_SWITCH_CONFIG: {
+      async get(keyOrKeys) {
+        kvCalls += 1;
+        if (Array.isArray(keyOrKeys)) {
+          return new Map(keyOrKeys.map((k) => [k, bulkData[k] ?? null]));
+        }
+        return bulkData[keyOrKeys] ?? null;
+      },
+      async put() {},
+    },
+  };
+
+  // readAccountCashFlows uses 1 bulk KV call for all targets and isolates corrupt JSON per key
+  kvCalls = 0;
+  const cfMap = await readAccountCashFlows(
+    bulkEnv,
+    ["longbridge/hk", "longbridge/sg", "firstrade/live"],
+    readConfigJson,
+    readConfigJsonBatch,
+  );
+  assert.equal(kvCalls, 1);
+  assert.equal(cfMap["longbridge/hk"].length, 2);
+  assert.equal(cfMap["longbridge/sg"], undefined);
+  assert.equal(cfMap["firstrade/live"], undefined);
+
+  // loadAccountOptionsConfig reads account_options (1) + all observation roles in 1 bulk call (total 2)
+  kvCalls = 0;
+  const loaded = await loadAccountOptionsConfig(bulkEnv);
+  assert.equal(kvCalls, 2);
+  assert.equal(loaded.options.firstrade[0].observation_role, "active");
+  assert.equal(loaded.options.longbridge[0].observation_role, "paused");
+  assert.equal(loaded.options.longbridge[1].observation_role, "paused");
+
+  // Fail closed to paused when bulk KV read throws a transient error
+  const brokenEnv = {
+    STRATEGY_SWITCH_CONFIG: {
+      async get(keyOrKeys) {
+        if (keyOrKeys === "account_options") return bulkData.account_options;
+        throw new Error("kv_transient_outage");
+      },
+      async put() {},
+    },
+  };
+  const degraded = await loadAccountOptionsConfig(brokenEnv);
+  assert.equal(degraded.options.firstrade[0].observation_role, "paused");
+  assert.equal(degraded.options.longbridge[0].observation_role, "paused");
+
+  // Legacy string-only KV mock fallback works seamlessly
+  const stringOnlyEnv = {
+    STRATEGY_SWITCH_CONFIG: {
+      async get(key) {
+        if (typeof key !== "string") throw new TypeError("string_key_required");
+        return bulkData[key] ?? null;
+      },
+      async put() {},
+    },
+  };
+  const fallbackBatch = await readConfigJsonBatch(stringOnlyEnv, [
+    "account_observation_roles",
+    "account_observation_role:firstrade/live",
+  ]);
+  assert.equal(fallbackBatch.get("account_observation_role:firstrade/live").value.observation_role, "active");
+}
+
 console.log("runtime_control_config_validation: OK");
