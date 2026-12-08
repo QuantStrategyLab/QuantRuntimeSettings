@@ -9,6 +9,7 @@ import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
+import { readConfigJsonBatch } from "./application/config_kv.js";
 import { readAccountCashFlows, runtimeControlConfigResponse, saveAccountCashFlowResponse, saveAccountObservationRoleResponse } from "./application/runtime_control_config/http.js";
 import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
@@ -828,14 +829,16 @@ function deskStrategyEligibility(platform, option, profile, profiles, domains) {
 }
 
 function deskN1Deps() {
+  let cachedOptionsPromise = null;
+  const options = (e) => (cachedOptionsPromise ??= loadAccountOptionsConfig(e));
   const dailyDeps = {
-    dailyBindings: async e => runtimeDailyReadModelEnabled(e) ? runtimeDailyPublicBindings(e, (await loadAccountOptionsConfig(e)).options) : [],
+    dailyBindings: async e => runtimeDailyReadModelEnabled(e) ? runtimeDailyPublicBindings(e, (await options(e)).options) : [],
     daily: (req, e) => runtimeDailyResponse(req, e, new URL(req.url)),
   };
   return {
     auth: deskAuth,
     now: () => Date.now(),
-    options: loadAccountOptionsConfig,
+    options,
     profiles: loadStrategyProfilesConfig,
     domains: supportedDomainsForAccount,
     eligibility: deskStrategyEligibility,
@@ -864,7 +867,7 @@ function deskN1Deps() {
       const res = await deskN1ReadCommand(e, { action: "desk_readback_latest", owner, actor: session.login });
       return res?.readbacks || {};
     },
-    cashFlows: (e, targetIds) => readAccountCashFlows(e, targetIds, readConfigJson),
+    cashFlows: (e, targetIds) => readAccountCashFlows(e, targetIds, readConfigJson, readConfigJsonBatch),
   };
 }
 

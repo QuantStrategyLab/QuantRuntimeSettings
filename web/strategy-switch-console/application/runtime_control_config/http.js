@@ -416,11 +416,33 @@ export async function mirrorExternalFlowsToKv(env, { targetId, externalFlow, rea
   return { mirrored: true, count: nextList.length, unchanged: false };
 }
 
-export async function readAccountCashFlows(env, targetIds, readConfigJson) {
-  if (!Array.isArray(targetIds) || targetIds.length === 0 || typeof readConfigJson !== "function") return {};
+export async function readAccountCashFlows(env, targetIds, readConfigJson, readConfigJsonBatch = null) {
+  if (!Array.isArray(targetIds) || targetIds.length === 0) return {};
+  if (typeof readConfigJson !== "function" && typeof readConfigJsonBatch !== "function") return {};
   const uniqueIds = [...new Set(targetIds.filter((id) => typeof id === "string" && id.includes("/")))];
+  if (uniqueIds.length === 0) return {};
+  let batch = null;
+  if (typeof readConfigJsonBatch === "function") {
+    const allKeys = uniqueIds.flatMap((id) => [`${AUTO_CASH_FLOW_KEY_PREFIX}${id}`, `${CASH_FLOW_KEY_PREFIX}${id}`]);
+    try {
+      batch = await readConfigJsonBatch(env, allKeys);
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof ReferenceError) throw error;
+      console.warn("read_account_cash_flows_failed", error?.name || "error");
+      return {};
+    }
+  }
   const entries = await Promise.all(uniqueIds.map(async (targetId) => {
     const readSafe = async (key) => {
+      if (batch instanceof Map) {
+        const entry = batch.get(key);
+        if (!entry) return [];
+        if (!entry.ok) {
+          console.warn("read_account_cash_flows_failed", entry.error?.name || "error");
+          return [];
+        }
+        return Array.isArray(entry.value) ? entry.value.filter(validStoredCashFlow) : [];
+      }
       try {
         const stored = await readConfigJson(env, key);
         return Array.isArray(stored) ? stored.filter(validStoredCashFlow) : [];

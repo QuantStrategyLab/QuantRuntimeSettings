@@ -6,6 +6,7 @@ import { auditPageQuery, auditEventInPage, auditEventOrder, auditNextCursor } fr
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { initialEnrollmentBindingsMatch, initialEnrollmentDigest } from "../console_api/initial_enrollment.js";
 import { readNotificationLog } from "../console_api/notification_receipts.js";
+import { readConfigJsonBatch } from "../config_kv.js";
 import { KvDirectory, currentStrategiesSignature, DIRECTORY_PATH, directoryCommand, directoryList, directoryStatus, indexedKey, maintainDirectory } from "../../kv_directory.js";
 import { sourceListFailure } from "../console_api/read_failures.js";
 import { strategyTargetExecution, accountExecutionEvidence } from "../console_api/strategy_execution.js";
@@ -6806,13 +6807,26 @@ const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
 
 async function applyOptionalObservationRoleOverrides(env, options) {
   if (!options || typeof options !== "object" || !hasConfigStore(env)) return options;
-  let overrides = null;
+  const perTargetKeys = [];
+  for (const [platform, list] of Object.entries(options)) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const declaredRole = typeof item.observation_role === "string" ? item.observation_role.trim().toLowerCase() : "";
+      if (item.snapshot_only === true || declaredRole === "snapshot_only" || declaredRole === "archived") continue;
+      perTargetKeys.push(`account_observation_role:${platform}/${item.key}`);
+    }
+  }
+  let batch = null;
+  let kvFailed = false;
   try {
-    overrides = await readConfigJson(env, "account_observation_roles");
+    batch = await readConfigJsonBatch(env, ["account_observation_roles", ...perTargetKeys]);
   } catch (error) {
     if (error instanceof TypeError || error instanceof ReferenceError) throw error;
-    overrides = null;
+    kvFailed = true;
   }
+  const mapEntry = batch?.get("account_observation_roles");
+  const overrides = mapEntry?.ok ? mapEntry.value : null;
   const mapOverrides = overrides && typeof overrides === "object" && !Array.isArray(overrides) ? overrides : null;
   const out = {};
   for (const [platform, list] of Object.entries(options)) {
@@ -6820,23 +6834,23 @@ async function applyOptionalObservationRoleOverrides(env, options) {
       out[platform] = list;
       continue;
     }
-    out[platform] = await Promise.all(list.map(async (item) => {
+    out[platform] = list.map((item) => {
       if (!item || typeof item !== "object") return item;
       const declaredRole = typeof item.observation_role === "string" ? item.observation_role.trim().toLowerCase() : "";
       if (item.snapshot_only === true || declaredRole === "snapshot_only" || declaredRole === "archived") return item;
+      if (kvFailed) return { ...item, observation_role: "paused" };
       const targetId = `${platform}/${item.key}`;
-      let rawRole = undefined;
-      try {
-        const perTarget = await readConfigJson(env, `account_observation_role:${targetId}`);
-        if (typeof perTarget === "string") {
-          rawRole = perTarget;
-        } else if (perTarget && typeof perTarget === "object" && typeof perTarget.observation_role === "string") {
-          rawRole = perTarget.observation_role;
-        }
-      } catch (error) {
-        if (error instanceof TypeError || error instanceof ReferenceError) throw error;
-        // Fail closed on transient KV read errors so a paused live account never reverts to active.
+      const perEntry = batch?.get(`account_observation_role:${targetId}`);
+      if (perEntry && !perEntry.ok) {
+        // Fail closed on corrupt/unreadable per-target KV entry so a paused live account never reverts to active.
         return { ...item, observation_role: "paused" };
+      }
+      const perTarget = perEntry?.value ?? null;
+      let rawRole = undefined;
+      if (typeof perTarget === "string") {
+        rawRole = perTarget;
+      } else if (perTarget && typeof perTarget === "object" && typeof perTarget.observation_role === "string") {
+        rawRole = perTarget.observation_role;
       }
       if (rawRole === undefined && item.observation_role === undefined && mapOverrides && Object.hasOwn(mapOverrides, targetId)) {
         rawRole = mapOverrides[targetId];
@@ -6846,7 +6860,7 @@ async function applyOptionalObservationRoleOverrides(env, options) {
       if (!OBSERVATION_ROLE_SET.has(normalized)) return item;
       if (normalized === "active" && item.snapshot_only === true) return item;
       return { ...item, observation_role: normalized };
-    }));
+    });
   }
   return out;
 }
