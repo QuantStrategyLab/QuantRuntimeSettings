@@ -68,6 +68,8 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     return null;
   });
   const [saving, setSaving] = useState(false);
+  const [switchBusyTarget, setSwitchBusyTarget] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [dismissedNeeds, setDismissedNeeds] = useState<ReadonlySet<string>>(new Set());
   // Language changes are owned by DeskApp; the settings drawer only calls back.
 
@@ -204,6 +206,21 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     }
   };
 
+  const toggleSwitch = async (targetId: string, nextRole: "active" | "paused") => {
+    if (mock) return;
+    setSwitchBusyTarget(targetId);
+    setSwitchError(null);
+    try {
+      await postJson("/api/desk/observation-roles", { target_id: targetId, observation_role: nextRole });
+      overview.reload();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      setSwitchError(zh ? `切换失败（${msg}）` : `Failed to update switch (${msg})`);
+    } finally {
+      setSwitchBusyTarget(null);
+    }
+  };
+
   const readAt = credentialsData?.generated_at ?? "";
 
   return (
@@ -248,7 +265,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
 
       <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} language={language} timeZone={timeZone} hideAmounts={masked} usdRates={usdRates}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
-      <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} language={language} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onClose={onCloseDrawer} />
+      <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} language={language} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onRotated={credentials.reload} onClose={onCloseDrawer} />
       <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} language={language}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <RunDrawer open={drawer === "run"} ribbon={ribbonData} totals={overviewData.totals} accounts={book}
@@ -262,6 +279,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
       <SettingsDrawer open={drawer === "pref"} language={language} theme={theme}
         masked={masked} onToggleMask={onToggleMask} onOpenRun={() => onDrawer("run")} onOpenApprovals={() => onDrawer("appr")} onOpenCred={() => onDrawer("cred")} approvals={approvalCount}
         liveSettings={mock ? null : { selectedTarget: selected, book, settingsByTarget: risk.settings }}
+        onToggleSwitch={mock ? undefined : toggleSwitch} switchBusyTarget={switchBusyTarget} switchError={switchError}
         onLanguage={onLanguage} onTheme={onTheme} onClose={onCloseDrawer} />
       <RiskChangeDrawer open={drawer === "risk"} targetName={drawerTarget ? (() => { const target = book.find(row => row.target_id === drawerTarget); return target ? accountName(target, language) : drawerTarget; })() : (zh ? "全部账户" : "All accounts")}
         from={drawerTarget ? risk.saved[drawerTarget] ?? null : commonTier} to={pending?.tier ?? null} language={language}

@@ -13,6 +13,7 @@ import { Drawer, ConfirmDialog } from "./Drawer";
 import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
 import { upcomingRun } from "../components/stateModel.ts";
+import { NativeCredentialRotation } from "./NativeCredentialRotation";
 
 /** Only an https: URL becomes an external button; anything else (javascript:, data:, http:) renders none. */
 export function safeHttpsUrl(value: unknown): string | null {
@@ -160,7 +161,7 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
   );
 }
 
-export function CredentialsDrawer({ open, items, readAt, language, timeZone, unknown = false, sample = false, onClose }: {
+export function CredentialsDrawer({ open, items, readAt, language, timeZone, unknown = false, sample = false, onRotated, onClose }: {
   open: boolean;
   /** The credentials read failed or is not back: say so instead of showing an empty list. */
   unknown?: boolean;
@@ -170,11 +171,16 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, unk
   readAt: string;
   language: Language;
   timeZone?: string;
+  onRotated?: () => void;
   onClose: () => void;
 }) {
   const zh = language === "zh";
   const t = deskTranslator(language);
   const zone = resolveTimeZone(timeZone);
+  const [rotatingId, setRotatingId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) setRotatingId(null);
+  }, [open]);
   const fmt = (iso: string) => formatZonedTime(iso, language, zone) ?? "—";
   const groups = unknown ? [] : [...new Set(items.map(item => item.platform))];
   const kindLabel = (kind: string) => zh
@@ -209,9 +215,16 @@ export function CredentialsDrawer({ open, items, readAt, language, timeZone, unk
                   </div>
                   {state?.note ? <p className="mrd-v5note">{state.note}</p> : null}
                   {renewal ? <p className={renewal.tone === "error" ? "mrd-v5note mrd-v5dn" : "mrd-v5note"}>{renewal.text}</p> : null}
-                  {rotateRoute && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={rotateRoute}>{zh ? "更新令牌" : "Update token"}</a> : null}
+                  {rotateRoute && (!renewal || renewal.manual || renewal.tone !== "ok") ? (
+                    <button type="button" className="mrd-v5pill" onClick={() => setRotatingId(rotatingId === item.id ? null : item.id)}>
+                      {rotatingId === item.id ? (zh ? "收起" : "Close") : (zh ? "更新令牌" : "Update token")}
+                    </button>
+                  ) : null}
                   {brokerUrl && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={brokerUrl} target="_blank" rel="noopener noreferrer">{zh ? "去券商后台重置" : "Reset at broker"}</a> : null}
                   {secretUrl && (!renewal || renewal.manual || renewal.tone !== "ok") ? <a className="mrd-v5pill" href={secretUrl} target="_blank" rel="noopener noreferrer">{zh ? "去云端粘贴新版本" : "Add new version in cloud"}</a> : null}
+                  {rotatingId === item.id && rotateRoute ? (
+                    <NativeCredentialRotation language={language} onRotated={onRotated} />
+                  ) : null}
                 </article>
               );
             })}
@@ -567,12 +580,13 @@ function summarizeLiveAdvancedRow(
     for (const row of scopeRows) {
       const mode = row.mode.status === "known" ? row.mode.value : null;
       const role = accountRoleBadge(row, zh).kind;
+      const obsRole = row.observation_role ?? null;
       const schedulerPaused = String(row.scheduler_state ?? "").toLowerCase() === "paused";
       if (role === "paper") {
         paperCount += 1;
-      } else if (row.runtime_enabled === false || schedulerPaused || mode === "dry_run") {
+      } else if (obsRole === "paused" || obsRole === "snapshot_only" || obsRole === "archived" || row.runtime_enabled === false || schedulerPaused || mode === "dry_run") {
         pausedOrReadOnly += 1;
-      } else if (mode === "live") {
+      } else if (obsRole === "active" || mode === "live") {
         liveOn += 1;
       } else if (mode === "paper") {
         paperCount += 1;
@@ -610,7 +624,7 @@ function summarizeLiveAdvancedRow(
   };
 }
 
-export function SettingsDrawer({ open, language, theme, masked, onToggleMask, onOpenRun, onOpenApprovals, onOpenCred, approvals, liveSettings, onLanguage, onTheme, onClose }: {
+export function SettingsDrawer({ open, language, theme, masked, onToggleMask, onOpenRun, onOpenApprovals, onOpenCred, approvals, liveSettings, onToggleSwitch, switchBusyTarget = null, switchError = null, onLanguage, onTheme, onClose }: {
   open: boolean;
   language: Language;
   theme: "light" | "dark";
@@ -621,12 +635,24 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
   onOpenCred?: () => void;
   approvals?: number | null;
   liveSettings?: SettingsLiveContext | null;
+  onToggleSwitch?: (targetId: string, nextRole: "active" | "paused") => Promise<void>;
+  switchBusyTarget?: string | null;
+  switchError?: string | null;
   onLanguage: (language: Language) => void;
   onTheme: (theme: "light" | "dark") => void;
   onClose: () => void;
 }) {
   const zh = language === "zh";
+  const [switchExpanded, setSwitchExpanded] = useState(false);
+  const [confirmEnable, setConfirmEnable] = useState<{ targetId: string; label: string } | null>(null);
+  useEffect(() => {
+    if (!open) {
+      setConfirmEnable(null);
+    }
+  }, [open]);
+  const switchRows = (liveSettings?.book ?? []).filter(row => accountRoleBadge(row, zh).kind !== "paper");
   return (
+    <>
     <Drawer open={open} language={language} title={zh ? "设置" : "Settings"} onClose={onClose}>
       {onToggleMask || onOpenRun || onOpenApprovals ? (
         <div className="mrd-v5mobile-only">
@@ -681,18 +707,88 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
       <p className="mrd-v5note mrd-v5caution">{zh ? ADVANCED_CAUTION_ZH : ADVANCED_CAUTION_EN}</p>
       {ADVANCED_ROWS.map(row => {
         const resolved = liveSettings ? summarizeLiveAdvancedRow(row.id, liveSettings, zh, Boolean(masked)) : null;
+        const canManageSwitch = row.id === "switch" && Boolean(onToggleSwitch) && switchRows.length > 0;
         return (
-          <div key={row.id} className="mrd-v5adv" data-readonly="true"
-            title={`${zh ? row.tipZh : row.tipEn} · ${resolved ? resolved.note : (zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN)}`}>
-            <span className="mrd-v5adv-name">{zh ? row.zh : row.en}</span>
-            <span className={resolved && !resolved.unknown ? "mrd-v5adv-value" : "mrd-v5adv-value mrd-v5unk"}>
-              {resolved ? resolved.value : (zh ? NOT_CONNECTED_ZH : NOT_CONNECTED_EN)}
-            </span>
-            <span className="mrd-v5adv-flag">{resolved ? resolved.note : (zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN)}</span>
+          <div key={row.id}>
+            <div className="mrd-v5adv" data-readonly={canManageSwitch ? undefined : "true"}
+              title={`${zh ? row.tipZh : row.tipEn} · ${resolved ? resolved.note : (zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN)}`}>
+              <span className="mrd-v5adv-name">{zh ? row.zh : row.en}</span>
+              <span className={resolved && !resolved.unknown ? "mrd-v5adv-value" : "mrd-v5adv-value mrd-v5unk"}>
+                {resolved ? resolved.value : (zh ? NOT_CONNECTED_ZH : NOT_CONNECTED_EN)}
+              </span>
+              {canManageSwitch ? (
+                <button type="button" className="mrd-v5pill" onClick={() => setSwitchExpanded(v => !v)}>
+                  {switchExpanded ? (zh ? "收起" : "Hide") : (zh ? "管理" : "Manage")}
+                </button>
+              ) : (
+                <span className="mrd-v5adv-flag">{resolved ? resolved.note : (zh ? READ_ONLY_TIP_ZH : READ_ONLY_TIP_EN)}</span>
+              )}
+            </div>
+            {canManageSwitch && switchExpanded ? (
+              <div className="mrd-v5switch-list" data-testid="trading-switch-list">
+                {switchError ? <p className="mrd-v5note mrd-v5dn" role="alert">{switchError}</p> : null}
+                {switchRows.map(acct => {
+                  const obsRole = acct.observation_role ?? "active";
+                  const isReadOnly = obsRole === "snapshot_only" || obsRole === "archived";
+                  const isActive = obsRole === "active";
+                  const isBusy = switchBusyTarget === acct.target_id;
+                  const label = accountName(acct, language);
+                  return (
+                    <div key={acct.target_id} className="mrd-v5switch-row" data-switch-target={acct.target_id}>
+                      <span className="mrd-v5switch-info">
+                        <b>{label}</b>
+                        <small>
+                          {obsRole === "archived"
+                            ? (zh ? "已归档（只读）" : "Archived (read-only)")
+                            : obsRole === "snapshot_only"
+                              ? (zh ? "仅快照（只读）" : "Snapshot only")
+                              : isActive
+                                ? (zh ? "托管开启" : "Managed live")
+                                : (zh ? "已暂停" : "Paused")}
+                        </small>
+                      </span>
+                      {isReadOnly ? (
+                        <span className="mrd-v5unk">{zh ? "只读" : "Read-only"}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={isActive ? "mrd-v5pill" : "mrd-v5pill mrd-v5solid"}
+                          disabled={Boolean(switchBusyTarget)}
+                          onClick={() => {
+                            if (isActive) {
+                              void onToggleSwitch?.(acct.target_id, "paused");
+                            } else {
+                              setConfirmEnable({ targetId: acct.target_id, label });
+                            }
+                          }}
+                        >
+                          {isBusy ? (zh ? "保存中…" : "Saving…") : isActive ? (zh ? "暂停交易" : "Pause") : (zh ? "开启托管" : "Enable")}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
         );
       })}
     </Drawer>
+    <ConfirmDialog
+      open={confirmEnable !== null}
+      title={confirmEnable ? (zh ? `确定开启 ${confirmEnable.label} 自动交易？` : `Enable live trading for ${confirmEnable.label}?`) : ""}
+      body={zh ? "开启后该实盘账户将在下次调度窗口按配置策略自动下单。随时可以在这里暂停。" : "This live account will resume automated trading on its next scheduled run. You can pause it again here anytime."}
+      confirmLabel={zh ? "确认开启" : "Confirm enable"}
+      cancelLabel={zh ? "取消" : "Cancel"}
+      confirmDisabled={Boolean(switchBusyTarget)}
+      onConfirm={() => {
+        const target = confirmEnable;
+        setConfirmEnable(null);
+        if (target) void onToggleSwitch?.(target.targetId, "active");
+      }}
+      onCancel={() => setConfirmEnable(null)}
+    />
+    </>
   );
 }
 

@@ -261,3 +261,14 @@
 @media (prefers-reduced-motion: reduce) {
   .mrd-v5drawer[open] { transition: none; }
 }
+.mrd-v5switch-list { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--mrd-bg); }
+.mrd-v5switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mrd-v5switch-info { display: flex; flex-direction: column; min-width: 0; }
+.mrd-v5switch-info b { font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrd-v5switch-info small { font-size: 12px; color: var(--mrd-ink-2); }
+.mrd-v5rot { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--mrd-bg); display: flex; flex-direction: column; gap: 8px; }
+.mrd-v5rot-form { display: flex; flex-direction: column; gap: 8px; }
+.mrd-v5rot-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--mrd-ink-2); }
+.mrd-v5rot-field input, .mrd-v5rot-field select { height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--mrd-line); background: var(--mrd-panel); color: var(--mrd-ink); font-size: 13px; }
+.mrd-v5rot-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mrd-v5rot-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }

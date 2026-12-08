@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { normalizeAccountOptionsPayload } from "../web/strategy-switch-console/account_options_schema.js";
 import {
+  OBSERVATION_ROLES_PATH,
   RUNTIME_CONTROL_CONFIG_PATH,
   RUNTIME_CONTROL_CONFIG_SCHEMA,
   resolveRuntimeControlConfig,
   runtimeControlConfigResponse,
+  saveAccountObservationRoleResponse,
 } from "../web/strategy-switch-console/application/runtime_control_config/http.js";
 import worker from "../web/strategy-switch-console/worker.js";
+import { loadAccountOptionsConfig } from "../web/strategy-switch-console/application/worker/runtime_support.js";
 
 const TOKEN = "synthetic_runtime_control_config_read_token_0001";
 
@@ -231,6 +234,240 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   assert.equal(body.control.observation_role, "paused");
   assert.equal(body.control.strategy_profile, "schd_dividend");
   assert.equal(body.control.trading_enabled, false);
+}
+
+// 5. Interactive observation-role toggle command (POST /api/desk/observation-roles)
+{
+  const kv = new Map([["account_observation_roles", { "ibkr/example-ibkr-1": "paused", "ibkr/example-ibkr-2": "paused" }]]);
+  const audits = [];
+  const options = {
+    ibkr: [
+      { key: "example-ibkr-1", broker_environment: "live", observation_role: "paused" },
+      { key: "example-ibkr-archived", broker_environment: "live", observation_role: "archived" },
+    ],
+    longbridge: [
+      { key: "example-lb-ro", broker_environment: "live", snapshot_only: true, observation_role: "snapshot_only" },
+      { key: "example-lb-paper", broker_environment: "paper" },
+    ],
+  };
+  const makeDeps = (session, overrides = {}) => ({
+    requireSameOrigin: () => {},
+    readSession: async () => session,
+    loadAccountOptions: async () => ({ options, revision: 1 }),
+    readConfigJson: async (_env, key) => kv.get(key) ?? null,
+    writeConfigJson: async (_env, key, value) => { kv.set(key, value); },
+    appendAuditLog: async (_env, entry) => { audits.push(entry); },
+    now: () => Date.parse("2026-12-08T14:00:00Z"),
+    ...overrides,
+  });
+  const postRole = (body, session = { login: "example-owner", admin: true }, overrides = {}) => saveAccountObservationRoleResponse(
+    new Request(`https://console.example${OBSERVATION_ROLES_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://console.example" },
+      body: JSON.stringify(body),
+    }),
+    {},
+    makeDeps(session, overrides),
+  );
+
+  // Missing origin guard fails closed; unauthenticated & non-admin rejected
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, { login: "example-owner", admin: true }, { requireSameOrigin: undefined })).status, 503);
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, null)).status, 401);
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, { login: "viewer", admin: false })).status, 403);
+
+  // Snapshot-only, archived & paper targets cannot be toggled
+  assert.equal((await postRole({ target_id: "longbridge/example-lb-ro", observation_role: "active" })).status, 409);
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-archived", observation_role: "active" })).status, 409);
+  assert.equal((await postRole({ target_id: "longbridge/example-lb-paper", observation_role: "paused" })).status, 409);
+  assert.equal((await postRole({ target_id: "ibkr/unknown-account", observation_role: "paused" })).status, 404);
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "snapshot_only" })).status, 400);
+
+  // Write failure fails closed (503) without mutating stored keys
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, { login: "example-owner", admin: true }, {
+    writeConfigJson: async () => { throw new Error("kv_write_timeout"); },
+  })).status, 503);
+  assert.equal(kv.has("account_observation_role:ibkr/example-ibkr-1"), false);
+
+  // Valid toggle paused -> active writes per-target KV key and records audit
+  const res = await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.target_id, "ibkr/example-ibkr-1");
+  assert.equal(body.observation_role, "active");
+  assert.equal("trading_enabled" in body, false);
+  assert.equal(kv.get("account_observation_role:ibkr/example-ibkr-1").observation_role, "active");
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, "save_account_observation_role");
+
+  // 6. Concurrent per-target toggles + real loadAccountOptionsConfig(env) -> runtime-control-config round-trip
+  const kvStore = new Map([
+    ["account_options", JSON.stringify({
+      ibkr: [
+        {
+          key: "example-ibkr-rt-1",
+          label: "IBKR RT 1",
+          target_name: "example-ibkr-rt-1",
+          default_strategy_profile: "core_portfolio",
+          default_execution_mode: "live",
+          broker_environment: "live",
+        },
+        {
+          key: "example-ibkr-rt-2",
+          label: "IBKR RT 2",
+          target_name: "example-ibkr-rt-2",
+          default_strategy_profile: "schd_dividend",
+          default_execution_mode: "live",
+          broker_environment: "live",
+        },
+      ],
+    })],
+    ["account_observation_roles", JSON.stringify({
+      "ibkr/example-ibkr-rt-1": "paused",
+      "ibkr/example-ibkr-rt-2": "paused",
+    })],
+  ]);
+  const rtEnv = {
+    RUNTIME_CONTROL_CONFIG_READ_TOKEN: TOKEN,
+    STRATEGY_SWITCH_CONFIG: {
+      async get(key, type) {
+        const raw = kvStore.get(key) ?? null;
+        if (raw === null) return null;
+        return type === "json" ? JSON.parse(raw) : raw;
+      },
+      async put(key, value) {
+        kvStore.set(key, typeof value === "string" ? value : JSON.stringify(value));
+      },
+    },
+  };
+  const beforeLoaded = await loadAccountOptionsConfig(rtEnv);
+  assert.equal(beforeLoaded.options.ibkr[0].observation_role, "paused");
+  assert.equal(beforeLoaded.options.ibkr[1].observation_role, "paused");
+
+  const rtAudits = [];
+  const rtDeps = {
+    requireSameOrigin: () => {},
+    readSession: async () => ({ login: "example-owner", admin: true }),
+    loadAccountOptions: (e) => loadAccountOptionsConfig(e),
+    writeConfigJson: async (e, k, v) => e.STRATEGY_SWITCH_CONFIG.put(k, JSON.stringify(v)),
+    appendAuditLog: async (_e, entry) => { rtAudits.push(entry); },
+  };
+  // Concurrent toggles on two different targets must both persist without overwriting each other
+  const [toggle1, toggle2] = await Promise.all([
+    saveAccountObservationRoleResponse(
+      new Request(`https://console.example${OBSERVATION_ROLES_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "https://console.example" },
+        body: JSON.stringify({ target_id: "ibkr/example-ibkr-rt-1", observation_role: "active" }),
+      }),
+      rtEnv,
+      rtDeps,
+    ),
+    saveAccountObservationRoleResponse(
+      new Request(`https://console.example${OBSERVATION_ROLES_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "https://console.example" },
+        body: JSON.stringify({ target_id: "ibkr/example-ibkr-rt-2", observation_role: "paused" }),
+      }),
+      rtEnv,
+      rtDeps,
+    ),
+  ]);
+  assert.equal(toggle1.status, 200);
+  assert.equal(toggle2.status, 200);
+  assert.equal(rtAudits.length, 2);
+
+  const afterLoaded = await loadAccountOptionsConfig(rtEnv);
+  assert.equal(afterLoaded.options.ibkr[0].observation_role, "active");
+  assert.equal(afterLoaded.options.ibkr[1].observation_role, "paused");
+
+  const readRes1 = await worker.fetch(
+    new Request(`https://console.example${RUNTIME_CONTROL_CONFIG_PATH}?platform=ibkr&account=example-ibkr-rt-1`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    }),
+    rtEnv,
+  );
+  assert.equal(readRes1.status, 200);
+  const readBody1 = await readRes1.json();
+  assert.equal(readBody1.control.observation_role, "active");
+  assert.equal(readBody1.control.trading_enabled, true);
+
+  const readRes2 = await worker.fetch(
+    new Request(`https://console.example${RUNTIME_CONTROL_CONFIG_PATH}?platform=ibkr&account=example-ibkr-rt-2`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    }),
+    rtEnv,
+  );
+  assert.equal(readRes2.status, 200);
+  const readBody2 = await readRes2.json();
+  assert.equal(readBody2.control.observation_role, "paused");
+  assert.equal(readBody2.control.trading_enabled, false);
+
+  // 7. Declared active/paused role is overridden by per-target KV key; transient KV read error fails closed to paused
+  const declaredEnv = {
+    RUNTIME_CONTROL_CONFIG_READ_TOKEN: TOKEN,
+    STRATEGY_SWITCH_CONFIG: {
+      async get(key, type) {
+        if (key === "account_options") {
+          const val = {
+            ibkr: [{
+              key: "example-ibkr-declared",
+              default_strategy_profile: "core_portfolio",
+              default_execution_mode: "live",
+              broker_environment: "live",
+              observation_role: "active",
+            }],
+          };
+          return type === "json" ? val : JSON.stringify(val);
+        }
+        if (key === "account_observation_role:ibkr/example-ibkr-declared") {
+          const val = { observation_role: "paused" };
+          return type === "json" ? val : JSON.stringify(val);
+        }
+        return null;
+      },
+      async put() {},
+    },
+  };
+  const declaredLoaded = await loadAccountOptionsConfig(declaredEnv);
+  assert.equal(declaredLoaded.options.ibkr[0].observation_role, "paused");
+
+  const failClosedEnv = {
+    RUNTIME_CONTROL_CONFIG_READ_TOKEN: TOKEN,
+    STRATEGY_SWITCH_CONFIG: {
+      async get(key, type) {
+        if (key === "account_options") {
+          const val = {
+            ibkr: [{
+              key: "example-ibkr-failclosed",
+              default_strategy_profile: "core_portfolio",
+              default_execution_mode: "live",
+              broker_environment: "live",
+            }],
+          };
+          return type === "json" ? val : JSON.stringify(val);
+        }
+        if (key === "account_observation_role:ibkr/example-ibkr-failclosed") {
+          throw new Error("transient_kv_error");
+        }
+        return null;
+      },
+      async put() {},
+    },
+  };
+  const failClosedRes = await worker.fetch(
+    new Request(`https://console.example${RUNTIME_CONTROL_CONFIG_PATH}?platform=ibkr&account=example-ibkr-failclosed`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    }),
+    failClosedEnv,
+  );
+  assert.equal(failClosedRes.status, 200);
+  const failClosedBody = await failClosedRes.json();
+  assert.equal(failClosedBody.control.observation_role, "paused");
+  assert.equal(failClosedBody.control.trading_enabled, false);
 }
 
 console.log("runtime_control_config_validation: OK");

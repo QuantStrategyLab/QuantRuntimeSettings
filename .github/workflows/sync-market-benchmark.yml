@@ -8,6 +8,8 @@ name: Sync Market Benchmark Closes
 on:
   schedule:
     - cron: "30 5 * * 2-6"
+    # Backup daily run (19:15 CST) in case GitHub Actions delays or drops the 05:30 UTC schedule.
+    - cron: "15 11 * * 2-6"
   workflow_dispatch:
     inputs:
       dry_run:

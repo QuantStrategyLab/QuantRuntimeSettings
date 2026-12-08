@@ -213,6 +213,7 @@ export interface BookRow {
   scheduler_state?: string | null;
   deployment_observed_at?: IsoTime | null;
   ttl_seconds?: number | null;
+  observation_role?: "active" | "paused" | "snapshot_only" | "archived" | null;
 }
 
 export interface NeedsYouItem {

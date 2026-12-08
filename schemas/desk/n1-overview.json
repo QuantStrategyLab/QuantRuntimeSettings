@@ -463,6 +463,10 @@
                   "broker_account_type": {
                     "type": ["string", "null"],
                     "enum": ["cash", "margin", null]
+                  },
+                  "observation_role": {
+                    "type": ["string", "null"],
+                    "enum": ["active", "paused", "snapshot_only", "archived", null]
                   }
                 },
                 "required": [

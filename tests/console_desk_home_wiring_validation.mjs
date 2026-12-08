@@ -31,12 +31,20 @@ const plugin = { name: "home-wiring", setup(build) {
           if (!(i in s.vals)) s.vals[i] = typeof init === "function" ? init() : init;
           return [s.vals[i], value => { s.vals[i] = typeof value === "function" ? value(s.vals[i]) : value; s.dirty = true; }];
         }
-        export function useRef(init) { const s = S(), i = s.i++; if (!(i in s.vals)) s.vals[i] = { current: init }; return s.vals[i]; }
+        export function useRef(init) { const s = S(), i = s.i++; if (!(i in s.vals) || !s.vals[i] || typeof s.vals[i] !== "object" || !("current" in s.vals[i])) s.vals[i] = { current: init }; return s.vals[i]; }
         export const useMemo = fn => fn();
         export const useCallback = fn => fn;
         export function useEffect(fn, deps) { const s = S(); s.effects.push({ i: s.i++, fn, deps }); }`,
-      "api-endpoints": "export const loadAccountSettings = (...args) => globalThis.__api.loadAccountSettings(...args);",
-      "api-client": "export const postJson = (...args) => globalThis.__api.postJson(...args);",
+      "api-endpoints": `
+        export const loadAccountSettings = (...args) => globalThis.__api.loadAccountSettings(...args);
+        export const loadCredentialRotation = (...args) => globalThis.__api.loadCredentialRotation?.(...args);
+        export const stageCredentialRotation = (...args) => globalThis.__api.stageCredentialRotation?.(...args);
+        export const finalizeCredentialRotation = (...args) => globalThis.__api.finalizeCredentialRotation?.(...args);
+        export const cancelCredentialRotation = (...args) => globalThis.__api.cancelCredentialRotation?.(...args);`,
+      "api-client": `
+        export class AccessError extends Error { constructor(status, code = null) { super("access"); this.status = status; this.code = code; } }
+        export class HttpError extends Error { constructor(status, payload) { super("http"); this.status = status; this.payload = payload; } }
+        export const postJson = (...args) => globalThis.__api.postJson(...args);`,
       SideCards: `import { RiskCard as Real } from ${JSON.stringify(homeDir + "SideCards.tsx")}; export * from ${JSON.stringify(homeDir + "SideCards.tsx")};
         import { createElement } from "react";
         export function RiskCard(props) { globalThis.__captured.card = props; return createElement(Real, props); }`,
