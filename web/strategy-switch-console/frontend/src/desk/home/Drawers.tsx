@@ -728,18 +728,29 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
               <div className="mrd-v5switch-list" data-testid="trading-switch-list">
                 {switchError ? <p className="mrd-v5note mrd-v5dn" role="alert">{switchError}</p> : null}
                 {switchRows.map(acct => {
-                  const obsRole = acct.observation_role ?? "active";
-                  const isSnapshotOnly = obsRole === "snapshot_only";
-                  const isActive = obsRole === "active";
+                  const obsRole = acct.observation_role ?? null;
+                  const mode = acct.mode.status === "known" ? acct.mode.value : null;
+                  const schedulerPaused = String(acct.scheduler_state ?? "").toLowerCase() === "paused";
+                  const isReadOnly = obsRole === "snapshot_only" || obsRole === "archived";
+                  const isActive = obsRole === "active"
+                    || (obsRole === null && acct.runtime_enabled !== false && !schedulerPaused && mode !== "dry_run");
                   const isBusy = switchBusyTarget === acct.target_id;
                   const label = accountName(acct, language);
                   return (
                     <div key={acct.target_id} className="mrd-v5switch-row" data-switch-target={acct.target_id}>
                       <span className="mrd-v5switch-info">
                         <b>{label}</b>
-                        <small>{isSnapshotOnly ? (zh ? "仅快照（只读）" : "Snapshot only") : isActive ? (zh ? "托管开启" : "Managed live") : (zh ? "已暂停" : "Paused")}</small>
+                        <small>
+                          {obsRole === "archived"
+                            ? (zh ? "已归档（只读）" : "Archived (read-only)")
+                            : obsRole === "snapshot_only"
+                              ? (zh ? "仅快照（只读）" : "Snapshot only")
+                              : isActive
+                                ? (zh ? "托管开启" : "Managed live")
+                                : (zh ? "已暂停" : "Paused")}
+                        </small>
                       </span>
-                      {isSnapshotOnly ? (
+                      {isReadOnly ? (
                         <span className="mrd-v5unk">{zh ? "只读" : "Read-only"}</span>
                       ) : (
                         <button

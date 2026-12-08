@@ -9,6 +9,7 @@ import {
   saveAccountObservationRoleResponse,
 } from "../web/strategy-switch-console/application/runtime_control_config/http.js";
 import worker from "../web/strategy-switch-console/worker.js";
+import { loadAccountOptionsConfig } from "../web/strategy-switch-console/application/worker/runtime_support.js";
 
 const TOKEN = "synthetic_runtime_control_config_read_token_0001";
 
@@ -237,16 +238,19 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
 
 // 5. Interactive observation-role toggle command (POST /api/desk/observation-roles)
 {
-  const kv = new Map([["account_observation_roles", { "ibkr/example-ibkr-1": "paused" }]]);
+  const kv = new Map([["account_observation_roles", { "ibkr/example-ibkr-1": "paused", "ibkr/example-ibkr-2": "paused" }]]);
   const audits = [];
   const options = {
-    ibkr: [{ key: "example-ibkr-1", broker_environment: "live", observation_role: "paused" }],
+    ibkr: [
+      { key: "example-ibkr-1", broker_environment: "live", observation_role: "paused" },
+      { key: "example-ibkr-archived", broker_environment: "live", observation_role: "archived" },
+    ],
     longbridge: [
       { key: "example-lb-ro", broker_environment: "live", snapshot_only: true, observation_role: "snapshot_only" },
       { key: "example-lb-paper", broker_environment: "paper" },
     ],
   };
-  const makeDeps = (session) => ({
+  const makeDeps = (session, overrides = {}) => ({
     requireSameOrigin: () => {},
     readSession: async () => session,
     loadAccountOptions: async () => ({ options, revision: 1 }),
@@ -254,38 +258,114 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
     writeConfigJson: async (_env, key, value) => { kv.set(key, value); },
     appendAuditLog: async (_env, entry) => { audits.push(entry); },
     now: () => Date.parse("2026-12-08T14:00:00Z"),
+    ...overrides,
   });
-  const postRole = (body, session = { login: "example-owner", admin: true }) => saveAccountObservationRoleResponse(
+  const postRole = (body, session = { login: "example-owner", admin: true }, overrides = {}) => saveAccountObservationRoleResponse(
     new Request(`https://console.example${OBSERVATION_ROLES_PATH}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "https://console.example" },
       body: JSON.stringify(body),
     }),
     {},
-    makeDeps(session),
+    makeDeps(session, overrides),
   );
 
-  // Unauthenticated & non-admin rejected
+  // Missing origin guard fails closed; unauthenticated & non-admin rejected
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, { login: "example-owner", admin: true }, { requireSameOrigin: undefined })).status, 503);
   assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, null)).status, 401);
   assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, { login: "viewer", admin: false })).status, 403);
 
-  // Snapshot-only & paper targets cannot be toggled
+  // Snapshot-only, archived & paper targets cannot be toggled
   assert.equal((await postRole({ target_id: "longbridge/example-lb-ro", observation_role: "active" })).status, 409);
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-archived", observation_role: "active" })).status, 409);
   assert.equal((await postRole({ target_id: "longbridge/example-lb-paper", observation_role: "paused" })).status, 409);
   assert.equal((await postRole({ target_id: "ibkr/unknown-account", observation_role: "paused" })).status, 404);
   assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "snapshot_only" })).status, 400);
 
-  // Valid toggle active -> paused persists to KV and records audit
+  // Transient read failure or corrupt store fails closed (503) and never wipes other accounts' overrides
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, { login: "example-owner", admin: true }, {
+    readConfigJson: async () => { throw new Error("kv_timeout"); },
+  })).status, 503);
+  assert.equal(kv.get("account_observation_roles")["ibkr/example-ibkr-2"], "paused");
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, { login: "example-owner", admin: true }, {
+    readConfigJson: async () => ["corrupt"],
+  })).status, 503);
+  assert.equal(kv.get("account_observation_roles")["ibkr/example-ibkr-2"], "paused");
+
+  // Valid toggle paused -> active persists to KV, preserves other entries, and records audit
   const res = await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" });
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.ok, true);
   assert.equal(body.target_id, "ibkr/example-ibkr-1");
   assert.equal(body.observation_role, "active");
-  assert.equal(body.trading_enabled, true);
+  assert.equal("trading_enabled" in body, false);
   assert.equal(kv.get("account_observation_roles")["ibkr/example-ibkr-1"], "active");
+  assert.equal(kv.get("account_observation_roles")["ibkr/example-ibkr-2"], "paused");
   assert.equal(audits.length, 1);
   assert.equal(audits[0].action, "save_account_observation_role");
+
+  // 6. Round-trip verification: POST -> real loadAccountOptionsConfig(env) -> runtime-control-config
+  const kvStore = new Map([
+    ["account_options", JSON.stringify({
+      ibkr: [{
+        key: "example-ibkr-rt",
+        label: "IBKR RT",
+        target_name: "example-ibkr-rt",
+        default_strategy_profile: "core_portfolio",
+        default_execution_mode: "live",
+        broker_environment: "live",
+      }],
+    })],
+    ["account_observation_roles", JSON.stringify({ "ibkr/example-ibkr-rt": "paused" })],
+  ]);
+  const rtEnv = {
+    RUNTIME_CONTROL_CONFIG_READ_TOKEN: TOKEN,
+    STRATEGY_SWITCH_CONFIG: {
+      async get(key, type) {
+        const raw = kvStore.get(key) ?? null;
+        if (raw === null) return null;
+        return type === "json" ? JSON.parse(raw) : raw;
+      },
+      async put(key, value) {
+        kvStore.set(key, typeof value === "string" ? value : JSON.stringify(value));
+      },
+    },
+  };
+  const beforeLoaded = await loadAccountOptionsConfig(rtEnv);
+  assert.equal(beforeLoaded.options.ibkr[0].observation_role, "paused");
+
+  const toggleRes = await saveAccountObservationRoleResponse(
+    new Request(`https://console.example${OBSERVATION_ROLES_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://console.example" },
+      body: JSON.stringify({ target_id: "ibkr/example-ibkr-rt", observation_role: "active" }),
+    }),
+    rtEnv,
+    {
+      requireSameOrigin: () => {},
+      readSession: async () => ({ login: "example-owner", admin: true }),
+      loadAccountOptions: (e) => loadAccountOptionsConfig(e),
+      readConfigJson: async (e, k) => e.STRATEGY_SWITCH_CONFIG.get(k, "json"),
+      writeConfigJson: async (e, k, v) => e.STRATEGY_SWITCH_CONFIG.put(k, JSON.stringify(v)),
+    },
+  );
+  assert.equal(toggleRes.status, 200);
+
+  const afterLoaded = await loadAccountOptionsConfig(rtEnv);
+  assert.equal(afterLoaded.options.ibkr[0].observation_role, "active");
+
+  const readRes = await worker.fetch(
+    new Request(`https://console.example${RUNTIME_CONTROL_CONFIG_PATH}?platform=ibkr&account=example-ibkr-rt`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    }),
+    rtEnv,
+  );
+  assert.equal(readRes.status, 200);
+  const readBody = await readRes.json();
+  assert.equal(readBody.control.observation_role, "active");
+  assert.equal(readBody.control.trading_enabled, true);
 }
 
 console.log("runtime_control_config_validation: OK");
