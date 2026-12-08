@@ -6790,7 +6790,9 @@ async function applyOptionalObservationRoleOverrides(env, options) {
       continue;
     }
     out[platform] = await Promise.all(list.map(async (item) => {
-      if (!item || typeof item !== "object" || item.observation_role !== undefined) return item;
+      if (!item || typeof item !== "object") return item;
+      const declaredRole = typeof item.observation_role === "string" ? item.observation_role.trim().toLowerCase() : "";
+      if (item.snapshot_only === true || declaredRole === "snapshot_only" || declaredRole === "archived") return item;
       const targetId = `${platform}/${item.key}`;
       let rawRole = undefined;
       try {
@@ -6802,8 +6804,10 @@ async function applyOptionalObservationRoleOverrides(env, options) {
         }
       } catch (error) {
         if (error instanceof TypeError || error instanceof ReferenceError) throw error;
+        // Fail closed on transient KV read errors so a paused live account never reverts to active.
+        return { ...item, observation_role: "paused" };
       }
-      if (rawRole === undefined && mapOverrides && Object.hasOwn(mapOverrides, targetId)) {
+      if (rawRole === undefined && item.observation_role === undefined && mapOverrides && Object.hasOwn(mapOverrides, targetId)) {
         rawRole = mapOverrides[targetId];
       }
       if (typeof rawRole !== "string") return item;

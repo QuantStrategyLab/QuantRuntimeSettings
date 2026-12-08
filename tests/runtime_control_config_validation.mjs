@@ -404,6 +404,70 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   const readBody2 = await readRes2.json();
   assert.equal(readBody2.control.observation_role, "paused");
   assert.equal(readBody2.control.trading_enabled, false);
+
+  // 7. Declared active/paused role is overridden by per-target KV key; transient KV read error fails closed to paused
+  const declaredEnv = {
+    RUNTIME_CONTROL_CONFIG_READ_TOKEN: TOKEN,
+    STRATEGY_SWITCH_CONFIG: {
+      async get(key, type) {
+        if (key === "account_options") {
+          const val = {
+            ibkr: [{
+              key: "example-ibkr-declared",
+              default_strategy_profile: "core_portfolio",
+              default_execution_mode: "live",
+              broker_environment: "live",
+              observation_role: "active",
+            }],
+          };
+          return type === "json" ? val : JSON.stringify(val);
+        }
+        if (key === "account_observation_role:ibkr/example-ibkr-declared") {
+          const val = { observation_role: "paused" };
+          return type === "json" ? val : JSON.stringify(val);
+        }
+        return null;
+      },
+      async put() {},
+    },
+  };
+  const declaredLoaded = await loadAccountOptionsConfig(declaredEnv);
+  assert.equal(declaredLoaded.options.ibkr[0].observation_role, "paused");
+
+  const failClosedEnv = {
+    RUNTIME_CONTROL_CONFIG_READ_TOKEN: TOKEN,
+    STRATEGY_SWITCH_CONFIG: {
+      async get(key, type) {
+        if (key === "account_options") {
+          const val = {
+            ibkr: [{
+              key: "example-ibkr-failclosed",
+              default_strategy_profile: "core_portfolio",
+              default_execution_mode: "live",
+              broker_environment: "live",
+            }],
+          };
+          return type === "json" ? val : JSON.stringify(val);
+        }
+        if (key === "account_observation_role:ibkr/example-ibkr-failclosed") {
+          throw new Error("transient_kv_error");
+        }
+        return null;
+      },
+      async put() {},
+    },
+  };
+  const failClosedRes = await worker.fetch(
+    new Request(`https://console.example${RUNTIME_CONTROL_CONFIG_PATH}?platform=ibkr&account=example-ibkr-failclosed`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    }),
+    failClosedEnv,
+  );
+  assert.equal(failClosedRes.status, 200);
+  const failClosedBody = await failClosedRes.json();
+  assert.equal(failClosedBody.control.observation_role, "paused");
+  assert.equal(failClosedBody.control.trading_enabled, false);
 }
 
 console.log("runtime_control_config_validation: OK");
