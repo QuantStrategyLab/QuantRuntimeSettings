@@ -649,6 +649,69 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertIn('交易状态待核实', weekday_zh)
         self.assertIn('【需要关注】', weekday_zh)
 
+    def test_weekday_control_plane_paused_standby_clears_unconfirmed_and_rejects_alert_status(self):
+        expected = [
+            _binding('ibkr', 'acct-1', 't-1', 'tqqq_growth_income'),
+            _binding('schwab', 'acct-2', 't-2', 'soxl_soxx_trend_income'),
+            _binding('firstrade', 'acct-3', 't-3', 'ibit_smart_dca'),
+        ]
+        facts = {
+            ('ibkr', 'acct-1'): {'snapshots': [{'equity': 500.0, 'equity_currency': 'USD'}]},
+            ('schwab', 'acct-2'): {'snapshots': [{'equity': 500.0, 'equity_currency': 'USD'}]},
+            ('firstrade', 'acct-3'): {'snapshots': [{'equity': 500.0, 'equity_currency': 'USD'}]},
+        }
+        ctx = {'total_equity': 1500.0, 'currency': 'USD', 'covered_accounts': 3, 'total_accounts': 3}
+        rendered_zh = digest.render_portfolio_daily(
+            SimpleNamespace(business_day='2026-12-08', locale='zh', runs=[]),
+            expected,
+            ['paused', 'paused', 'scheduled_idle'],
+            facts=facts,
+            portfolio_context=ctx,
+        )
+        self.assertIn('今日交易  无交易', rendered_zh)
+        self.assertNotIn('交易状态待核实', rendered_zh)
+        self.assertNotIn('【需要关注】', rendered_zh)
+
+        rendered_en = digest.render_portfolio_daily(
+            SimpleNamespace(business_day='2026-12-08', locale='en', runs=[]),
+            expected,
+            ['paused', 'paused', 'scheduled_idle'],
+            facts=facts,
+            portfolio_context=ctx,
+        )
+        self.assertIn('Trading    No trades', rendered_en)
+        self.assertNotIn('[Attention]', rendered_en)
+
+        # End-to-end collection: paused status='ok' classifies as 'paused', while status='alert' fails closed to 'not_run'.
+        binding = _binding('schwab', 'acct-2', 't-2', 'soxl_soxx_trend_income')
+        paused_row = {
+            'platform_id': 'schwab',
+            'opaque_account_uid': 'acct-2',
+            'target_id': 't-2',
+            'strategy_profile': 'soxl_soxx_trend_income',
+            'business_day': DAY,
+            'actually_ran': False,
+            'cycle_count': 0,
+            'order_count': None,
+            'fill_count': None,
+            'status': 'ok',
+            'execution_status': 'not_run',
+            'reason_code': 'paused',
+            'notification_events': [],
+        }
+        cfg = _configuration(expected=[binding])
+        end = datetime.fromisoformat(f'{REPORT_DATE}T07:10:00+08:00')
+        slot = binding['candidate_slot']
+        with patch.dict(os.environ, {'QRS_UNIFIED_NOTIFICATION_ENABLED': 'true'}, clear=False):
+            ok_store = MemoryStore({f'schwab/{DAY}/{slot}.json': {'schema_version': 'qsl.digest_candidates.v1', 'producer_status': 'projected', 'runs': [paused_row]}})
+            _, ok_outcomes, _ = app._sources(cfg, ok_store, DAY, end, now=lambda: NOW, monotonic=lambda: 0.0)
+            self.assertEqual(ok_outcomes, ['paused'])
+
+            alert_row = {**paused_row, 'status': 'alert'}
+            alert_store = MemoryStore({f'schwab/{DAY}/{slot}.json': {'schema_version': 'qsl.digest_candidates.v1', 'producer_status': 'projected', 'runs': [alert_row]}})
+            _, alert_outcomes, _ = app._sources(cfg, alert_store, DAY, end, now=lambda: NOW, monotonic=lambda: 0.0)
+            self.assertEqual(alert_outcomes, ['not_run'])
+
     def test_no_action_zero_order_with_unknown_fill_count_does_not_false_alarm(self):
         expected = [_binding('ibkr', 'acct-1', 't-1', 'tqqq_growth_income')]
         facts = {('ibkr', 'acct-1'): {'snapshots': [{'equity': 1500.0, 'equity_currency': 'USD'}]}}

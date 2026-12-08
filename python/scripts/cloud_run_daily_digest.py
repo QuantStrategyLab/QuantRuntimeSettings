@@ -410,7 +410,8 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
                             outcome = 'present'
                         elif all(item.get('reason_code') == 'market_closed' for item in fresh):
                             outcome = 'market_closed'
-                        elif all(item.get('reason_code') == 'paused' for item in fresh):
+                        elif all(item.get('reason_code') == 'paused' and item.get('status', 'ok') == 'ok'
+                                 for item in fresh):
                             outcome = 'paused'
                         elif all(item.get('scheduled_idle') is True or item.get('reason_code') == 'not_due'
                                  for item in fresh):
