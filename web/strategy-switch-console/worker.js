@@ -9,6 +9,7 @@ import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
+import { runtimeControlConfigResponse } from "./application/runtime_control_config/http.js";
 import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
 import { deskSwitchStrategiesResponse } from "./application/desk/switch_strategies.js";
@@ -634,6 +635,9 @@ export default {
       if (url.pathname === "/api/internal/digest-portfolio-context" && request.method === "GET") {
         return await digestPortfolioContextResponse(request, env, url, digestPortfolioContextDeps());
       }
+      if (url.pathname === "/api/internal/runtime-control-config" && request.method === "GET") {
+        return await runtimeControlConfigResponse(request, env, url, runtimeControlConfigDeps());
+      }
       if (url.pathname === "/api/internal/binance-account-facts" && request.method === "GET") {
         return await binanceAccountFactsReadinessResponse(request, env);
       }
@@ -933,6 +937,13 @@ async function digestFxToBase(env, fetchImpl = fetch) {
     console.warn("digest_portfolio_context_fx_fetch_failed", error?.name || "error");
     return undefined;
   }
+}
+
+function runtimeControlConfigDeps() {
+  return {
+    loadAccountOptions: (env) => loadAccountOptionsConfig(env),
+    loadRiskBindings: (env) => loadRiskProfileBindings(env),
+  };
 }
 
 function digestPortfolioContextDeps() {

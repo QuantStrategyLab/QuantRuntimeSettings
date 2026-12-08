@@ -286,6 +286,8 @@ export const REVIEWED = {
       .map(target => [`${target}(request, env, deskN1Deps())`, 1]),
     // Cold-safe digest portfolio context: env-only risk/FX inputs plus one Desk read.
     ["digestPortfolioContextResponse(request, env, url, digestPortfolioContextDeps())", 1],
+    // Read-only runtime control config: resolves account role, strategy, and risk tier.
+    ["runtimeControlConfigResponse(request, env, url, runtimeControlConfigDeps())", 1],
     ["requireSameOrigin(request, { requireOrigin: true })", 1],
     ["overviewFxResponse(request)", 1],
     ["logout(request)", 1],
@@ -326,7 +328,7 @@ export const REVIEWED = {
   // namespace destructuring, or a local declaration. A same-named local
   // replacement of a reviewed import is a different binding.
   workerForwardTargets: {
-    "local": ["deskN1Deps", "digestPortfolioContextDeps"],
+    "local": ["deskN1Deps", "digestPortfolioContextDeps", "runtimeControlConfigDeps"],
     "namespace:./application/worker/runtime_support.js": [
       "DEFAULT_REPOSITORY", "acceptHkStopResult", "accountDiagnosisInternalResponse", "accountDiagnosisResponse",
       "accountFactsHistoryResponse", "accountFactsResponse", "accountSettingsResponse", "adaptiveSelectionResponse", "adminConfigResponse",
@@ -370,6 +372,7 @@ export const REVIEWED = {
     "import:./application/desk/switch_strategies.js": ["deskSwitchStrategiesResponse"],
     "import:./application/desk/switch_targets.js": ["deskSwitchTargetsResponse"],
     "import:./application/digest_portfolio_context/http.js": ["digestPortfolioContextResponse"],
+    "import:./application/runtime_control_config/http.js": ["runtimeControlConfigResponse"],
     "import:./application/runtime_instances/command.js": ["runtimeInstanceCommand"],
     "import:./application/ux1/research.js": [
       "ux1DraftGet", "ux1DraftPost", "ux1IntentPost", "ux1JobClaimPost", "ux1JobResultPost", "ux1PreviewPost",

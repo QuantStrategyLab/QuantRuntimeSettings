@@ -1,0 +1,206 @@
+import { json } from "../http_response.js";
+
+export const RUNTIME_CONTROL_CONFIG_PATH = "/api/internal/runtime-control-config";
+export const RUNTIME_CONTROL_CONFIG_SCHEMA = "qsl.runtime_control_config.v1";
+
+const READ_TOKEN = "RUNTIME_CONTROL_CONFIG_READ_TOKEN";
+const READ_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,256}$/;
+const OTHER_TOKEN_NAMES = [
+  "DIGEST_PORTFOLIO_CONTEXT_READ_TOKEN",
+  "BINANCE_DIGEST_READ_TOKEN",
+  "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN",
+  "ACCOUNT_FACTS_SYNC_TOKEN",
+  "IBKR_ACCOUNT_FACTS_SYNC_TOKEN",
+  "SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN",
+  "FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN",
+  "RECONCILIATION_RECOVERY_SYNC_TOKEN",
+  "RECONCILIATION_RECOVERY_CONTROLLER_TOKEN",
+  "STRATEGY_SWITCH_SYNC_TOKEN",
+  "SESSION_SECRET",
+  "RUNTIME_SETTINGS_DISPATCH_TOKEN",
+];
+
+const ALLOWED_PLATFORMS = new Set(["ibkr", "schwab", "firstrade", "longbridge", "qmt"]);
+const ACCOUNT_PARAM_PATTERN = /^[A-Za-z0-9._:/-]{1,128}$/;
+const OBSERVATION_ROLES = new Set(["active", "paused", "snapshot_only", "archived"]);
+const RISK_TIERS = new Set(["CAPITAL_PRESERVATION", "BALANCED_COMPOUNDING", "GROWTH_COMPOUNDING"]);
+const PRIVATE_NO_STORE = Object.freeze({ "Cache-Control": "private, no-store" });
+
+function timingSafeEqualStrings(candidate, expected) {
+  const right = String(expected ?? "");
+  const left = String(candidate ?? "");
+  let diff = left.length ^ right.length;
+  for (let index = 0; index < right.length; index += 1) {
+    diff |= (left.charCodeAt(index) || 0) ^ right.charCodeAt(index);
+  }
+  return diff === 0;
+}
+
+function cleanString(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function matchAccountEntry(entries, account) {
+  if (!Array.isArray(entries)) return null;
+  const target = account.toLowerCase();
+  for (const item of entries) {
+    if (!item || typeof item !== "object") continue;
+    const candidates = [
+      item.key,
+      item.value,
+      item.account_scope,
+      item.service_name,
+      item.target_name,
+    ];
+    if (candidates.some((c) => cleanString(c).toLowerCase() === target)) {
+      return item;
+    }
+  }
+  return null;
+}
+
+function matchRiskTier(bindings, platform, accountEntry, account) {
+  if (!Array.isArray(bindings)) return null;
+  const keys = new Set(
+    [
+      account,
+      accountEntry?.key,
+      accountEntry?.value,
+      accountEntry?.account_scope,
+      accountEntry?.service_name,
+    ]
+      .map((v) => cleanString(v).toLowerCase())
+      .filter(Boolean),
+  );
+  for (const binding of bindings) {
+    if (!binding || typeof binding !== "object") continue;
+    if (cleanString(binding.platform).toLowerCase() !== platform) continue;
+    const targetName = cleanString(binding.target_name).toLowerCase();
+    const scopeId = cleanString(binding.scope_id).toLowerCase();
+    if (keys.has(targetName) || keys.has(scopeId) || [...keys].some((k) => scopeId.endsWith(`:${k}`) || scopeId.endsWith(`/${k}`))) {
+      const tier = cleanString(binding.profile_selection?.risk_preference).toUpperCase();
+      if (RISK_TIERS.has(tier)) return tier;
+    }
+  }
+  return null;
+}
+
+export function resolveRuntimeControlConfig({ platform, account, accountOptions, riskBindings, revision = null } = {}) {
+  const entries = accountOptions && typeof accountOptions === "object" ? accountOptions[platform] : null;
+  const entry = matchAccountEntry(entries, account);
+  if (!entry) {
+    return {
+      found: false,
+      observation_role: "paused",
+      execution_mode: "paused",
+      strategy_profile: null,
+      trading_enabled: false,
+      risk_tier: null,
+      revision,
+    };
+  }
+
+  const snapshotOnly = entry.snapshot_only === true;
+  const rawRole = cleanString(entry.observation_role).toLowerCase();
+  const observationRole = snapshotOnly
+    ? "snapshot_only"
+    : OBSERVATION_ROLES.has(rawRole)
+      ? rawRole
+      : "paused";
+
+  const strategyProfile = cleanString(entry.strategy_profile || entry.default_strategy || entry.strategy) || null;
+  const rawExecMode = cleanString(entry.execution_mode || entry.broker_environment).toLowerCase();
+  const isSnapshotStrategy = strategyProfile === "snapshot_only";
+
+  let executionMode = "paused";
+  if (observationRole === "snapshot_only" || isSnapshotStrategy) {
+    executionMode = "snapshot_only";
+  } else if (observationRole === "active") {
+    if (rawExecMode === "live" || rawExecMode === "paper" || rawExecMode === "dry_run") {
+      executionMode = rawExecMode;
+    } else {
+      executionMode = "paused";
+    }
+  } else {
+    executionMode = "paused";
+  }
+
+  const tradingEnabled = Boolean(
+    observationRole === "active"
+    && !snapshotOnly
+    && strategyProfile
+    && !isSnapshotStrategy
+    && (executionMode === "live" || executionMode === "paper"),
+  );
+
+  const riskTier = matchRiskTier(riskBindings, platform, entry, account);
+
+  return {
+    found: true,
+    observation_role: observationRole,
+    execution_mode: executionMode,
+    strategy_profile: strategyProfile,
+    trading_enabled: tradingEnabled,
+    risk_tier: riskTier,
+    revision,
+  };
+}
+
+export async function runtimeControlConfigResponse(request, env, url, deps = {}) {
+  if (request.method !== "GET") {
+    return json({ ok: false, error: "method_not_allowed" }, 405, PRIVATE_NO_STORE);
+  }
+
+  const token = env?.[READ_TOKEN];
+  if (
+    typeof token !== "string"
+    || !READ_TOKEN_PATTERN.test(token)
+    || OTHER_TOKEN_NAMES.some((name) => env?.[name] === token)
+  ) {
+    return json({ ok: false, error: "runtime_control_config_unavailable" }, 503, PRIVATE_NO_STORE);
+  }
+  if (!timingSafeEqualStrings(request.headers.get("Authorization"), `Bearer ${token}`)) {
+    return json({ ok: false, error: "runtime_control_config_unauthorized" }, 401, PRIVATE_NO_STORE);
+  }
+
+  const platform = cleanString(url.searchParams.get("platform")).toLowerCase();
+  const account = cleanString(url.searchParams.get("account"));
+  if (!ALLOWED_PLATFORMS.has(platform) || !ACCOUNT_PARAM_PATTERN.test(account)) {
+    return json({ ok: false, error: "runtime_control_config_invalid_query" }, 400, PRIVATE_NO_STORE);
+  }
+
+  let optionsState = null;
+  let riskState = null;
+  try {
+    if (typeof deps.loadAccountOptions === "function") {
+      optionsState = await deps.loadAccountOptions(env);
+    }
+    if (typeof deps.loadRiskBindings === "function") {
+      riskState = await deps.loadRiskBindings(env);
+    }
+  } catch {
+    return json({ ok: false, error: "runtime_control_config_read_failed" }, 503, PRIVATE_NO_STORE);
+  }
+
+  const nowMs = typeof deps.now === "function" ? deps.now() : Date.now();
+  const control = resolveRuntimeControlConfig({
+    platform,
+    account,
+    accountOptions: optionsState?.options ?? null,
+    riskBindings: riskState?.bindings ?? [],
+    revision: optionsState?.revision ?? riskState?.revision ?? null,
+  });
+
+  return json(
+    {
+      ok: true,
+      schema_version: RUNTIME_CONTROL_CONFIG_SCHEMA,
+      as_of: new Date(nowMs).toISOString(),
+      platform,
+      account,
+      control,
+    },
+    200,
+    PRIVATE_NO_STORE,
+  );
+}
