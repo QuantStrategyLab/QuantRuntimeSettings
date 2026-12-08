@@ -670,10 +670,13 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertNotIn('交易状态待核实', rendered)
         self.assertNotIn('【需要关注】', rendered)
 
-        # Known non-zero order_count, unknown order_count, degraded/unconfirmed, or non-ok status still fail closed.
+        # Known non-zero order_count, unknown order_count, fill read failure/contradiction,
+        # degraded/unconfirmed, or non-ok status still fail closed.
         for label, overrides in (
             ('nonzero_orders', {'order_count': 2, 'order_count_status': 'known'}),
             ('unknown_orders', {'order_count': None, 'order_count_status': 'unknown'}),
+            ('fill_read_failed', {'order_count': 0, 'order_count_status': 'known', 'fill_count_status': 'read_failed'}),
+            ('contradictory_fill', {'order_count': 0, 'order_count_status': 'known', 'fill_count': 1, 'fill_count_status': 'unknown'}),
             ('degraded', {'order_count': 0, 'order_count_status': 'known', 'degraded': True}),
             ('unconfirmed', {'order_count': 0, 'order_count_status': 'known', 'unconfirmed': True}),
             ('non_ok_status', {'order_count': 0, 'order_count_status': 'known', 'status': 'error'}),
@@ -683,7 +686,8 @@ class PortfolioDailyDigestTests(unittest.TestCase):
                     'ibkr', 'acct-1', 't-1', 'tqqq_growth_income',
                     order_count=overrides['order_count'],
                     order_count_status=overrides['order_count_status'],
-                    fill_count=None, fill_count_status='unknown',
+                    fill_count=overrides.get('fill_count', None),
+                    fill_count_status=overrides.get('fill_count_status', 'unknown'),
                     execution_status='no_action',
                 )
                 for attr in ('degraded', 'unconfirmed', 'status'):

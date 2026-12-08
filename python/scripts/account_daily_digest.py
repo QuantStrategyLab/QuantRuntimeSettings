@@ -863,11 +863,15 @@ _CONFIRMED_NO_ACTION_STATUSES = frozenset({'no_action', 'no_op', 'no_signal', 'n
 
 def _confirmed_zero_order_no_action(row):
     status = str(getattr(row, 'execution_status', '') or '').strip().lower()
+    fill_status = str(getattr(row, 'fill_count_status', '') or '').strip().lower()
+    fill_count = getattr(row, 'fill_count', None)
     return (
         getattr(row, 'status', '') == 'ok'
         and status in _CONFIRMED_NO_ACTION_STATUSES
         and _known_count(row, 'order')
         and getattr(row, 'order_count', None) == 0
+        and fill_status == 'unknown'
+        and (fill_count is None or (type(fill_count) is int and fill_count == 0))
         and not getattr(row, 'degraded', False)
         and not getattr(row, 'unconfirmed', False)
     )
