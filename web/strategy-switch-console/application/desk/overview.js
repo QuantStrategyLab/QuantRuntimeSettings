@@ -445,9 +445,11 @@ export function overviewProjection({ config, facts, credential, summary, busines
       ? observedCurveRow.day_change
       : null;
     const brokerAccountType = normalizeBrokerAccountType(row);
+    const resolvedObservationRole = targetObservationRole(target);
     const explicitObservationRole = (typeof target.config?.observation_role === "string" && target.config.observation_role.trim())
       || target.config?.snapshot_only === true
-      ? targetObservationRole(target)
+      || resolvedObservationRole !== "active"
+      ? resolvedObservationRole
       : null;
     return {
       target_id: target.id,

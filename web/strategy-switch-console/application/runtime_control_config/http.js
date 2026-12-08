@@ -214,7 +214,7 @@ export async function runtimeControlConfigResponse(request, env, url, deps = {})
 }
 
 const MUTABLE_OBSERVATION_ROLES = new Set(["active", "paused"]);
-const OBSERVATION_ROLES_KV_KEY = "account_observation_roles";
+const OBSERVATION_ROLE_KEY_PREFIX = "account_observation_role:";
 
 export async function saveAccountObservationRoleResponse(request, env, deps = {}) {
   if (request.method !== "POST") {
@@ -247,9 +247,12 @@ export async function saveAccountObservationRoleResponse(request, env, deps = {}
     return json({ ok: false, error: "invalid_observation_role_request" }, 400, PRIVATE_NO_STORE);
   }
 
+  if (typeof deps.loadAccountOptions !== "function") {
+    return json({ ok: false, error: "account_options_unavailable" }, 503, PRIVATE_NO_STORE);
+  }
   let optionsState = null;
   try {
-    optionsState = typeof deps.loadAccountOptions === "function" ? await deps.loadAccountOptions(env) : null;
+    optionsState = await deps.loadAccountOptions(env);
   } catch {
     return json({ ok: false, error: "account_options_unavailable" }, 503, PRIVATE_NO_STORE);
   }
@@ -266,24 +269,19 @@ export async function saveAccountObservationRoleResponse(request, env, deps = {}
     return json({ ok: false, error: "paper_target_cannot_toggle" }, 409, PRIVATE_NO_STORE);
   }
 
-  if (typeof deps.readConfigJson !== "function" || typeof deps.writeConfigJson !== "function") {
+  if (typeof deps.writeConfigJson !== "function") {
     return json({ ok: false, error: "observation_roles_store_unavailable" }, 503, PRIVATE_NO_STORE);
   }
-  let existing;
-  try {
-    existing = await deps.readConfigJson(env, OBSERVATION_ROLES_KV_KEY);
-  } catch {
-    return json({ ok: false, error: "observation_roles_read_failed" }, 503, PRIVATE_NO_STORE);
-  }
-  if (existing !== null && existing !== undefined && (typeof existing !== "object" || Array.isArray(existing))) {
-    return json({ ok: false, error: "observation_roles_store_corrupt" }, 503, PRIVATE_NO_STORE);
-  }
-  const next = existing ? { ...existing } : {};
   const canonicalTargetId = `${platform}/${entry.key}`;
-  next[canonicalTargetId] = observationRole;
+  const updatedAt = new Date(typeof deps.now === "function" ? deps.now() : Date.now()).toISOString();
 
+  // Per-target KV key avoids read-modify-write races across accounts.
   try {
-    await deps.writeConfigJson(env, OBSERVATION_ROLES_KV_KEY, next);
+    await deps.writeConfigJson(env, `${OBSERVATION_ROLE_KEY_PREFIX}${canonicalTargetId}`, {
+      observation_role: observationRole,
+      updated_at: updatedAt,
+      updated_by: session.login,
+    });
   } catch {
     return json({ ok: false, error: "observation_roles_write_failed" }, 503, PRIVATE_NO_STORE);
   }
@@ -291,7 +289,7 @@ export async function saveAccountObservationRoleResponse(request, env, deps = {}
   if (typeof deps.appendAuditLog === "function") {
     try {
       await deps.appendAuditLog(env, {
-        ts: new Date(typeof deps.now === "function" ? deps.now() : Date.now()).toISOString(),
+        ts: updatedAt,
         login: session.login,
         action: "save_account_observation_role",
         target_id: canonicalTargetId,

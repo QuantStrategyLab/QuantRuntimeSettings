@@ -830,7 +830,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     "CredentialsDrawer renders native Update token button without jumping to legacy ?page=health",
   );
 
-  // SettingsDrawer honors observation_role=paused and exposes interactive switch toggle button.
+  // SettingsDrawer honors observation_role=paused and snapshot_only (e.g. Binance default) and exposes interactive switch toggle button.
   const pausedSwitchHtml = render(h(SettingsDrawer, {
     open: true,
     language: "zh",
@@ -844,14 +844,15 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       selectedTarget: null,
       book: [
         { ...sgdRow, target_id: "ibkr/a1", observation_role: "paused", runtime_enabled: true },
+        { ...sgdRow, target_id: "binance/spot", platform: "binance", observation_role: "snapshot_only", runtime_enabled: true },
         { ...sgdRow, target_id: "firstrade/live", observation_role: "active", runtime_enabled: true },
       ],
       settingsByTarget: {},
     },
   }));
   assert.ok(
-    pausedSwitchHtml.includes("1 托管开启 · 1 只读/暂停") && pausedSwitchHtml.includes(">管理</button>"),
-    "SettingsDrawer counts observation_role=paused as paused and renders interactive Manage button",
+    pausedSwitchHtml.includes("1 托管开启 · 2 只读/暂停") && pausedSwitchHtml.includes(">管理</button>"),
+    "SettingsDrawer counts observation_role=paused and snapshot_only as read-only/paused and renders interactive Manage button",
   );
 
   // SettingsDrawer: unconnected placeholder rows (no-trade band, tax preference) are removed;

@@ -728,12 +728,9 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
               <div className="mrd-v5switch-list" data-testid="trading-switch-list">
                 {switchError ? <p className="mrd-v5note mrd-v5dn" role="alert">{switchError}</p> : null}
                 {switchRows.map(acct => {
-                  const obsRole = acct.observation_role ?? null;
-                  const mode = acct.mode.status === "known" ? acct.mode.value : null;
-                  const schedulerPaused = String(acct.scheduler_state ?? "").toLowerCase() === "paused";
+                  const obsRole = acct.observation_role ?? "active";
                   const isReadOnly = obsRole === "snapshot_only" || obsRole === "archived";
-                  const isActive = obsRole === "active"
-                    || (obsRole === null && acct.runtime_enabled !== false && !schedulerPaused && mode !== "dry_run");
+                  const isActive = obsRole === "active";
                   const isBusy = switchBusyTarget === acct.target_id;
                   const label = accountName(acct, language);
                   return (

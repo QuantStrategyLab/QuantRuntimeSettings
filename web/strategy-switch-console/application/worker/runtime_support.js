@@ -6780,25 +6780,38 @@ async function applyOptionalObservationRoleOverrides(env, options) {
     overrides = await readConfigJson(env, "account_observation_roles");
   } catch (error) {
     if (error instanceof TypeError || error instanceof ReferenceError) throw error;
-    return options;
+    overrides = null;
   }
-  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return options;
+  const mapOverrides = overrides && typeof overrides === "object" && !Array.isArray(overrides) ? overrides : null;
   const out = {};
   for (const [platform, list] of Object.entries(options)) {
     if (!Array.isArray(list)) {
       out[platform] = list;
       continue;
     }
-    out[platform] = list.map(item => {
+    out[platform] = await Promise.all(list.map(async (item) => {
       if (!item || typeof item !== "object" || item.observation_role !== undefined) return item;
       const targetId = `${platform}/${item.key}`;
-      const rawRole = Object.hasOwn(overrides, targetId) ? overrides[targetId] : undefined;
+      let rawRole = undefined;
+      try {
+        const perTarget = await readConfigJson(env, `account_observation_role:${targetId}`);
+        if (typeof perTarget === "string") {
+          rawRole = perTarget;
+        } else if (perTarget && typeof perTarget === "object" && typeof perTarget.observation_role === "string") {
+          rawRole = perTarget.observation_role;
+        }
+      } catch (error) {
+        if (error instanceof TypeError || error instanceof ReferenceError) throw error;
+      }
+      if (rawRole === undefined && mapOverrides && Object.hasOwn(mapOverrides, targetId)) {
+        rawRole = mapOverrides[targetId];
+      }
       if (typeof rawRole !== "string") return item;
       const normalized = rawRole.trim().toLowerCase();
       if (!OBSERVATION_ROLE_SET.has(normalized)) return item;
       if (normalized === "active" && item.snapshot_only === true) return item;
       return { ...item, observation_role: normalized };
-    });
+    }));
   }
   return out;
 }
