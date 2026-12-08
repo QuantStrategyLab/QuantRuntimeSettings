@@ -245,7 +245,7 @@ export interface N1EquitySeries {
 }
 
 export interface N1ObservedPortfolioCurve {
-  basis: "nav_change_unadjusted";
+  basis: "nav_change_unadjusted" | "cash_flow_adjusted";
   currency: Currency;
   dates: IsoDate[];
   indexed: Decimal[];
@@ -256,7 +256,7 @@ export interface N1ObservedPortfolioCurve {
 }
 
 export interface N1ObservedTargetCurve {
-  basis: "nav_change_unadjusted";
+  basis: "nav_change_unadjusted" | "cash_flow_adjusted";
   currency: Currency;
   dates: IsoDate[];
   indexed: Decimal[];

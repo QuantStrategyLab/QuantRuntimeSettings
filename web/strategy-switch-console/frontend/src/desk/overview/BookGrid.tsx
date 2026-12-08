@@ -52,6 +52,7 @@ export type BookGroup = "trading" | "observe";
 
 /** Explicit N1 evidence of observe-only or paused. Unknown values are never guessed into this group. */
 export function bookGroup(row: N1BookRow): BookGroup {
+  if (row.observation_role === "paused" || row.observation_role === "snapshot_only" || row.observation_role === "archived") return "observe";
   if (row.runtime_enabled === false) return "observe";
   const scheduler = String(row.scheduler_state ?? "").toLowerCase();
   if (scheduler === "paused" || scheduler === "not_applicable" || scheduler === "missing") return "observe";

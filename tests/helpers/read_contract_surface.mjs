@@ -290,6 +290,8 @@ export const REVIEWED = {
     ["runtimeControlConfigResponse(request, env, url, runtimeControlConfigDeps())", 1],
     // Interactive desk toggle for account observation_role (active / paused).
     ["saveAccountObservationRoleResponse(request, env, runtimeControlConfigDeps())", 1],
+    // Interactive desk manual cash-flow recording for deposit/withdrawal TWR adjustment.
+    ["saveAccountCashFlowResponse(request, env, runtimeControlConfigDeps())", 1],
     ["requireSameOrigin(request, { requireOrigin: true })", 1],
     ["overviewFxResponse(request)", 1],
     ["logout(request)", 1],
@@ -374,7 +376,8 @@ export const REVIEWED = {
     "import:./application/desk/switch_strategies.js": ["deskSwitchStrategiesResponse"],
     "import:./application/desk/switch_targets.js": ["deskSwitchTargetsResponse"],
     "import:./application/digest_portfolio_context/http.js": ["digestPortfolioContextResponse"],
-    "import:./application/runtime_control_config/http.js": ["runtimeControlConfigResponse", "saveAccountObservationRoleResponse"],
+    // Direct fetch() forwards only (checkForwardTargets rejects non-forward helpers like readAccountCashFlows wired in deskN1Deps()).
+    "import:./application/runtime_control_config/http.js": ["runtimeControlConfigResponse", "saveAccountCashFlowResponse", "saveAccountObservationRoleResponse"],
     "import:./application/runtime_instances/command.js": ["runtimeInstanceCommand"],
     "import:./application/ux1/research.js": [
       "ux1DraftGet", "ux1DraftPost", "ux1IntentPost", "ux1JobClaimPost", "ux1JobResultPost", "ux1PreviewPost",

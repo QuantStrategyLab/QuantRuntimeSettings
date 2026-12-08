@@ -3,7 +3,7 @@ import type { N1BookRow, N1Overview } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatZonedTime } from "../format.ts";
 import { riskNoticeText, type RiskNotice } from "./risk";
-import { accountName, attentionCredentials, credentialsUnknownLabel, RISK_TIERS, sampleLabel, tierById, unreadCredentials, type RiskTierId } from "./model";
+import { accountName, attentionCredentials, credentialsUnknownLabel, isTrading, RISK_TIERS, sampleLabel, tierById, unreadCredentials, type RiskTierId } from "./model";
 
 interface RiskCardProps {
   book: readonly N1BookRow[];
@@ -23,7 +23,7 @@ interface RiskCardProps {
 
 export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null, notice = null, totals, observedDrawdownPct = null, language, onPick }: RiskCardProps) {
   const zh = language === "zh";
-  const trading = book.filter(row => row.runtime_enabled !== false);
+  const trading = book.filter(row => isTrading(row));
   const current = selected ? tiers[selected] ?? null : (() => {
     const values = trading.map(row => tiers[row.target_id]).filter(Boolean);
     return values.length === trading.length && new Set(values).size === 1 ? values[0] : null;

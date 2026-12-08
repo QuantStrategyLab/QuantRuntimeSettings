@@ -146,9 +146,22 @@ function isExcludedObservationMember(member) {
  * matched subset of accounts present on both consecutive dates so newly onboarded accounts
  * never create synthetic vertical jumps.
  */
-export function buildObservedCurves(members) {
+function sumCashFlowsBetween(flows, currency, afterDate, throughDate) {
+  if (!Array.isArray(flows) || flows.length === 0) return 0;
+  let total = 0;
+  for (const item of flows) {
+    if (!item || item.currency !== currency || typeof item.date !== "string") continue;
+    if (item.date > afterDate && item.date <= throughDate) {
+      const signed = item.type === "withdrawal" ? -Math.abs(Number(item.amount)) : Math.abs(Number(item.amount));
+      if (Number.isFinite(signed)) total += signed;
+    }
+  }
+  return total;
+}
+
+export function buildObservedCurves(members, cashFlowsByTarget = null) {
   const byTarget = {};
-  const usdMaps = [];
+  const usdEntries = [];
   for (const member of members) {
     if (member.failure || !Array.isArray(member.series) || member.series.length !== 1) continue;
     const series = member.series[0];
@@ -162,15 +175,39 @@ export function buildObservedCurves(members) {
     const dates = [...byDate.keys()].sort();
     if (dates.length < 2) continue;
     const values = dates.map(date => byDate.get(date));
-    const base = values[0];
-    const indexed = values.map(v => decimal((100 * v) / base, 4));
+    const targetFlows = cashFlowsByTarget && Array.isArray(cashFlowsByTarget[member.target_id])
+      ? cashFlowsByTarget[member.target_id].filter((item) => item?.currency === series.currency)
+      : [];
+    const hasFlows = targetFlows.length > 0;
+    let indexed;
+    if (!hasFlows) {
+      const base = values[0];
+      indexed = values.map(v => decimal((100 * v) / base, 4));
+    } else {
+      let level = 100;
+      indexed = ["100"];
+      for (let i = 1; i < dates.length; i += 1) {
+        const prevVal = values[i - 1];
+        const currVal = values[i];
+        const cf = sumCashFlowsBetween(targetFlows, series.currency, dates[i - 1], dates[i]);
+        const adjustedEnd = currVal - cf;
+        if (prevVal > 0 && adjustedEnd > 0) {
+          level = level * (adjustedEnd / prevVal);
+        }
+        indexed.push(decimal(level, 4));
+      }
+    }
     if (indexed.some(v => v === null)) continue;
     const prev = values[values.length - 2];
     const last = values[values.length - 1];
-    const amount = decimal(last - prev, 2);
-    const ratio = prev > 0 ? decimal((last - prev) / prev, 6) : null;
+    const lastFlow = hasFlows
+      ? sumCashFlowsBetween(targetFlows, series.currency, dates[dates.length - 2], dates[dates.length - 1])
+      : 0;
+    const adjustedDelta = (last - prev) - lastFlow;
+    const amount = decimal(adjustedDelta, 2);
+    const ratio = prev > 0 ? decimal(adjustedDelta / prev, 6) : null;
     byTarget[member.target_id] = {
-      basis: "nav_change_unadjusted",
+      basis: hasFlows ? "cash_flow_adjusted" : "nav_change_unadjusted",
       currency: series.currency,
       dates,
       indexed,
@@ -178,28 +215,35 @@ export function buildObservedCurves(members) {
       day_change: amount !== null && ratio !== null ? { amount, ratio, currency: series.currency } : null,
     };
     if (series.currency === "USD") {
-      usdMaps.push(byDate);
+      usdEntries.push({ map: byDate, flows: targetFlows });
     }
   }
   let portfolio = null;
-  if (usdMaps.length > 0) {
-    const allDates = [...new Set(usdMaps.flatMap(map => [...map.keys()]))].sort();
+  if (usdEntries.length > 0) {
+    const allDates = [...new Set(usdEntries.flatMap(entry => [...entry.map.keys()]))].sort();
     const dates = [];
     const indexed = [];
     let level = 100;
     let lastDayChange = null;
+    let portfolioHasFlows = false;
     for (let i = 1; i < allDates.length; i += 1) {
       const prevDate = allDates[i - 1];
       const currDate = allDates[i];
       let sumPrev = 0;
       let sumCurr = 0;
+      let sumCf = 0;
       let matched = 0;
-      for (const map of usdMaps) {
-        const pv = map.get(prevDate);
-        const cv = map.get(currDate);
+      for (const entry of usdEntries) {
+        const pv = entry.map.get(prevDate);
+        const cv = entry.map.get(currDate);
         if (pv !== undefined && cv !== undefined && pv > 0 && cv > 0) {
           sumPrev += pv;
           sumCurr += cv;
+          if (entry.flows.length > 0) {
+            const cf = sumCashFlowsBetween(entry.flows, "USD", prevDate, currDate);
+            if (cf !== 0) portfolioHasFlows = true;
+            sumCf += cf;
+          }
           matched += 1;
         }
       }
@@ -208,22 +252,26 @@ export function buildObservedCurves(members) {
         dates.push(prevDate);
         indexed.push("100");
       }
-      level = level * (sumCurr / sumPrev);
+      const adjustedCurr = sumCurr - sumCf;
+      if (adjustedCurr > 0) {
+        level = level * (adjustedCurr / sumPrev);
+      }
       const nextText = decimal(level, 4);
       if (nextText === null) continue;
       dates.push(currDate);
       indexed.push(nextText);
-      const amount = decimal(sumCurr - sumPrev, 2);
-      const ratio = decimal((sumCurr - sumPrev) / sumPrev, 6);
-      lastDayChange = matched === usdMaps.length && amount !== null && ratio !== null ? { amount, ratio } : null;
+      const adjustedDelta = (sumCurr - sumPrev) - sumCf;
+      const amount = decimal(adjustedDelta, 2);
+      const ratio = decimal(adjustedDelta / sumPrev, 6);
+      lastDayChange = matched === usdEntries.length && amount !== null && ratio !== null ? { amount, ratio } : null;
     }
     if (dates.length >= 2) {
       portfolio = {
-        basis: "nav_change_unadjusted",
+        basis: portfolioHasFlows ? "cash_flow_adjusted" : "nav_change_unadjusted",
         currency: "USD",
         dates,
         indexed,
-        included: usdMaps.length,
+        included: usdEntries.length,
         total: members.filter(member => !isExcludedObservationMember(member)).length,
         history_starts: dates[0],
         day_change: lastDayChange,
@@ -238,7 +286,7 @@ export function buildObservedCurves(members) {
  * Pure performance projection over cohort member series. `members` entries carry
  * `{target_id, failure, truncated, series:[{currency, points:[{date,value,externalFlow}]}]}`.
  */
-export function performanceProjection({ members, range, end, now, readable = true }) {
+export function performanceProjection({ members, range, end, now, readable = true, cashFlowsByTarget = null }) {
   const unknownAll = (reason) => unknown(reason, coverage("unavailable", 0, null, [reason]));
   const excludedUnsupported = members.filter(isExcludedObservationMember);
   const curveMembers = members.filter(member => !isExcludedObservationMember(member));
@@ -339,7 +387,7 @@ export function performanceProjection({ members, range, end, now, readable = tru
     const reason = equity.reason;
     risk = Object.fromEntries(Object.keys(risk).map(key => [key, unknown(reason, equity.coverage)]));
   }
-  const observedCurves = readable ? buildObservedCurves(members) : null;
+  const observedCurves = readable ? buildObservedCurves(members, cashFlowsByTarget) : null;
   return {
     range,
     scope: "all",
@@ -371,7 +419,10 @@ export async function readPerformanceSources(env, deps, { range, now, config, fa
   const end = zonedDate(now, PERFORMANCE_TIMEZONE);
   if (!config.ok) return { end, members: [], performance: performanceProjection({ members: [], range, end, now, readable: false }) };
   const members = await readCohortHistories(env, deps, { config, facts });
-  return { end, members, performance: performanceProjection({ members, range, end, now }) };
+  const cashFlowsByTarget = typeof deps.cashFlows === "function"
+    ? await deps.cashFlows(env, members.map(m => m.target_id))
+    : null;
+  return { end, members, performance: performanceProjection({ members, range, end, now, cashFlowsByTarget }) };
 }
 
 export async function readPerformance(env, deps, options) {

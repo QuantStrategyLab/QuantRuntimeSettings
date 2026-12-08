@@ -4,7 +4,7 @@ import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
-import { accountDisplayBadge, accountName, accountShort, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, isTrading } from "./model";
+import { accountDisplayBadge, accountName, accountShort, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, isAccountPaused, isTrading } from "./model";
 
 interface AccountsListProps {
   book: readonly N1BookRow[];
@@ -44,7 +44,7 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
           const badge = accountDisplayBadge(row, zh);
           const snapshot = row.nav.status === "known" || row.nav.status === "stale" ? row.nav.observed_at : null;
           const when = relative(snapshot, zh);
-          const paused = String(row.scheduler_state ?? "").toLowerCase() === "paused" ? (zh ? "已暂停" : "Paused") : null;
+          const paused = isAccountPaused(row) ? (zh ? "已暂停" : "Paused") : null;
           const base = trading
             ? (zh ? "实盘运行" : "Live")
             : (paused ?? (zh ? "只读快照" : "Snapshot only"));

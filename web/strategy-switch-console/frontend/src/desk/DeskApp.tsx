@@ -49,12 +49,13 @@ export default function DeskApp() {
   const theme = resolveTheme(themePreference, systemDark);
   const initial = useMemo(() => {
     const route = parseDeskHash(window.location.hash);
-    if (route.drawer) return route;
     const query = searchDrawer(window.location.search);
-    return { ...route, drawer: query.drawer, account: query.account ?? route.account };
+    if (route.drawer) return { ...route, decision: query.decision };
+    return { ...route, drawer: query.drawer, account: query.account ?? route.account, decision: query.decision };
   }, []);
   const [drawer, setDrawer] = useState<HomeDrawer>(initial.drawer);
   const [drawerAccount, setDrawerAccount] = useState<string | null>(initial.account);
+  const [drawerDecision, setDrawerDecision] = useState<string | null>(initial.decision);
   const [session, setSession] = useState<Loadable<DeskResult<DeskSession>>>({ state: "loading" });
   const [ribbon, setRibbon] = useState<Loadable<DeskResult<N1Ribbon>>>({ state: "loading" });
   const [offsetMs, setOffsetMs] = useState<number | null>(null);
@@ -235,8 +236,8 @@ export default function DeskApp() {
     >
       {access === "open" ? (
         <>
-          <HomePage api={api} t={t} language={language} masked={masked} drawer={drawer} drawerAccount={drawerAccount} timeZone={timeZone} nowIso={nowIso} theme={theme}
-            onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={closeDrawer} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
+          <HomePage api={api} t={t} language={language} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme}
+            onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={() => { setDrawerDecision(null); closeDrawer(); }} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
           <CommandPalette open={commandOpen} t={t} items={commandItems} onClose={() => setCommandOpen(false)} />
         </>
       ) : access === "loading" ? (

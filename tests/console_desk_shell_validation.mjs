@@ -38,16 +38,20 @@ assert.deepEqual(closedDrawerLocation("?mock=ok&drawer=run&lang=en", "#/desk?dra
 assert.equal(closedDrawerLocation("", "#/overview?drawer=run&x=1").hash, "#/overview?x=1", "a legacy hash keeps its path and other parameters");
 assert.deepEqual(closedDrawerLocation("", "#other"), { search: "", hash: "#other" }, "a foreign hash is left alone");
 for (const hash of ["", "#", "#/desktop", "#/deskx", "#desk", "#/overview"]) assert.equal(isDeskHash(hash), false, hash);
-// The Desk is the default entry. Only explicit legacy deep links outside #/desk boot the old console.
+// The Desk is the sole entry: retired legacy ?page= and ?workspace= deep links never boot the old console,
+// and ?page= links map directly to the matching Meridian Desk drawer.
 for (const [search, hash] of [["", ""], ["", "#"], ["", "#/overview"], ["", "#/desktop"], ["?page=overview", ""], ["?page=nope", ""],
-  ["?theme=dark", ""], ["?page=health", "#/desk/accounts"], ["?page=nope&workspace=research", ""]]) {
+  ["?theme=dark", ""], ["?page=health", "#/desk/accounts"], ["?page=nope&workspace=research", ""],
+  ["?page=health", "#credential-rotation"], ["?page=decisions&decision=fake-1", ""], ["?page=accounts", "#/desktop"],
+  ["?page=performance", ""], ["?page=strategies", ""], ["?workspace=research", ""], ["?workspace=accounts", ""]]) {
   assert.equal(bootsLegacyConsole(search, hash), false, `${search}${hash}`);
 }
-for (const [search, hash] of [["?page=health", "#credential-rotation"], ["?page=decisions&decision=fake-1", ""], ["?page=accounts", "#/desktop"],
-  ["?page=performance", ""], ["?page=strategies", ""], ["?workspace=research", ""], ["?workspace=accounts", ""]]) {
-  assert.equal(bootsLegacyConsole(search, hash), true, `${search}${hash}`);
-}
-assert.match(src("main.tsx"), /bootsLegacyConsole\(window\.location\.search, window\.location\.hash\)/);
+assert.equal(searchDrawer("?page=health").drawer, "cred", "?page=health maps to cred drawer");
+assert.equal(searchDrawer("?page=decisions&decision=fake-1").drawer, "appr", "?page=decisions maps to appr drawer");
+assert.equal(searchDrawer("?page=decisions&decision=fake-1").decision, "fake-1", "?page=decisions preserves decision id");
+assert.equal(searchDrawer("?page=accounts").drawer, "acct", "?page=accounts maps to acct drawer");
+assert.equal(searchDrawer("?page=strategies").drawer, "pref", "?page=strategies maps to pref drawer");
+assert.doesNotMatch(src("main.tsx"), /from "\.\/app\/App"/, "main.tsx no longer imports retired legacy App");
 assert.doesNotMatch(src("main.tsx"), /startsInDesk/);
 // The static shell title is the Desk's, not the old overview's.
 const indexHtml = readFileSync(new URL("../web/strategy-switch-console/frontend/index.html", import.meta.url), "utf8");
