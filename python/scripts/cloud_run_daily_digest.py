@@ -265,6 +265,15 @@ def _fetch_portfolio_context(configuration, day, timeout, *, opener=None):
 _SNAPSHOT_FAIL_EXECUTION_STATUSES = frozenset({
     'alert', 'error', 'failed', 'failure', 'execution_unknown', 'blocked',
 })
+_SNAPSHOT_FAIL_REASON_CODES = frozenset({
+    'snapshot_read_failed',
+    'candidate_read_failed',
+    'snapshot_invalid',
+    'snapshot_unavailable',
+    'execution_evidence_missing_or_attention',
+    'inner_execution_conflict',
+    'notification_incident_observed',
+})
 
 
 def _candidate_row_snapshot_ok(item):
@@ -277,7 +286,7 @@ def _candidate_row_snapshot_ok(item):
     if exec_status in _SNAPSHOT_FAIL_EXECUTION_STATUSES:
         return False
     reason = str(item.get('reason_code') or '').strip().lower()
-    if reason and any(tok in reason for tok in ('failed', 'error', 'invalid', 'unavailable', 'conflict', 'alert')):
+    if reason in _SNAPSHOT_FAIL_REASON_CODES:
         return False
     return True
 
@@ -433,11 +442,17 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
     covered = sum(value in {'present', 'not_run', 'scheduled_idle', 'market_closed', 'snapshot_only', 'paused'}
                   for value in outcomes)
     coverage = 'complete' if covered == len(outcomes) else 'partial' if covered else 'unavailable'
-    snapshot_rows = [
+    snapshot_only_keys = {
+        (binding['platform_id'], binding['opaque_account_uid'])
+        for binding in configuration.expected
+        if binding.get('snapshot_only')
+    }
+    fact_rows = [
         row for row in (*rows, *(item for item in stale_observations if isinstance(item, dict)))
-        if _candidate_row_snapshot_ok(row)
+        if (row.get('platform_id'), row.get('opaque_account_uid')) not in snapshot_only_keys
+        or _candidate_row_snapshot_ok(row)
     ]
-    facts = collect_account_facts(snapshot_rows, configuration.expected, day)
+    facts = collect_account_facts(fact_rows, configuration.expected, day)
     for observation in stale_observations:
         if isinstance(observation, _SettledCashObservation):
             facts['ibkr', observation.account_uid]['settled_cash'] = {
