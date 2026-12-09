@@ -25,15 +25,15 @@ export {
   MARKET_BENCHMARK_INCEPTION_DATE, MARKET_BENCHMARK_TIMEZONE, buildBenchmarkChartGeometry, presentMarketBenchmarkSeries, shanghaiCalendarDate,
 } from "./presentation/benchmarks.ts";
 export {
-  binanceWalletStatusDetail, formatBinanceNativeQuantity, formatBinanceWalletAmount, presentBinancePrivateScope, presentBinanceWalletValuation, presentBinanceWalletValuationForAccount,
-  scheduleBinancePrivateScopeExpiry,
+  BINANCE_SCOPE_FUTURE_SKEW_MS, BINANCE_WALLET_VALUATION_MAX_AGE_MS, binanceWalletStatusDetail, formatBinanceNativeQuantity, formatBinanceWalletAmount, presentBinancePrivateScope, presentBinanceWalletValuation, presentBinanceWalletValuationForAccount,
+  scheduleBinancePrivateScopeExpiry, validBinanceScopeInstant,
 } from "./presentation/binance.ts";
 export {
   accountRouteId, cashDraftDirty, dcaSettingsReadout, decimalUnitRatio, percentTextToRatio, preferenceDirty,
   ratioTextToPercent, readOnlyLayerState, reservedCashAmount, reservedCashEditor,
 } from "./presentation/cash_settings.ts";
 export {
-  CHART_RANGE_OPTIONS, DEFAULT_CHART_RANGE, RETURN_INDEX_LEGEND, RUNTIME_DAILY_TIMEZONE, assetHistoryCoverage, buildAssetChartGeometry,
+  CHART_RANGE_OPTIONS, DATE_RE, DEFAULT_CHART_RANGE, MONEY_RE, RETURN_INDEX_LEGEND, RUNTIME_DAILY_TIMEZONE, addUtcDays, assetHistoryCoverage, buildAssetChartGeometry,
   buildBinanceWalletHistoryChartGeometry, chartRangeEmptyNote, chartRangeNote, chartUnavailable, defaultOverviewChartAccountId, filterAssetHistoryByRange,
   overviewFigures, parseMoneyForChart, resolveOverviewChartAccount, runtimeBusinessDate, runtimeDateBounds, runtimeDateSelectable,
 } from "./presentation/charts.ts";
@@ -46,7 +46,7 @@ export {
   promotionMaterialNotes, unreadDecisionSourceLabels,
 } from "./presentation/decisions.ts";
 export {
-  accountDisplayTitle, accountIdentity, candidateDisplayName, formatAccountIdentity, strategyDisplayName, strategyIdentityView,
+  accountDisplayTitle, accountIdentity, candidateDisplayName, formatAccountIdentity, frozenResearchIdentity, strategyDisplayName, strategyIdentityView,
   strategyNote, strategyOccupiedNames, strategySelectionName, unnamedDecisionOrdinal, verifiedSchwabAccountTypeToken,
 } from "./presentation/identity_strategy.ts";
 export { knownAccountLabel, overviewRuntimeHealth } from "./presentation/overview.ts";
@@ -54,7 +54,7 @@ export {
   paperApplicationAccounts, paperApplicationActionable, paperApplicationReady, paperApplicationUnresolved,
 } from "./presentation/paper_applications.ts";
 export {
-  RUNTIME_DAILY_PLATFORM, presentRuntimeDaily, runtimeDailyAccountDateKey, runtimeDailySelectionEligible, runtimeDailySelectionFromAccount, runtimeDailySnapshotMatchesSelection,
+  RUNTIME_DAILY_PLATFORM, RUNTIME_DAILY_STATUS_LABELS, presentRuntimeDaily, runtimeDailyAccountDateKey, runtimeDailySelectionEligible, runtimeDailySelectionFromAccount, runtimeDailySnapshotMatchesSelection,
   runtimeDeploymentReadout, selectionRuntimeDailyTarget,
 } from "./presentation/runtime_daily.ts";
 export {
