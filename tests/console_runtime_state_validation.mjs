@@ -43,7 +43,7 @@ const appSource = `${readFile("app/App.tsx")}\n${readFile("app/AppShell.tsx")}`;
 const accountsSource = `${readTree("pages/accounts/")}\n${readFile("i18n/pages/accounts.ts")}\n${readFile("i18n/zh-CN.ts")}`;
 const decisionsSource = `${readTree("pages/decisions/")}\n${readFile("i18n/pages/decisions.ts")}`;
 const overviewSource = readTree("pages/overview/");
-const pages = [appSource, accountsSource, decisionsSource, overviewSource, readFile("presentation.ts"), readFile("app/app.css"), readTree("components/"), ...["performance", "health", "strategies"].map((page) => readTree(`pages/${page}/`))].join("\n");
+const pages = [appSource, accountsSource, decisionsSource, overviewSource, readFile("presentation.ts"), readTree("presentation/"), readFile("app/app.css"), readTree("components/"), ...["performance", "health", "strategies"].map((page) => readTree(`pages/${page}/`))].join("\n");
 const digest = "a".repeat(64);
 
 function settingsPayload(overrides = {}) {
