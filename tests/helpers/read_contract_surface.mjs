@@ -1270,8 +1270,8 @@ function classMethods(ts, sf, className, label, audit = {}, extras = { members: 
     methods.get(name).push(member);
   }
   for (const member of extras.members || []) {
-    const name = member.name && (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name) || ts.isPrivateIdentifier(member.name)) ? member.name.text : null;
-    if (!name) continue;
+    const name = member.name && (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) && member.name.text ? member.name.text : null;
+    if (!name) throw new SurfaceError(`${label}: method_install: installed method has non-plain or empty name: ${excerpt(member.getSourceFile(), member)}`);
     if (!methods.has(name)) methods.set(name, []);
     methods.get(name).push(member);
   }
@@ -1480,6 +1480,9 @@ function installedMethodGroups(ts, file, sf) {
       roots.push(literal);
       for (const property of literal.properties) {
         if (!ts.isMethodDeclaration(property) || !property.body) throw new SurfaceError(`durable_object.js: method_install: ${group} member is not a method: ${excerpt(declaration.getSourceFile(), property)}`);
+        if (!property.name || !(ts.isIdentifier(property.name) || (ts.isStringLiteral(property.name) && property.name.text.length > 0))) {
+          throw new SurfaceError(`durable_object.js: method_install: ${group} member has non-plain or empty name: ${excerpt(declaration.getSourceFile(), property)}`);
+        }
         members.push(property);
       }
     }
@@ -2243,9 +2246,10 @@ function reviewedMethodInstallLoop(ts, outer, sf) {
       const val = unwrap(ts, prop.initializer);
       if (!ts.isIdentifier(val) || val.text !== methodVar) return null;
       valueBound = true;
-    } else if (propName === "writable" || propName === "configurable" || propName === "enumerable") {
-      const flag = unwrap(ts, prop.initializer);
-      if (flag.kind !== ts.SyntaxKind.TrueKeyword && flag.kind !== ts.SyntaxKind.FalseKeyword) return null;
+    } else if (propName === "writable" || propName === "configurable") {
+      if (unwrap(ts, prop.initializer).kind !== ts.SyntaxKind.TrueKeyword) return null;
+    } else if (propName === "enumerable") {
+      if (unwrap(ts, prop.initializer).kind !== ts.SyntaxKind.FalseKeyword) return null;
     } else {
       return null;
     }

@@ -333,8 +333,10 @@ function isReviewedMethodInstall(node) {
     if (propName === "value") {
       if (!ts.isIdentifier(prop.initializer) || prop.initializer.text !== methodVar) return false;
       valueBound = true;
-    } else if (propName === "writable" || propName === "configurable" || propName === "enumerable") {
-      if (prop.initializer.kind !== ts.SyntaxKind.TrueKeyword && prop.initializer.kind !== ts.SyntaxKind.FalseKeyword) return false;
+    } else if (propName === "writable" || propName === "configurable") {
+      if (prop.initializer.kind !== ts.SyntaxKind.TrueKeyword) return false;
+    } else if (propName === "enumerable") {
+      if (prop.initializer.kind !== ts.SyntaxKind.FalseKeyword) return false;
     } else {
       return false;
     }
@@ -1955,6 +1957,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     reject("sql setter body in another class", edit("kv_directory.js", "export class KvDirectory {", `export class KvDirectory {\n  set sql(value) {\n    ${SETTER_BODY}\n  }`), /kv_directory\.js: entry_replaced: this used as a value in KvDirectory/);
     expectError(extracted(edit(DO_FILE, "value: method,", "value: () => {},")).errors, /defineProperty on a prototype/, "method install loop replacing value");
     expectError(extracted(edit(DO_FILE, "value: method,", "get: () => method,")).errors, /defineProperty on a prototype/, "method install loop with getter descriptor");
+    expectError(extracted(edit(DO_FILE, "enumerable: false,", "enumerable: true,")).errors, /defineProperty on a prototype/, "method install loop with enumerable true");
     pass("reformatted sql setter", setter('Object.defineProperty(\n      this,\n      "sql",\n      { value, writable: true, configurable: true, enumerable: true },\n    );'));
     pass("reformatted inventory preamble", edit(DO_FILE, DISPATCH, DISPATCH.replace(") return", ")\n      return")));
 
