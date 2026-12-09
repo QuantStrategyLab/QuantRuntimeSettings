@@ -178,14 +178,15 @@
           "file": "web/strategy-switch-console/application/runtime_instances/durable_object.js",
           "symbol": "ensureRiskProfileAuthority",
           "sites": {
-            "web/strategy-switch-console/application/runtime_instances/durable_object.js": 3
+            "web/strategy-switch-console/application/runtime_instances/durable_object.js": 1,
+            "web/strategy-switch-console/application/runtime_instances/durable_object/account_settings.js": 2
           }
         },
         {
           "file": "web/strategy-switch-console/application/runtime_instances/durable_object.js",
           "symbol": "readRiskProfileAuthority",
           "sites": {
-            "web/strategy-switch-console/application/runtime_instances/durable_object.js": 2
+            "web/strategy-switch-console/application/runtime_instances/durable_object/account_settings.js": 2
           }
         }
       ],
