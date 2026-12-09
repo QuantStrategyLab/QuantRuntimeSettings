@@ -20,7 +20,7 @@ function runDepcruise() {
   const res = spawnSync(
     DEPCRUISE_BIN,
     ["--config", ".dependency-cruiser.cjs", "web/strategy-switch-console"],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
   if (res.error) throw res.error;
   return { status: res.status ?? 1, output: `${res.stdout || ""}${res.stderr || ""}` };
@@ -30,7 +30,7 @@ function runKnip() {
   const res = spawnSync(
     KNIP_BIN,
     ["--config", "knip.json", "--include", "files", "--no-progress"],
-    { cwd: CONSOLE_DIR, encoding: "utf8" },
+    { cwd: CONSOLE_DIR, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
   if (res.error) throw res.error;
   return { status: res.status ?? 1, output: `${res.stdout || ""}${res.stderr || ""}` };
