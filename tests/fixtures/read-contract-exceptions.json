@@ -215,7 +215,7 @@
           "file": "web/strategy-switch-console/application/runtime_instances/durable_object.js",
           "symbol": "migrateCycleHealthCheckpoint",
           "sites": {
-            "web/strategy-switch-console/application/runtime_instances/durable_object.js": 1
+            "web/strategy-switch-console/application/runtime_instances/durable_object/cycle_health.js": 1
           }
         }
       ],
