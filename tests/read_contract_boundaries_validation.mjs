@@ -298,6 +298,29 @@ function declaredMembers(file, text) {
   return names;
 }
 
+/** The reviewed `Object.defineProperty(RuntimeInstances.prototype, name, ...)` install loop. */
+function isReviewedMethodInstall(node) {
+  const access = node.parent;
+  if (!ts.isPropertyAccessExpression(access) || access.expression !== node || access.name.text !== "prototype") return false;
+  const call = access.parent;
+  if (!ts.isCallExpression(call) || call.arguments[0] !== access || call.arguments.length < 2) return false;
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "defineProperty" || callee.expression.getText() !== "Object") return false;
+  const sf = node.getSourceFile();
+  const statement = call.parent;
+  if (!ts.isExpressionStatement(statement) || !ts.isBlock(statement.parent)) return false;
+  const inner = statement.parent.parent;
+  if (!ts.isForOfStatement(inner) || !ts.isVariableDeclarationList(inner.initializer)) return false;
+  const [declaration] = inner.initializer.declarations;
+  if (!declaration || !ts.isArrayBindingPattern(declaration.name) || declaration.name.elements.length !== 2) return false;
+  if (!ts.isCallExpression(inner.expression) || inner.expression.arguments.length !== 1 || inner.expression.arguments[0].getText() !== "methods") return false;
+  const block = inner.parent;
+  if (!ts.isBlock(block)) return false;
+  const outer = block.parent;
+  return ts.isForOfStatement(outer) && ts.isVariableDeclarationList(outer.initializer)
+    && ts.isArrayLiteralExpression(outer.expression) && outer.parent === sf;
+}
+
 /** Per-file binding facts: errors, export edges and namespace reads. */
 const bindingFacts = new Map();
 function fileBindingFacts(file, text, shapes, shapesKey) {
@@ -319,6 +342,7 @@ function fileBindingFacts(file, text, shapes, shapesKey) {
   };
   const symbolReference = node => {
     const name = node.text;
+    if (name === "RuntimeInstances" && isReviewedMethodInstall(node)) return;
     const parent = node.parent;
     // A call or construction the site count sees: the helper's own spelling
     // directly followed by `(`.
@@ -1016,28 +1040,34 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
 // is gone, narrow the exception in the same change instead of editing the
 // anchor.
 const RS = `${CONSOLE}/application/worker/runtime_support.js`;
+const RS_ACCOUNT_SETTINGS = `${CONSOLE}/application/worker/runtime_support/account_settings.js`;
+const RS_SESSION_AUTH = `${CONSOLE}/application/worker/runtime_support/session_auth.js`;
+const RS_CONFIG_STORE = `${CONSOLE}/application/worker/runtime_support/config_store.js`;
+const RS_CURRENT_STRATEGIES = `${CONSOLE}/application/worker/runtime_support/current_strategies.js`;
+const RS_RUNTIME_DAILY = `${CONSOLE}/application/worker/runtime_support/runtime_daily.js`;
+const DO_ACCOUNT_SETTINGS = `${CONSOLE}/application/runtime_instances/durable_object/account_settings.js`;
 const DO = `${CONSOLE}/application/runtime_instances/durable_object.js`;
 const CONSOLE_GROUP = "console api group";
 const INDIRECT_EDGES = [
   { exception: "B1", operations: ["route:console api group#GET"], description: "Console group injects accountSettingsResponse (diff) and consoleRunControls (run-controls), both requesting account_settings_read", anchors: [
     { route: CONSOLE_GROUP, text: "settings: accountSettingsResponse" },
     { route: CONSOLE_GROUP, text: "runControls: consoleRunControls" },
-    { file: RS, block: "export async function accountSettingsResponse(request, env) {", text: "accountSettingsResponseImpl(" },
+    { file: RS_ACCOUNT_SETTINGS, block: "export async function accountSettingsResponse(request, env) {", text: "accountSettingsResponseImpl(" },
     { file: `${CONSOLE}/application/account_settings/http.js`, block: "export async function accountSettingsResponse(request, env, deps) {", text: 'action: "account_settings_read"' },
-    { file: RS, block: "export async function consoleRunControls(_request, env, account, session) {", text: 'action: "account_settings_read"' },
+    { file: RS_ACCOUNT_SETTINGS, block: "export async function consoleRunControls(_request, env, account, session) {", text: 'action: "account_settings_read"' },
   ] },
   { exception: "B1", operations: ["route:/api/admin/config#GET"], description: "adminConfigResponse -> buildAdminState -> loadRiskProfileBindings -> risk_profile_read", anchors: [
-    { file: RS, block: "export async function adminConfigResponse(request, env) {", text: "buildAdminState(session, env)" },
-    { file: RS, block: "export async function buildAdminState(session, env) {", text: "loadRiskProfileBindings(env)" },
-    { file: RS, block: "export async function loadRiskProfileBindings(env) {", text: 'action: "risk_profile_read"' },
+    { file: RS_SESSION_AUTH, block: "export async function adminConfigResponse(request, env) {", text: "buildAdminState(session, env)" },
+    { file: RS_ACCOUNT_SETTINGS, block: "export async function buildAdminState(session, env) {", text: "loadRiskProfileBindings(env)" },
+    { file: RS_CONFIG_STORE, block: "export async function loadRiskProfileBindings(env) {", text: 'action: "risk_profile_read"' },
   ] },
   { exception: "B1", operations: ["action:account_settings_read", "action:risk_profile_read"], description: "readAccountSettings -> readRiskProfileAuthority -> ensureRiskProfileAuthority", anchors: [
-    { file: DO, block: "readAccountSettings(command) {", text: "this.readRiskProfileAuthority(command.legacy)" },
+    { file: DO_ACCOUNT_SETTINGS, block: "readAccountSettings(command) {", text: "this.readRiskProfileAuthority(command.legacy)" },
     { file: DO, block: "readRiskProfileAuthority(legacy) {", text: "this.ensureRiskProfileAuthority(legacy)" },
   ] },
   { exception: "B3", operations: ["route:console api group#GET"], description: "run-controls -> consoleRunControls -> platformControl -> readPlatformRuntimeControl", anchors: [
     { route: CONSOLE_GROUP, text: "runControls: consoleRunControls" },
-    { file: RS, block: "export async function consoleRunControls(_request, env, account, session) {", text: "platformControl: [\"ibkr\", \"schwab\"].includes(account.platform)\n      ? () => readPlatformRuntimeControl(env, account.platform, account.target_name)" },
+    { file: RS_ACCOUNT_SETTINGS, block: "export async function consoleRunControls(_request, env, account, session) {", text: "platformControl: [\"ibkr\", \"schwab\"].includes(account.platform)\n      ? () => readPlatformRuntimeControl(env, account.platform, account.target_name)" },
     { file: `${CONSOLE}/application/console_api/run_controls.js`, block: "export async function runControls(account, session, deps) {", text: "await deps.platformControl()" },
   ] },
   { exception: "I2", operations: ["route:console api group#GET"], description: "Console group injects runtime-daily bindings and reader", anchors: [
@@ -1045,14 +1075,14 @@ const INDIRECT_EDGES = [
     { route: CONSOLE_GROUP, text: "daily: (req, e) => runtimeDailyResponse(" },
   ] },
   { exception: "I2", operations: ["route:/api/config#*"], description: "configPayload -> runtimeDailyPublicBindings -> runtimeDailyRegisteredBindings", anchors: [
-    { file: RS, block: "export async function configPayload(request, env, ctx) {", text: "runtimeDailyPublicBindings(env, accountConfig.options)" },
-    { file: RS, text: "export async function runtimeDailyPublicBindings(env, accountOptions, readRegistered = () => runtimeDailyRegisteredBindings(env, accountOptions)) {" },
+    { file: RS_CURRENT_STRATEGIES, block: "export async function configPayload(request, env, ctx) {", text: "runtimeDailyPublicBindings(env, accountConfig.options)" },
+    { file: RS_RUNTIME_DAILY, text: "export async function runtimeDailyPublicBindings(env, accountOptions, readRegistered = () => runtimeDailyRegisteredBindings(env, accountOptions)) {" },
   ] },
   { exception: "I2", operations: ["route:/api/runtime-daily#GET"], description: "selected-account runtime-daily read resolves registered bindings", anchors: [
-    { file: RS, block: "export async function runtimeDailyResponse(request, env, url, context = null) {", text: "runtimeDailyRegisteredBindings(env, config.options)" },
+    { file: RS_RUNTIME_DAILY, block: "export async function runtimeDailyResponse(request, env, url, context = null) {", text: "runtimeDailyRegisteredBindings(env, config.options)" },
   ] },
   { exception: "I2", operations: ["route:/api/runtime-daily/sync#POST"], description: "runtime-daily sync (a command) resolves registered bindings", anchors: [
-    { file: RS, block: "export async function syncRuntimeDailyResponse(request, env) {", text: "runtimeDailyRegisteredBindings(env, options)" },
+    { file: RS_RUNTIME_DAILY, block: "export async function syncRuntimeDailyResponse(request, env) {", text: "runtimeDailyRegisteredBindings(env, options)" },
   ] },
   { exception: "I2", operations: ["route:/api/desk/ribbon#GET", "route:/api/desk/overview#GET"], description: "Desk N1 runtimeDay -> todaySummary with runtimeDailyPublicBindings", anchors: [
     { file: `${CONSOLE}/worker.js`, block: "function deskN1Deps() {", text: "runtimeDailyPublicBindings(e, (await options(e)).options)" },
@@ -1488,6 +1518,8 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   // spelling, so each listed other way of reaching one is rejected. Each probe below
   // leaves the counted sites unchanged and passes the count alone.
   const RUNTIME_SUPPORT = "application/worker/runtime_support.js";
+  const RUNTIME_SESSION = "application/worker/runtime_support/session_auth.js";
+  const RUNTIME_CONTROL = "application/worker/runtime_support/runtime_control.js";
   const SESSION_HANDLER = "export async function sessionPayload(request, env) {\n";
   const CONTROL_WRAPPER = "  return readPlatformRuntimeControlImpl(env, platform, targetName, runtimeControlRuntimeDeps());\n}\n";
   const WORKER_DEFAULT = "export default {";
@@ -1504,9 +1536,15 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     outcomes.push(["reject", label, errors.find(error => pattern.test(error))]);
   };
   const ALIAS_PERSIST = /^helper binding: alias: credentialRotationResponse is referenced other than by a counted call/;
-  rejectBinding("aliased helper in the /api/session handler", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `${SESSION_HANDLER}  const persist = credentialRotationResponse;\n  await persist(env, { probe: true }, Date.now());\n`),
-    new RegExp(`${ALIAS_PERSIST.source}.*runtime_support\\.js:\\d+: persist = credentialRotationResponse`));
-  rejectBinding("module-level alias invoked from the same module", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `const persistProbe = credentialRotationResponse;\nexport const probePersist = env => persistProbe(env, { probe: true }, 0);\n${SESSION_HANDLER}`),
+  const withSessionRotationImport = probedSources => {
+    const target = `${CONSOLE}/${RUNTIME_SESSION}`;
+    const updated = new Map(probedSources);
+    updated.set(target, `import { credentialRotationResponse } from "../../../secretRotation.js";\n${updated.get(target)}`);
+    return updated;
+  };
+  rejectBinding("aliased helper in the /api/session handler", withSessionRotationImport(edit(RUNTIME_SESSION, SESSION_HANDLER, `${SESSION_HANDLER}  const persist = credentialRotationResponse;\n  await persist(env, { probe: true }, Date.now());\n`)),
+    new RegExp(`${ALIAS_PERSIST.source}.*runtime_support/session_auth\\.js:\\d+: persist = credentialRotationResponse`));
+  rejectBinding("module-level alias invoked from the same module", withSessionRotationImport(edit(RUNTIME_SESSION, SESSION_HANDLER, `const persistProbe = credentialRotationResponse;\nexport const probePersist = env => persistProbe(env, { probe: true }, 0);\n${SESSION_HANDLER}`)),
     new RegExp(`${ALIAS_PERSIST.source}.*persistProbe = credentialRotationResponse`));
   const renamedImportFile = "application/console_api/operations.js";
   const renamedImportTarget = posix.normalize(posix.join(posix.dirname(renamedImportFile), "../../secretRotation.js"));
@@ -1540,9 +1578,9 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   }), /^helper binding: namespace: probeNs exports a registered helper and is read other than by member or destructuring .*probe_barrel_reader\.js/);
   rejectBinding("__test hook read by a runtime key", withFiles(sources, { "application/probe_hook.js": 'import { __test } from "../worker.js";\nexport const probeMember = key => __test[key];\n' }),
     /^helper binding: namespace: the __test hook is read other than by member or destructuring .*probe_hook\.js/);
-  rejectBinding("renamed import called outside its same-named wrapper", edit(RUNTIME_SUPPORT, CONTROL_WRAPPER, `${CONTROL_WRAPPER}export const probeControl = env => readPlatformRuntimeControlImpl(env, "ibkr", "synthetic-target", {});\n`),
+  rejectBinding("renamed import called outside its same-named wrapper", edit(RUNTIME_CONTROL, CONTROL_WRAPPER, `${CONTROL_WRAPPER}export const probeControl = env => readPlatformRuntimeControlImpl(env, "ibkr", "synthetic-target", {});\n`),
     /^helper binding: renamed: readPlatformRuntimeControlImpl, the renamed import of readPlatformRuntimeControl, is reached other than by a direct call inside a same-named wrapper/);
-  rejectBinding("renamed import escaping its wrapper in a closure", edit(RUNTIME_SUPPORT, CONTROL_WRAPPER, "  const probeLater = () => readPlatformRuntimeControlImpl(env, platform, targetName, runtimeControlRuntimeDeps());\n  return probeLater();\n}\n"),
+  rejectBinding("renamed import escaping its wrapper in a closure", edit(RUNTIME_CONTROL, CONTROL_WRAPPER, "  const probeLater = () => readPlatformRuntimeControlImpl(env, platform, targetName, runtimeControlRuntimeDeps());\n  return probeLater();\n}\n"),
     /^helper binding: renamed: readPlatformRuntimeControlImpl, the renamed import of readPlatformRuntimeControl/);
   // Value literals: a dispatch value is used in place, under the counted spelling.
   const ROTATION_RECONCILE = "action: 'rotation_complete', operation_id: read.reconcile";
@@ -1556,7 +1594,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     /^helper binding: literal_spelling: value "rotation_complete" is not spelled 'rotation_complete'/);
   rejectBinding("Durable Object name passed through a variable", edit("application/runtime_instances/command.js", '    const stub = namespace.get(namespace.idFromName("runtime-instances"));', '    const probeName = "runtime-instances";\n    namespace.get(namespace.idFromName(probeName));\n    const stub = namespace.get(namespace.idFromName("runtime-instances"));'),
     /^helper binding: literal_argument: idFromName takes one string literal/);
-  pass("helper name in an inert string", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `const probeNote = "credentialRotationResponse";\n${SESSION_HANDLER}`));
+  pass("helper name in an inert string", edit(RUNTIME_SESSION, SESSION_HANDLER, `const probeNote = "credentialRotationResponse";\n${SESSION_HANDLER}`));
   // Member helpers by a constant key (review FIX9B): the B1 writer selected as
   // a computed member of an object that is the instance under another name.
   // Each case also runs below and reaches the writer.
@@ -1659,7 +1697,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   // that fails, and each case in the Durable Object file runs below and
   // reaches the writer.
   const DO_TEXT = sources.get(`${CONSOLE}/${DO_FILE}`);
-  const WRITER = DO_TEXT.slice(DO_TEXT.indexOf("  ensureRiskProfileAuthority(legacy) {"), DO_TEXT.indexOf("\n\n  storedRiskBindings(") + 1);
+  const WRITER = `${DO_TEXT.slice(DO_TEXT.indexOf("  ensureRiskProfileAuthority(legacy) {"), DO_TEXT.indexOf("\n\n  readRiskProfileAuthority(")).replace(/\s+$/, "")}\n`;
   assert.match(WRITER, /^ {2}ensureRiskProfileAuthority\(legacy\) \{\n[^]*INSERT INTO risk_profile_authority[^]*\n {2}\}\n$/, "the B1 writer copied into member-host probes");
   const OTHER_CLASS = `class ProbeOther {\n  constructor(sql) { this.sql = sql; }\n${WRITER}}`;
   const PROBE_OTHER_FILE = "application/runtime_instances/probe_other.js";
@@ -1741,7 +1779,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   reject("dynamic family membership", edit("application/hk_stop/constants.js", HK_FAMILY, HK_FAMILY.replace("new Set([", "new Set([...PROBE_ACTIONS, ")), /family_dynamic: HK_STOP_DO_ACTIONS/);
   reject("non-literal family", edit("application/hk_stop/constants.js", HK_FAMILY, "export const HK_STOP_DO_ACTIONS = probeFamily();"), /family_dynamic: HK_STOP_DO_ACTIONS/);
   reject("family mutation", edit("application/hk_stop/constants.js", HK_FAMILY, `${HK_FAMILY}\nHK_STOP_DO_ACTIONS.add("hk_stop_probe");`), /family_mutation: HK_STOP_DO_ACTIONS used other than \.has\(\)/);
-  reject("family mutation in another module", edit("application/worker/runtime_support.js", "export const ACCOUNT_FACTS_DO_ACTIONS = new Set([", 'export const PROBE_MUTATION = () => HK_STOP_DO_ACTIONS.delete("hk_stop_read");\nexport const ACCOUNT_FACTS_DO_ACTIONS = new Set(['), /family_mutation: HK_STOP_DO_ACTIONS used other than \.has\(\)/);
+  reject("family mutation in another module", edit(DO_FILE, "export class RuntimeInstances {", 'export const PROBE_MUTATION = () => ACCOUNT_FACTS_DO_ACTIONS.delete("account_facts_read");\nexport class RuntimeInstances {'), /family_mutation: ACCOUNT_FACTS_DO_ACTIONS used other than \.has\(\)/);
   reject("unknown family", beforeHk("if (PROBE_DO_ACTIONS.has(command?.action)) {}"), /family_unknown: unknown action family PROBE_DO_ACTIONS/);
   reject("unknown prefix", beforeHk('if (typeof command?.action === "string" && command.action.startsWith("probe_")) return json({});'), /prefix_unknown: unknown action prefix probe_/);
   reject("unknown path delegate", beforeGet("if (new URL(request.url).pathname === PROBE_PATH) return json({});"), /prefix_unknown: unknown path delegate PROBE_PATH/);
@@ -2056,7 +2094,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     for (const [label, edits, status, cause] of [
       ["discover", [{ file: DO_FILE, from: HK_BRANCH, to: `if (command./* dispatch */action === "probe_read") return json({ probe: true });\n      ${HK_BRANCH}` }], 1],
       ["reject", [{ file: DO_FILE, from: GET_BRANCH, to: `if ((request)["me" + "thod"] === "PUT") return json({ probe: true });\n      ${GET_BRANCH}` }], 1],
-      ["helper alias", [{ file: RUNTIME_SUPPORT, from: SESSION_HANDLER, to: `${SESSION_HANDLER}  const persist = credentialRotationResponse;\n  await persist(env, { probe: true }, Date.now());\n` }], 1],
+      ["helper alias", [{ file: RUNTIME_SESSION, from: SESSION_HANDLER, to: `${SESSION_HANDLER}  const persist = credentialRotationResponse;\n  await persist(env, { probe: true }, Date.now());\n` }], 1],
       ["own-runtime-key-valueof-writer", OWN_RUNTIME_KEY_CASES["own-runtime-key-valueof-writer"], 1],
       ["independent-super-element-runtime-key", [{ file: DO_FILE, from: READ_ROW, to: `${READ_ROW}    const probeParts = ["ensureRisk", "ProfileAuthority"];\n    super["valueOf"]()[probeParts.join("")](${LEGACY});\n` }], 1,
         /read-contract baseline:\n(?:.*\n)*helper binding: instance_identity: computed access on super can select valueOf/],
@@ -2147,10 +2185,10 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   i2.reachable_operations = i2.reachable_operations.filter(op => op !== "route:/api/runtime-daily/sync#POST");
   expectError(edges({ register: withoutSync }), /^edge I2 route:\/api\/runtime-daily\/sync#POST/, "probe (f) I2 sync");
   for (const [file, from, pattern] of [
-    ["application/runtime_instances/durable_object.js", "risk = this.readRiskProfileAuthority(command.legacy)", /^edge B1 .*anchor gone/],
-    ["application/worker/runtime_support.js", "loadRiskProfileBindings(env);\n  const runtimeInstances", /^edge B1 route:\/api\/admin\/config#GET: anchor gone/],
+    ["application/runtime_instances/durable_object/account_settings.js", "risk = this.readRiskProfileAuthority(command.legacy)", /^edge B1 .*anchor gone/],
+    ["application/worker/runtime_support/account_settings.js", "loadRiskProfileBindings(env);\n  const runtimeInstances", /^edge B1 route:\/api\/admin\/config#GET: anchor gone/],
     ["worker.js", "runControls: consoleRunControls", /^edge B[13] route:console api group#GET: anchor gone/],
-    ["application/worker/runtime_support.js", "? () => readPlatformRuntimeControl(env, account.platform, account.target_name)", /^edge B3 .*anchor gone/],
+    ["application/worker/runtime_support/account_settings.js", "? () => readPlatformRuntimeControl(env, account.platform, account.target_name)", /^edge B3 .*anchor gone/],
     ["application/desk/overview.js", "deps.runtimeDay(request, env, configuredAccounts(config.value), businessDate)", /^edge I2 .*overview.*anchor gone/],
   ]) {
     const probedSources = edit(file, from, `probeRemoved${from.length}`);

@@ -1249,7 +1249,7 @@ function isReviewedSqlSetterThis(ts, sf, node) {
   return !!value && symbolOf(ts, sf, value.name) === symbolOf(ts, sf, accessor.parameters[0].name);
 }
 
-function classMethods(ts, sf, className, label, audit = {}) {
+function classMethods(ts, sf, className, label, audit = {}, extras = { members: [], roots: [] }) {
   const classes = sf.statements.filter(s => ts.isClassDeclaration(s) && s.name?.text === className);
   if (classes.length !== 1) throw new SurfaceError(`${label}: entry_missing: expected one class ${className}, found ${classes.length}`);
   const [cls] = classes;
@@ -1265,6 +1265,12 @@ function classMethods(ts, sf, className, label, audit = {}) {
       problems.push(`${label}: entry_replaced: static member of ${className} is not admitted: ${excerpt(sf, member)}`);
       continue;
     }
+    if (!name) continue;
+    if (!methods.has(name)) methods.set(name, []);
+    methods.get(name).push(member);
+  }
+  for (const member of extras.members || []) {
+    const name = member.name && (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name) || ts.isPrivateIdentifier(member.name)) ? member.name.text : null;
     if (!name) continue;
     if (!methods.has(name)) methods.set(name, []);
     methods.get(name).push(member);
@@ -1291,7 +1297,7 @@ function classMethods(ts, sf, className, label, audit = {}) {
   const entries = new Set(["constructor", ...(audit.entries || [])]);
   const fields = audit.fields || {};
   const declared = new Set([...methods].filter(([, found]) => found.every(member => ts.isMethodDeclaration(member) && member.body)).map(([name]) => name));
-  const fail = (node, detail) => problems.push(`${label}: entry_replaced: ${detail} (line ${lineOf(sf, node)}): ${excerpt(sf, enclosingStatement(ts, node))}`);
+  const fail = (node, detail) => { const owner = node.getSourceFile(); problems.push(`${label}: entry_replaced: ${detail} (line ${lineOf(owner, node)}): ${excerpt(owner, enclosingStatement(ts, node))}`); };
   const injected = new Set();
   const [constructor] = cls.members.filter(member => ts.isConstructorDeclaration(member));
   for (const [name, fallback] of Object.entries(audit.injected || {})) {
@@ -1333,6 +1339,7 @@ function classMethods(ts, sf, className, label, audit = {}) {
     ts.forEachChild(node, visit);
   };
   ts.forEachChild(cls, visit);
+  for (const root of extras.roots || []) ts.forEachChild(root, visit);
   const method = (name, params) => {
     const found = methods.get(name) || [];
     if (found.length !== 1) throw new SurfaceError(`${label}: ${found.length ? "entry_duplicate" : "entry_missing"}: ${className}.${name} (${found.length}x)`);
@@ -1449,11 +1456,45 @@ function familyMembers(ts, file, fromPath, name, families) {
   return members;
 }
 
+/** Methods installed onto RuntimeInstances from exported method-group objects. */
+function installedMethodGroups(ts, file, sf) {
+  const members = [];
+  const roots = [];
+  const arrays = [];
+  for (const statement of sf.statements) {
+    if (ts.isForOfStatement(statement) && ts.isVariableDeclarationList(statement.initializer)
+      && ts.isArrayLiteralExpression(unwrap(ts, statement.expression))) {
+      arrays.push(unwrap(ts, statement.expression));
+    }
+  }
+  for (const array of arrays) {
+    for (const element of array.elements) {
+      if (!ts.isIdentifier(element)) throw new SurfaceError(`durable_object.js: method_install: non-identifier group ${excerpt(sf, element)}`);
+      const group = element.text;
+      const imported = importOf(ts, sf, group);
+      if (!imported?.imported) throw new SurfaceError(`durable_object.js: method_install: unknown group ${group}`);
+      const path = resolvePath(DURABLE, imported.module);
+      const { declaration } = resolveExport(ts, file, path, imported.imported);
+      if (!ts.isVariableDeclaration(declaration) || !ts.isObjectLiteralExpression(unwrap(ts, declaration.initializer))) {
+        throw new SurfaceError(`durable_object.js: method_install: ${group} is not an object literal`);
+      }
+      const literal = unwrap(ts, declaration.initializer);
+      roots.push(literal);
+      for (const property of literal.properties) {
+        if (!ts.isMethodDeclaration(property) || !property.body) throw new SurfaceError(`durable_object.js: method_install: ${group} member is not a method: ${excerpt(declaration.getSourceFile(), property)}`);
+        members.push(property);
+      }
+    }
+  }
+  return { members, roots };
+}
+
 function extractDurable(ts, file, reviewed, ctx) {
   const { internal, errors, templates, finishTemplates } = ctx;
   const sf = file(DURABLE);
   const label = "durable_object.js";
-  const { method, members, problems } = classMethods(ts, sf, "RuntimeInstances", label, { entries: ["fetch", "alarm", "ux1ResearchCommand"], fields: { directory: ["command"] } });
+  const extras = installedMethodGroups(ts, file, sf);
+  const { method, members, problems } = classMethods(ts, sf, "RuntimeInstances", label, { entries: ["fetch", "alarm", "ux1ResearchCommand"], fields: { directory: ["command"] } }, extras);
   errors.push(...problems);
   for (const handler of ["webSocketMessage", "webSocketClose", "webSocketError"]) {
     if (members.has(handler)) errors.push(`${label}: entry_unsupported: RuntimeInstances.${handler} is not a classified entry`);
@@ -1954,6 +1995,11 @@ function auditModules(ts, file, modules, families, errors) {
     instance: "used other than as new KvDirectory(...) with at most three arguments, bound to a method-only const or this.directory",
   };
   const allowed = (entry, sf, path, ref) => {
+    if (entry.kind === "none" && entry.name === "RuntimeInstances" && path === DURABLE) {
+      const access = outer(ts, ref).parent;
+      const call = access && ts.isPropertyAccessExpression(access) && access.name.text === "prototype" ? outer(ts, access).parent : null;
+      if (call && ts.isCallExpression(call) && isMethodInstallCall(ts, call, sf)) return true;
+    }
     const kind = useKind(ts, sf, ref);
     if (entry.kind === "family") return kind === "method:has";
     if (entry.kind === "call") return kind === "call";
@@ -2146,6 +2192,30 @@ function localDeclarationName(ts, sf, name) {
 // symbol, and prototype reach (files are cached, so is this).
 const summaries = new WeakMap();
 const PROTOTYPE_REACH = new Set(["getPrototypeOf", "setPrototypeOf", "__proto__"]);
+/** The reviewed prototype installation: `for (const methods of [...Methods]) for (...) Object.defineProperty(RuntimeInstances.prototype, name, ...)`. */
+function isMethodInstallCall(ts, node, sf) {
+  if (!ts.isCallExpression(node) || node.arguments.length < 2) return false;
+  const callee = unwrap(ts, node.expression);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "defineProperty" || callee.expression.getText(sf) !== "Object") return false;
+  const target = unwrap(ts, node.arguments[0]);
+  if (!ts.isPropertyAccessExpression(target) || target.name.text !== "prototype" || !ts.isIdentifier(target.expression) || target.expression.text !== "RuntimeInstances") return false;
+  const statement = node.parent;
+  if (!ts.isExpressionStatement(statement) || !ts.isBlock(statement.parent)) return false;
+  const inner = statement.parent.parent;
+  if (!ts.isForOfStatement(inner) || !ts.isVariableDeclarationList(inner.initializer)) return false;
+  const [declaration] = inner.initializer.declarations;
+  if (!declaration || !ts.isArrayBindingPattern(declaration.name) || declaration.name.elements.length !== 2) return false;
+  if (!ts.isCallExpression(inner.expression) || inner.expression.arguments.length !== 1 || inner.expression.arguments[0].getText(sf) !== "methods") return false;
+  const iterCallee = unwrap(ts, inner.expression.expression);
+  if (!ts.isPropertyAccessExpression(iterCallee) || iterCallee.name.text !== "entries" || iterCallee.expression.getText(sf) !== "Object") return false;
+  const block = inner.parent;
+  if (!ts.isBlock(block)) return false;
+  const outer = block.parent;
+  if (!ts.isForOfStatement(outer) || !ts.isVariableDeclarationList(outer.initializer)) return false;
+  if (!ts.isArrayLiteralExpression(unwrap(ts, outer.expression))) return false;
+  return outer.parent === sf;
+}
+
 function moduleSummary(ts, sf) {
   if (summaries.has(sf)) return summaries.get(sf);
   const summary = { sf, requests: [], imports: [], exports: [], refs: new Map(), reach: [], values: [] };
@@ -2201,7 +2271,7 @@ function moduleSummary(ts, sf) {
       const target = unwrap(ts, node.arguments[0]);
       const targetName = ts.isPropertyAccessExpression(target) ? target.name.text : ts.isElementAccessExpression(target) ? literalKey(ts, target.argumentExpression) : null;
       if (ts.isPropertyAccessExpression(callee) && ["defineProperty", "defineProperties", "assign", "set", "deleteProperty"].includes(callee.name.text) && targetName === "prototype") {
-        summary.reach.push({ node, detail: `${callee.name.text} on a prototype` });
+        if (!isMethodInstallCall(ts, node, sf)) summary.reach.push({ node, detail: `${callee.name.text} on a prototype` });
       }
     }
     ts.forEachChild(node, visit);
