@@ -18,6 +18,19 @@ export const runtime_controlMethods = {
       const row = this.sql.exec("SELECT * FROM hk_stop_request WHERE target_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1", targetId).toArray()[0];
       return row ? { ...this.hkStopPublic(row), result_json: row.result_json || null } : null;
     };
+    const byRequestId = (id) => {
+      const row = this.sql.exec("SELECT * FROM hk_stop_request WHERE request_id = ?", id).toArray()[0];
+      return row ? { ...this.hkStopPublic(row), result_json: row.result_json || null } : null;
+    };
+    const resultDetails = (id) => {
+      try {
+        const parsed = JSON.parse(byRequestId(id)?.result_json || "{}");
+        if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") throw new Error("invalid");
+        return parsed;
+      } catch {
+        throw new HttpError("runtime_control_result_invalid", 409);
+      }
+    };
     if (command.action === "runtime_control_read") return { ok: true, record: latest() };
     const requestId = String(command.request_id || "");
     if (!HK_STOP_REQUEST_ID.test(requestId)) throw new HttpError("runtime_control_request_invalid", 400);
@@ -58,27 +71,24 @@ export const runtime_controlMethods = {
     if (command.action === "runtime_control_capture") {
       if (!stored.workflow_run_id || String(stored.workflow_run_id) !== String(command.run_id)
           || !/^[1-9][0-9]*$/.test(String(command.platform_run_id || ""))) throw new HttpError("runtime_control_result_invalid", 400);
-      let details = {};
-      try { details = JSON.parse(latest()?.result_json || "{}"); } catch { throw new HttpError("runtime_control_result_invalid", 409); }
+      const details = resultDetails(requestId);
       if (details.platform_run_id && details.platform_run_id !== String(command.platform_run_id)) throw new HttpError("runtime_control_result_invalid", 409);
       details.platform_run_id = String(command.platform_run_id);
       if (["platform_result_unavailable", "platform_dispatch_unverified"].includes(command.reason)) details.reason = command.reason;
       this.sql.exec("UPDATE hk_stop_request SET result_json = ?, updated_at = ? WHERE request_id = ?", JSON.stringify(details), new Date().toISOString(), requestId);
-      return { ok: true, record: latest() };
+      return { ok: true, record: byRequestId(requestId) };
     }
     if (command.action === "runtime_control_begin_check") {
-      let details = {};
-      try { details = JSON.parse(latest()?.result_json || "{}"); } catch { throw new HttpError("runtime_control_result_invalid", 409); }
+      const details = resultDetails(requestId);
       if (!["unknown", "accepted", "partial"].includes(stored.phase) || !details.platform_run_id) throw new HttpError("runtime_control_check_unavailable", 409);
-      if (details.check_id && !details.check_complete) return { ok: true, state: "replay", record: latest() };
+      if (details.check_id && !details.check_complete) return { ok: true, state: "replay", record: byRequestId(requestId) };
       if (!HK_STOP_REQUEST_ID.test(String(command.check_id || ""))) throw new HttpError("runtime_control_request_invalid", 400);
       Object.assign(details, { check_id: command.check_id, check_run_id: null, check_complete: false, check_requested_at: new Date().toISOString() });
       this.sql.exec("UPDATE hk_stop_request SET result_json = ?, updated_at = ? WHERE request_id = ?", JSON.stringify(details), new Date().toISOString(), requestId);
-      return { ok: true, state: "reserved", record: latest() };
+      return { ok: true, state: "reserved", record: byRequestId(requestId) };
     }
     if (command.action === "runtime_control_record_check") {
-      let details = {};
-      try { details = JSON.parse(latest()?.result_json || "{}"); } catch { throw new HttpError("runtime_control_result_invalid", 409); }
+      const details = resultDetails(requestId);
       if (!details.check_id || details.check_id !== command.check_id) throw new HttpError("runtime_control_result_invalid", 409);
       if (command.run_id != null && !/^[1-9][0-9]*$/.test(String(command.run_id))) throw new HttpError("runtime_control_result_invalid", 400);
       if (details.check_run_id && command.run_id && details.check_run_id !== String(command.run_id)) throw new HttpError("runtime_control_result_invalid", 409);
@@ -86,23 +96,22 @@ export const runtime_controlMethods = {
       if (command.complete === true) details.check_complete = true;
       if (command.reason === "readback_dispatch_rejected") details.reason = command.reason;
       this.sql.exec("UPDATE hk_stop_request SET result_json = ?, updated_at = ? WHERE request_id = ?", JSON.stringify(details), new Date().toISOString(), requestId);
-      return { ok: true, record: latest() };
+      return { ok: true, record: byRequestId(requestId) };
     }
     if (command.action === "runtime_control_resolve") {
       if (!["applied", "partial", "protected", "rejected"].includes(command.phase) || !command.run_id
           || String(stored.workflow_run_id) !== String(command.run_id)) throw new HttpError("runtime_control_result_invalid", 400);
+      const details = resultDetails(requestId);
       if (command.check_id) {
-        let check = {};
-        try { check = JSON.parse(latest()?.result_json || "{}"); } catch { throw new HttpError("runtime_control_result_invalid", 409); }
-        if (check.check_id !== command.check_id || check.check_run_id !== String(command.check_run_id)) throw new HttpError("runtime_control_result_invalid", 409);
+        if (details.check_id !== command.check_id || details.check_run_id !== String(command.check_run_id) || details.check_complete !== true) {
+          throw new HttpError("runtime_control_result_invalid", 409);
+        }
       }
       const reason = ["runtime_control_workflow_permission_denied", "runtime_control_workflow_unavailable", "runtime_control_target_unsupported", "stop_source_permission_denied", "stop_source_not_accessible", "platform_dispatch_rejected", "platform_result_unavailable", "platform_dispatch_unverified"].includes(command.reason) ? command.reason : null;
-      let details = {};
-      try { details = JSON.parse(latest()?.result_json || "{}"); } catch { throw new HttpError("runtime_control_result_invalid", 409); }
       if (["accepted", "unknown", "partial"].includes(stored.phase)) this.sql.exec(
         "UPDATE hk_stop_request SET phase = ?, result_json = ?, updated_at = ? WHERE request_id = ?", command.phase, JSON.stringify({ ...details, reason }), new Date().toISOString(), requestId,
       );
-      return { ok: true, record: latest() };
+      return { ok: true, record: byRequestId(requestId) };
     }
     throw new HttpError("runtime_control_action_invalid", 400);
   },
@@ -222,6 +231,11 @@ export const runtime_controlMethods = {
     const result = command?.result;
     const now = Date.parse(command?.now);
     if (!result?.producer || !result.readback) throw new HttpError("hk_stop_result_rejected", 400);
+    const producerRunId = String(result.producer.run_id ?? "").trim();
+    const producerRunAttempt = String(result.producer.run_attempt ?? "").trim();
+    if (!/^[1-9][0-9]*$/.test(producerRunId) || !/^[1-9][0-9]*$/.test(producerRunAttempt)) {
+      throw new HttpError("hk_stop_result_rejected", 400);
+    }
     const requestId = String(result?.request_id || "").toLowerCase();
     if (!HK_STOP_REQUEST_ID.test(requestId) || !Number.isFinite(now)) throw new HttpError("hk_stop_result_rejected", 400);
     const row = this.sql.exec("SELECT * FROM hk_stop_request WHERE request_id = ?", requestId).toArray()[0];
@@ -250,7 +264,7 @@ export const runtime_controlMethods = {
     }
     if (observedAt < requestedAt || observedAt > now + 60000) throw new HttpError("hk_stop_result_stale", 409);
     const canonical = canonicalResearchTaskJson(result);
-    const sameRun = row.workflow_run_id === result.producer.run_id && String(row.workflow_run_attempt) === String(result.producer.run_attempt);
+    const sameRun = String(row.workflow_run_id ?? "") === producerRunId && String(row.workflow_run_attempt ?? "") === producerRunAttempt;
     if (row.phase === "stopped") {
       if (row.result_json === canonical && sameRun) return { ok: true, replayed: true, record: this.hkStopStored(requestId) };
       throw new HttpError("hk_stop_result_conflict", 409);
@@ -262,7 +276,7 @@ export const runtime_controlMethods = {
       `UPDATE hk_stop_request
        SET phase = 'stopped', workflow_run_id = ?, workflow_run_attempt = ?, result_json = ?, stopped_at = ?, updated_at = ?
        WHERE request_id = ? AND phase IN ('reserved', 'accepted', 'unknown')`,
-      result.producer.run_id, String(result.producer.run_attempt), canonical, stamp, stamp, requestId,
+      producerRunId, producerRunAttempt, canonical, stamp, stamp, requestId,
     );
     const stored = this.hkStopStored(requestId);
     if (stored?.phase !== "stopped") throw new HttpError("hk_stop_result_conflict", 409);
