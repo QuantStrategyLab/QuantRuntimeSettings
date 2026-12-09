@@ -1492,6 +1492,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   // spelling, so each listed other way of reaching one is rejected. Each probe below
   // leaves the counted sites unchanged and passes the count alone.
   const RUNTIME_SUPPORT = "application/worker/runtime_support.js";
+  const RUNTIME_CONTROL = "application/worker/runtime_support/runtime_control.js";
   const SESSION_HANDLER = "export async function sessionPayload(request, env) {\n";
   const CONTROL_WRAPPER = "  return readPlatformRuntimeControlImpl(env, platform, targetName, runtimeControlRuntimeDeps());\n}\n";
   const WORKER_DEFAULT = "export default {";
@@ -1544,9 +1545,9 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   }), /^helper binding: namespace: probeNs exports a registered helper and is read other than by member or destructuring .*probe_barrel_reader\.js/);
   rejectBinding("__test hook read by a runtime key", withFiles(sources, { "application/probe_hook.js": 'import { __test } from "../worker.js";\nexport const probeMember = key => __test[key];\n' }),
     /^helper binding: namespace: the __test hook is read other than by member or destructuring .*probe_hook\.js/);
-  rejectBinding("renamed import called outside its same-named wrapper", edit(RUNTIME_SUPPORT, CONTROL_WRAPPER, `${CONTROL_WRAPPER}export const probeControl = env => readPlatformRuntimeControlImpl(env, "ibkr", "synthetic-target", {});\n`),
+  rejectBinding("renamed import called outside its same-named wrapper", edit(RUNTIME_CONTROL, CONTROL_WRAPPER, `${CONTROL_WRAPPER}export const probeControl = env => readPlatformRuntimeControlImpl(env, "ibkr", "synthetic-target", {});\n`),
     /^helper binding: renamed: readPlatformRuntimeControlImpl, the renamed import of readPlatformRuntimeControl, is reached other than by a direct call inside a same-named wrapper/);
-  rejectBinding("renamed import escaping its wrapper in a closure", edit(RUNTIME_SUPPORT, CONTROL_WRAPPER, "  const probeLater = () => readPlatformRuntimeControlImpl(env, platform, targetName, runtimeControlRuntimeDeps());\n  return probeLater();\n}\n"),
+  rejectBinding("renamed import escaping its wrapper in a closure", edit(RUNTIME_CONTROL, CONTROL_WRAPPER, "  const probeLater = () => readPlatformRuntimeControlImpl(env, platform, targetName, runtimeControlRuntimeDeps());\n  return probeLater();\n}\n"),
     /^helper binding: renamed: readPlatformRuntimeControlImpl, the renamed import of readPlatformRuntimeControl/);
   // Value literals: a dispatch value is used in place, under the counted spelling.
   const ROTATION_RECONCILE = "action: 'rotation_complete', operation_id: read.reconcile";
