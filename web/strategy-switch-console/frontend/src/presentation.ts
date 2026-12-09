@@ -6,6 +6,7 @@ import type { AccountFactsAccount } from "./types";
 import type { LifecycleRecord } from "./api";
 import { runtimeDailyTarget, runtimeDailyRunIssue, runtimeDailyExpectedLane } from "../../runtime_daily_contract.js";
 import { RUNTIME_DAILY_TIMEZONE, runtimeBusinessDate } from "./presentation/charts.ts";
+import { BINANCE_SCOPE_FUTURE_SKEW_MS, BINANCE_WALLET_VALUATION_MAX_AGE_MS, validBinanceScopeInstant } from "./presentation/binance.ts";
 import { accountIdentity, candidateDisplayName, strategySelectionName, type StrategyIdentityView, strategyIdentityView, verifiedSchwabAccountTypeToken, frozenResearchIdentity } from "./presentation/identity_strategy.ts";
 import { type RuntimeDailySnapshot, type RuntimeDailySelection, selectionRuntimeDailyTarget, runtimeDailySelectionEligible, runtimeDailySnapshotMatchesSelection, RUNTIME_DAILY_STATUS_LABELS } from "./presentation/runtime_daily.ts";
 export * from "./presentation/identity_strategy.ts";
@@ -17,22 +18,6 @@ export * from "./presentation/charts.ts";
 export * from "./presentation/paper_applications.ts";
 export * from "./presentation/benchmarks.ts";
 export { resolveRuntimeDailyTarget, runtimeDailyExpectedLane, runtimeDailySelectionBinding } from "../../runtime_daily_contract.js";
-const BINANCE_WALLET_VALUATION_MAX_AGE_MS = 36 * 60 * 60 * 1000;
-const BINANCE_SCOPE_FUTURE_SKEW_MS = 60 * 1000;
-
-function validBinanceScopeInstant(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(value);
-  if (!match) return false;
-  const [, yearText, monthText, dayText, hourText, minuteText, secondText, , , offsetHourText, offsetMinuteText] = match;
-  const year = Number(yearText);
-  const month = Number(monthText);
-  const day = Number(dayText);
-  if (year < 1000 || month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return false;
-  if (Number(hourText) > 23 || Number(minuteText) > 59 || Number(secondText) > 59) return false;
-  if (offsetHourText && (Number(offsetHourText) > 23 || Number(offsetMinuteText) > 59)) return false;
-  return Number.isFinite(Date.parse(value));
-}
 
 export {
   OVERVIEW_FX_API_URL,
