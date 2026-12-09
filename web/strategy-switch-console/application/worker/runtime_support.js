@@ -480,7 +480,6 @@ import {
 } from "../strategy_and_account_normalizers/constants.js";
 import {
   validateAccountOptionsSchemaOrThrow,
-  normalizeBrokerEnvironment,
   parseAccountOptions,
   normalizeAccountOptionsInput,
   parseStrategyProfiles,
@@ -1002,23 +1001,7 @@ export {
   requireDedicatedReconciliationRecoveryControllerToken,
 };
 
-export { normalizeBrokerEnvironment };
-
-/**
- * Absence is only proven when the owning source was read. A failed or
- * unavailable source stays a 503 so a missing id never masks a broken read.
- */
-
-// The durable record keeps the operation id in its request key. The id names the
-// recorded intent; a legacy fingerprint key carries no client operation id.
-
-// The recorded intent's canonical target: accepted selection for promotion, action elsewhere.
-
-// A terminal item synthesized from the durable record. It keeps the original
-// decision id resolvable after the pending projection drops or recategorizes it.
-
-// Event type by normalized projection source. Comparing the normalized source
-// keeps a promotion application from being reported as an account-settings approval.
+export { normalizeBrokerEnvironment } from "../strategy_and_account_normalizers/helpers.js";
 
 export {
   normalizeStrategyHealthSnapshot,
