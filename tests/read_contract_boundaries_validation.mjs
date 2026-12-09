@@ -1018,6 +1018,7 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
 // anchor.
 const RS = `${CONSOLE}/application/worker/runtime_support.js`;
 const RS_ACCOUNT_SETTINGS = `${CONSOLE}/application/worker/runtime_support/account_settings.js`;
+const RS_SESSION_AUTH = `${CONSOLE}/application/worker/runtime_support/session_auth.js`;
 const RS_CURRENT_STRATEGIES = `${CONSOLE}/application/worker/runtime_support/current_strategies.js`;
 const RS_RUNTIME_DAILY = `${CONSOLE}/application/worker/runtime_support/runtime_daily.js`;
 const RS_CONFIG_STORE = `${CONSOLE}/application/worker/runtime_support/config_store.js`;
@@ -1033,7 +1034,7 @@ const INDIRECT_EDGES = [
     { file: RS_ACCOUNT_SETTINGS, block: "export async function consoleRunControls(_request, env, account, session) {", text: 'action: "account_settings_read"' },
   ] },
   { exception: "B1", operations: ["route:/api/admin/config#GET"], description: "adminConfigResponse -> buildAdminState -> loadRiskProfileBindings -> risk_profile_read", anchors: [
-    { file: RS, block: "export async function adminConfigResponse(request, env) {", text: "buildAdminState(session, env)" },
+    { file: RS_SESSION_AUTH, block: "export async function adminConfigResponse(request, env) {", text: "buildAdminState(session, env)" },
     { file: RS_ACCOUNT_SETTINGS, block: "export async function buildAdminState(session, env) {", text: "loadRiskProfileBindings(env)" },
     { file: RS_CONFIG_STORE, block: "export async function loadRiskProfileBindings(env) {", text: 'action: "risk_profile_read"' },
   ] },
@@ -1494,6 +1495,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   // spelling, so each listed other way of reaching one is rejected. Each probe below
   // leaves the counted sites unchanged and passes the count alone.
   const RUNTIME_SUPPORT = "application/worker/runtime_support.js";
+  const RUNTIME_SESSION = "application/worker/runtime_support/session_auth.js";
   const RUNTIME_CONTROL = "application/worker/runtime_support/runtime_control.js";
   const SESSION_HANDLER = "export async function sessionPayload(request, env) {\n";
   const CONTROL_WRAPPER = "  return readPlatformRuntimeControlImpl(env, platform, targetName, runtimeControlRuntimeDeps());\n}\n";
@@ -1511,9 +1513,15 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     outcomes.push(["reject", label, errors.find(error => pattern.test(error))]);
   };
   const ALIAS_PERSIST = /^helper binding: alias: credentialRotationResponse is referenced other than by a counted call/;
-  rejectBinding("aliased helper in the /api/session handler", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `${SESSION_HANDLER}  const persist = credentialRotationResponse;\n  await persist(env, { probe: true }, Date.now());\n`),
-    new RegExp(`${ALIAS_PERSIST.source}.*runtime_support\\.js:\\d+: persist = credentialRotationResponse`));
-  rejectBinding("module-level alias invoked from the same module", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `const persistProbe = credentialRotationResponse;\nexport const probePersist = env => persistProbe(env, { probe: true }, 0);\n${SESSION_HANDLER}`),
+  const withSessionRotationImport = probedSources => {
+    const target = `${CONSOLE}/${RUNTIME_SESSION}`;
+    const updated = new Map(probedSources);
+    updated.set(target, `import { credentialRotationResponse } from "../../../secretRotation.js";\n${updated.get(target)}`);
+    return updated;
+  };
+  rejectBinding("aliased helper in the /api/session handler", withSessionRotationImport(edit(RUNTIME_SESSION, SESSION_HANDLER, `${SESSION_HANDLER}  const persist = credentialRotationResponse;\n  await persist(env, { probe: true }, Date.now());\n`)),
+    new RegExp(`${ALIAS_PERSIST.source}.*runtime_support/session_auth\\.js:\\d+: persist = credentialRotationResponse`));
+  rejectBinding("module-level alias invoked from the same module", withSessionRotationImport(edit(RUNTIME_SESSION, SESSION_HANDLER, `const persistProbe = credentialRotationResponse;\nexport const probePersist = env => persistProbe(env, { probe: true }, 0);\n${SESSION_HANDLER}`)),
     new RegExp(`${ALIAS_PERSIST.source}.*persistProbe = credentialRotationResponse`));
   const renamedImportFile = "application/console_api/operations.js";
   const renamedImportTarget = posix.normalize(posix.join(posix.dirname(renamedImportFile), "../../secretRotation.js"));
@@ -1563,7 +1571,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     /^helper binding: literal_spelling: value "rotation_complete" is not spelled 'rotation_complete'/);
   rejectBinding("Durable Object name passed through a variable", edit("application/runtime_instances/command.js", '    const stub = namespace.get(namespace.idFromName("runtime-instances"));', '    const probeName = "runtime-instances";\n    namespace.get(namespace.idFromName(probeName));\n    const stub = namespace.get(namespace.idFromName("runtime-instances"));'),
     /^helper binding: literal_argument: idFromName takes one string literal/);
-  pass("helper name in an inert string", edit(RUNTIME_SUPPORT, SESSION_HANDLER, `const probeNote = "credentialRotationResponse";\n${SESSION_HANDLER}`));
+  pass("helper name in an inert string", edit(RUNTIME_SESSION, SESSION_HANDLER, `const probeNote = "credentialRotationResponse";\n${SESSION_HANDLER}`));
   // Member helpers by a constant key (review FIX9B): the B1 writer selected as
   // a computed member of an object that is the instance under another name.
   // Each case also runs below and reaches the writer.
@@ -1748,7 +1756,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   reject("dynamic family membership", edit("application/hk_stop/constants.js", HK_FAMILY, HK_FAMILY.replace("new Set([", "new Set([...PROBE_ACTIONS, ")), /family_dynamic: HK_STOP_DO_ACTIONS/);
   reject("non-literal family", edit("application/hk_stop/constants.js", HK_FAMILY, "export const HK_STOP_DO_ACTIONS = probeFamily();"), /family_dynamic: HK_STOP_DO_ACTIONS/);
   reject("family mutation", edit("application/hk_stop/constants.js", HK_FAMILY, `${HK_FAMILY}\nHK_STOP_DO_ACTIONS.add("hk_stop_probe");`), /family_mutation: HK_STOP_DO_ACTIONS used other than \.has\(\)/);
-  reject("family mutation in another module", edit("application/worker/runtime_support.js", "export const ACCOUNT_FACTS_DO_ACTIONS = new Set([", 'export const PROBE_MUTATION = () => HK_STOP_DO_ACTIONS.delete("hk_stop_read");\nexport const ACCOUNT_FACTS_DO_ACTIONS = new Set(['), /family_mutation: HK_STOP_DO_ACTIONS used other than \.has\(\)/);
+  reject("family mutation in another module", edit(DO_FILE, "export class RuntimeInstances {", 'export const PROBE_MUTATION = () => ACCOUNT_FACTS_DO_ACTIONS.delete("account_facts_read");\nexport class RuntimeInstances {'), /family_mutation: ACCOUNT_FACTS_DO_ACTIONS used other than \.has\(\)/);
   reject("unknown family", beforeHk("if (PROBE_DO_ACTIONS.has(command?.action)) {}"), /family_unknown: unknown action family PROBE_DO_ACTIONS/);
   reject("unknown prefix", beforeHk('if (typeof command?.action === "string" && command.action.startsWith("probe_")) return json({});'), /prefix_unknown: unknown action prefix probe_/);
   reject("unknown path delegate", beforeGet("if (new URL(request.url).pathname === PROBE_PATH) return json({});"), /prefix_unknown: unknown path delegate PROBE_PATH/);
@@ -2067,7 +2075,10 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     for (const [label, edits, status, cause] of [
       ["discover", [{ file: DO_FILE, from: HK_BRANCH, to: `if (command./* dispatch */action === "probe_read") return json({ probe: true });\n      ${HK_BRANCH}` }], 1],
       ["reject", [{ file: DO_FILE, from: GET_BRANCH, to: `if ((request)["me" + "thod"] === "PUT") return json({ probe: true });\n      ${GET_BRANCH}` }], 1],
-      ["helper alias", [{ file: RUNTIME_SUPPORT, from: SESSION_HANDLER, to: `${SESSION_HANDLER}  const persist = credentialRotationResponse;\n  await persist(env, { probe: true }, Date.now());\n` }], 1],
+      ["helper alias", [
+        { file: RUNTIME_SESSION, from: 'import { PLATFORM_CONFIG } from "../../../config.js";\n', to: 'import { credentialRotationResponse } from "../../../secretRotation.js";\nimport { PLATFORM_CONFIG } from "../../../config.js";\n' },
+        { file: RUNTIME_SESSION, from: SESSION_HANDLER, to: `${SESSION_HANDLER}  const persist = credentialRotationResponse;\n  await persist(env, { probe: true }, Date.now());\n` },
+      ], 1],
       ["own-runtime-key-valueof-writer", OWN_RUNTIME_KEY_CASES["own-runtime-key-valueof-writer"], 1],
       ["independent-super-element-runtime-key", [{ file: DO_FILE, from: READ_ROW, to: `${READ_ROW}    const probeParts = ["ensureRisk", "ProfileAuthority"];\n    super["valueOf"]()[probeParts.join("")](${LEGACY});\n` }], 1,
         /read-contract baseline:\n(?:.*\n)*helper binding: instance_identity: computed access on super can select valueOf/],

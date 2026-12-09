@@ -137,6 +137,15 @@ export const BOOT_RECOVERY_JS = [
   "})();",
 ].join("\n");
 
+export const ACCOUNT_FACTS_DO_ACTIONS = new Set([
+  "account_external_flow_put",
+  "account_executions_put", "account_executions_read",
+  "account_period_return_put", "account_period_return_read", "account_daily_native_return_research_read",
+  "account_facts_put", "account_facts_read", "account_facts_list", "account_facts_history_read", "account_facts_history_put",
+  "binance_wallet_history_put", "binance_wallet_history_read",
+  "binance_detail_put", "binance_detail_read",
+]);
+
 export {
   LIVE_CONTINUITY_STATES,
   SECURITY_HEADERS,

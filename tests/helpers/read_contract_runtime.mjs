@@ -281,8 +281,8 @@ export function witnessFixtures(sources, consoleDir) {
     "define-property-aliased-runtime": { edits: readInject(protoCall, `${proto}const reviewPrototype = ReviewHost.prototype;\nObject.defineProperty(reviewPrototype, ${key}, { value: function(legacy) ${body} });\n`) },
     "define-property-literal": { edits: readInject(protoCall, `${proto}Object.defineProperty(ReviewHost.prototype, "ensureRiskProfileAuthority", { value: function(legacy) ${body} });\n`) },
     "test-hook-existing-valueof": { edits: readInject(hookCall("__test.valueOf()"), 'import { __test } from "../../worker.js";\n') },
-    "non-test-shorthand": { edits: [...readInject(hookCall("reviewCarrier"), 'import { reviewCarrier } from "../worker/runtime_support.js";\n'),
-      { file: "application/worker/runtime_support.js", append: "\nexport const reviewCarrier = { credentialRotationResponse };\n" }] },
+    "non-test-shorthand": { edits: [...readInject(hookCall("reviewCarrier"), 'import { reviewCarrier } from "../worker/runtime_support/session_auth.js";\n'),
+      { file: "application/worker/runtime_support/session_auth.js", append: "\nimport { credentialRotationResponse } from \"../../../secretRotation.js\";\nexport const reviewCarrier = { credentialRotationResponse };\n" }] },
     "missing-relative-base": { edits: readInject("    new ReviewChild().invoke(this.sql);", 'import { ReviewBase } from "./review-missing.js";\nclass ReviewChild extends ReviewBase {}\n') },
     "bare-package-base-existing-writer": {
       edits: readInject("    new ReviewChild().invoke(this.sql);", 'import { ReviewBase } from "synthetic-review-base";\nclass ReviewChild extends ReviewBase {}\n'),
