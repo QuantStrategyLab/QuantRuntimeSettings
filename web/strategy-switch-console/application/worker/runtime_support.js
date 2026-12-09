@@ -1446,29 +1446,6 @@ export async function adminConfigResponse(request, env) {
 import { dateOnlyExternalFlow, externalFlowEnabled, initializeExternalFlow, normalizeExternalFlow, putExternalFlow, readExternalFlow, readExternalFlowCoverage } from "../account_facts/external_flow.js";
 import { initializeExecutions, normalizeExecutions, putExecutions, readExecutions } from "../account_facts/executions.js";
 
-// In-memory cache for the lifetime of this Worker isolate.
-
-// Test-only isolation for the module-level memo; production never resets it.
-
-// KV free tier caps writes at 1,000/day account-wide and only the scheduled cron
-// reaches this helper (ADR 0002 B7 retired), so a write is paid for only when the
-// rendered content changed or the stored entry needs its ts bumped to stay inside
-// the fresh window that cold isolates serve from. GET reads never persist.
-// current_strategies_cache carries per-account execution_evidence.observed_at
-// stamped with new Date() (see accountExecutionEvidence callers), so whole-payload
-// byte equality can never hold; the comparison drops those stamps and keeps the
-// stored value untouched for readers.
-
-// readConfigJson reports a damaged value as `STRATEGY_SWITCH_CONFIG.<key> must be
-// valid JSON`. Only that shape is a cache miss; a KV read that failed for any other
-// reason is an outage and has to reach the caller instead of being mistaken for an
-// empty cache — the difference is what keeps cold isolates from fanning out to
-// GitHub on every request while the store is unhealthy.
-
-// loadCurrentStrategiesSafely answers with evidence-only account entries whenever
-// GitHub timed out or threw, so a payload whose every account is exactly that
-// shape carries no strategy information and must not be served as fresh.
-
 // Actionable material expires when the evidence that produced it would itself be
 // stale. A missing or future-dated anchor yields null, which callers treat as
 // "not actionable" rather than inventing authority.

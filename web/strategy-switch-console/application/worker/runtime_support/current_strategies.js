@@ -97,7 +97,7 @@ export async function readCurrentStrategies(accountOptions, env, ctx) {
   // 1) In-memory cache
   if (_memCurrentStrategies) {
     const age = Date.now() - _memCurrentStrategiesTs;
-    if (age < CURRENT_STRATEGIES_MEMO_TTL_MS) {
+    if (age < CURRENT_STRATEGIES_MEMO_TTL_MS && !isDegradedCurrentStrategies(_memCurrentStrategies)) {
       currentStrategies = _memCurrentStrategies;
       cacheFresh = true;
     } else if (age < CURRENT_STRATEGIES_STALE_TTL_MS) {
@@ -134,8 +134,10 @@ export async function readCurrentStrategies(accountOptions, env, ctx) {
     ctx.waitUntil((async () => {
       try {
         const fresh = await loadCurrentStrategiesSafely(accountOptions, env);
-        _memCurrentStrategies = fresh;
-        _memCurrentStrategiesTs = Date.now();
+        if (!isDegradedCurrentStrategies(fresh)) {
+          _memCurrentStrategies = fresh;
+          _memCurrentStrategiesTs = Date.now();
+        }
       } catch { /* keep stale data */ }
       finally { _memRefreshing = false; }
     })());

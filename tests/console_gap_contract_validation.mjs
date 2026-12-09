@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { __test } from "../web/strategy-switch-console/worker.js";
 import { todaySummary, strategySummary } from "../web/strategy-switch-console/application/console_api/operations.js";
 import { performanceBlocks } from "../web/strategy-switch-console/application/console_api/performance.js";
@@ -130,9 +130,7 @@ for (const reason of controlReasons.filter(r => r !== "available")) {
 }
 const controlSource = readFileSync(new URL("../web/strategy-switch-console/application/console_api/run_controls.js", import.meta.url), "utf8");
 const workerSource = readFileSync(new URL("../web/strategy-switch-console/worker.js", import.meta.url), "utf8");
-const supportDir = new URL("../web/strategy-switch-console/application/worker/runtime_support/", import.meta.url);
-const supportSource = [readFileSync(new URL("../web/strategy-switch-console/application/worker/runtime_support.js", import.meta.url), "utf8"),
-  ...readdirSync(supportDir).filter(name => name.endsWith(".js")).map(name => readFileSync(new URL(name, supportDir), "utf8"))].join("\n");
+const supportSource = readFileSync(new URL("../web/strategy-switch-console/application/worker/runtime_support/account_settings.js", import.meta.url), "utf8");
 const profileStateSources = [workerSource, supportSource]
   .map((source) => {
     const start = source.indexOf("    profileState: async () => {");
