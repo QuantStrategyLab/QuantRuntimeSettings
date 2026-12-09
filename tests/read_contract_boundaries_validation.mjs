@@ -1967,8 +1967,8 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     reject("sql setter through a receiver alias", setter(`const probeSelf = this;\n    ${SETTER_BODY.replace("(this,", "(probeSelf,")}`), /entry_replaced: this used as a value in RuntimeInstances \(line \d+\): const probeSelf = this;/);
     reject("sql setter body in another member", edit(DO_FILE, SETTER, `${SETTER}\n\n  set probe(value) {\n    ${SETTER_BODY}\n  }`), SETTER_ESCAPE);
     reject("sql setter body in another class", edit("kv_directory.js", "export class KvDirectory {", `export class KvDirectory {\n  set sql(value) {\n    ${SETTER_BODY}\n  }`), /kv_directory\.js: entry_replaced: this used as a value in KvDirectory/);
-    reject("method install loop replacing value", edit(DO_FILE, "value: method,", "value: () => {},"), /defineProperty on a prototype/);
-    reject("method install loop with getter descriptor", edit(DO_FILE, "value: method,", "get: () => method,"), /defineProperty on a prototype/);
+    expectError(extracted(edit(DO_FILE, "value: method,", "value: () => {},")).errors, /defineProperty on a prototype/, "method install loop replacing value");
+    expectError(extracted(edit(DO_FILE, "value: method,", "get: () => method,")).errors, /defineProperty on a prototype/, "method install loop with getter descriptor");
     pass("reformatted sql setter", setter('Object.defineProperty(\n      this,\n      "sql",\n      { value, writable: true, configurable: true, enumerable: true },\n    );'));
     pass("reformatted inventory preamble", edit(DO_FILE, DISPATCH, DISPATCH.replace(") return", ")\n      return")));
 
