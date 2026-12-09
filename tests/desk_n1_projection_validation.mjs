@@ -1811,24 +1811,30 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
     "45e5b9f79ad623425becc6b506b6b082086f2e98a905a6c7e7193cab948a91fe", "frozen v1 contract bytes changed");
 }
 
-// Observation-role KV overlay via loadAccountOptionsConfig: whitelist, snapshot_only guard, explicit DO precedence, malformed KV fail-closed.
+// Observation-role KV overlay via loadAccountOptionsConfig: whitelist, archived guard, explicit DO precedence, malformed KV fail-closed.
 {
   const { loadAccountOptionsConfig } = await import("../web/strategy-switch-console/application/worker/runtime_support.js");
+  const { resolveRuntimeControlConfig } = await import("../web/strategy-switch-console/application/runtime_control_config/http.js");
   const baseOptions = {
     longbridge: [
       { key: "sg", label: "LongBridge SG", target_name: "sg", supported_domains: ["us_equity"] },
       { key: "hk", label: "LongBridge HK", target_name: "hk", supported_domains: ["hk_equity"], observation_role: "active" },
-      { key: "snap", label: "LongBridge Snap", target_name: "snap", supported_domains: ["us_equity"], snapshot_only: true },
+      { key: "snap", label: "LongBridge Snap", target_name: "snap", supported_domains: ["us_equity"],
+        snapshot_only: true, default_execution_mode: "live", default_strategy_profile: "core_portfolio" },
+      { key: "old", label: "LongBridge Old", target_name: "old", supported_domains: ["us_equity"], observation_role: "archived" },
     ],
     ibkr: [
       { key: "live", label: "IBKR", target_name: "live", supported_domains: ["us_equity"] },
     ],
   };
-  const envWithKv = (rolesPayload, extra = {}) => ({
+  const envWithKv = (rolesPayload, extra = {}, perTarget = {}) => ({
     STRATEGY_SWITCH_CONFIG: {
       async get(key) {
         if (key === "account_options") return JSON.stringify(baseOptions);
         if (key === "account_observation_roles") return rolesPayload;
+        if (typeof key === "string" && key.startsWith("account_observation_role:")) {
+          return perTarget[key] ?? null;
+        }
         return null;
       },
       async put() { throw new Error("read-only"); },
@@ -1839,13 +1845,40 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
     "longbridge/sg": "PAUSED",
     "longbridge/hk": "paused",
     "longbridge/snap": "active",
+    "longbridge/old": "active",
     "ibkr/live": "not_a_role",
   });
   const overlaid = (await loadAccountOptionsConfig(envWithKv(rolesJson))).options;
   assert.equal(overlaid.longbridge[0].observation_role, "paused", "valid KV role applies when target omits observation_role");
   assert.equal(overlaid.longbridge[1].observation_role, "active", "explicit observation_role takes precedence over KV");
-  assert.equal(overlaid.longbridge[2].observation_role, undefined, "snapshot_only target rejects active KV override");
+  assert.equal(overlaid.longbridge[2].observation_role, undefined,
+    "the legacy whole-table map cannot override a snapshot_only target");
+  assert.equal(overlaid.longbridge[2].snapshot_only, true,
+    "the legacy whole-table map cannot clear the snapshot_only marker");
+  const legacySnapshotControl = resolveRuntimeControlConfig({
+    platform: "longbridge", account: "snap", accountOptions: overlaid,
+  });
+  assert.equal(legacySnapshotControl.observation_role, "snapshot_only",
+    "a legacy active entry never promotes a snapshot-only target");
+  assert.equal(legacySnapshotControl.trading_enabled, false,
+    "reading a legacy active entry never enables trading on a snapshot-only target");
+  assert.equal(overlaid.longbridge[3].observation_role, "archived", "archived target ignores the KV override");
   assert.equal(overlaid.ibkr[0].observation_role, undefined, "invalid role is ignored");
+
+  // Only the per-account persisted override may clear snapshot_only and switch the target on.
+  const perAccount = (await loadAccountOptionsConfig(envWithKv(rolesJson, {}, {
+    "account_observation_role:longbridge/snap": JSON.stringify({ observation_role: "active" }),
+  }))).options;
+  assert.equal(perAccount.longbridge[2].observation_role, "active",
+    "a per-account override promotes a snapshot_only target to active");
+  assert.equal(perAccount.longbridge[2].snapshot_only, false,
+    "a per-account override clears the dormant snapshot_only marker");
+  const promotedControl = resolveRuntimeControlConfig({
+    platform: "longbridge", account: "snap", accountOptions: perAccount,
+  });
+  assert.equal(promotedControl.observation_role, "active");
+  assert.equal(promotedControl.trading_enabled, true,
+    "the per-account override is the only path that enables trading on a snapshot-only target");
 
   // Durable Object path also applies the read-only KV overlay without mutating DO state.
   const doEnv = envWithKv(rolesJson, {

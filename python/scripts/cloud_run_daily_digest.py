@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 import re
 import tempfile
@@ -11,7 +10,7 @@ import time as clock
 import urllib.parse
 import urllib.request
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from http.client import HTTPException
 from pathlib import Path
@@ -27,7 +26,6 @@ from account_daily_digest import (
     render_account_daily_unavailable,
     render_portfolio_daily,
     render_portfolio_daily_unavailable,
-    valid_crypto_symbol,
 )
 from account_daily_facts import collect_account_facts
 from daily_digest_delivery_store import GCSDeliveryStore, StoreUnavailable, location
@@ -36,7 +34,6 @@ from display_names import broker_account_identity, configured_account_label, saf
 SGT = ZoneInfo('Asia/Singapore')
 IDENTITY = adapter.IDENTITY[:4]
 SLOT = re.compile(r'[a-z0-9][a-z0-9_-]{0,40}')
-BINANCE_SNAPSHOT_PATH = '/api/internal/binance-account-facts/digest'
 PORTFOLIO_CONTEXT_PATH = '/api/internal/digest-portfolio-context'
 IBKR_TELEGRAM_BINDING = ('candidate_slot', 'opaque_account_uid', 'target_id')
 
@@ -92,8 +89,6 @@ class Configuration:
     enabled: bool = False
     locale: str = 'en'
     candidate_uris: dict = field(default_factory=dict)
-    binance_snapshot_endpoint: str = ''
-    binance_snapshot_token: str = field(default='', repr=False)
     telegram_ibkr_accounts: dict = field(default_factory=dict, repr=False)
     deadline_alert_enabled: bool = False
     template_version: str = 'account'
@@ -185,8 +180,6 @@ class Configuration:
                    os.environ['DIGEST_SCHEDULER_JOB_NAME'], os.environ['DIGEST_RECIPIENT_SCOPE'],
                    os.environ['DIGEST_CUTOVER_REPORT_DATE'], flag == 'true',
                    os.environ.get('QSL_NOTIFY_LANG', 'en'), candidate_uris,
-                   os.environ.get('DIGEST_BINANCE_SNAPSHOT_ENDPOINT', ''),
-                   os.environ.get('DIGEST_BINANCE_SNAPSHOT_TOKEN', ''),
                    _ibkr_telegram_accounts(expected, os.environ.get('DIGEST_TELEGRAM_IBKR_ACCOUNT_IDS_JSON'),
                                            os.environ.get('QSL_GLOBAL_TELEGRAM_CHAT_ID')),
                    deadline_alert_enabled=(deadline_flag == 'true'),
@@ -224,85 +217,6 @@ def report_slot(headers, configuration, now):
         raise ValueError('digest_schedule_slot_invalid')
     report_date, day, check = business_slot(stamp)
     return report_date, day, stamp, check
-
-
-@dataclass(frozen=True)
-class _BinanceWalletObservation:
-    account_uid: str
-    amount: str
-    as_of: str
-
-
-def _binance_snapshot(configuration, binding, day, timeout):
-    endpoint = urllib.parse.urlsplit(configuration.binance_snapshot_endpoint)
-    if (endpoint.scheme != 'https' or not endpoint.hostname or endpoint.netloc != endpoint.hostname
-            or endpoint.path != BINANCE_SNAPSHOT_PATH or endpoint.query or endpoint.fragment
-            or not re.fullmatch(r'[A-Za-z0-9_-]{32,256}', configuration.binance_snapshot_token)):
-        raise StoreUnavailable()
-    query = urllib.parse.urlencode({'business_day': day, 'include_valuation': '1'})
-    request = urllib.request.Request(configuration.binance_snapshot_endpoint + '?' + query,
-                                     headers={'Authorization': 'Bearer ' + configuration.binance_snapshot_token,
-                                              'Accept': 'application/json',
-                                              'User-Agent': 'QSL-Daily-Digest/1.0'})
-    try:
-        with urllib.request.build_opener(_NoRedirect()).open(request, timeout=timeout) as response:
-            body = response.read(256 * 1024 + 1)
-    except HTTPError as error:
-        if error.code == 404:
-            return None, None
-        raise StoreUnavailable() from None
-    except (HTTPException, OSError):
-        raise StoreUnavailable() from None
-    if len(body) > 256 * 1024:
-        raise ValueError('digest_snapshot_invalid')
-    data = json.loads(body)
-    if (set(data) - {'wallet_valuation'} != {'ok', 'business_day', 'account_key', 'target_id', 'as_of', 'holdings'}
-            or data['ok'] is not True or data['business_day'] != day
-            or data['account_key'] != binding['opaque_account_uid'] or data['target_id'] != binding['target_id']):
-        raise ValueError('digest_snapshot_binding_mismatch')
-    observed = datetime.fromisoformat(data['as_of'])
-    start = datetime.combine(date.fromisoformat(day), time(6), SGT)
-    if observed.tzinfo is None or not start <= observed < start + timedelta(days=1):
-        raise ValueError('digest_snapshot_window_invalid')
-    if not isinstance(data['holdings'], list):
-        raise ValueError('digest_snapshot_invalid')
-    raw_holdings = []
-    present_symbols = set()
-    for item in data['holdings']:
-        symbol, quantity = item['asset'], item['quantity']
-        if not valid_crypto_symbol(symbol) or not isinstance(quantity, str):
-            raise ValueError('digest_snapshot_invalid')
-        amount = float(quantity)
-        if not math.isfinite(amount) or amount < 0:
-            raise ValueError('digest_snapshot_invalid')
-        if amount:
-            raw_holdings.append({'symbol': symbol, 'quantity': amount, 'asset_type': 'crypto'})
-            present_symbols.add(symbol)
-    holdings = [
-        item for item in raw_holdings
-        if not (len(item['symbol']) > 2 and item['symbol'].startswith('LD')
-                and item['symbol'] != 'LDO' and item['symbol'][2:] in present_symbols)
-    ]
-    snapshot = {**{name: binding[name] for name in IDENTITY}, 'business_day': day, 'actually_ran': False,
-                'account_daily_facts': {'snapshots': [{
-                    'as_of': data['as_of'],
-                    'holdings': holdings,
-                    'holdings_scope': 'spot_and_flexible_earn',
-                    'holdings_complete': True,
-                }]}}
-    wallet = None
-    valuation = data.get('wallet_valuation')
-    if (isinstance(valuation, dict) and set(valuation) == {'amount', 'currency', 'as_of'}
-            and valuation['currency'] == 'USDT' and isinstance(valuation['amount'], str)
-            and re.fullmatch(r'(?:0|[1-9][0-9]{0,29})(?:\.[0-9]{0,29}[1-9])?', valuation['amount'])):
-        try:
-            priced = datetime.fromisoformat(valuation['as_of'])
-        except (TypeError, ValueError):
-            pass
-        else:
-            if priced.tzinfo is not None and start <= priced <= observed:
-                wallet = _BinanceWalletObservation(binding['opaque_account_uid'], valuation['amount'], priced.isoformat())
-    return snapshot, wallet
 
 
 def _reject_json_constant(value):
@@ -348,6 +262,36 @@ def _fetch_portfolio_context(configuration, day, timeout, *, opener=None):
     return data['portfolio_context'], 'present'
 
 
+_SNAPSHOT_FAIL_EXECUTION_STATUSES = frozenset({
+    'alert', 'error', 'failed', 'failure', 'execution_unknown', 'blocked',
+})
+
+
+def _candidate_row_snapshot_ok(item):
+    if not isinstance(item, dict):
+        return False
+    status = item.get('status')
+    if status is not None and str(status).strip().lower() != 'ok':
+        return False
+    exec_status = str(item.get('execution_status') or '').strip().lower()
+    if exec_status in _SNAPSHOT_FAIL_EXECUTION_STATUSES:
+        return False
+    reason = str(item.get('reason_code') or '').strip().lower()
+    if reason and any(tok in reason for tok in ('failed', 'error', 'invalid', 'unavailable', 'conflict', 'alert')):
+        return False
+    return True
+
+
+def _snapshot_evidence_present(binding, fresh, day):
+    """True only when a successful candidate row carries verifiable snapshot facts."""
+    eligible = [item for item in fresh if _candidate_row_snapshot_ok(item)]
+    if not eligible:
+        return False
+    facts = collect_account_facts(eligible, [binding], day)
+    account = facts.get((binding['platform_id'], binding['opaque_account_uid']))
+    return bool(account and account.get('snapshots'))
+
+
 def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
     def remember(binding, source, status, payload=None):
         if evidence is None:
@@ -364,34 +308,9 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
     for binding in configuration.expected:
         timeout = min(20, budget_end - monotonic(), (end - now()).total_seconds())
         outcome, raw = 'read_failed', None
-        if timeout <= 0 and binding.get('snapshot_only'):
-            remember(binding, 'wallet', 'read_failed')
         if timeout > 0:
             key = f"{binding['platform_id']}/{day}/{binding['candidate_slot']}.json"
-            snapshot_outcome = None
-            if binding.get('snapshot_only'):
-                wallet_data = None
-                try:
-                    snapshot, wallet = _binance_snapshot(configuration, binding, day, timeout)
-                    if snapshot is not None:
-                        rows.append(snapshot)
-                    if wallet is not None:
-                        stale_observations.append(wallet)
-                    snapshot_outcome = 'snapshot_only' if snapshot is not None else 'missing'
-                    if snapshot is not None:
-                        wallet_data = [snapshot, asdict(wallet) if wallet is not None else None]
-                except StoreUnavailable:
-                    snapshot_outcome = 'read_failed'
-                except (ValueError, TypeError, KeyError, AttributeError):
-                    snapshot_outcome = 'invalid'
-                remember(binding, 'wallet', snapshot_outcome, wallet_data)
-                if not binding.get('receipt_candidate'):
-                    outcomes.append(snapshot_outcome)
-                    continue
-                timeout = min(20, budget_end - monotonic(), (end - now()).total_seconds())
             try:
-                if timeout <= 0:
-                    raise StoreUnavailable()
                 raw = store.candidate(key, timeout)
                 if raw is None:
                     outcome = 'missing'
@@ -417,7 +336,13 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
                                  for item in fresh):
                             outcome = 'scheduled_idle'
                         else:
-                            outcome = 'not_run'
+                            # A snapshot-only binding proves account state only when the
+                            # candidate actually carries valid snapshot facts. Explicit
+                            # paused receipts stay paused above.
+                            outcome = ('snapshot_only'
+                                       if binding.get('snapshot_only')
+                                       and _snapshot_evidence_present(binding, fresh, day)
+                                       else 'not_run')
                         rows.extend(fresh)
                     else:
                         outcome = 'missing'
@@ -425,11 +350,7 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
                 outcome = 'read_failed'
             except (ValueError, TypeError, KeyError, AttributeError):
                 outcome = 'invalid'
-            remember(binding, 'candidate', outcome, raw)
-            if binding.get('receipt_candidate') and outcome not in {'present', 'paused'} and snapshot_outcome == 'snapshot_only':
-                outcome = 'snapshot_only'
-        elif not binding.get('snapshot_only') or binding.get('receipt_candidate'):
-            remember(binding, 'candidate', outcome)
+        remember(binding, 'candidate', outcome, raw)
         outcomes.append(outcome)
     for binding in configuration.expected:
         if binding['platform_id'] != 'ibkr':
@@ -512,14 +433,13 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
     covered = sum(value in {'present', 'not_run', 'scheduled_idle', 'market_closed', 'snapshot_only', 'paused'}
                   for value in outcomes)
     coverage = 'complete' if covered == len(outcomes) else 'partial' if covered else 'unavailable'
-    facts = collect_account_facts([*rows, *(row for row in stale_observations if isinstance(row, dict))],
-                                  configuration.expected, day)
+    snapshot_rows = [
+        row for row in (*rows, *(item for item in stale_observations if isinstance(item, dict)))
+        if _candidate_row_snapshot_ok(row)
+    ]
+    facts = collect_account_facts(snapshot_rows, configuration.expected, day)
     for observation in stale_observations:
-        if isinstance(observation, _BinanceWalletObservation):
-            facts['binance', observation.account_uid]['wallet_valuation'] = {
-                'as_of': observation.as_of, 'amount': observation.amount,
-            }
-        elif isinstance(observation, _SettledCashObservation):
+        if isinstance(observation, _SettledCashObservation):
             facts['ibkr', observation.account_uid]['settled_cash'] = {
                 'amount': observation.amount, 'statement_date': observation.statement_date,
             }

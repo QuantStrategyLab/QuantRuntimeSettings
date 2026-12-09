@@ -358,8 +358,10 @@ export function cleanAccountOption(item, platform, index) {
   addConfigOptional(option, "deployment_selector", item.deployment_selector, cleanSlug);
   addConfigOptional(option, "account_scope", item.account_scope, cleanSlug);
   addConfigOptional(option, "service_name", item.service_name, cleanSlug);
+  addConfigOptional(option, "target_id", item.target_id, cleanSlug);
   addConfigOptional(option, "runtime_status_target_id", item.runtime_status_target_id, cleanSlug);
   addConfigOptional(option, "broker_environment", item.broker_environment, normalizeBrokerEnvironment);
+  addConfigOptional(option, "execution_mode", item.execution_mode, cleanExecutionMode);
   addConfigOptional(option, "default_execution_mode", item.default_execution_mode, cleanExecutionMode);
   addConfigOptional(option, "default_strategy_profile", item.default_strategy_profile, cleanSlug);
   addConfigOptional(

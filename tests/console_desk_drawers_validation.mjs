@@ -174,7 +174,7 @@ const compiled = require("esbuild").buildSync({
     resolveDir: join(frontend, "src"),
     loader: "tsx",
     contents: `
-      export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, safeInternalRoute } from "./desk/home/Drawers";
+      export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, enableConfirmDescription, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, safeInternalRoute } from "./desk/home/Drawers";
       export { AccountsList } from "./desk/home/AccountsList";
       export { accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve } from "./desk/home/model";
       export { isPlatformRetired } from "../../platform_adapters.js";
@@ -192,8 +192,16 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, safeInternalRoute, accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve, isPlatformRetired, RiskCard, TokensCard, Drawer, Hero, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, enableConfirmDescription, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, safeInternalRoute, accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve, isPlatformRetired, RiskCard, TokensCard, Drawer, Hero, TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
+const switchRowHtml = (html, target) => {
+  const marker = `data-switch-target="${target}"`;
+  const start = html.indexOf(marker);
+  if (start < 0) return "";
+  const next = html.indexOf('data-switch-target="', start + marker.length);
+  return html.slice(start, next < 0 ? html.length : next);
+};
+const pressedModeLabel = row => row.match(/<button[^>]*aria-pressed="true"[^>]*>([^<]*)<\/button>/)?.[1] ?? null;
 
 for (const language of ["zh", "en"]) {
   const localT = deskTranslator(language);
@@ -830,7 +838,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     "CredentialsDrawer renders native Update token button without jumping to legacy ?page=health",
   );
 
-  // SettingsDrawer honors observation_role=paused and snapshot_only (e.g. Binance default) and exposes interactive switch toggle button.
+  // SettingsDrawer honors observation_role=paused and snapshot_only and exposes the 3-mode switch controls.
   const pausedSwitchHtml = render(h(SettingsDrawer, {
     open: true,
     language: "zh",
@@ -853,11 +861,287 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(
     pausedSwitchHtml.includes("1 托管开启 · 2 只读/暂停")
       && pausedSwitchHtml.includes('data-testid="trading-switch-list"')
-      && pausedSwitchHtml.includes("开启托管")
-      && pausedSwitchHtml.includes("暂停交易")
-      && pausedSwitchHtml.includes("仅快照（只读）"),
-    "SettingsDrawer counts observation_role=paused and snapshot_only accurately and renders trading switch controls directly",
+      && pausedSwitchHtml.includes("仅快照（只读）")
+      && pausedSwitchHtml.includes(">只读</button>")
+      && pausedSwitchHtml.includes(">暂停</button>")
+      && pausedSwitchHtml.includes(">交易</button>"),
+    "SettingsDrawer counts observation_role=paused and snapshot_only accurately and renders all three switch modes",
   );
+
+  // Every live non-archived row owns a 3-mode switch group; archived rows stay read-only and paper rows are absent.
+  const switchRow = (targetId, over = {}) => ({ ...sgdRow, target_id: targetId, runtime_enabled: true, ...over });
+  const switchBook = [
+    switchRow("longbridge/hk", { platform: "longbridge", account_ref: "hk", observation_role: "paused" }),
+    switchRow("longbridge/sg", { platform: "longbridge", account_ref: "sg", observation_role: "snapshot_only" }),
+    switchRow("schwab/live", { platform: "schwab", account_ref: "live", observation_role: "active" }),
+    switchRow("schwab/unconfigured", { platform: "schwab", account_ref: "unconfigured", observation_role: null }),
+    switchRow("ibkr/archived", { platform: "ibkr", account_ref: "archived", observation_role: "archived", runtime_enabled: false }),
+    switchRow("longbridge/paper", { platform: "longbridge", account_ref: "paper", observation_role: "paused", runtime_enabled: false }),
+  ];
+  for (const language of ["zh", "en"]) {
+    const copy = language === "zh"
+      ? {
+          labels: ["只读", "暂停", "交易"],
+          byRole: { snapshot_only: "只读", paused: "暂停", active: "交易" },
+          hint: "当前只读授权，启用实盘前需切换交易授权与调度",
+          archived: "已归档（只读）",
+          paper: "LongBridge Paper",
+        }
+      : {
+          labels: ["Read-only", "Paused", "Trade"],
+          byRole: { snapshot_only: "Read-only", paused: "Paused", active: "Trade" },
+          hint: "Read-only authorisation today; live orders also need trading auth and a /run scheduler",
+          archived: "Archived (read-only)",
+          paper: "LongBridge Paper",
+        };
+    const html = render(h(SettingsDrawer, {
+      open: true,
+      language,
+      theme: "light",
+      masked: false,
+      onLanguage: () => {},
+      onTheme: () => {},
+      onClose: () => {},
+      onToggleSwitch: async () => {},
+      liveSettings: { selectedTarget: null, book: switchBook, settingsByTarget: {} },
+    }));
+    assert.ok(html.includes('data-testid="trading-switch-list"'), `${language}: trading switch list renders`);
+    for (const [targetId, role] of [["longbridge/hk", "paused"], ["longbridge/sg", "snapshot_only"], ["schwab/live", "active"]]) {
+      const row = switchRowHtml(html, targetId);
+      assert.ok(row.includes('role="group"'), `${language}: ${targetId} renders a 3-mode group`);
+      for (const label of copy.labels) {
+        assert.ok(row.includes(`>${label}</button>`), `${language}: ${targetId} offers ${label}`);
+      }
+      assert.equal((row.match(/<button\b/g) ?? []).length, 3, `${language}: ${targetId} has exactly three mode buttons`);
+      assert.equal(pressedModeLabel(row), copy.byRole[role], `${language}: ${targetId} marks its current mode ${role} active`);
+      assert.equal((row.match(/aria-pressed="false"/g) ?? []).length, 2, `${language}: ${targetId} has two inactive modes`);
+    }
+    for (const targetId of ["longbridge/hk", "longbridge/sg"]) {
+      const row = switchRowHtml(html, targetId);
+      assert.ok(
+        row.includes(copy.hint) && row.includes('data-testid="longbridge-readonly-hint"'),
+        `${language}: ${targetId} shows the read-only OAuth2 hint on its own row`,
+      );
+    }
+    const schwabRow = switchRowHtml(html, "schwab/live");
+    assert.ok(
+      !schwabRow.includes(copy.hint) && !schwabRow.includes('data-testid="longbridge-readonly-hint"'),
+      `${language}: Schwab row does not borrow the LongBridge read-only hint`,
+    );
+    const unconfiguredRow = switchRowHtml(html, "schwab/unconfigured");
+    assert.equal(pressedModeLabel(unconfiguredRow), copy.byRole.paused,
+      `${language}: a null observation_role defaults to paused, matching the fail-closed runtime`);
+    assert.ok(
+      unconfiguredRow.includes(`>${copy.byRole.active}</button>`)
+      && !unconfiguredRow.includes('disabled=""'),
+      `${language}: the trade button on an unconfigured live account stays clickable`,
+    );
+    const archivedRow = switchRowHtml(html, "ibkr/archived");
+    assert.ok(
+      archivedRow.includes(copy.archived)
+        && !archivedRow.includes("mrd-v5switch-modes")
+        && !archivedRow.includes('role="group"'),
+      `${language}: archived row stays read-only without mode buttons`,
+    );
+    assert.ok(
+      !html.includes('data-switch-target="longbridge/paper"') && !html.includes(copy.paper),
+      `${language}: paper row is excluded from the trading switch list`,
+    );
+  }
+
+  // Enabling active on LongBridge must not promise orders that read-only OAuth2 cannot place.
+  const longBridgeZh = enableConfirmDescription("longbridge", "zh");
+  const longBridgeEn = enableConfirmDescription("longbridge", "en");
+  assert.ok(
+    longBridgeZh.includes("不会提交实盘订单")
+      && longBridgeZh.includes("交易授权")
+      && longBridgeZh.includes("/run")
+      && !longBridgeZh.includes("自动下单")
+      && longBridgeEn.includes("will not submit live orders")
+      && longBridgeEn.includes("trading authorisation")
+      && longBridgeEn.includes("/run")
+      && !longBridgeEn.includes("resume automated trading"),
+    "LongBridge live-enable confirmation honestly requires trading authorisation and /run scheduling in both languages",
+  );
+  for (const [language, expected, forbidden] of [
+    ["zh", "自动下单", "/run"],
+    ["en", "resume automated trading", "will not submit live orders"],
+  ]) {
+    const body = enableConfirmDescription("schwab", language);
+    assert.ok(
+      body.includes(expected) && !body.includes(forbidden),
+      `${language}: non-LongBridge live-enable confirmation keeps the normal trading copy`,
+    );
+  }
+
+  // Click the actual 交易 button on each row. The confirmation must open with the
+  // row's own platform copy, and the switch must not fire until confirmation.
+  {
+    const interactionBundle = await require("esbuild").build({
+      stdin: {
+        resolveDir: join(frontend, "src"),
+        loader: "tsx",
+        contents: `export { SettingsDrawer } from "./desk/home/Drawers";`,
+      },
+      bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent",
+      loader: { ".css": "empty" }, write: false,
+      external: ["react", "react/jsx-runtime", "react-dom", "react-dom/server"],
+      plugins: [{
+        name: "drawer-interaction-shim",
+        setup(build) {
+          build.onResolve({ filter: /^\.\/Drawer$/ }, () => ({ path: "drawer-shim", namespace: "drawer-shim" }));
+          build.onLoad({ filter: /.*/, namespace: "drawer-shim" }, () => ({
+            loader: "jsx",
+            contents: `
+              import { createElement as h } from "react";
+              export function Drawer({ children }) { return h("div", { "data-drawer": "true" }, children); }
+              export function ConfirmDialog(props) {
+                globalThis.__drawerConfirm = props;
+                if (!props.open) return null;
+                return h("div", { "data-confirm": "true" },
+                  h("h3", null, props.title),
+                  h("p", null, props.body),
+                  h("button", { "data-confirm-action": "cancel", onClick: props.onCancel }, props.cancelLabel),
+                  h("button", { "data-confirm-action": "confirm", disabled: props.confirmDisabled, onClick: props.onConfirm }, props.confirmLabel));
+              }
+            `,
+          }));
+        },
+      }],
+    });
+    const interaction = { exports: {} };
+    new Function("require", "module", "exports", interactionBundle.outputFiles[0].text)(require, interaction, interaction.exports);
+    const InteractiveSettingsDrawer = interaction.exports.SettingsDrawer;
+    const React = require("react");
+    const realUseState = React.useState;
+    const realUseEffect = React.useEffect;
+    const Fragment = Symbol.for("react.fragment");
+    let hookStates = [];
+    let hookIndex = 0;
+    let rerender = () => {};
+    let current = null;
+    const renderChildren = children => {
+      if (children === null || children === undefined || typeof children === "boolean") return [];
+      const list = Array.isArray(children) ? children : [children];
+      return list.flatMap(child => {
+        const rendered = renderNode(child);
+        return rendered ? [rendered] : [];
+      });
+    };
+    const renderNode = node => {
+      if (node === null || node === undefined || typeof node === "boolean") return null;
+      if (typeof node === "string" || typeof node === "number") {
+        return { type: "#text", props: {}, text: String(node), children: [] };
+      }
+      if (Array.isArray(node)) {
+        return { type: "#fragment", props: {}, children: renderChildren(node) };
+      }
+      if (node.type === Fragment) return renderNode(node.props?.children);
+      if (typeof node.type === "function") return renderNode(node.type(node.props || {}));
+      return {
+        type: node.type,
+        props: node.props || {},
+        children: renderChildren(node.props?.children),
+      };
+    };
+    const findNode = (node, predicate) => {
+      if (!node) return null;
+      if (predicate(node)) return node;
+      for (const child of node.children ?? []) {
+        const hit = findNode(child, predicate);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const nodeText = node => node.type === "#text"
+      ? node.text
+      : (node.children ?? []).map(nodeText).join("");
+    const renderTree = element => renderNode(element);
+    const openSettings = (language, book, onToggleSwitch) => {
+      hookStates = [];
+      const draw = () => {
+        hookIndex = 0;
+        globalThis.__drawerConfirm = null;
+        current = renderTree(h(InteractiveSettingsDrawer, {
+          open: true, language, theme: "light", onLanguage: () => {}, onTheme: () => {},
+          onClose: () => {}, onToggleSwitch, liveSettings: { selectedTarget: null, book, settingsByTarget: {} },
+        }));
+      };
+      rerender = draw;
+      draw();
+      return current;
+    };
+    React.useState = initial => {
+      const index = hookIndex++;
+      if (!(index in hookStates)) hookStates[index] = typeof initial === "function" ? initial() : initial;
+      return [hookStates[index], next => {
+        const value = typeof next === "function" ? next(hookStates[index]) : next;
+        if (Object.is(value, hookStates[index])) return;
+        hookStates[index] = value;
+        rerender();
+      }];
+    };
+    React.useEffect = () => {};
+    try {
+      const book = [
+        switchRow("longbridge/hk", { platform: "longbridge", account_ref: "hk", observation_role: "paused" }),
+        switchRow("longbridge/sg", { platform: "longbridge", account_ref: "sg", observation_role: "snapshot_only" }),
+        switchRow("schwab/live", { platform: "schwab", account_ref: "live", observation_role: "paused" }),
+        switchRow("schwab/unconfigured", { platform: "schwab", account_ref: "unconfigured", observation_role: null }),
+      ];
+      for (const language of ["zh", "en"]) {
+        const trade = language === "zh" ? "交易" : "Trade";
+        const expected = {
+          "longbridge/hk": {
+            title: language === "zh" ? "托管" : "managed status",
+            body: language === "zh" ? "不会提交实盘订单" : "will not submit live orders",
+            forbidden: language === "zh" ? "自动下单" : "resume automated trading",
+          },
+          "longbridge/sg": {
+            title: language === "zh" ? "托管" : "managed status",
+            body: language === "zh" ? "不会提交实盘订单" : "will not submit live orders",
+            forbidden: language === "zh" ? "自动下单" : "resume automated trading",
+          },
+          "schwab/live": {
+            title: language === "zh" ? "自动交易" : "live trading",
+            body: language === "zh" ? "自动下单" : "resume automated trading",
+            forbidden: language === "zh" ? "不会提交实盘订单" : "will not submit live orders",
+          },
+          "schwab/unconfigured": {
+            title: language === "zh" ? "自动交易" : "live trading",
+            body: language === "zh" ? "自动下单" : "resume automated trading",
+            forbidden: language === "zh" ? "不会提交实盘订单" : "will not submit live orders",
+          },
+        };
+        for (const targetId of Object.keys(expected)) {
+          const calls = [];
+          const tree = openSettings(language, book, async (target, role) => { calls.push([target, role]); });
+          const row = findNode(tree, node => node.props?.["data-switch-target"] === targetId);
+          assert.ok(row, `${language}: ${targetId} renders a switch row`);
+          const tradeButton = findNode(row, node => node.type === "button" && nodeText(node) === trade);
+          assert.ok(tradeButton, `${language}: ${targetId} renders a clickable trade button`);
+          assert.equal(tradeButton.props.disabled, false, `${language}: ${targetId} trade button is enabled`);
+          tradeButton.props.onClick();
+          const confirm = globalThis.__drawerConfirm;
+          assert.ok(confirm?.open, `${language}: clicking trade on ${targetId} opens the confirmation`);
+          assert.ok(confirm.title.includes(expected[targetId].title), `${language}: ${targetId} title uses its own platform copy`);
+          assert.ok(confirm.body.includes(expected[targetId].body), `${language}: ${targetId} body uses its own platform copy`);
+          assert.equal(confirm.body.includes(expected[targetId].forbidden), false,
+            `${language}: ${targetId} does not borrow another platform's copy`);
+          assert.deepEqual(calls, [], `${language}: ${targetId} does not toggle before confirmation`);
+          const confirmButton = findNode(current, node => node.props?.["data-confirm-action"] === "confirm");
+          assert.ok(confirmButton, `${language}: ${targetId} confirmation has a confirm button`);
+          confirmButton.props.onClick();
+          assert.deepEqual(calls, [[targetId, "active"]], `${language}: ${targetId} confirms to active`);
+          assert.equal(globalThis.__drawerConfirm?.open, false, `${language}: ${targetId} closes the confirmation after enabling`);
+        }
+      }
+    } finally {
+      React.useState = realUseState;
+      React.useEffect = realUseEffect;
+      globalThis.__drawerConfirm = undefined;
+    }
+  }
 
   // SettingsDrawer: unconnected placeholder rows (no-trade band, tax preference) are removed;
   // loaded settings with no custom cash reserve show "按策略默认"; switch summary uses unified role labels.

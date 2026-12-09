@@ -1,7 +1,7 @@
 import { performanceBenchmarkResponse } from "../console_api/performance_benchmarks.js";
 import { binanceDetailCommand } from "../../binance_detail_archive.js";
 import { createDeskAuth } from "../desk/http.js";
-import { createDeskTargetReadback } from "../desk/readback.js";
+import { createDeskTargetReadback, targetObservationRole } from "../desk/readback.js";
 import { auditPageQuery, auditEventInPage, auditEventOrder, auditNextCursor } from "../console_api/audit_pagination.js";
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { initialEnrollmentBindingsMatch, initialEnrollmentDigest } from "../console_api/initial_enrollment.js";
@@ -6813,7 +6813,9 @@ async function applyOptionalObservationRoleOverrides(env, options) {
     for (const item of list) {
       if (!item || typeof item !== "object") continue;
       const declaredRole = typeof item.observation_role === "string" ? item.observation_role.trim().toLowerCase() : "";
-      if (item.snapshot_only === true || declaredRole === "snapshot_only" || declaredRole === "archived") continue;
+      // Archived stays immutable. snapshot_only is a selectable mode, so its
+      // persisted role override must be read like every other live target.
+      if (declaredRole === "archived") continue;
       perTargetKeys.push(`account_observation_role:${platform}/${item.key}`);
     }
   }
@@ -6837,29 +6839,40 @@ async function applyOptionalObservationRoleOverrides(env, options) {
     out[platform] = list.map((item) => {
       if (!item || typeof item !== "object") return item;
       const declaredRole = typeof item.observation_role === "string" ? item.observation_role.trim().toLowerCase() : "";
-      if (item.snapshot_only === true || declaredRole === "snapshot_only" || declaredRole === "archived") return item;
-      if (kvFailed) return { ...item, observation_role: "paused" };
+      if (declaredRole === "archived") return item;
+      const defaultRole = targetObservationRole({ platform, key: item.key, config: item });
+      const snapshotItem = item.snapshot_only === true || declaredRole === "snapshot_only" || defaultRole === "snapshot_only";
+      if (kvFailed) return snapshotItem ? item : { ...item, observation_role: "paused" };
       const targetId = `${platform}/${item.key}`;
       const perEntry = batch?.get(`account_observation_role:${targetId}`);
       if (perEntry && !perEntry.ok) {
         // Fail closed on corrupt/unreadable per-target KV entry so a paused live account never reverts to active.
-        return { ...item, observation_role: "paused" };
+        return snapshotItem ? item : { ...item, observation_role: "paused" };
       }
       const perTarget = perEntry?.value ?? null;
       let rawRole = undefined;
+      let fromPerTarget = false;
       if (typeof perTarget === "string") {
         rawRole = perTarget;
+        fromPerTarget = true;
       } else if (perTarget && typeof perTarget === "object" && typeof perTarget.observation_role === "string") {
         rawRole = perTarget.observation_role;
+        fromPerTarget = true;
       }
-      if (rawRole === undefined && item.observation_role === undefined && mapOverrides && Object.hasOwn(mapOverrides, targetId)) {
+      if (!fromPerTarget && item.observation_role === undefined && mapOverrides && Object.hasOwn(mapOverrides, targetId)) {
         rawRole = mapOverrides[targetId];
       }
       if (typeof rawRole !== "string") return item;
       const normalized = rawRole.trim().toLowerCase();
       if (!OBSERVATION_ROLE_SET.has(normalized)) return item;
-      if (normalized === "active" && item.snapshot_only === true) return item;
-      return { ...item, observation_role: normalized };
+      // The legacy whole-table map predates the per-account switch: it must never
+      // clear snapshot_only or promote a snapshot-only target to active by itself.
+      if (!fromPerTarget && snapshotItem) return item;
+      // A per-account persisted role supersedes the dormant snapshot_only marker;
+      // otherwise a switched read-only account would stay snapshot-only forever.
+      return snapshotItem
+        ? { ...item, observation_role: normalized, snapshot_only: false }
+        : { ...item, observation_role: normalized };
     });
   }
   return out;

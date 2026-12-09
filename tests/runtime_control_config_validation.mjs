@@ -94,6 +94,14 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
         default_execution_mode: "live",
         default_strategy_profile: "schd_dividend",
       },
+      {
+        key: "paused-snapshot",
+        label: "Schwab Paused Snapshot",
+        target_name: "paused-snapshot",
+        observation_role: "paused",
+        default_execution_mode: "live",
+        default_strategy_profile: "snapshot_only",
+      },
     ],
     longbridge: [
       {
@@ -174,6 +182,18 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   assert.equal(snapRes.observation_role, "snapshot_only");
   assert.equal(snapRes.execution_mode, "snapshot_only");
 
+  // Paused wins over a snapshot_only default strategy: read-only and paused never collapse.
+  const pausedSnapshotRes = resolveRuntimeControlConfig({
+    platform: "schwab",
+    account: "paused-snapshot",
+    accountOptions,
+    riskBindings,
+    revision: 7,
+  });
+  assert.equal(pausedSnapshotRes.observation_role, "paused");
+  assert.equal(pausedSnapshotRes.execution_mode, "paused");
+  assert.equal(pausedSnapshotRes.trading_enabled, false);
+
   // No loose suffix cross-matching on riskBindings (account "1" must not match "ibkr:team:1")
   const noCrossMatch = resolveRuntimeControlConfig({
     platform: "ibkr",
@@ -250,6 +270,10 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
     ibkr: [
       { key: "example-ibkr-1", broker_environment: "live", observation_role: "paused" },
       { key: "example-ibkr-archived", broker_environment: "live", observation_role: "archived" },
+      { key: "example-ibkr-writefail", broker_environment: "live", observation_role: "paused" },
+      // Paper classification comes from the key/label/execution mode too, not only broker_environment/account_scope.
+      { key: "example-ibkr-paper", label: "Example IBKR Paper", target_name: "example-ibkr-paper" },
+      { key: "example-neutral-key", label: "Example Neutral", target_name: "example-neutral-key", execution_mode: "paper" },
     ],
     longbridge: [
       { key: "example-lb-ro", broker_environment: "live", snapshot_only: true, observation_role: "snapshot_only" },
@@ -281,20 +305,52 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, null)).status, 401);
   assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, { login: "viewer", admin: false })).status, 403);
 
-  // Snapshot-only, archived & paper targets cannot be toggled
-  assert.equal((await postRole({ target_id: "longbridge/example-lb-ro", observation_role: "active" })).status, 409);
-  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-archived", observation_role: "active" })).status, 409);
-  assert.equal((await postRole({ target_id: "longbridge/example-lb-paper", observation_role: "paused" })).status, 409);
+  // All three live modes are mutable, including on a snapshot_only target.
+  for (const [targetId, role] of [
+    ["ibkr/example-ibkr-1", "snapshot_only"],
+    ["ibkr/example-ibkr-1", "paused"],
+    ["ibkr/example-ibkr-1", "active"],
+    ["longbridge/example-lb-ro", "paused"],
+    ["longbridge/example-lb-ro", "active"],
+    ["longbridge/example-lb-ro", "snapshot_only"],
+  ]) {
+    const res = await postRole({ target_id: targetId, observation_role: role });
+    assert.equal(res.status, 200, `${targetId} accepts ${role}`);
+    assert.equal((await res.json()).observation_role, role, `${targetId} returns ${role}`);
+  }
+
+  // Archived is immutable; paper is always locked to its own mode.
+  for (const role of ["snapshot_only", "paused", "active"]) {
+    const res = await postRole({ target_id: "ibkr/example-ibkr-archived", observation_role: role });
+    assert.equal(res.status, 409, `archived target rejects ${role}`);
+    assert.equal((await res.json()).error, "observation_role_not_mutable");
+  }
+  for (const role of ["snapshot_only", "paused", "active"]) {
+    const res = await postRole({ target_id: "longbridge/example-lb-paper", observation_role: role });
+    assert.equal(res.status, 409, `paper target rejects ${role}`);
+    assert.equal((await res.json()).error, "paper_target_cannot_toggle");
+  }
+  for (const role of ["snapshot_only", "paused", "active"]) {
+    const res = await postRole({ target_id: "ibkr/example-ibkr-paper", observation_role: role });
+    assert.equal(res.status, 409, `paper key/label rejects ${role} without broker_environment or account_scope`);
+    assert.equal((await res.json()).error, "paper_target_cannot_toggle");
+  }
+  for (const role of ["snapshot_only", "paused", "active"]) {
+    const res = await postRole({ target_id: "ibkr/example-neutral-key", observation_role: role });
+    assert.equal(res.status, 409, `paper execution_mode rejects ${role} without broker_environment or account_scope`);
+    assert.equal((await res.json()).error, "paper_target_cannot_toggle");
+  }
   assert.equal((await postRole({ target_id: "ibkr/unknown-account", observation_role: "paused" })).status, 404);
-  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "snapshot_only" })).status, 400);
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "not_a_role" })).status, 400);
 
   // Write failure fails closed (503) without mutating stored keys
-  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" }, { login: "example-owner", admin: true }, {
+  assert.equal((await postRole({ target_id: "ibkr/example-ibkr-writefail", observation_role: "active" }, { login: "example-owner", admin: true }, {
     writeConfigJson: async () => { throw new Error("kv_write_timeout"); },
   })).status, 503);
-  assert.equal(kv.has("account_observation_role:ibkr/example-ibkr-1"), false);
+  assert.equal(kv.has("account_observation_role:ibkr/example-ibkr-writefail"), false);
 
   // Valid toggle paused -> active writes per-target KV key and records audit
+  const auditsBefore = audits.length;
   const res = await postRole({ target_id: "ibkr/example-ibkr-1", observation_role: "active" });
   assert.equal(res.status, 200);
   const body = await res.json();
@@ -303,8 +359,8 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   assert.equal(body.observation_role, "active");
   assert.equal("trading_enabled" in body, false);
   assert.equal(kv.get("account_observation_role:ibkr/example-ibkr-1").observation_role, "active");
-  assert.equal(audits.length, 1);
-  assert.equal(audits[0].action, "save_account_observation_role");
+  assert.equal(audits.length, auditsBefore + 1);
+  assert.equal(audits.at(-1).action, "save_account_observation_role");
 
   // 6. Concurrent per-target toggles + real loadAccountOptionsConfig(env) -> runtime-control-config round-trip
   const kvStore = new Map([

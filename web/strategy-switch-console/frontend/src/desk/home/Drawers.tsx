@@ -735,6 +735,29 @@ function summarizeLiveAdvancedRow(
   };
 }
 
+const OBSERVATION_MODES = [
+  { role: "snapshot_only", zh: "只读", en: "Read-only" },
+  { role: "paused", zh: "暂停", en: "Paused" },
+  { role: "active", zh: "交易", en: "Trade" },
+] as const;
+
+/**
+ * The live-enable confirmation must not promise orders the account cannot place.
+ * LongBridge HK/SG carry read-only OAuth2 today, so enabling managed status alone
+ * is not enough until trading authorisation and the /run scheduler are configured.
+ */
+export function enableConfirmDescription(platform: string | null | undefined, language: Language): string {
+  const zh = language === "zh";
+  if (platform === "longbridge") {
+    return zh
+      ? "开启托管本身不会提交实盘订单；需先配置交易授权与 /run 调度。随时可以在这里暂停。"
+      : "Enabling managed status alone will not submit live orders; trading authorisation and a /run scheduler must be configured first. You can pause it again here anytime.";
+  }
+  return zh
+    ? "开启后该实盘账户将在下次调度窗口按配置策略自动下单。随时可以在这里暂停。"
+    : "This live account will resume automated trading on its next scheduled run. You can pause it again here anytime.";
+}
+
 export function SettingsDrawer({ open, language, theme, masked, onToggleMask, onOpenRun, onOpenApprovals, onOpenCred, approvals, liveSettings, onToggleSwitch, switchBusyTarget = null, switchError = null, onLanguage, onTheme, onClose }: {
   open: boolean;
   language: Language;
@@ -746,7 +769,7 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
   onOpenCred?: () => void;
   approvals?: number | null;
   liveSettings?: SettingsLiveContext | null;
-  onToggleSwitch?: (targetId: string, nextRole: "active" | "paused") => Promise<void>;
+  onToggleSwitch?: (targetId: string, nextRole: "snapshot_only" | "paused" | "active") => Promise<void>;
   switchBusyTarget?: string | null;
   switchError?: string | null;
   onLanguage: (language: Language) => void;
@@ -754,7 +777,7 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
   onClose: () => void;
 }) {
   const zh = language === "zh";
-  const [confirmEnable, setConfirmEnable] = useState<{ targetId: string; label: string } | null>(null);
+  const [confirmEnable, setConfirmEnable] = useState<{ targetId: string; label: string; platform: string } | null>(null);
   useEffect(() => {
     if (!open) {
       setConfirmEnable(null);
@@ -834,44 +857,66 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
               <div className="mrd-v5switch-list" data-testid="trading-switch-list">
                 {switchError ? <p className="mrd-v5note mrd-v5dn" role="alert">{switchError}</p> : null}
                 {switchRows.map(acct => {
-                  const obsRole = acct.observation_role ?? "active";
-                  const isReadOnly = obsRole === "snapshot_only" || obsRole === "archived";
+                  // Unconfigured live accounts fail closed to paused, matching the
+                  // runtime read model; defaulting to active would swallow the
+                  // operator's click to open the enable confirmation.
+                  const obsRole = acct.observation_role ?? "paused";
+                  const isArchived = obsRole === "archived";
                   const isActive = obsRole === "active";
                   const isBusy = switchBusyTarget === acct.target_id;
                   const label = accountName(acct, language);
-                  const stateKind = isReadOnly ? "readonly" : isActive ? "active" : "paused";
+                  const stateKind = isArchived ? "readonly" : obsRole === "snapshot_only" ? "snapshot" : isActive ? "active" : "paused";
+                  // LongBridge HK/SG currently run on read-only OAuth2: the switch alone
+                  // cannot place live orders until trading auth and the /run scheduler are wired.
+                  const readOnlyOAuthHint = acct.platform === "longbridge"
+                    ? (zh ? "当前只读授权，启用实盘前需切换交易授权与调度" : "Read-only authorisation today; live orders also need trading auth and a /run scheduler")
+                    : null;
                   return (
                     <div key={acct.target_id} className="mrd-v5switch-row" data-switch-target={acct.target_id} data-switch-state={stateKind}>
                       <span className="mrd-v5switch-info">
                         <b>{label}</b>
                         <small className="mrd-v5switch-state" data-state={stateKind}>
                           <i aria-hidden="true" />
-                          {obsRole === "archived"
+                          {isArchived
                             ? (zh ? "已归档（只读）" : "Archived (read-only)")
                             : obsRole === "snapshot_only"
                               ? (zh ? "仅快照（只读）" : "Snapshot only")
                               : isActive
                                 ? (zh ? "托管开启" : "Managed live")
                                 : (zh ? "已暂停" : "Paused")}
+                          {isBusy ? <span className="mrd-v5switch-busy" role="status">{zh ? " · 保存中…" : " · Saving…"}</span> : null}
                         </small>
+                        {readOnlyOAuthHint ? (
+                          <small className="mrd-v5switch-hint" data-testid="longbridge-readonly-hint">{readOnlyOAuthHint}</small>
+                        ) : null}
                       </span>
-                      {isReadOnly ? (
+                      {isArchived ? (
                         <span className="mrd-v5switch-ro">{zh ? "只读" : "Read-only"}</span>
                       ) : (
-                        <button
-                          type="button"
-                          className={isActive ? "mrd-v5switch-btn mrd-v5switch-btn-pause" : "mrd-v5switch-btn mrd-v5switch-btn-enable"}
-                          disabled={Boolean(switchBusyTarget)}
-                          onClick={() => {
-                            if (isActive) {
-                              void onToggleSwitch?.(acct.target_id, "paused");
-                            } else {
-                              setConfirmEnable({ targetId: acct.target_id, label });
-                            }
-                          }}
-                        >
-                          {isBusy ? (zh ? "保存中…" : "Saving…") : isActive ? (zh ? "暂停交易" : "Pause") : (zh ? "开启托管" : "Enable")}
-                        </button>
+                        <span className="mrd-v5switch-modes" role="group" aria-label={zh ? "账户模式" : "Account mode"} aria-busy={isBusy}>
+                          {OBSERVATION_MODES.map(mode => {
+                            const selected = obsRole === mode.role;
+                            return (
+                              <button
+                                key={mode.role}
+                                type="button"
+                                className="mrd-v5switch-mode"
+                                aria-pressed={selected}
+                                disabled={Boolean(switchBusyTarget)}
+                                onClick={() => {
+                                  if (selected) return;
+                                  if (mode.role === "active") {
+                                    setConfirmEnable({ targetId: acct.target_id, label, platform: acct.platform });
+                                  } else {
+                                    void onToggleSwitch?.(acct.target_id, mode.role);
+                                  }
+                                }}
+                              >
+                                {zh ? mode.zh : mode.en}
+                              </button>
+                            );
+                          })}
+                        </span>
                       )}
                     </div>
                   );
@@ -884,8 +929,12 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
     </Drawer>
     <ConfirmDialog
       open={confirmEnable !== null}
-      title={confirmEnable ? (zh ? `确定开启 ${confirmEnable.label} 自动交易？` : `Enable live trading for ${confirmEnable.label}?`) : ""}
-      body={zh ? "开启后该实盘账户将在下次调度窗口按配置策略自动下单。随时可以在这里暂停。" : "This live account will resume automated trading on its next scheduled run. You can pause it again here anytime."}
+      title={confirmEnable
+        ? confirmEnable.platform === "longbridge"
+          ? (zh ? `开启 ${confirmEnable.label} 托管？` : `Enable managed status for ${confirmEnable.label}?`)
+          : (zh ? `确定开启 ${confirmEnable.label} 自动交易？` : `Enable live trading for ${confirmEnable.label}?`)
+        : ""}
+      body={confirmEnable ? enableConfirmDescription(confirmEnable.platform, language) : ""}
       confirmLabel={zh ? "确认开启" : "Confirm enable"}
       cancelLabel={zh ? "取消" : "Cancel"}
       confirmDisabled={Boolean(switchBusyTarget)}
