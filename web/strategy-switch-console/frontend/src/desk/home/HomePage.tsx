@@ -207,7 +207,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     }
   };
 
-  const toggleSwitch = async (targetId: string, nextRole: "active" | "paused") => {
+  const toggleSwitch = async (targetId: string, nextRole: "snapshot_only" | "paused" | "active") => {
     if (mock) return;
     setSwitchBusyTarget(targetId);
     setSwitchError(null);

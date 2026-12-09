@@ -95,6 +95,36 @@ function matchRiskTier(bindings, platform, accountEntry, account) {
   return null;
 }
 
+const PAPER_ACCOUNT_NAME = /(?:^|[-_\s])(?:paper|papertrading|sim|demo|sandbox)(?:$|[-_\s\d])/i;
+
+function selectorTokens(value) {
+  if (Array.isArray(value)) {
+    return value.flatMap(item => selectorTokens(item));
+  }
+  const text = cleanString(value);
+  if (!text) return [];
+  return text.split(",").map(part => part.trim()).filter(Boolean);
+}
+
+function isPaperAccountEntry(platform, entry) {
+  if (!entry || typeof entry !== "object") return false;
+  const key = cleanString(entry.key);
+  const label = cleanString(entry.label);
+  const targetId = cleanString(entry.target_id);
+  const targetName = cleanString(entry.target_name);
+  const accountScope = cleanString(entry.account_scope).toLowerCase();
+  const brokerEnvironment = cleanString(entry.broker_environment).toLowerCase();
+  const selectors = selectorTokens(entry.account_selector);
+  const paperExecution = [entry.execution_mode, entry.default_execution_mode]
+    .some(value => cleanString(value).toLowerCase() === "paper");
+  return brokerEnvironment === "paper"
+    || accountScope === "paper"
+    || paperExecution
+    || isPlatformPaperAccountId(platform, key)
+    || selectors.some(token => isPlatformPaperAccountId(platform, token) || PAPER_ACCOUNT_NAME.test(token))
+    || [key, label, targetId, targetName].some(value => value && PAPER_ACCOUNT_NAME.test(value));
+}
+
 export function resolveRuntimeControlConfig({ platform, account, accountOptions, riskBindings, revision = null } = {}) {
   const entries = accountOptions && typeof accountOptions === "object" ? accountOptions[platform] : null;
   const entry = matchAccountEntry(entries, account);
@@ -119,15 +149,8 @@ export function resolveRuntimeControlConfig({ platform, account, accountOptions,
       : "paused";
 
   const strategyProfile = cleanString(entry.default_strategy_profile) || null;
-  const entryKey = cleanString(entry.key);
-  const entryLabel = cleanString(entry.label);
-  const entryScope = cleanString(entry.account_scope).toLowerCase();
   const entryEnv = cleanString(entry.broker_environment).toLowerCase();
-  const isPaperEntry = entryEnv === "paper"
-    || entryScope === "paper"
-    || isPlatformPaperAccountId(platform, entryKey)
-    || /(?:^|[-_\s])(?:paper|papertrading|sim|demo|sandbox)(?:$|[-_\s\d])/i.test(entryKey)
-    || /(?:^|[-_\s])(?:paper|papertrading|sim|demo|sandbox)(?:$|[-_\s\d])/i.test(entryLabel);
+  const isPaperEntry = isPaperAccountEntry(platform, entry);
   const platformDefaults = PLATFORM_CONFIG && typeof PLATFORM_CONFIG === "object" ? PLATFORM_CONFIG[platform] : null;
   const rawExecMode = isPaperEntry
     ? "paper"
@@ -142,7 +165,11 @@ export function resolveRuntimeControlConfig({ platform, account, accountOptions,
   const isSnapshotStrategy = strategyProfile !== null && strategyProfile.toLowerCase() === "snapshot_only";
 
   let executionMode = "paused";
-  if (observationRole === "snapshot_only" || isSnapshotStrategy) {
+  if (observationRole === "paused") {
+    // Paused is an explicit operator stop and must not read back as the
+    // read-only snapshot mode, even when the default strategy is snapshot_only.
+    executionMode = "paused";
+  } else if (observationRole === "snapshot_only" || isSnapshotStrategy) {
     executionMode = "snapshot_only";
   } else if (observationRole === "active") {
     if (rawExecMode === "live" || rawExecMode === "paper" || rawExecMode === "dry_run") {
@@ -235,7 +262,7 @@ export async function runtimeControlConfigResponse(request, env, url, deps = {})
   );
 }
 
-const MUTABLE_OBSERVATION_ROLES = new Set(["active", "paused"]);
+const MUTABLE_OBSERVATION_ROLES = new Set(["snapshot_only", "paused", "active"]);
 const OBSERVATION_ROLE_KEY_PREFIX = "account_observation_role:";
 
 export async function saveAccountObservationRoleResponse(request, env, deps = {}) {
@@ -284,11 +311,12 @@ export async function saveAccountObservationRoleResponse(request, env, deps = {}
     return json({ ok: false, error: "unknown_target_id" }, 404, PRIVATE_NO_STORE);
   }
   const effectiveRole = targetObservationRole({ platform, key: entry.key, config: entry });
+  if (isPaperAccountEntry(platform, entry)) {
+    return json({ ok: false, error: "paper_target_cannot_toggle" }, 409, PRIVATE_NO_STORE);
+  }
+  // Only archived is immutable now; snapshot_only is one of the three selectable modes.
   if (!MUTABLE_OBSERVATION_ROLES.has(effectiveRole)) {
     return json({ ok: false, error: "observation_role_not_mutable" }, 409, PRIVATE_NO_STORE);
-  }
-  if (cleanString(entry.broker_environment).toLowerCase() === "paper" || cleanString(entry.account_scope).toLowerCase() === "paper") {
-    return json({ ok: false, error: "paper_target_cannot_toggle" }, 409, PRIVATE_NO_STORE);
   }
 
   if (typeof deps.writeConfigJson !== "function") {

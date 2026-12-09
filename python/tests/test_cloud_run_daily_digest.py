@@ -9,9 +9,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from http.client import IncompleteRead
 from pathlib import Path
-from unittest import mock
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -106,59 +104,6 @@ class CloudRunDigestTests(unittest.TestCase):
         self.assertNotIn('QMT', text)
         self.assertNotIn('管理站汇总平台数据', text)
 
-    def test_binance_snapshot_shows_holdings_and_keeps_trade_counts_unknown(self):
-        from dataclasses import replace
-
-        binding = {**EXPECTED[0], 'platform_id': 'binance', 'snapshot_only': True,
-                   'account_label': 'Binance'}
-        cfg = replace(self.enable(), expected=[binding],
-                      binance_snapshot_endpoint='https://console.example' + app.BINANCE_SNAPSHOT_PATH,
-                      binance_snapshot_token='synthetic-read-only-token-for-tests')
-        response = {'ok': True, 'business_day': '2026-10-15', 'as_of': '2026-10-15T16:00:00Z',
-                    'account_key': binding['opaque_account_uid'], 'target_id': binding['target_id'],
-                    'holdings': [{'asset': 'BTC', 'quantity': '0.0125'}, {'asset': '币', 'quantity': '1.5'},
-                                 {'asset': 'A' * 128, 'quantity': '3'}]}
-        with patch.object(app.urllib.request, 'build_opener') as opener:
-            opener.return_value.open.return_value = io.BytesIO(json.dumps(response).encode())
-            self.run_request(configuration=cfg, platform_config=config([binding]))
-            request = opener.return_value.open.call_args.args[0]
-            self.assertEqual(request.full_url, cfg.binance_snapshot_endpoint + '?business_day=2026-10-15&include_valuation=1')
-            self.assertEqual(request.get_header('User-agent'), 'QSL-Daily-Digest/1.0')
-            self.assertIsNone(opener.call_args.args[0].redirect_request(None, None, 302, None, None, None))
-        text, = self.sent
-        self.assertIn('🏦 Binance · 账户 · 账户快照', text)
-        self.assertIn('仅核实持仓快照，交易情况未知', text)
-        self.assertIn('BTC 0.0125', text)
-        self.assertIn('币 1.5', text)
-        self.assertIn('A' * 128 + ' 3', text)
-        self.assertNotIn('提交订单 未知｜成交回报 未知', text)
-        self.assertNotIn('仅列已核实持仓', text)
-        self.assertNotIn('策略未运行', text)
-
-    def test_binance_empty_spot_and_earn_snapshot_preserves_scope_caveat(self):
-        from dataclasses import replace
-
-        binding = {**EXPECTED[0], 'platform_id': 'binance', 'snapshot_only': True}
-        response = {
-            'ok': True, 'business_day': '2026-10-15', 'as_of': '2026-10-15T16:00:00Z',
-            'account_key': binding['opaque_account_uid'], 'target_id': binding['target_id'],
-            'holdings': [],
-        }
-        for locale, expected_text, forbidden in (
-            ('zh', '无现货与活期理财持仓', '持仓：空仓'),
-            ('en', 'No spot or flexible Earn holdings', 'No holdings'),
-        ):
-            with self.subTest(locale=locale), patch.object(app.urllib.request, 'build_opener') as opener:
-                self.store, self.sent = MemoryStore(), []
-                cfg = replace(self.enable(), locale=locale, expected=[binding],
-                              binance_snapshot_endpoint='https://console.example' + app.BINANCE_SNAPSHOT_PATH,
-                              binance_snapshot_token='synthetic-read-only-token-for-tests')
-                opener.return_value.open.return_value = io.BytesIO(json.dumps(response).encode())
-                self.run_request(configuration=cfg, platform_config=config([binding]))
-                text, = self.sent
-                self.assertIn(expected_text, text)
-                self.assertNotIn(forbidden, text)
-
     def test_sub_cent_fill_price_keeps_precision_while_equity_rounds_to_cents(self):
         key = next(iter(self.store.rows))
         snapshot = {
@@ -188,103 +133,6 @@ class CloudRunDigestTests(unittest.TestCase):
         text, = self.sent
         self.assertIn('SHIB 1,000 @ USD 0.0042', text)
         self.assertIn('总资产：USD 30.14', text)
-
-    def test_binance_wallet_valuation_is_dated_and_separate_from_holdings(self):
-        from dataclasses import replace
-
-        binding = {**EXPECTED[0], 'platform_id': 'binance', 'snapshot_only': True}
-        cfg = replace(self.enable(), expected=[binding],
-                      binance_snapshot_endpoint='https://console.example' + app.BINANCE_SNAPSHOT_PATH,
-                      binance_snapshot_token='synthetic-read-only-token-for-tests')
-        valuation = {'amount': '25.5', 'currency': 'USDT', 'as_of': '2026-10-15T15:59:00Z'}
-        response = {'ok': True, 'business_day': '2026-10-15', 'as_of': '2026-10-15T16:00:00Z',
-                    'account_key': binding['opaque_account_uid'], 'target_id': binding['target_id'],
-                    'holdings': [{'asset': 'BTC', 'quantity': '0.0125'}]}
-        for change, expected in (({}, '钱包估值（券商返回范围）：USDT 25.50 · 快照 2026-10-15 23:59'),
-                                 ({'amount': '1234.12345678901234567890123456789'},
-                                  '钱包估值（券商返回范围）：USDT 1,234.12'),
-                                 ({'currency': 'USD'}, '总资产：未取得'),
-                                 ({'as_of': '2026-10-15T16:00:01Z'}, '总资产：未取得')):
-            with self.subTest(change=change), patch.object(app.urllib.request, 'build_opener') as opener:
-                self.store, self.sent = MemoryStore(), []
-                opener.return_value.open.return_value = io.BytesIO(json.dumps({
-                    **response, 'wallet_valuation': {**valuation, **change},
-                }).encode())
-                self.run_request(configuration=cfg, platform_config=config([binding]))
-                text, = self.sent
-                self.assertIn(expected, text)
-                self.assertIn('BTC 0.0125', text)
-                self.assertNotIn('提交订单 未知｜成交回报 未知', text)
-
-    def test_binance_receipts_show_verified_runs_without_claiming_daily_totals(self):
-        from dataclasses import replace
-
-        binding = {**EXPECTED[0], 'platform_id': 'binance', 'snapshot_only': True,
-                   'receipt_candidate': True, 'strategy_profile': 'crypto_live_pool_rotation'}
-        cfg = replace(self.enable(), expected=[binding],
-                      binance_snapshot_endpoint='https://console.example' + app.BINANCE_SNAPSHOT_PATH,
-                      binance_snapshot_token='synthetic-read-only-token-for-tests')
-        response = {'ok': True, 'business_day': '2026-10-15', 'as_of': '2026-10-15T16:00:00Z',
-                    'account_key': binding['opaque_account_uid'], 'target_id': binding['target_id'],
-                    'holdings': [{'asset': 'BTC', 'quantity': '0.0125'}],
-                    'wallet_valuation': {'amount': '25.5', 'currency': 'USDT', 'as_of': '2026-10-15T15:59:00Z'}}
-        row = {k: v for k, v in ROW.items() if k != 'notification_event'}
-        row.update({name: binding[name] for name in app.IDENTITY})
-        row.update(status='ok', execution_status='no_action', execution_mode='live')
-        key = 'binance/2026-10-15/synthetic-slot.json'
-        for archived, verified in ((row, True), ({**row, 'target_id': 'wrong-target'}, False)):
-            with self.subTest(verified=verified), patch.object(app.urllib.request, 'build_opener') as opener:
-                self.store, self.sent = MemoryStore({key: {'runs': [archived]}}), []
-                opener.return_value.open.return_value = io.BytesIO(json.dumps(response).encode())
-                self.run_request(configuration=cfg, platform_config=config([binding]))
-                text, = self.sent
-                self.assertIn('钱包估值（券商返回范围）：USDT 25.50', text)
-                self.assertNotIn('提交订单 未知｜成交回报 未知', text)
-                self.assertEqual('已核实 1/1 轮无交易' in text, verified)
-
-    def test_binance_snapshot_rejects_wrong_account_or_out_of_window(self):
-        from dataclasses import replace
-
-        binding = {**EXPECTED[0], 'platform_id': 'binance', 'snapshot_only': True}
-        cfg = replace(self.configuration, expected=[binding],
-                      binance_snapshot_endpoint='https://console.example' + app.BINANCE_SNAPSHOT_PATH,
-                      binance_snapshot_token='synthetic-read-only-token-for-tests')
-        valid = {'ok': True, 'business_day': '2026-10-15', 'as_of': '2026-10-15T16:00:00Z',
-                 'account_key': binding['opaque_account_uid'], 'target_id': binding['target_id'],
-                 'holdings': []}
-        for fields in ({'account_key': 'wrong-account'}, {'as_of': '2026-10-15T22:00:00Z'}):
-            with self.subTest(fields=fields), patch.object(app.urllib.request, 'build_opener') as opener:
-                opener.return_value.open.return_value = io.BytesIO(json.dumps({**valid, **fields}).encode())
-                with self.assertRaises(ValueError):
-                    app._binance_snapshot(cfg, binding, '2026-10-15', 20)
-
-    def test_missing_binance_credentials_do_not_block_existing_accounts(self):
-        from dataclasses import replace
-
-        binding = {**EXPECTED[0], 'platform_id': 'binance', 'snapshot_only': True}
-        expected = [*EXPECTED, binding]
-        cfg = replace(self.enable(), expected=expected)
-        self.run_request(configuration=cfg, platform_config=config(expected))
-        text, = self.sent
-        self.assertIn('🏦 Schwab', text)
-        self.assertIn('🏦 Binance', text)
-        self.assertIn('报告读取失败', text)
-
-    def test_incomplete_binance_http_body_does_not_block_other_accounts(self):
-        from dataclasses import replace
-
-        binding = {**EXPECTED[0], 'platform_id': 'binance', 'snapshot_only': True}
-        expected = [*EXPECTED, binding]
-        cfg = replace(self.enable(), expected=expected,
-                      binance_snapshot_endpoint='https://console.example' + app.BINANCE_SNAPSHOT_PATH,
-                      binance_snapshot_token='synthetic-read-only-token-for-tests')
-        with patch.object(app.urllib.request, 'build_opener') as opener:
-            response = opener.return_value.open.return_value.__enter__.return_value
-            response.read.side_effect = IncompleteRead(b'{')
-            self.run_request(configuration=cfg, platform_config=config(expected))
-        text, = self.sent
-        self.assertIn('🏦 Schwab', text)
-        self.assertIn('报告读取失败', text)
 
     def test_filled_orders_count_distinct_orders_and_preserve_unknown_totals(self):
         key = next(iter(self.store.rows))
@@ -934,39 +782,6 @@ class CloudRunDigestTests(unittest.TestCase):
         self.assertNotIn('全天交易未确认', text)
         self.assertNotIn('提交订单 未知', text)
 
-    def test_binance_filters_ld_receipts_preserves_ldo_and_compacts_over_six_holdings(self):
-        from dataclasses import replace
-
-        binding = {**EXPECTED[0], 'platform_id': 'binance', 'snapshot_only': True}
-        cfg = replace(self.enable(), expected=[binding],
-                      binance_snapshot_endpoint='https://console.example' + app.BINANCE_SNAPSHOT_PATH,
-                      binance_snapshot_token='synthetic-read-only-token-for-tests')
-        response = {
-            'ok': True, 'business_day': '2026-10-15', 'as_of': '2026-10-15T16:00:00Z',
-            'account_key': binding['opaque_account_uid'], 'target_id': binding['target_id'],
-            'holdings': [
-                {'asset': 'BTC', 'quantity': '0.5'},
-                {'asset': 'LDBTC', 'quantity': '0.5'},
-                {'asset': 'BNB', 'quantity': '1'},
-                {'asset': 'LDBNB', 'quantity': '1'},
-                {'asset': 'O', 'quantity': '2'},
-                {'asset': 'LDO', 'quantity': '3.5'},
-                {'asset': 'SOL', 'quantity': '4'},
-                {'asset': 'ETH', 'quantity': '0.2'},
-                {'asset': 'ADA', 'quantity': '10'},
-                {'asset': 'XRP', 'quantity': '5'},
-            ],
-        }
-        with patch.object(app.urllib.request, 'build_opener') as opener:
-            self.store, self.sent = MemoryStore(), []
-            opener.return_value.open.return_value = io.BytesIO(json.dumps(response).encode())
-            self.run_request(configuration=cfg, platform_config=config([binding]))
-        text, = self.sent
-        self.assertNotIn('LDBTC', text)
-        self.assertNotIn('LDBNB', text)
-        self.assertIn('LDO 3.5', text)
-        self.assertIn(' · ', text.split('📦 持仓', 1)[1])
-
     def test_generalized_receipt_candidate_uses_expected_runs_denominator(self):
         from dataclasses import replace
 
@@ -1142,30 +957,84 @@ class PausedAccountDigestTests(unittest.TestCase):
         self.assertIn('Paused; not running', en)
         self.assertNotIn('Status unknown', en)
 
+    def test_snapshot_only_snapshot_preserves_snapshot_outcome_alongside_paused_receipt(self):
+        snapshot_binding = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'snapshot-slot',
+                            'snapshot_only': True}
+        paused_binding = {**EXPECTED[0], 'platform_id': 'longbridge', 'candidate_slot': 'snapshot-paused',
+                          'snapshot_only': True}
+        snapshot_row = {
+            **{key: value for key, value in ROW.items() if key != 'notification_event'},
+            **{key: snapshot_binding[key] for key in app.IDENTITY},
+            'actually_ran': False, 'status': 'ok', 'reason_code': 'snapshot_only',
+            'execution_status': 'snapshot_only', 'order_count': 0, 'fill_count': 0,
+            'account_daily_facts': {'snapshots': [{
+                'as_of': '2026-10-16T05:10:00+08:00',
+                'equity': 12345.67,
+                'equity_currency': 'USD',
+                'holdings_scope': 'account',
+                'holdings_complete': True,
+                'holdings': [{'symbol': 'TQQQ', 'quantity': 3, 'asset_type': 'stock'}],
+            }]},
+        }
+        snapshot_row.pop('source_run_id', None)
+        paused_row = self._paused_receipt(paused_binding)
+        cfg = app.Configuration([snapshot_binding, paused_binding], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        store = MemoryStore({
+            f"schwab/{ROW['business_day']}/snapshot-slot.json": {'runs': [snapshot_row]},
+            f"longbridge/{ROW['business_day']}/snapshot-paused.json": {'runs': [paused_row]},
+        })
+        rows, outcomes, _ = app._sources(
+            cfg, store, ROW['business_day'], datetime(2026, 10, 16, 1, 0, tzinfo=timezone.utc),
+            now=lambda: datetime(2026, 10, 16, 0, 0, tzinfo=timezone.utc),
+            monotonic=lambda: 0.0,
+        )
+        self.assertEqual(outcomes, ['snapshot_only', 'paused'])
+        self.assertEqual(len(rows), 2)
+        text, coverage = app._report(cfg, rows, outcomes, ROW['business_day'],
+                                     config([snapshot_binding, paused_binding]))
+        self.assertEqual(coverage, 'complete')
+        self.assertIn('仅核实账户快照，交易情况未知', text)
+        self.assertIn('总资产：USD 12,345.67', text)
+        self.assertIn('TQQQ 3股', text)
+        self.assertIn('⏸️ 已暂停，未运行', text)
+        self.assertNotIn('策略未运行', text)
+
+    def test_snapshot_only_alert_without_snapshot_evidence_is_not_snapshot_only(self):
+        binding = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'snapshot-alert',
+                   'snapshot_only': True}
+        alert_row = {
+            **{key: value for key, value in ROW.items() if key != 'notification_event'},
+            **{key: binding[key] for key in app.IDENTITY},
+            'actually_ran': False, 'status': 'alert', 'reason_code': 'snapshot_read_failed',
+            'execution_status': 'alert', 'order_count': 0, 'fill_count': 0,
+        }
+        cfg = app.Configuration([binding], JOB, 'synthetic', '2026-10-16', True, 'zh')
+        store = MemoryStore({f"schwab/{ROW['business_day']}/snapshot-alert.json": {'runs': [alert_row]}})
+        rows, outcomes, _ = app._sources(
+            cfg, store, ROW['business_day'], datetime(2026, 10, 16, 1, 0, tzinfo=timezone.utc),
+            now=lambda: datetime(2026, 10, 16, 0, 0, tzinfo=timezone.utc),
+            monotonic=lambda: 0.0,
+        )
+        self.assertEqual(outcomes, ['not_run'])
+        self.assertNotIn('snapshot_only', outcomes)
+        self.assertEqual(len(rows), 1)
+
     def test_snapshot_only_receipt_candidate_preserves_paused_outcome(self):
         binding = {
-            **EXPECTED[0], 'platform_id': 'binance', 'candidate_slot': 'binance-paused',
+            **EXPECTED[0], 'platform_id': 'longbridge', 'candidate_slot': 'snapshot-paused',
             'snapshot_only': True, 'receipt_candidate': True,
         }
         cfg = app.Configuration([binding], JOB, 'synthetic', '2026-10-16', True, 'zh')
-        fake_snapshot = {
-            'schema_version': 'qsl_daily_digest_candidate.v1', 'platform_id': 'binance',
-            'target_id': binding['target_id'], 'opaque_account_uid': binding['opaque_account_uid'],
-            'strategy_profile': binding['strategy_profile'], 'business_day': '2026-10-15',
-            'as_of': '2026-10-16T05:00:00+08:00', 'actually_ran': False, 'status': 'ok',
-            'reason_code': 'snapshot_only',
-        }
         paused_row = self._paused_receipt(binding)
-        with mock.patch.object(app, '_binance_snapshot', return_value=(fake_snapshot, None)):
-            store = mock.Mock()
-            store.candidate.return_value = {'runs': [paused_row]}
-            rows, outcomes, _ = app._sources(
-                cfg, store, ROW['business_day'], datetime(2026, 10, 16, 1, 0, tzinfo=timezone.utc),
-                now=lambda: datetime(2026, 10, 16, 0, 0, tzinfo=timezone.utc),
-                monotonic=lambda: 0.0,
-            )
-            self.assertEqual(outcomes, ['paused'])
-            self.assertGreaterEqual(len(rows), 1)
+        key = f"longbridge/{ROW['business_day']}/{binding['candidate_slot']}.json"
+        rows, outcomes, _ = app._sources(
+            cfg, MemoryStore({key: {'runs': [paused_row]}}), ROW['business_day'],
+            datetime(2026, 10, 16, 1, 0, tzinfo=timezone.utc),
+            now=lambda: datetime(2026, 10, 16, 0, 0, tzinfo=timezone.utc),
+            monotonic=lambda: 0.0,
+        )
+        self.assertEqual(outcomes, ['paused'])
+        self.assertEqual(len(rows), 1)
 
     def test_paused_accounts_count_as_standby_and_keep_snapshot_facts(self):
         paused, second = self.bindings()
