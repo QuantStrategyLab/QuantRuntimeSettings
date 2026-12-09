@@ -1,135 +1,4 @@
-import { performanceBenchmarkResponse } from "../console_api/performance_benchmarks.js";
-import { binanceDetailCommand } from "../../binance_detail_archive.js";
-import { createDeskAuth } from "../desk/http.js";
-import { createDeskTargetReadback, targetObservationRole } from "../desk/readback.js";
-import { auditPageQuery, auditEventInPage, auditEventOrder, auditNextCursor } from "../console_api/audit_pagination.js";
-import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
-import { initialEnrollmentBindingsMatch, initialEnrollmentDigest } from "../console_api/initial_enrollment.js";
-import { readNotificationLog } from "../console_api/notification_receipts.js";
-import { readConfigJsonBatch } from "../config_kv.js";
-import { KvDirectory, currentStrategiesSignature, DIRECTORY_PATH, directoryCommand, directoryList, directoryStatus, indexedKey, maintainDirectory } from "../../kv_directory.js";
-import { sourceListFailure } from "../console_api/read_failures.js";
-import { strategyTargetExecution, accountExecutionEvidence } from "../console_api/strategy_execution.js";
-import { performanceResponse } from "../console_api/performance_routes.js";
-import { consoleApiResponse } from "../console_api/routes.js";
-import { runControls } from "../console_api/run_controls.js";
-import { decorateQueue, decisionFields, actorAlias, pageQuery, shortId } from "../console_api/presentation.js";
-import { inbox } from "../console_api/inbox.js";
-import {
-  DECISION_ACTIONS, DECISION_REVIEW_SCHEMA_VERSION, decisionCategoryPart, decisionCurrentEligibility,
-  decisionExpiry, decisionExpiryState, decisionKind, decisionOperationId, decisionOperationReference,
-  decisionOperationSha256, decisionRevision, decisionWriteCategory,
-  operationIdFor, operationStatusFromApplication,
-} from "../console_api/decision_contract.js";
-import { RISK_TIER_POLICY_BINDINGS, riskTierBindingView, riskTierPolicyCatalog } from "../console_api/risk_tiers.js";
-import { recoveryMaterialPresentation, currentReconciliationObservationPresentation } from "../console_api/reconciliation_presentation.js";
 // deploy: 2026-06-30 — config driven by platform-config.json
-import { initializeSecretRotation, durableRotationCommand, credentialRotationResponse } from "../../secretRotation.js";
-import { RotationError } from "../../secretRotationStepUp.js";
-import { CredentialMaintenanceError, initializeCredentialMaintenance, credentialMaintenanceCommand } from "../../credentialMaintenance.js";
-import { V2_ASSETS, V2_PAGE_HTML, V2_BUILD_ID } from "../../v2_asset_map.js";
-import { CycleHealthError, canonicalCycleJson, cycleHealthSha256, normalizeCycleHealth, normalizeCycleInstant, compareCycleInstants, cycleCoverageComplete, cycleHealthAttemptKey, cycleHealthFaultCategory, cycleHealthFaultTime } from "../../runtime_cycle_health.js";
-import { RUNTIME_DAILY_TARGET, RUNTIME_DAILY_TARGETS, RUNTIME_DAILY_TIMEZONE, runtimeDailyBusinessDate, runtimeDailyTarget, runtimeDailyBoundAccountKey, runtimeDailyRunIssue, parseRuntimeDailyTargetKey } from "../../runtime_daily_contract.js";
-import {
-  BINANCE_FACTS_KEY, BINANCE_FACTS_MAX_BYTES, BinanceFactsError,
-  normalizeBinanceFactsBinding, binanceFactsOptionMatches, assertBinanceFactsSourceBinding,
-  normalizeBinanceAccountFacts, projectBinanceAccountFacts, filterBinanceDigestAssets,
-  binanceWalletHistoryEntry, binanceWalletHistoryStorageKey, normalizeBinanceWalletHistoryEntry,
-  projectBinanceWalletHistoryFromSources,
-  assertBinanceFactsHistoryBindings, BINANCE_WALLET_HISTORY_MAX_DAYS,
-} from "../../binance_account_facts.js";
-import { DEFAULT_STRATEGY_PROFILES } from "../../strategy_profiles_asset.js";
-import { canonicalStrategyProfile, sameStrategyProfile } from "../../strategy_identity.js";
-import {
-  DCA_SUPPORTED_PLATFORMS,
-  DEFAULT_VARIABLE_SCOPES as DEFAULT_VARIABLE_SCOPE,
-  PLATFORM_REPOSITORIES,
-  DOMAIN_LABELS,
-  PLATFORM_MIN_RESERVED_CASH_VARIABLES,
-  PLATFORM_RESERVED_CASH_RATIO_VARIABLES,
-  PLATFORM_CONFIG,
-  PLATFORM_META,
-  DEFAULT_ACCOUNT_OPTIONS,
-  FALLBACK_INCOME_LAYER_DEFAULTS,
-  FALLBACK_OPTION_OVERLAY_DEFAULTS,
-  DCA_PROFILE_DEFAULTS,
-  RUNTIME_CATALOG_PROJECTION,
-  STRATEGY_FEATURES,
-  PLATFORM_REPOSITORY_ENV_KEYS,
-  OBSERVABILITY_PLATFORMS,
-} from "../../config.js";
-import {
-  DEFAULT_PLATFORM_REPOSITORIES,
-  PLATFORM_REPOSITORY_ENV,
-  PLATFORM_CASH_ONLY_EXECUTION_VARIABLES_MAP as PLATFORM_CASH_ONLY_EXECUTION_VARIABLES,
-  OBSERVABILITY_PLATFORM_IDS,
-  resolvePlatformRepositories,
-  isDcaSupportedPlatform,
-} from "../../platform_registry.js";
-import { assertLiveSwitchAllowed, catalogVersionMetadata, isLiveSwitchAllowed } from "../../catalog.js";
-import {
-  BROKER_ENVIRONMENTS,
-  OBSERVATION_ROLES,
-  normalizeAccountOptionsPayload as normalizeAccountOptionsSchemaPayload,
-  parseAccountOptionsJson as parseAccountOptionsSchemaJson,
-} from "../../account_options_schema.js";
-import {
-  normalizeIbkrPeriodReturn,
-  publicIbkrPeriodReturn,
-  ACCOUNT_FACTS_BINDINGS_KEY,
-  ACCOUNT_FACTS_HISTORY_MAX_DAYS,
-  ACCOUNT_FACTS_MAX_BODY_BYTES,
-  ACCOUNT_FACTS_STALE_MS,
-  ACCOUNT_FACTS_FUTURE_SKEW_MS,
-  ACCOUNT_FACTS_SUPPORTED_PLATFORMS,
-  ACCOUNT_FACTS_RETURN_UNAVAILABLE,
-  IBKR_ACCOUNT_FACTS_PLATFORM,
-  SCHWAB_ACCOUNT_FACTS_PLATFORM,
-  FIRSTRADE_ACCOUNT_FACTS_PLATFORM,
-  validFirstradeAccountId,
-  accountFactsOptionMatchesBinding,
-  accountFactsPlatformForHistory,
-  accountFactsReadModelEnabled,
-  accountFactsScopesMatchForPlatform,
-  buildAccountFactsHistoryReadModel,
-  buildAccountFactsReadModel,
-  canonicalizeAccountFactsHistory,
-  decideAccountFactsDailyUpsert,
-  decideAccountFactsPut,
-  historyRetentionCutoff,
-  normalizeAccountFactsBindings,
-  normalizeAccountFactsHistoryPayload,
-  normalizeAccountFactsHistoricalPayload,
-  resolveTrustedAccountFactsBinding,
-  AccountFactsError,
-} from "../../account_facts.js";
-import {
-  UX1_DRAFT_SCHEMA,
-  UX1_EVIDENCE_HASH_KEYS,
-  UX1_STUDY,
-  Ux1InputError,
-  assertUx1DraftPost,
-  assertUx1IntentPost,
-  assertUx1PreviewPost,
-  buildUx1PreviewRequest,
-  canonicalJson,
-  classifyUx1Draft,
-  defaultUx1Draft,
-  localUx1Preview,
-  normalizeUx1Draft,
-  projectUx1CalculatorResult,
-  ux1CustomDraft,
-  ux1Fingerprint,
-  ux1IntentAllowed,
-  ux1IntentRecord,
-  ux1ReceiptId,
-} from "../../ux1_research_contract.js";
-import {
-  OVERVIEW_FX_PROXY_PATH,
-  OVERVIEW_FX_UPSTREAM_URL,
-  overviewFxResponse as overviewFxResponseImpl,
-  resetOverviewFxCache,
-} from "../../infrastructure/fx/overview_fx.js";
 import {
   MARKET_BENCHMARK_DO_ACTIONS,
   requireMarketBenchmarkSyncToken,
@@ -139,15 +8,6 @@ import {
   syncMarketBenchmarkResponse,
 } from "../market_benchmark/http.js";
 import {
-  accountFactsResponse as accountFactsResponseImpl,
-  accountFactsHistoryResponse as accountFactsHistoryResponseImpl,
-  accountFactsIdentityDates,
-} from "../account_facts/read.js";
-import {
-  syncAccountFactsResponse as syncAccountFactsResponseImpl,
-} from "../account_facts/sync.js";
-import { mirrorExternalFlowsToKv } from "../runtime_control_config/http.js";
-import {
   OWNER_DECISION_INTENT_PREFIX,
   OWNER_DECISION_CURRENT_PREFIX,
   OWNER_DECISION_INTENT_SCHEMA_VERSION,
@@ -155,69 +15,9 @@ import {
   OWNER_DECISION_CHOICES,
   OWNER_DECISION_MAX_CANDIDATES,
 } from "../approval/constants.js";
-import {
-  currentOwnerDecisionCandidate,
-  normalizeOwnerDecisionRequest,
-  ownerDecisionCandidateEvidenceSha256,
-  buildOwnerDecisionIntent,
-  normalizeOwnerDecisionIntent as normalizeOwnerDecisionIntentImpl,
-  calculateOwnerDecisionSha256,
-  readOwnerDecisionIntent as readOwnerDecisionIntentImpl,
-  ownerDecisionArchiveKey,
-  ownerDecisionCurrentKey,
-  emptyOwnerDecisionQueue,
-} from "../approval/helpers.js";
-import {
-  ownerDecisionQueueResponse as ownerDecisionQueueResponseImpl,
-  recordOwnerDecisionResponse as recordOwnerDecisionResponseImpl,
-} from "../approval/http.js";
-import {
-  researchPromotionApplicationResponse as researchPromotionApplicationResponseImpl,
-  researchPromotionApplicationInternalResponse as researchPromotionApplicationInternalResponseImpl,
-} from "../research_promotion/applications.js";
-import {
-  RESEARCH_PROMOTION_TICKET_PREFIX,
-  RESEARCH_PROMOTION_TICKET_SCHEMA,
-  RESEARCH_PROMOTION_QUEUE_SCHEMA,
-  RESEARCH_PROMOTION_MAX_TICKETS,
-  RESEARCH_PROMOTION_MAX_BODY_BYTES,
-  RESEARCH_PROMOTION_RISK_PROFILES,
-  RESEARCH_PROMOTION_EXECUTION_MODES,
-  DEFAULT_RESEARCH_PROMOTION_RISK_PROFILE,
-} from "../research_promotion/constants.js";
-import {
-  requireDedicatedResearchPromotionSyncToken,
-  researchPromotionTicketKey,
-  platformSupportsBrokerPaperMode,
-  supportedBrokerEnvironmentsForPlatform,
-  normalizeResearchPromotionRiskProfile,
-  normalizePromotionConfirmation,
-  validateResearchPromotionSelectedAccount as validateResearchPromotionSelectedAccountImpl,
-  RESEARCH_SUMMARY_HAN,
-  RESEARCH_SUMMARY_LATIN,
-  RESEARCH_SUMMARY_DIGIT,
-  RESEARCH_SUMMARY_LOCALE_FIELDS,
-  RESEARCH_SUMMARY_NEW_KEYS,
-  RESEARCH_SUMMARY_OLD_KEYS,
-  RESEARCH_SUMMARY_HIDDEN,
-  researchSummaryExactKeys,
-  researchSummaryCodePointLength,
-  researchSummarySegment,
-  sameResearchSummaryMaterial,
-  readBilingualResearchPromotionExplanation,
-  readLegacyResearchPromotionExplanation,
-  normalizeSavedResearchPromotionExplanation,
-  normalizeResearchPromotionSummary,
-  normalizeResearchPromotionTicket,
-  attachPromotionQueueReadMetadata,
-} from "../research_promotion/tickets.js";
-import {
-  syncResearchPromotionTicketResponse as syncResearchPromotionTicketResponseImpl,
-  fetchResearchPromotionTicketResponse as fetchResearchPromotionTicketResponseImpl,
-  listResearchPromotionTickets as listResearchPromotionTicketsImpl,
-  collectResearchPromotionTickets as collectResearchPromotionTicketsImpl,
-  researchPromotionTicketsResponse as researchPromotionTicketsResponseImpl,
-} from "../research_promotion/http.js";
+import { currentOwnerDecisionCandidate, normalizeOwnerDecisionRequest, ownerDecisionCandidateEvidenceSha256, buildOwnerDecisionIntent, calculateOwnerDecisionSha256, ownerDecisionArchiveKey, ownerDecisionCurrentKey, emptyOwnerDecisionQueue } from "../approval/helpers.js";
+import { RESEARCH_PROMOTION_TICKET_PREFIX, RESEARCH_PROMOTION_TICKET_SCHEMA, RESEARCH_PROMOTION_QUEUE_SCHEMA, RESEARCH_PROMOTION_MAX_TICKETS, RESEARCH_PROMOTION_MAX_BODY_BYTES, RESEARCH_PROMOTION_EXECUTION_MODES, DEFAULT_RESEARCH_PROMOTION_RISK_PROFILE } from "../research_promotion/constants.js";
+import { requireDedicatedResearchPromotionSyncToken, researchPromotionTicketKey, platformSupportsBrokerPaperMode, supportedBrokerEnvironmentsForPlatform, normalizeResearchPromotionRiskProfile, normalizePromotionConfirmation, RESEARCH_SUMMARY_HAN, RESEARCH_SUMMARY_LATIN, RESEARCH_SUMMARY_DIGIT, RESEARCH_SUMMARY_LOCALE_FIELDS, RESEARCH_SUMMARY_NEW_KEYS, RESEARCH_SUMMARY_OLD_KEYS, RESEARCH_SUMMARY_HIDDEN, researchSummaryExactKeys, researchSummaryCodePointLength, researchSummarySegment, sameResearchSummaryMaterial, readBilingualResearchPromotionExplanation, readLegacyResearchPromotionExplanation, normalizeSavedResearchPromotionExplanation, normalizeResearchPromotionSummary, normalizeResearchPromotionTicket, attachPromotionQueueReadMetadata } from "../research_promotion/tickets.js";
 import {
   RESEARCH_TASK_SOURCE_PREFIX,
   RESEARCH_TASK_SOURCE_SCHEMA_VERSION,
@@ -228,37 +28,8 @@ import {
   RESEARCH_TASK_DEFAULT_STALE_TTL_SECONDS,
   RESEARCH_TASK_OBJECTIVES,
 } from "../research_task/constants.js";
-import {
-  requireDedicatedResearchTaskSyncToken,
-  researchTaskSourceKey,
-  assertExactFields,
-  assertRequiredAndOptionalFields,
-  normalizeResearchTaskIdentity,
-  normalizeResearchTaskDigest,
-  normalizeResearchTaskRevision,
-  normalizeResearchTaskTimestamp,
-  normalizeResearchTaskText,
-  assertResearchTaskHasNoUnsafeMaterial,
-  canonicalResearchTaskJson,
-  sha256Hex,
-  calculateResearchTaskSha256,
-  normalizeResearchTask as normalizeResearchTaskImpl,
-  normalizeResearchTaskRepository,
-  normalizeResearchTaskBound,
-  normalizeResearchTaskSourceSnapshot as normalizeResearchTaskSourceSnapshotImpl,
-  emptyResearchTaskSourceSnapshot,
-  emptyResearchTaskPayload,
-  researchTaskStaleTtlSeconds,
-} from "../research_task/helpers.js";
-import {
-  syncResearchTaskSourceResponse as syncResearchTaskSourceResponseImpl,
-  researchTaskResponse as researchTaskResponseImpl,
-  aggregateResearchTaskSources as aggregateResearchTaskSourcesImpl,
-  readResearchTaskSources as readResearchTaskSourcesImpl,
-} from "../research_task/http.js";
+import { requireDedicatedResearchTaskSyncToken, researchTaskSourceKey, assertExactFields, assertRequiredAndOptionalFields, normalizeResearchTaskIdentity, normalizeResearchTaskDigest, normalizeResearchTaskRevision, normalizeResearchTaskTimestamp, normalizeResearchTaskText, assertResearchTaskHasNoUnsafeMaterial, canonicalResearchTaskJson, sha256Hex, calculateResearchTaskSha256, normalizeResearchTaskRepository, normalizeResearchTaskBound, emptyResearchTaskSourceSnapshot, emptyResearchTaskPayload, researchTaskStaleTtlSeconds } from "../research_task/helpers.js";
 
-import { HttpError } from "../http_error.js";
-import { buildRiskEnvelopeView, attachRiskEnvelopeView } from "../risk_envelope.js";
 import {
   ACCOUNT_DIAGNOSIS_REQUEST_PATH,
   ACCOUNT_DIAGNOSIS_INTERNAL_PREFIX,
@@ -292,66 +63,7 @@ import {
   accountDiagnosisNativeRequest,
   accountDiagnosisAutoEnabled,
 } from "../account_diagnosis/checks.js";
-import {
-  accountDiagnosisAccount as accountDiagnosisAccountImpl,
-  accountDiagnosisContext as accountDiagnosisContextImpl,
-  accountDiagnosisRecheckStatus as accountDiagnosisRecheckStatusImpl,
-  accountDiagnosisIdentityForTarget as accountDiagnosisIdentityForTargetImpl,
-} from "../account_diagnosis/context.js";
-import {
-  accountDiagnosisNativeIO,
-  accountDiagnosisNativeStop as accountDiagnosisNativeStopImpl,
-  accountDiagnosisNativeReadback as accountDiagnosisNativeReadbackImpl,
-  reconcileAccountDiagnosis as reconcileAccountDiagnosisImpl,
-  dispatchAccountDiagnosis as dispatchAccountDiagnosisImpl,
-  dispatchAccountDiagnosisRecheck as dispatchAccountDiagnosisRecheckImpl,
-  maybeAutoDispatchAccountDiagnosis as maybeAutoDispatchAccountDiagnosisImpl,
-} from "../account_diagnosis/native.js";
-import {
-  accountDiagnosisResponse as accountDiagnosisResponseImpl,
-  accountDiagnosisInternalResponse as accountDiagnosisInternalResponseImpl,
-} from "../account_diagnosis/http.js";
-import {
-  UX1_CALCULATOR_DEADLINE_MS,
-  UX1_CALCULATOR_MAX_BYTES,
-  UX1_RESEARCH_REPOSITORY,
-  UX1_RESEARCH_WORKFLOW_FILE,
-  UX1_RESEARCH_WORKFLOW_PATH,
-  UX1_JOB_BODY_MAX_BYTES,
-  UX1_GITHUB_DEADLINE_MS,
-  UX1_GITHUB_MAX_BYTES,
-  UX1_JOB_UNKNOWN_AFTER_MS,
-  UX1_PUBLIC_JOB_REASONS,
-} from "../ux1/constants.js";
-import {
-  requireUx1Session,
-  ux1DraftGet,
-  ux1DraftPost,
-  ux1PreviewPost,
-  ux1IntentPost,
-  ux1JobClaimPost,
-  ux1JobResultPost,
-  ux1MutateJob,
-  ux1SelectSlot,
-  ux1SlotPayload,
-  presentUx1Preview,
-  projectUx1Job,
-  ux1RunMatches,
-  ux1RuntimeEpoch,
-  readUx1CalculatorExchange,
-  readLimitedUtf8Body,
-  ux1ExactKeys,
-} from "../ux1/research.js";
-import {
-  hasRuntimeInstanceStore,
-  runtimeInstanceCommand,
-  runtimeInstanceDeskRead,
-  runtimeInstanceAccountOptions,
-  runtimeInstanceConflict,
-  runtimeInstanceFields,
-} from "../runtime_instances/command.js";
-import { fetchManagementReadback } from "../runtime_instances/account_management_readback.js";
-import { managementPreflight } from "../runtime_instances/management_preflight.js";
+import { accountDiagnosisNativeIO } from "../account_diagnosis/native.js";
 import {
   HK_STOP_DO_ACTIONS,
   HK_STOP_REQUEST_ID,
@@ -366,21 +78,8 @@ import {
   normalizeHkStopResult,
   presentHkStop,
 } from "../hk_stop/helpers.js";
-import {
-  acceptHkStopResult as acceptHkStopResultImpl,
-  loadHkStopAccount as loadHkStopAccountImpl,
-} from "../hk_stop/http.js";
 import { RUNTIME_CONTROL_DO_ACTIONS } from "../runtime_control/constants.js";
-import {
-  presentRuntimeControl,
-  runtimeControlIdentityIsComplete,
-  runtimeControlStopRequest as runtimeControlStopRequestImpl,
-} from "../runtime_control/helpers.js";
-import {
-  runtimeControlSource as runtimeControlSourceImpl,
-  readPlatformRuntimeControl as readPlatformRuntimeControlImpl,
-  dispatchPlatformRuntimeControl as dispatchPlatformRuntimeControlImpl,
-} from "../runtime_control/http.js";
+import { presentRuntimeControl, runtimeControlIdentityIsComplete } from "../runtime_control/helpers.js";
 import {
   CONTROL_PLANE_SNAPSHOT_KEY,
   CONTROL_PLANE_SOURCE_PREFIX,
@@ -427,40 +126,10 @@ import {
   controlPlaneStaleTtlSeconds,
 } from "../control_plane/helpers.js";
 import {
-  syncControlPlaneResponse as syncControlPlaneResponseImpl,
-  syncControlPlaneSourceResponse as syncControlPlaneSourceResponseImpl,
-  controlPlaneResponse as controlPlaneResponseImpl,
-  currentControlPlanePayload as currentControlPlanePayloadImpl,
-  aggregateControlPlaneSources as aggregateControlPlaneSourcesImpl,
-  readControlPlaneSources as readControlPlaneSourcesImpl,
-} from "../control_plane/http.js";
-import {
   HUMAN_DECISION_DO_ACTIONS,
   RESEARCH_PROMOTION_REVIEW_INVALID,
 } from "../human_decisions/constants.js";
-import {
-  ResearchPromotionReviewMaterialError,
-  humanDecisionRequestKey,
-  researchPromotionMaterialKey,
-  researchPromotionReviewMaterial,
-  researchPromotionReviewBinding,
-  promotionReviewBindingsMatch,
-  promotionMaterialReviewBinding,
-  recoveryDecisionMaterialKey,
-  humanDecisionTimestamp,
-  recoveryMaterialEligible,
-  humanDecisionAuthorityView,
-  overlayPromotionDecision as overlayPromotionDecisionImpl,
-  humanDecisionReceipt as humanDecisionReceiptImpl,
-} from "../human_decisions/helpers.js";
-import {
-  publishHumanOwnerMaterials as publishHumanOwnerMaterialsImpl,
-  publishHumanRecoveryMaterials as publishHumanRecoveryMaterialsImpl,
-  publishHumanPromotionMaterial as publishHumanPromotionMaterialImpl,
-  exactHumanDecisionResponse as exactHumanDecisionResponseImpl,
-  readHumanDecisionAuthority as readHumanDecisionAuthorityImpl,
-  promotionTicketWithAuthority as promotionTicketWithAuthorityImpl,
-} from "../human_decisions/materials.js";
+import { ResearchPromotionReviewMaterialError, humanDecisionRequestKey, researchPromotionMaterialKey, researchPromotionReviewMaterial, researchPromotionReviewBinding, promotionReviewBindingsMatch, promotionMaterialReviewBinding, recoveryDecisionMaterialKey, humanDecisionTimestamp, recoveryMaterialEligible, humanDecisionAuthorityView } from "../human_decisions/helpers.js";
 import {
   ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_PATH,
   ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_AUDIENCE,
@@ -477,40 +146,12 @@ import {
   ACCOUNT_SETTING_OVERRIDE_FIELDS,
   ACCOUNT_SETTINGS_PROFILE_APPLICATION_REQUEST_KEY,
 } from "../account_settings/constants.js";
-import {
-  accountSettingsIdentity,
-  accountSettingsIdentityIsComplete,
-  accountSettingsProfileName,
-  accountSettingPositiveAmount,
-  accountSettingRatio,
-  applyAccountSettingOverrides,
-  accountSettingsOperations,
-  accountSettingsPayload,
-  accountSettingsAuditChanges,
-  profileDefinesOptionOverlay,
-  optionOverlayDraftAllowed,
-  dcaDraftSupported as dcaDraftSupportedImpl,
-  accountDraftStrategyChoices as accountDraftStrategyChoicesImpl,
-  assertAccountDraftPatch as assertAccountDraftPatchImpl,
-  accountSettingsProfileApplicationIsFixedHk,
-  decodeProfileApplicationJwtPart,
-} from "../account_settings/helpers.js";
+import { accountSettingsIdentity, accountSettingsIdentityIsComplete, accountSettingsProfileName, accountSettingPositiveAmount, accountSettingRatio, applyAccountSettingOverrides, accountSettingsOperations, accountSettingsPayload, accountSettingsAuditChanges, profileDefinesOptionOverlay, optionOverlayDraftAllowed, accountSettingsProfileApplicationIsFixedHk, decodeProfileApplicationJwtPart } from "../account_settings/helpers.js";
 import {
   readGitHubProfileApplicationJwks,
   verifyGitHubProfileApplicationToken,
   readGitHubProfileApplicationRequestBody,
 } from "../account_settings/oidc.js";
-import {
-  loadAccountDraftProfiles as loadAccountDraftProfilesImpl,
-  presentAccountSettings as presentAccountSettingsImpl,
-  accountSettingsResponse as accountSettingsResponseImpl,
-  saveCombinedAccountDraft as saveCombinedAccountDraftImpl,
-  saveAccountSettings as saveAccountSettingsImpl,
-  riskProfileBindingsResponse as riskProfileBindingsResponseImpl,
-  saveRiskProfileBindings as saveRiskProfileBindingsImpl,
-  approveAccountSettingsProfileApplication as approveAccountSettingsProfileApplicationImpl,
-  claimAccountSettingsProfileApplicationFromGitHub as claimAccountSettingsProfileApplicationFromGitHubImpl,
-} from "../account_settings/http.js";
 import {
   RECONCILIATION_RECOVERY_SOURCE_PREFIX,
   RECONCILIATION_RECOVERY_CONFIRMATION_PREFIX,
@@ -549,15 +190,6 @@ import {
   emptyReconciliationRecoverySourceSnapshot,
   emptyReconciliationRecoveryPayload,
 } from "../reconciliation_recovery/helpers.js";
-import {
-  syncReconciliationRecoverySourceResponse as syncReconciliationRecoverySourceResponseImpl,
-  reconciliationRecoveryResponse as reconciliationRecoveryResponseImpl,
-  reconciliationRecoveryControllerReadResponse as reconciliationRecoveryControllerReadResponseImpl,
-  readReconciliationRecoveryConfirmation as readReconciliationRecoveryConfirmationImpl,
-  recordReconciliationRecoveryConfirmationResponse as recordReconciliationRecoveryConfirmationResponseImpl,
-  aggregateReconciliationRecoverySources as aggregateReconciliationRecoverySourcesImpl,
-  readReconciliationRecoverySources as readReconciliationRecoverySourcesImpl,
-} from "../reconciliation_recovery/http.js";
 import {
   M0_RESEARCH_TRANSPORT_SCHEMA_VERSION,
   M0_RESEARCH_LEDGER_SCHEMA_VERSION,
@@ -610,16 +242,7 @@ import {
   calculateM0ResearchLedgerSha256,
   emptyM0ResearchDashboardPayload,
 } from "../m0_research/helpers.js";
-import {
-  syncM0ResearchLedgerResponse as syncM0ResearchLedgerResponseImpl,
-  m0ResearchLedgerResponse as m0ResearchLedgerResponseImpl,
-  m0ResearchLedgerReplayError,
-  m0ResearchLedgerArchiveKey,
-  writeM0ResearchLedgerRecord,
-  readCurrentM0ResearchLedgerRecord,
-} from "../m0_research/http.js";
-import { startLogin, finishLogin } from "../auth/login.js";
-import { readSession, makeSession, isReadonlyVerifyMutation, READONLY_VERIFY_MUTATION_ERROR } from "../auth/session.js";
+import { m0ResearchLedgerReplayError, m0ResearchLedgerArchiveKey, writeM0ResearchLedgerRecord, readCurrentM0ResearchLedgerRecord } from "../m0_research/http.js";
 import {
   AUTH_CONFIG_KEY,
   OAUTH_STATE_COOKIE,
@@ -695,10 +318,6 @@ import {
   strategyHealthStaleTtlSeconds,
 } from "../strategy_health_snapshot/helpers.js";
 import {
-  syncStrategyHealthResponseImpl,
-  strategyHealthResponseImpl,
-} from "../strategy_health_snapshot/http.js";
-import {
   ADAPTIVE_SELECTION_SOURCE_PREFIX,
   ADAPTIVE_SELECTION_SOURCE_SCHEMA_VERSION,
   ADAPTIVE_SELECTION_DASHBOARD_SCHEMA_VERSION,
@@ -726,12 +345,6 @@ import {
   adaptiveSelectionStaleTtlSeconds,
 } from "../adaptive_selection_snapshot/helpers.js";
 import {
-  readAdaptiveSelectionSourcesImpl,
-  aggregateAdaptiveSelectionSourcesImpl,
-  syncAdaptiveSelectionSourceResponseImpl,
-  adaptiveSelectionResponseImpl,
-} from "../adaptive_selection_snapshot/http.js";
-import {
   BINANCE_PRIVATE_SCOPE_KEY,
   BINANCE_PRIVATE_SCOPE_MAX_BODY_BYTES,
   BINANCE_PRIVATE_SCOPE_MAX_ASSETS,
@@ -745,10 +358,6 @@ import {
   normalizeBinancePrivateScopeDecimal,
   binancePrivateScopeDecimalIsZero,
 } from "../binance_private_scope/helpers.js";
-import {
-  syncBinancePrivateScopeResponseImpl,
-  binancePrivateScopeResponseImpl,
-} from "../binance_private_scope/http.js";
 import {
   EXECUTION_EVIDENCE_SOURCE_PREFIX,
   EXECUTION_EVIDENCE_SOURCE_SCHEMA_VERSION,
@@ -772,12 +381,6 @@ import {
   executionEvidenceStaleTtlSeconds,
 } from "../execution_evidence_snapshot/helpers.js";
 import {
-  readExecutionEvidenceSourcesImpl,
-  aggregateExecutionEvidenceSourcesImpl,
-  syncExecutionEvidenceSourceResponseImpl,
-  executionEvidenceResponseImpl,
-} from "../execution_evidence_snapshot/http.js";
-import {
   RUNTIME_TARGET_LIFECYCLE_SOURCE_PREFIX,
   RUNTIME_TARGET_LIFECYCLE_SOURCE_SCHEMA_VERSION,
   RUNTIME_TARGET_LIFECYCLE_DASHBOARD_SCHEMA_VERSION,
@@ -799,13 +402,6 @@ import {
   emptyRuntimeTargetLifecycleSourceSnapshot,
   emptyRuntimeTargetLifecyclePayload,
 } from "../runtime_target_lifecycle/helpers.js";
-import {
-  readRuntimeTargetLifecycleSourcesImpl,
-  aggregateRuntimeTargetLifecycleSourcesImpl,
-  syncRuntimeTargetLifecycleSourceResponseImpl,
-  runtimeReadbackResponseImpl,
-  runtimeTargetLifecycleResponseImpl,
-} from "../runtime_target_lifecycle/http.js";
 import {
   RUNTIME_DAILY_KEY_PREFIX,
   RUNTIME_DAILY_MAX_BODY_BYTES,
@@ -884,7 +480,6 @@ import {
 } from "../strategy_and_account_normalizers/constants.js";
 import {
   validateAccountOptionsSchemaOrThrow,
-  normalizeBrokerEnvironment,
   parseAccountOptions,
   normalizeAccountOptionsInput,
   parseStrategyProfiles,
@@ -920,40 +515,18 @@ import {
   cleanCurrentStrategy,
   cleanCsv,
 } from "../strategy_and_account_normalizers/helpers.js";
-import { ACCOUNT_OPTIONS_KEY, DEFAULT_REPOSITORY, DEFAULT_WORKFLOW, STRATEGY_PROFILES_KEY, DECISION_ACTION_SCHEMA_VERSION, OPERATION_SCHEMA_VERSION, AUDIT_EVENTS_SCHEMA_VERSION, DECISION_ACTION_MAX_BODY_BYTES, AUDIT_LOG_KEY, AUDIT_LOG_LIMIT, CURRENT_STRATEGIES_TIMEOUT_MS, CURRENT_STRATEGIES_CACHE_KEY, CURRENT_STRATEGIES_MEMO_TTL_MS, CURRENT_STRATEGIES_KV_FRESH_MS, CURRENT_STRATEGIES_STALE_TTL_MS, CURRENT_STRATEGIES_KV_BUMP_MS, V7_PAPER_PREVIEW_PROFILE, V7_PAPER_APPLICATION_WORKFLOW_REPOSITORY, V7_PAPER_APPLICATION_WORKFLOW, V7_PAPER_APPLICATION_UES_REVISION, V7_PAPER_APPLICATION_SOURCE_COMMIT, V7_PAPER_APPLICATION_TICKET_RE, V7_PAPER_APPLICATION_ACCOUNT_KEY, V7_PAPER_APPLICATION_ACCOUNT_SCOPE, V7_PAPER_APPLICATION_SERVICE, V7_PAPER_APPLICATION_MAX_BODY_BYTES, SWITCH_ACTIVATION_CONNECTED, LIVE_CONTINUITY_STATES } from "./runtime_support/constants.js";
 export { CYCLE_HEALTH_HISTORY_PAGE_SIZE, CYCLE_HEALTH_SUMMARY_SCHEMA_VERSION, ACCOUNT_OPTIONS_KEY, ACCOUNT_FACTS_DO_ACTIONS, AUDIT_EVENTS_MAX_ROWS, DEFAULT_REPOSITORY, DEFAULT_WORKFLOW, STRATEGY_PROFILES_KEY, DECISION_ACTION_SCHEMA_VERSION, OPERATION_SCHEMA_VERSION, AUDIT_EVENTS_SCHEMA_VERSION, DECISION_ACTION_MAX_BODY_BYTES, AUDIT_LOG_KEY, AUDIT_LOG_LIMIT, CURRENT_STRATEGIES_TIMEOUT_MS, CURRENT_STRATEGIES_CACHE_KEY, CURRENT_STRATEGIES_MEMO_TTL_MS, CURRENT_STRATEGIES_KV_FRESH_MS, CURRENT_STRATEGIES_STALE_TTL_MS, CURRENT_STRATEGIES_KV_BUMP_MS, GITHUB_API_TIMEOUT_MS, GITHUB_LOGIN_REQUEST_TIMEOUT_MS, V7_PAPER_PREVIEW_PROFILE, V7_PAPER_APPLICATION_WORKFLOW_REPOSITORY, V7_PAPER_APPLICATION_WORKFLOW, V7_PAPER_APPLICATION_UES_REVISION, V7_PAPER_APPLICATION_SOURCE_COMMIT, V7_PAPER_APPLICATION_TICKET_RE, V7_PAPER_APPLICATION_ACCOUNT_KEY, V7_PAPER_APPLICATION_ACCOUNT_SCOPE, V7_PAPER_APPLICATION_SERVICE, V7_PAPER_APPLICATION_MAX_BODY_BYTES, V7_PAPER_APPLICATION_STATUSES, V7_PAPER_APPLICATION_DISPATCH_STATES, V7_PAPER_APPLICATION_REASON_CODES, V7_PAPER_APPLICATION_DO_ACTIONS, SWITCH_ACTIVATION_CONNECTED, BOOTSTRAP_CONFIG_JS, BOOT_RECOVERY_JS } from "./runtime_support/constants.js";
-import { loadPlatformMeta } from "./runtime_support/platform_meta.js";
 export { loadPlatformMeta } from "./runtime_support/platform_meta.js";
-import { withTimeout, fetchWithTimeout } from "./runtime_support/net_utils.js";
 export { withTimeout, fetchWithTimeout } from "./runtime_support/net_utils.js";
-import { readBoundedJson, requireSameOrigin, json } from "./runtime_support/http_utils.js";
 export { readBoundedJson, requireSameOrigin, json, html, redirect, responseHeaders, appendHeaderEntries, renderMessage, escapeHtml } from "./runtime_support/http_utils.js";
-import { fetchGithubVariables, resolveVariableScope, resolveGithubEnvironment, githubHeaders } from "./runtime_support/github_variables.js";
 export { fetchGithubVariables, githubVariablesUrl, resolveVariableScope, resolveGithubEnvironment, githubHeaders, fetchGithubOrgLogins } from "./runtime_support/github_variables.js";
-import { overviewFxResponse } from "./runtime_support/overview_fx.js";
 export { overviewFxResponse } from "./runtime_support/overview_fx.js";
-import { runtimeTargetFromServiceTargets, readCashOnlyVariables, cashOnlyPayloadFromObject, readReservedCashVariables, readIncomeLayerVariables, readOptionOverlayVariables, readRuntimeTargetEnabledVariable, readDcaVariables, reservedCashPayloadFromObject, incomeLayerPayloadFromObject, optionOverlayPayloadFromObject, runtimeTargetEnabledPayloadFromObject, dcaPayloadFromObject, stripLegacyIbitZscoreExitControls, dcaControlsFromInputs, cashOnlyExecutionModeFromInputs, dcaPayloadForProfile, runtimeModePayload, cleanCurrentRatio, runtimeTargetMatchesAccount, splitSelectorValues, normalizeMatchValue, parseJsonObject, cleanOptionalJsonObject } from "./runtime_support/runtime_target_variables.js";
 export { runtimeTargetFromServiceTargets, readCashOnlyVariables, cashOnlyPayloadFromObject, cashOnlyPayloadFromValues, readReservedCashVariables, readIncomeLayerVariables, readOptionOverlayVariables, readRuntimeTargetEnabledVariable, readDcaVariables, reservedCashPayloadFromObject, reservedCashPayloadFromValues, incomeLayerPayloadFromObject, incomeLayerPayloadFromValues, optionOverlayPayloadFromObject, optionOverlayPayloadFromValue, runtimeTargetEnabledPayloadFromObject, runtimeTargetEnabledPayloadFromValue, dcaPayloadFromObject, stripLegacyIbitZscoreExitControls, dcaPayloadFromValues, dcaControlsFromInputs, cashOnlyExecutionModeFromInputs, dcaPayloadForProfile, runtimeModePayload, normalizeRuntimeExecutionMode, cleanCurrentNonNegativeNumber, cleanCurrentRatio, cleanCurrentPositiveNumber, cleanCurrentDcaMode, runtimeTargetMatchesAccount, defaultCurrentServiceName, hasCandidate, splitSelectorValues, normalizeMatchValue, parseJsonObject, parseJsonValue, cleanJson, cleanOptionalJsonObject, looksLikeSecretName } from "./runtime_support/runtime_target_variables.js";
-import { loadAccountOptionsConfig, loadLegacyAccountOptionsConfig, loadStrategyProfilesConfig, readRiskProfileLegacy, loadRiskProfileBindings, hasConfigStore, configStore, readConfigJson, writeConfigJson, loadAuditLog, appendAuditLog, accountCounts } from "./runtime_support/config_store.js";
 export { loadAccountOptionsConfig, loadLegacyAccountOptionsConfig, loadStrategyProfilesConfig, readRiskProfileLegacy, loadRiskProfileBindings, hasConfigStore, configStore, readConfigJson, writeConfigJson, loadAuditLog, appendAuditLog, accountCounts } from "./runtime_support/config_store.js";
-import { accountFactsDisabledResponse, loadAccountFactsBindings, syncAccountFactsResponse, accountFactsResponse, accountFactsHistoryResponse } from "./runtime_support/account_facts.js";
 export { requireDedicatedAccountFactsSyncToken, accountFactsDisabledResponse, accountFactsErrorResponse, loadAccountFactsBindings, loadStoredAccountFactsMap, periodReturnCommand, readBoundAccountExecutions, syncAccountExternalFlowResponse, syncAccountExecutionsResponse, syncAccountPeriodReturnResponse, syncAccountFactsResponse, accountFactsResponse, accountFactsHistoryResponse } from "./runtime_support/account_facts.js";
-import { requireDedicatedStrategyHealthSyncToken, requireDedicatedAdaptiveSelectionSyncToken, requireDedicatedExecutionEvidenceSyncToken } from "./runtime_support/sync_guards.js";
 export { requireDedicatedStrategyHealthSyncToken, requireDedicatedAdaptiveSelectionSyncToken, requireDedicatedExecutionEvidenceSyncToken, requireCycleHealthProvisionToken, resolveCycleHealthBindingFingerprint, runtimeCycleHealthAdmissionResponse, runtimeCycleHealthSourceResponse } from "./runtime_support/sync_guards.js";
-import { trustedBinanceFactsBinding } from "./runtime_support/binance.js";
 export { syncBinancePrivateScopeResponse, trustedBinanceFactsBinding, binanceFactsErrorResponse, binanceFactsSyncAuthorizationResponse, binanceDigestSnapshotResponse, binanceAccountFactsReadinessResponse, syncBinanceAccountFactsResponse, binanceDetailArchiveResponse, binanceWalletHistoryResponse, binanceAccountFactsResponse, binancePrivateScopeResponse } from "./runtime_support/binance.js";
-import { defaultInputValue, resolvedVariableScope, normalizeSwitchInputs, assertSwitchIntent, assertConfiguredAccount, configuredAccountForInputs, assertStrategyAllowedForAccount } from "./runtime_support/switch_inputs.js";
 export { accountOptionMatchesInputs, defaultInputValue, resolvedVariableScope, normalizeSwitchInputs, normalizeLiveContinuityInputs, assertSwitchIntent, assertConfiguredAccount, configuredAccountForInputs, registerLegacyContinuityAccount, assertStrategyAllowedForAccount, isEligibleLegacyContinuityInput } from "./runtime_support/switch_inputs.js";
-import { requireInternalSyncToken, mirrorConfigJson, readLegacyConfig } from "./runtime_support/strategy_sync.js";
-import { aggregateRuntimeTargetLifecycleSources } from "./runtime_support/runtime_lifecycle.js";
-import { runtimeDailyPublicBindings } from "./runtime_support/runtime_daily.js";
-import { exactHumanDecisionResponse, humanDecisionReceipt, overlayPromotionDecision, ownerDecisionQueueResponse, promotionTicketWithAuthority, publishHumanPromotionMaterial, publishHumanRecoveryMaterials, readHumanDecisionAuthority, recordOwnerDecisionResponse } from "./runtime_support/human_decisions.js";
-import { reconciliationRecoveryResponse, recordReconciliationRecoveryConfirmationResponse } from "./runtime_support/reconciliation_recovery.js";
-import { binanceResumeTarget, loadHkStopAccount, readPlatformRuntimeControl } from "./runtime_support/runtime_control.js";
-import { resolveCurrentStrategyForAccount } from "./runtime_support/current_strategies.js";
-import { buildAdminState } from "./runtime_support/account_settings.js";
-import { loadStoredResearchPromotionTicket, publicResearchPromotionApplication, recordResearchPromotionDecisionResponse, researchPromotionTicketsResponse } from "./runtime_support/research_promotion.js";
-import { credentialMaintenanceResponse } from "./runtime_support/session_auth.js";
 export { requireInternalSyncToken, syncStrategyProfilesResponse, syncStrategyHealthResponse, strategyHealthResponse, mirrorConfigJson, readLegacyConfig, syncStrategyProfilesConfig, updateAccountOptionsDefaultStrategy } from "./runtime_support/strategy_sync.js";
 
 export {
@@ -1316,9 +889,6 @@ export {
  * default rather than the device zone.
  */
 
-import { dateOnlyExternalFlow, externalFlowEnabled, initializeExternalFlow, normalizeExternalFlow, putExternalFlow, readExternalFlow, readExternalFlowCoverage } from "../account_facts/external_flow.js";
-import { initializeExecutions, normalizeExecutions, putExecutions, readExecutions } from "../account_facts/executions.js";
-
 // Actionable material expires when the evidence that produced it would itself be
 // stale. A missing or future-dated anchor yields null, which callers treat as
 // "not actionable" rather than inventing authority.
@@ -1431,671 +1001,7 @@ export {
   requireDedicatedReconciliationRecoveryControllerToken,
 };
 
-export { normalizeBrokerEnvironment };
-
-const DECISION_POLICY = Object.freeze({
-  no_order: true,
-  execution_authority_granted: false,
-  current_evidence_required: true,
-  human_confirmation_required: true,
-  notice: "只记录人工决定意图；不会下单、变更资金或启用实盘。",
-});
-
-export function decisionInboxSources() {
-  return {
-    owner: ownerDecisionQueueResponse,
-    promotion: researchPromotionTicketsResponse,
-    recovery: reconciliationRecoveryResponse,
-    credential: (request, env) => credentialMaintenanceResponse(
-      request, env, new URL("/api/credential-maintenance", request.url),
-    ),
-  };
-}
-
-export function decodeDecisionApiId(raw) {
-  let id;
-  try {
-    id = decodeURIComponent(String(raw || ""));
-  } catch {
-    return null;
-  }
-  const parts = decisionCategoryPart(id);
-  if (parts) return { id, category: parts.category, subject_id: parts.subject_id };
-  const legacyCredential = /^credential:(.+)$/.exec(id);
-  if (!legacyCredential || legacyCredential[1].length > 256 || /[\u0000-\u001f\u007f]/.test(legacyCredential[1])) return null;
-  return { id, category: "credential_maintenance", subject_id: legacyCredential[1] };
-}
-
-export function decodeOperationApiId(raw) {
-  let id;
-  try {
-    id = decodeURIComponent(String(raw || ""));
-  } catch {
-    return null;
-  }
-  const match = /^operation:(owner_decision|strategy_promotion|paper_account_application|reconciliation_recovery|credential_maintenance):(.+)$/.exec(id);
-  if (!match || match[2].length > 256 || /[\u0000-\u001f\u007f]/.test(match[2])) return null;
-  return { id, category: match[1], subject_id: match[2] };
-}
-
-const DECISION_SOURCE_BY_CATEGORY = Object.freeze({
-  owner_decision: "owner",
-  strategy_promotion: "promotion",
-  paper_account_application: "promotion",
-  reconciliation_recovery: "recovery",
-  credential_maintenance: "credential",
-});
-
-/**
- * Absence is only proven when the owning source was read. A failed or
- * unavailable source stays a 503 so a missing id never masks a broken read.
- */
-export function decisionSourceUnreadable(queue, category) {
-  const name = DECISION_SOURCE_BY_CATEGORY[category];
-  const source = (queue?.sources || []).find((entry) => entry.source === name);
-  if (!source) return true;
-  return ["read_failed", "unavailable"].includes(source.status);
-}
-
-// The durable record keeps the operation id in its request key. The id names the
-// recorded intent; a legacy fingerprint key carries no client operation id.
-export function recordedDecisionOperationId(record) {
-  const match = /^id:(?:owner|promotion|recovery):(.+)$/.exec(
-    typeof record?.request_key === "string" ? record.request_key : "",
-  );
-  return match ? match[1] : null;
-}
-
-// The recorded intent's canonical target: accepted selection for promotion, action elsewhere.
-export function decisionIntentTargetJson(category, action, selection) {
-  if (category === "strategy_promotion" || category === "paper_account_application") {
-    const accepted = action === "accept" ? selection : null;
-    return canonicalResearchTaskJson({
-      selected_account: accepted?.selected_account ?? null,
-      confirmation: accepted?.confirmation ?? null,
-    });
-  }
-  return canonicalResearchTaskJson({ decision: action });
-}
-
-// A terminal item synthesized from the durable record. It keeps the original
-// decision id resolvable after the pending projection drops or recategorizes it.
-export function durableDecisionItem(record, parsed, kind, aliasItem = null) {
-  const material = /^[0-9a-f]{64}$/.test(record.material_key || "") ? record.material_key : null;
-  const reviewSha = /^[0-9a-f]{64}$/.test(record.payload?.review_binding?.review_sha256 || "")
-    ? record.payload.review_binding.review_sha256 : null;
-  const binding = {
-    kind,
-    subject_id: record.subject_id,
-    material_sha256: material,
-    ...(reviewSha ? { review_binding: { schema_version: "qsl_promotion_review_binding.v2", review_sha256: reviewSha } } : {}),
-  };
-  return {
-    id: parsed.id,
-    short_id: shortId(parsed.id),
-    decision_id: parsed.id,
-    category: parsed.category,
-    title_key: `decisions.${parsed.category}`,
-    revision: decisionRevision(binding, parsed.id),
-    actionable: false,
-    blocking_reason_codes: ["decision_already_decided"],
-    allowed_actions: [],
-    request_id_required: false,
-    action_endpoint: null,
-    decision_state: {
-      status: "decided",
-      action: record.action,
-      decided_at: typeof record.decided_at === "string" ? record.decided_at : null,
-    },
-    decision_binding: binding,
-    operation_reference: aliasItem?.operation_reference
-      || decisionOperationReference({}, parsed.category, parsed.subject_id),
-    source: "durable_human_decision_record",
-  };
-}
-
-export async function loadDecisionById(request, env, parsed) {
-  // Detail and action routes address one decision by id. Reading the unpaged
-  // projection keeps them independent of the presentation page a client last saw.
-  const queue = await inbox(request, env, decisionInboxSources(), { paginate: false });
-  const item = queue.items.find((entry) => entry.id === parsed.id) || null;
-  if (item) return { queue, item, authorityRaw: undefined };
-  // A terminal record outlives the pending projection: accepted paper tickets are
-  // recategorized and rejected tickets leave the queue, so resolve them durably.
-  const kind = decisionKind(parsed.category);
-  if (!kind || !hasRuntimeInstanceStore(env)) return { queue, item: null, authorityRaw: undefined };
-  let authorityRaw;
-  try {
-    authorityRaw = await readHumanDecisionAuthority(env, kind, parsed.subject_id);
-  } catch {
-    throw new HttpError("decision_authority_unavailable", 503);
-  }
-  const record = authorityRaw?.migrated === false ? null : authorityRaw?.decision;
-  if (!record || record.kind !== kind || record.subject_id !== parsed.subject_id)
-    return { queue, item: null, authorityRaw };
-  const alias = queue.items.find((entry) => entry.decision_binding?.subject_id === parsed.subject_id
-    && entry.decision_binding?.kind === kind);
-  return { queue, item: durableDecisionItem(record, parsed, kind, alias || null), authorityRaw };
-}
-
-export async function readDecisionAuthorityOrNull(env, kind, subjectId) {
-  if (!kind) return null;
-  if (!hasRuntimeInstanceStore(env)) throw new HttpError("runtime_instances_not_bound", 503);
-  return readHumanDecisionAuthority(env, kind, subjectId);
-}
-
-export async function decisionReviewResponse(request, env, rawId) {
-  if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
-  const session = await readSession(request, env);
-  if (!session?.allowed) return json({ ok: false, error: "login required", error_state: "unauthorized" }, 401);
-  const parsed = decodeDecisionApiId(rawId);
-  if (!parsed) return json({ ok: false, error: "decision_id_invalid" }, 400);
-  const { queue, item, authorityRaw: loadedAuthority } = await loadDecisionById(request, env, parsed);
-  if (!item) {
-    if (decisionSourceUnreadable(queue, parsed.category))
-      return json({ ok: false, error: "decision_source_unavailable", error_state: queue.error_state || null }, 503);
-    return json({ ok: false, error: "decision_not_found" }, 404);
-  }
-  const kind = decisionKind(parsed.category);
-  let authorityRaw;
-  try {
-    authorityRaw = loadedAuthority !== undefined
-      ? loadedAuthority
-      : await readDecisionAuthorityOrNull(env, kind, parsed.subject_id);
-  } catch {
-    return json({ ok: false, error: "decision_authority_unavailable" }, 503);
-  }
-  const authority = authorityRaw ? humanDecisionAuthorityView(authorityRaw) : null;
-  const now = Date.now();
-  let receipt = null;
-  const errors = [];
-  if (authorityRaw?.decision) {
-    try {
-      receipt = await humanDecisionReceipt(authorityRaw.decision, {
-        kind,
-        subject_id: parsed.subject_id,
-        material_sha256: authorityRaw.decision.material_key,
-      });
-    } catch {
-      errors.push("decision_receipt_unavailable");
-    }
-  }
-  if (authorityRaw?.migrated === false) errors.push("decision_authority_unavailable");
-  if (queue.status !== "ok") errors.push("decision_source_partial");
-  return json({
-    schema_version: DECISION_REVIEW_SCHEMA_VERSION,
-    server_time: new Date(now).toISOString(),
-    data_status: errors.length ? "partial" : "ready",
-    decision_id: item.id,
-    decision: item,
-    current_eligibility: decisionCurrentEligibility(item, authority, now),
-    decision_authority: authority,
-    decision_receipt: receipt,
-    operation: item.operation_reference,
-    policy: DECISION_POLICY,
-    tier_policies: riskTierPolicyCatalog(),
-    errors: [...new Set(errors)],
-  });
-}
-
-export function decisionSelection(raw) {
-  const selection = raw?.selection;
-  if (!selection || Array.isArray(selection) || typeof selection !== "object") return null;
-  return {
-    confirmation: selection.confirmation && typeof selection.confirmation === "object" && !Array.isArray(selection.confirmation)
-      ? selection.confirmation : null,
-    selected_account: selection.selected_account && typeof selection.selected_account === "object" && !Array.isArray(selection.selected_account)
-      ? selection.selected_account : null,
-  };
-}
-
-export async function decisionActionResponse(request, env, rawId) {
-  requireSameOrigin(request, { requireOrigin: true });
-  const session = await readSession(request, env);
-  if (!session?.allowed) return json({ ok: false, error: "login required", error_state: "unauthorized" }, 401);
-  if (!session.admin) return json({ ok: false, error: "admin required" }, 403);
-  const parsed = decodeDecisionApiId(rawId);
-  if (!parsed) return json({ ok: false, error: "decision_id_invalid" }, 400);
-  const supported = DECISION_ACTIONS[parsed.category] || [];
-  const kind = decisionKind(parsed.category);
-  if (!kind || !supported.length) return json({ ok: false, error: "decision_not_actionable" }, 409);
-
-  let raw;
-  try {
-    raw = await readBoundedJson(request, DECISION_ACTION_MAX_BODY_BYTES);
-  } catch (error) {
-    return json({ ok: false, error: error.message || "invalid decision action" }, error.status || 400);
-  }
-  if (!raw || Array.isArray(raw) || typeof raw !== "object")
-    return json({ ok: false, error: "decision_action_request_invalid" }, 400);
-  if (Object.keys(raw).some((key) => !["action", "expected_revision", "expected_expires_at", "request_id", "operation_id", "selection"].includes(key)))
-    return json({ ok: false, error: "decision_action_request_invalid" }, 400);
-  const action = typeof raw.action === "string" ? raw.action.trim() : "";
-  if (!supported.includes(action))
-    return json({ ok: false, error: "decision_action_invalid" }, 400);
-  if (typeof raw.expected_revision !== "string" || !/^rev[0-9]-[0-9a-z-]{1,64}$/.test(raw.expected_revision))
-    return json({ ok: false, error: "decision_revision_required" }, 400);
-  const requestId = typeof raw.request_id === "string" ? raw.request_id.trim() : "";
-  // The operation id names the intent. It is the durable idempotency key, so a
-  // retry with the same id replays and a new intent needs a new id.
-  const operationId = decisionOperationId(raw);
-  if (!operationId) {
-    if (requestId && !/^[A-Za-z0-9._:-]{1,128}$/.test(requestId))
-      return json({ ok: false, error: "invalid request_id" }, 400);
-    return json({ ok: false, error: "decision_operation_id_invalid" }, 400);
-  }
-  const operationSha256 = await decisionOperationSha256(parsed.id, raw);
-  const selection = decisionSelection(raw);
-  if ((parsed.category === "strategy_promotion" || parsed.category === "paper_account_application")
-    && action === "accept" && (!selection?.confirmation || !selection?.selected_account))
-    return json({ ok: false, error: "decision_selection_required" }, 400);
-
-  const { queue, item } = await loadDecisionById(request, env, parsed);
-  if (!item) {
-    if (decisionSourceUnreadable(queue, parsed.category))
-      return json({ ok: false, error: "decision_source_unavailable", error_state: queue.error_state || null }, 503);
-    return json({ ok: false, error: "decision_not_found" }, 404);
-  }
-  const now = Date.now();
-  const serverTime = new Date(now).toISOString();
-  let authorityRaw;
-  try {
-    authorityRaw = await readHumanDecisionAuthority(env, kind, parsed.subject_id);
-  } catch {
-    return json({ ok: false, error: "decision_authority_unavailable", server_time: serverTime }, 503);
-  }
-  const authority = humanDecisionAuthorityView(authorityRaw);
-  const materialKey = item.decision_binding?.material_sha256 || null;
-  const existing = authorityRaw?.decision;
-  if (existing && materialKey && existing.material_key === materialKey) {
-    // The durable request key keeps the operation id that produced the record.
-    const recordedOperationId = recordedDecisionOperationId(existing);
-    // A retry replays only when the recorded operation id and the complete
-    // canonical intent match. Any other intent on the same material conflicts,
-    // whether it reuses the id or presents a new one with the same action.
-    let recordedTarget = null;
-    try {
-      recordedTarget = canonicalResearchTaskJson(JSON.parse(existing.target_json || "{}"));
-    } catch {
-      recordedTarget = null;
-    }
-    const intentMatches = recordedOperationId !== null && recordedOperationId === operationId
-      && recordedTarget !== null
-      && recordedTarget === decisionIntentTargetJson(parsed.category, action, selection);
-    if (existing.kind !== kind || existing.subject_id !== parsed.subject_id || existing.action !== action
-      || !intentMatches) {
-      return json({
-        ok: false,
-        error: "decision_operation_conflict",
-        decision_id: item.id,
-        operation_id: operationId,
-        recorded_operation_id: recordedOperationId,
-        server_time: serverTime,
-      }, 409);
-    }
-    const receipt = await humanDecisionReceipt(existing, {
-      kind, subject_id: parsed.subject_id, material_sha256: materialKey,
-    });
-    return json({
-      schema_version: DECISION_ACTION_SCHEMA_VERSION,
-      ok: true,
-      replayed: true,
-      decision_id: item.id,
-      revision: item.revision,
-      action,
-      operation_id: operationId,
-      operation_sha256: operationSha256,
-      decision_receipt: receipt,
-      decided_at: existing.decided_at,
-      decision_state: { status: "decided", action, decided_at: existing.decided_at },
-      operation: item.operation_reference,
-      policy: DECISION_POLICY,
-      server_time: serverTime,
-    });
-  }
-  if (raw.expected_revision !== item.revision)
-    return json({ ok: false, error: "decision_revision_conflict", decision_id: item.id, server_time: serverTime }, 409);
-  if (raw.expected_expires_at !== undefined && raw.expected_expires_at !== item.expires_at)
-    return json({ ok: false, error: "decision_expiry_changed", decision_id: item.id, server_time: serverTime }, 409);
-  if (decisionExpiryState(item.expires_at, now) !== "active")
-    return json({ ok: false, error: "decision_expired", decision_id: item.id, server_time: serverTime }, 409);
-  if (decisionExpiryState(authority?.expires_at, now) !== "active")
-    return json({ ok: false, error: "decision_expired", decision_id: item.id, server_time: serverTime }, 409);
-  if (authority?.blocked === true)
-    return json({ ok: false, error: "decision_legacy_blocked", decision_id: item.id, server_time: serverTime }, 409);
-  if (authority?.eligible === false)
-    return json({ ok: false, error: "decision_material_ineligible", decision_id: item.id, server_time: serverTime }, 409);
-  if (item.actionable !== true)
-    return json({
-      ok: false, error: "decision_not_actionable", decision_id: item.id,
-      blocking_reason_codes: item.blocking_reason_codes || [], server_time: serverTime,
-    }, 409);
-  if (!(item.allowed_actions || []).some((entry) => entry.action === action))
-    return json({ ok: false, error: "decision_action_not_allowed", decision_id: item.id, server_time: serverTime }, 409);
-  if (!materialKey)
-    return json({ ok: false, error: "decision_evidence_unavailable", decision_id: item.id, server_time: serverTime }, 409);
-
-  let targetPath;
-  let innerBody;
-  if (parsed.category === "owner_decision") {
-    targetPath = "/api/owner-decisions";
-    innerBody = {
-      candidate_id: parsed.subject_id,
-      decision: action,
-      candidate_evidence_sha256: materialKey,
-      request_id: operationId,
-    };
-  } else if (parsed.category === "reconciliation_recovery") {
-    targetPath = "/api/reconciliation-recovery-confirmations";
-    if (item.initial_enrollment) {
-      innerBody = {
-        mode: "initial_enrollment",
-        recovery_id: parsed.subject_id,
-        candidate_sha256: item.initial_enrollment.candidate_sha256,
-        facts_sha256: item.initial_enrollment.facts_sha256,
-        decision: action,
-        request_id: operationId,
-      };
-    } else {
-      innerBody = {
-        recovery_id: parsed.subject_id,
-        candidate_sha256: item.evidence_summary?.candidate_sha256,
-        dual_review_binding_sha256: item.evidence_summary?.dual_review_binding_sha256,
-        decision: action,
-        request_id: operationId,
-      };
-    }
-  } else {
-    targetPath = "/api/research-promotion-decisions";
-    let ticket;
-    try {
-      ticket = await loadStoredResearchPromotionTicket(env, parsed.subject_id);
-    } catch (error) {
-      return json({
-        ok: false, error: error.message || "research promotion ticket unavailable",
-        decision_id: item.id, server_time: serverTime,
-      }, error.status || 503);
-    }
-    innerBody = {
-      ticket_id: parsed.subject_id,
-      decision: action,
-      expected_proposed_params: ticket.proposed_params,
-      expected_material_sha256: materialKey,
-      ...(item.decision_binding?.review_binding?.review_sha256
-        ? { expected_review_sha256: item.decision_binding.review_binding.review_sha256 } : {}),
-      ...(action === "accept" && selection ? {
-        confirmation: selection.confirmation,
-        selected_account: selection.selected_account,
-      } : {}),
-      request_id: operationId,
-    };
-  }
-
-  const innerResponse = await ({
-    "/api/owner-decisions": recordOwnerDecisionResponse,
-    "/api/reconciliation-recovery-confirmations": recordReconciliationRecoveryConfirmationResponse,
-    "/api/research-promotion-decisions": recordResearchPromotionDecisionResponse,
-  })[targetPath](new Request(new URL(targetPath, request.url), {
-    method: "POST",
-    headers: new Headers(request.headers),
-    body: JSON.stringify(innerBody),
-  }), env);
-  let payload = null;
-  try {
-    payload = await innerResponse.json();
-  } catch {
-    payload = null;
-  }
-  if (!innerResponse.ok || payload?.ok !== true) {
-    return json({
-      ...(payload && typeof payload === "object" ? payload : { ok: false, error: "decision_action_unavailable" }),
-      schema_version: DECISION_ACTION_SCHEMA_VERSION,
-      decision_id: item.id,
-      action,
-      server_time: serverTime,
-    }, innerResponse.status || 503);
-  }
-  const decidedAt = payload.intent?.decided_at
-    || payload.confirmation?.confirmed_at
-    || payload.ticket?.human_decided_at
-    || null;
-  return json({
-    schema_version: DECISION_ACTION_SCHEMA_VERSION,
-    ok: true,
-    replayed: payload.replayed === true,
-    decision_id: item.id,
-    revision: item.revision,
-    action,
-    operation_id: operationId,
-    operation_sha256: operationSha256,
-    decision_receipt: payload.decision_receipt || null,
-    decided_at: decidedAt,
-    decision_state: { status: "decided", action, decided_at: decidedAt },
-    operation: item.operation_reference,
-    policy: DECISION_POLICY,
-    server_time: serverTime,
-  });
-}
-
-export function operationDecisionStatus(category, decision, application) {
-  const promoted = category === "strategy_promotion" || category === "paper_account_application";
-  if (promoted && application) {
-    return { status: operationStatusFromApplication(application), reason_code: application.reason_code || null };
-  }
-  if (!decision) return { status: "unaccepted", reason_code: "decision_pending" };
-  // The operation records the human decision; it never implies activation.
-  if (promoted) return decision.action === "accept"
-    ? { status: "accepted", reason_code: "application_not_created" }
-    : { status: "failed", reason_code: "decision_rejected" };
-  return { status: "accepted", reason_code: "operation_not_connected" };
-}
-
-export async function operationResponse(request, env, rawId) {
-  const session = await readSession(request, env);
-  if (!session?.allowed) return json({ ok: false, error: "login required", error_state: "unauthorized" }, 401);
-  const parsed = decodeOperationApiId(rawId);
-  if (!parsed) return json({ ok: false, error: "operation_not_found" }, 404);
-  const now = Date.now();
-  const serverTime = new Date(now).toISOString();
-  const kind = decisionKind(parsed.category);
-  if (kind && !hasRuntimeInstanceStore(env))
-    return json({ ok: false, error: "runtime_instances_not_bound", server_time: serverTime }, 503);
-
-  let authorityRaw = null;
-  let ticket = null;
-  if (kind) {
-    try {
-      if (parsed.category === "strategy_promotion" || parsed.category === "paper_account_application") {
-        ticket = await loadStoredResearchPromotionTicket(env, parsed.subject_id);
-      }
-      authorityRaw = await readHumanDecisionAuthority(env, kind, parsed.subject_id);
-    } catch (error) {
-      return json({
-        ok: false, error: error.message || "operation_unavailable",
-        operation_id: parsed.id, server_time: serverTime,
-      }, error.status || 503);
-    }
-  }
-  let application = null;
-  if (kind === "promotion") {
-    try {
-      const stored = await runtimeInstanceCommand(env, {
-        action: "application_latest", actor: session.login, ticket_id: parsed.subject_id,
-      });
-      application = stored.application || null;
-    } catch {
-      return json({ ok: false, error: "operation_unavailable", operation_id: parsed.id, server_time: serverTime }, 503);
-    }
-  }
-  const decision = authorityRaw?.decision || null;
-  const status = operationDecisionStatus(parsed.category, decision, application);
-  const publicApplication = application ? publicResearchPromotionApplication(application) : null;
-  return json({
-    schema_version: OPERATION_SCHEMA_VERSION,
-    server_time: serverTime,
-    data_status: "ready",
-    operation: {
-      id: parsed.id,
-      decision_id: `${parsed.category}:${parsed.subject_id}`,
-      kind: kind || parsed.category,
-      subject_id: parsed.subject_id,
-      status: status.status,
-      reason_code: status.reason_code,
-      activation_status: "not_connected",
-      updated_at: publicApplication?.updated_at || decision?.decided_at || ticket?.updated_at || null,
-      dispatch: publicApplication ? {
-        status: publicApplication.dispatch_state || "unknown",
-        workflow_run_id: publicApplication.workflow_run_id || null,
-        updated_at: publicApplication.updated_at || null,
-      } : null,
-      application: publicApplication,
-    },
-    decision: decision ? {
-      material_sha256: /^[0-9a-f]{64}$/.test(decision.material_key || "") ? decision.material_key : null,
-      action: decision.action,
-      decided_at: decision.decided_at,
-    } : null,
-    policy: DECISION_POLICY,
-    errors: [],
-  });
-}
-
-// Event type by normalized projection source. Comparing the normalized source
-// keeps a promotion application from being reported as an account-settings approval.
-export function auditEventAction(source, kind) {
-  if (source === "durable_human_decision") return `record_${kind}_decision`;
-  if (source === "research_promotion_application") return "research_promotion_application";
-  if (source === "account_settings_application") return "account_settings_approval";
-  if (source === "account_management_change") return "account_management_change";
-  return null;
-}
-
-export function auditEventSubjectId(row) {
-  if (typeof row.ticket_id === "string" && row.ticket_id) return { kind: "strategy_promotion", id: row.ticket_id };
-  if (typeof row.recovery_id === "string" && row.recovery_id) return { kind: "reconciliation_recovery", id: row.recovery_id };
-  if (typeof row.candidate_id === "string" && row.candidate_id) return { kind: "owner_decision", id: row.candidate_id };
-  if (typeof row.platform === "string" && typeof row.key === "string") return { kind: "account_settings", id: `${row.platform}:${row.key}` };
-  return null;
-}
-
-export async function auditEventsResponse(request, env, url) {
-  const session = await readSession(request, env);
-  if (!session?.allowed) return json({ ok: false, error: "login required", error_state: "unauthorized" }, 401);
-  let page;
-  try {
-    page = auditPageQuery(url);
-  } catch {
-    return json({ ok: false, error: "invalid_pagination" }, 400);
-  }
-  const now = Date.now();
-  const serverTime = new Date(now).toISOString();
-  if (!hasRuntimeInstanceStore(env))
-    return json({ ok: false, error: "runtime_instances_not_bound", server_time: serverTime }, 503);
-  let rows;
-  try {
-    const result = await runtimeInstanceCommand(env, {
-      action: "console_audit_events", actor: session.login, limit: page.limit + 1, snapshot: page.snapshot, before: page.before,
-    });
-    if (!Array.isArray(result.rows)) throw Error("invalid_audit_rows");
-    rows = result.rows;
-  } catch {
-    return json({ ok: false, error: "audit_projection_unavailable", server_time: serverTime }, 503);
-  }
-  const events = [];
-  for (const row of rows) {
-    const occurredAt = typeof row.occurred_at === "string" && Number.isFinite(Date.parse(row.occurred_at))
-      ? row.occurred_at : null;
-    if (!occurredAt) return json({ ok: false, error: "audit_projection_invalid" }, 503);
-    if (row.source === "credential_rotation") {
-      events.push({ id: row.event_id, event_id: row.event_id, occurred_at: occurredAt,
-        actor_alias: await actorAlias(row.actor || null), action: row.action,
-        subject: { kind: "credential", id: "ibkr_flex" }, operation_id: row.ref ?? null, outcome: row.status });
-      continue;
-    }
-    const source = row.source === "decision" ? "durable_human_decision"
-      : row.source === "promotion_application" ? "research_promotion_application"
-        : row.source === "account_settings_application" ? "account_settings_application"
-          : row.source === "account_management_change" ? "account_management_change"
-            : null;
-    if (!source) return json({ ok: false, error: "audit_projection_invalid" }, 503);
-    const subject = source === "durable_human_decision"
-      ? { kind: `${row.kind}_decision`, id: row.subject_id }
-      : source === "research_promotion_application"
-        ? { kind: "strategy_promotion", id: row.subject_id }
-        : source === "account_management_change"
-          ? { kind: "account_management", id: row.subject_id }
-          : { kind: "account_settings", id: row.subject_id };
-    if (typeof subject.id !== "string" || !subject.id || subject.id.length > 256) return json({ ok: false, error: "audit_projection_invalid" }, 503);
-    const revision = /^[0-9a-f]{64}$/.test(row.revision || "") ? row.revision : null;
-    events.push({
-      id: `${source}:${row.ref}`,
-      source,
-      occurred_at: occurredAt,
-      action: auditEventAction(source, row.kind),
-      actor_alias: await actorAlias(row.actor || null),
-      subject,
-      revision,
-      outcome: typeof row.status === "string" && row.status.length <= 40 ? row.status : null,
-      ref: source === "durable_human_decision"
-        ? `/api/decisions/${encodeURIComponent(`${row.kind === "promotion" ? "strategy_promotion" : row.kind === "owner" ? "owner_decision" : "reconciliation_recovery"}:${row.subject_id}`)}`
-        : source === "research_promotion_application"
-          ? `/api/operations/${encodeURIComponent(`operation:strategy_promotion:${row.subject_id}`)}`
-          : null,
-    });
-  }
-  try {
-    if (!hasConfigStore(env)) throw Error("audit_log_unavailable");
-    const storedLog = await readConfigJson(env, AUDIT_LOG_KEY);
-    if (storedLog !== null && !Array.isArray(storedLog)) throw Error("audit_log_invalid");
-    const log = storedLog || [];
-    const ids = await Promise.all(log.map(row => cycleHealthSha256(row)));
-    const occurrences = new Map();
-    const aliases = await Promise.all(log.map((row) =>
-      actorAlias(typeof row?.login === "string" ? row.login : null)));
-    log.forEach((row, index) => {
-      if (!row || typeof row !== "object" || Array.isArray(row)) throw Error("audit_log_invalid");
-      const occurredAt = typeof row.ts === "string" && Number.isFinite(Date.parse(row.ts)) ? row.ts : null;
-      const action = typeof row.action === "string" && row.action.length <= 64 ? row.action : null;
-      if (!occurredAt || !action) throw Error("audit_log_invalid");
-      const subject = auditEventSubjectId(row);
-      const occurrence = occurrences.get(ids[index]) || 0;
-      occurrences.set(ids[index], occurrence + 1);
-      events.push({
-        id: `bounded_audit_log:${ids[index]}:${occurrence}`,
-        source: "bounded_audit_log",
-        occurred_at: new Date(occurredAt).toISOString(),
-        action,
-        actor_alias: aliases[index] || null,
-        subject,
-        revision: null,
-        outcome: "recorded",
-        ref: null,
-      });
-    });
-  } catch {
-    return json({ ok: false, error: "audit_log_unavailable", server_time: serverTime }, 503);
-  }
-  const seen = new Set();
-  const unique = events
-    .filter((event) => {
-      if (seen.has(event.id)) return false;
-      seen.add(event.id);
-      return true;
-    })
-    .filter(event => auditEventInPage(event, page))
-    .sort(auditEventOrder);
-  const pageEvents = unique.slice(0, page.limit);
-  return json({
-    schema_version: AUDIT_EVENTS_SCHEMA_VERSION,
-    server_time: serverTime,
-    data_status: "ready",
-    events: pageEvents.map(event => { if (!event.event_id) return event; const { id, ...safe } = event; return safe; }),
-    next_cursor: unique.length > page.limit ? auditNextCursor(pageEvents.at(-1), page) : null,
-    coverage: "durable_human_decisions_and_application_records_and_bounded_audit_log",
-    policy: DECISION_POLICY,
-    errors: [],
-  });
-}
+export { normalizeBrokerEnvironment } from "../strategy_and_account_normalizers/helpers.js";
 
 export {
   normalizeStrategyHealthSnapshot,
@@ -2293,3 +1199,4 @@ export { accountDraftStrategyChoices, accountSettingsProfileRuntimeReadback, acc
 export { applicationIdFromPath, applyResearchPromotionDecision, assertResearchPromotionExpectedCandidate, attachResearchPromotionApplicationPreparation, dispatchV7PaperApplication, fetchResearchPromotionTicketResponse, listResearchPromotionTickets, loadStoredResearchPromotionTicket, publicResearchPromotionApplication, qualifyV7PaperApplication, recordResearchPromotionDecisionResponse, researchCandidateApplicationAdapter, researchCandidateIdentityForStrategy, researchPromotionApplicationBlocker, researchPromotionApplicationInternalResponse, researchPromotionApplicationResponse, researchPromotionCandidateIdentity, researchPromotionCandidatesMatch, researchPromotionTicketsResponse, syncResearchPromotionTicketResponse, v7PaperApplicationCandidate, validateResearchPromotionSelectedAccount, validateV7PaperApplicationReadback } from "./runtime_support/research_promotion.js";
 export { deskTargetReadback } from "./runtime_support/desk_readback.js";
 export { adminConfigResponse, credentialMaintenanceResponse, deskAuth, runtimeInstancesResponse, sessionPayload } from "./runtime_support/session_auth.js";
+export { auditEventAction, auditEventSubjectId, auditEventsResponse, decisionActionResponse, decisionInboxSources, decisionIntentTargetJson, decisionReviewResponse, decisionSelection, decisionSourceUnreadable, decodeDecisionApiId, decodeOperationApiId, durableDecisionItem, loadDecisionById, operationDecisionStatus, operationResponse, readDecisionAuthorityOrNull, recordedDecisionOperationId } from "./runtime_support/decisions_audit.js";
