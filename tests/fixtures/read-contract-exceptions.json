@@ -527,10 +527,10 @@
           }
         },
         {
-          "file": "web/strategy-switch-console/application/worker/runtime_support.js",
+          "file": "web/strategy-switch-console/application/worker/runtime_support/config_store.js",
           "literal": ".slice(0, AUDIT_LOG_LIMIT)",
           "sites": {
-            "web/strategy-switch-console/application/worker/runtime_support.js": 2
+            "web/strategy-switch-console/application/worker/runtime_support/config_store.js": 2
           }
         },
         {

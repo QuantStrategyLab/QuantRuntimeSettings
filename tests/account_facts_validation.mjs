@@ -7,7 +7,7 @@ import "./account_facts_source_lineage_validation.mjs";
 import "./account_facts_history_receiver_validation.mjs";
 import { createRequire } from "node:module";
 import { mkdtemp } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1964,8 +1964,10 @@ for (const platform of ["longbridge", "ibkr", "schwab", "firstrade"]) {
 }
 
 const workerSource = readFileSync(join(root, "web/strategy-switch-console/worker.js"), "utf8");
-const supportSource = readFileSync(join(root, "web/strategy-switch-console/application/worker/runtime_support.js"), "utf8");
-const durableSource = readFileSync(join(root, "web/strategy-switch-console/application/runtime_instances/durable_object.js"), "utf8");
+const supportSource = [readFileSync(join(root, "web/strategy-switch-console/application/worker/runtime_support.js"), "utf8"),
+  ...readdirSync(join(root, "web/strategy-switch-console/application/worker/runtime_support")).filter(name => name.endsWith(".js")).map(name => readFileSync(join(root, "web/strategy-switch-console/application/worker/runtime_support", name), "utf8"))].join("\n");
+const durableSource = [readFileSync(join(root, "web/strategy-switch-console/application/runtime_instances/durable_object.js"), "utf8"),
+  ...readdirSync(join(root, "web/strategy-switch-console/application/runtime_instances/durable_object")).filter(name => name.endsWith(".js")).map(name => readFileSync(join(root, "web/strategy-switch-console/application/runtime_instances/durable_object", name), "utf8"))].join("\n");
 const wiredSource = `${workerSource}\n${supportSource}\n${durableSource}`;
 assert.match(wiredSource, /account_facts_put/);
 assert.match(wiredSource, /account_facts_history_read|account_facts_daily/);

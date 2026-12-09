@@ -426,7 +426,7 @@ const group = (body, text) => { const [platform, key] = ref(text); return body.g
 // the production wiring of the shared cohort into every aggregate surface.
 {
   const { default: worker, __test } = await import(new URL("worker.js", CONSOLE));
-  const { readFile } = await import("node:fs/promises");
+  const { readFile, readdir } = await import("node:fs/promises");
   const env = store => ({
     SESSION_SECRET: "synthetic-only-session-key", ALLOWED_GITHUB_LOGINS: "fixture-reader",
     STRATEGY_SWITCH_RUNTIME_INSTANCES: { idFromName: name => name, get: () => ({ fetch: (url, init) => store.object.fetch(new Request(url, init)) }) },
@@ -457,7 +457,9 @@ const group = (body, text) => { const [platform, key] = ref(text); return body.g
   ok("B2-A17", "account_specific_read_stays_available");
 
   // The production wiring supplies the shared cohort to every aggregate surface.
-  const sources = await Promise.all(["worker.js", "application/worker/runtime_support.js"].map(path => readFile(new URL(path, CONSOLE), "utf8")));
+  const supportDir = new URL("application/worker/runtime_support/", CONSOLE);
+  const supportFiles = (await readdir(supportDir)).filter(name => name.endsWith(".js")).map(name => new URL(name, supportDir));
+  const sources = await Promise.all(["worker.js", "application/worker/runtime_support.js"].map(path => readFile(new URL(path, CONSOLE), "utf8")).concat(supportFiles.map(url => readFile(url, "utf8"))));
   assert.equal(sources.join("\n").split("managementReadback: fetchManagementReadback").length - 1, 3, "performance, Desk and account-facts wiring");
   ok("B2-A17", "production_wiring_three_surfaces");
 }
