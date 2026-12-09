@@ -130,7 +130,7 @@ for (const reason of controlReasons.filter(r => r !== "available")) {
 }
 const controlSource = readFileSync(new URL("../web/strategy-switch-console/application/console_api/run_controls.js", import.meta.url), "utf8");
 const workerSource = readFileSync(new URL("../web/strategy-switch-console/worker.js", import.meta.url), "utf8");
-const supportSource = readFileSync(new URL("../web/strategy-switch-console/application/worker/runtime_support.js", import.meta.url), "utf8");
+const supportSource = readFileSync(new URL("../web/strategy-switch-console/application/worker/runtime_support/account_settings.js", import.meta.url), "utf8");
 const profileStateSources = [workerSource, supportSource]
   .map((source) => {
     const start = source.indexOf("    profileState: async () => {");
