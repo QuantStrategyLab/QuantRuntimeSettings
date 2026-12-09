@@ -4,7 +4,7 @@ import { AUDIT_EVENTS_MAX_ROWS } from "../shared_constants.js";
 
 export const console_readMethods = {
   consoleReadCommand(command) {
-    if (!command.actor) throw new HttpError("runtime_instance_actor_required", 400);
+    if (!command || typeof command.actor !== "string" || !command.actor) throw new HttpError("runtime_instance_actor_required", 400);
     if (command.action === "console_audit_events") {
       const limit = command.limit;
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > AUDIT_EVENTS_MAX_ROWS) throw new HttpError("invalid_pagination", 400);
@@ -76,6 +76,9 @@ export const console_readMethods = {
           } catch { return false; }
         });
       return { approvals, management_changes: changes, snapshot };
+    }
+    if (command.action !== "console_account_metadata") {
+      throw new HttpError("unsupported_console_read_action", 400);
     }
     const drafts = this.sql.exec("SELECT platform, account_key, overrides_json, updated_at FROM account_setting_draft").toArray();
     const approvals = this.sql.exec("SELECT platform, account_key, MAX(approved_at) AS approved_at FROM account_setting_profile_application GROUP BY platform, account_key").toArray();
