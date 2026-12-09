@@ -18,7 +18,7 @@ const supportDir = new URL("../web/strategy-switch-console/application/worker/ru
 const supportSource = [(await fs.readFile(
   new URL("../web/strategy-switch-console/application/worker/runtime_support.js", import.meta.url),
   "utf8",
-)), ...(await Promise.all((await fs.readdir(supportDir)).filter(name => name.endsWith(".js")).map(name => fs.readFile(new URL(name, supportDir), "utf8"))))].join("\n");
+)), ...(await Promise.all((await fs.readdir(supportDir)).filter(name => name.endsWith(".js")).sort().map(name => fs.readFile(new URL(name, supportDir), "utf8"))))].join("\n");
 const fxSource = await fs.readFile(
   new URL("../web/strategy-switch-console/infrastructure/fx/overview_fx.js", import.meta.url),
   "utf8",
