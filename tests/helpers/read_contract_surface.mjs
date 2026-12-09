@@ -1272,8 +1272,13 @@ function classMethods(ts, sf, className, label, audit = {}, extras = { members: 
   for (const member of extras.members || []) {
     const name = member.name && (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) && member.name.text ? member.name.text : null;
     if (!name) throw new SurfaceError(`${label}: method_install: installed method has non-plain or empty name: ${excerpt(member.getSourceFile(), member)}`);
-    if (!methods.has(name)) methods.set(name, []);
-    methods.get(name).push(member);
+    if (RESERVED_INSTALL_METHOD_NAMES.has(name) || (audit.entries || []).includes(name)) {
+      throw new SurfaceError(`${label}: method_install: reserved prototype/entry name ${name} cannot be installed`);
+    }
+    if (methods.has(name)) {
+      throw new SurfaceError(`${label}: method_install: duplicate installed method ${name}`);
+    }
+    methods.set(name, [member]);
   }
   // Entry replacement through the instance: `this` is admitted only as the
   // object of a dotted property access that neither writes an entry nor
@@ -1456,10 +1461,13 @@ function familyMembers(ts, file, fromPath, name, families) {
   return members;
 }
 
+const RESERVED_INSTALL_METHOD_NAMES = new Set(["__proto__", "constructor", "prototype", "fetch", "alarm", "ux1ResearchCommand", "sql"]);
+
 /** Methods installed onto RuntimeInstances from exported method-group objects. */
 function installedMethodGroups(ts, file, sf) {
   const members = [];
   const roots = [];
+  const seen = new Set();
   const arrays = [];
   for (const statement of sf.statements) {
     const matched = reviewedMethodInstallLoop(ts, statement, sf);
@@ -1483,6 +1491,14 @@ function installedMethodGroups(ts, file, sf) {
         if (!property.name || !(ts.isIdentifier(property.name) || (ts.isStringLiteral(property.name) && property.name.text.length > 0))) {
           throw new SurfaceError(`durable_object.js: method_install: ${group} member has non-plain or empty name: ${excerpt(declaration.getSourceFile(), property)}`);
         }
+        const name = property.name.text;
+        if (RESERVED_INSTALL_METHOD_NAMES.has(name)) {
+          throw new SurfaceError(`durable_object.js: method_install: ${group} defines reserved name ${name}`);
+        }
+        if (seen.has(name)) {
+          throw new SurfaceError(`durable_object.js: method_install: duplicate method ${name}`);
+        }
+        seen.add(name);
         members.push(property);
       }
     }
@@ -2233,19 +2249,18 @@ function reviewedMethodInstallLoop(ts, outer, sf) {
   if (!ts.isIdentifier(keyArg) || keyArg.text !== nameVar) return null;
   const descriptor = unwrap(ts, call.arguments[2]);
   if (!ts.isObjectLiteralExpression(descriptor)) return null;
-  let valueBound = false;
+  const seenProps = new Set();
   for (const prop of descriptor.properties) {
     if (ts.isShorthandPropertyAssignment(prop)) {
-      if (prop.name.text === "value" && methodVar === "value") { valueBound = true; continue; }
+      if (prop.name.text === "value" && methodVar === "value" && !seenProps.has("value")) { seenProps.add("value"); continue; }
       return null;
     }
     if (!ts.isPropertyAssignment(prop)) return null;
     const propName = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : null;
-    if (!propName) return null;
+    if (!propName || seenProps.has(propName)) return null;
     if (propName === "value") {
       const val = unwrap(ts, prop.initializer);
       if (!ts.isIdentifier(val) || val.text !== methodVar) return null;
-      valueBound = true;
     } else if (propName === "writable" || propName === "configurable") {
       if (unwrap(ts, prop.initializer).kind !== ts.SyntaxKind.TrueKeyword) return null;
     } else if (propName === "enumerable") {
@@ -2253,9 +2268,19 @@ function reviewedMethodInstallLoop(ts, outer, sf) {
     } else {
       return null;
     }
+    seenProps.add(propName);
   }
-  if (!valueBound) return null;
-  return { array, call };
+  if (seenProps.size !== 4) return null;
+  return { array, call, targetExpr: target.expression };
+}
+
+/** Shared recognizer for the `RuntimeInstances` identifier in the reviewed install loop. */
+export function isReviewedMethodInstallTarget(ts, node) {
+  const sf = node.getSourceFile();
+  let cursor = node;
+  while (cursor && cursor.parent && cursor.parent !== sf) cursor = cursor.parent;
+  if (!cursor || cursor.parent !== sf) return false;
+  return reviewedMethodInstallLoop(ts, cursor, sf)?.targetExpr === node;
 }
 
 /** The reviewed prototype installation: `for (const methods of [...Methods]) for (...) Object.defineProperty(RuntimeInstances.prototype, name, { value: method, ... })`. */
