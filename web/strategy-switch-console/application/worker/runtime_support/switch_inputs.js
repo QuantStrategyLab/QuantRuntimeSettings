@@ -8,9 +8,12 @@ import { normalizeM0ResearchDate } from "../../m0_research/helpers.js";
 import { cleanBoolean, cleanChoice, cleanNonNegativeNumber, cleanPositiveNumber, cleanRatio, cleanSlug } from "../../schema_validators.js";
 import { CASH_ONLY_EXECUTION_MODES, DCA_BASE_INVESTMENT_VARIABLE, DCA_MODE_VARIABLE, IBIT_ZSCORE_EXIT_ENABLED_VARIABLE, IBIT_ZSCORE_EXIT_MODE_VARIABLE, IBIT_ZSCORE_EXIT_PARKING_SYMBOL_VARIABLE, LEGACY_CASH_ONLY_EXECUTION_VARIABLE, OPTION_OVERLAY_MODES, SUPPORTED_PLATFORMS } from "../../strategy_and_account_normalizers/constants.js";
 import { addOptional, assertDcaPlatform, cleanAccountOption, cleanCsv, cleanDcaMode, cleanExecutionMode, cleanLifecycleStage, isDcaProfile, isFrozenStrategyProfile, normalizeAccountOptionsPayload, rejectResearchOnlyExtraVariables, supportedDomainsForAccount, supportedExecutionModesForPlatform } from "../../strategy_and_account_normalizers/helpers.js";
+import { accountOptionMatchesInputs, defaultInputValue, resolvedVariableScope } from "../../strategy_and_account_normalizers/input_matching.js";
 import { hasConfigStore } from "./config_store.js";
 import { ACCOUNT_OPTIONS_KEY, LIVE_CONTINUITY_STATES } from "./constants.js";
 import { cleanOptionalJsonObject, dcaPayloadFromObject, stripLegacyIbitZscoreExitControls } from "./runtime_target_variables.js";
+
+export { accountOptionMatchesInputs, defaultInputValue, resolvedVariableScope };
 
 export function normalizeSwitchInputs(raw) {
   const platform = cleanChoice(raw.platform, SUPPORTED_PLATFORMS, "platform");
@@ -306,15 +309,3 @@ export function isEligibleLegacyContinuityInput(inputs, strategy) {
   const policy = strategy?.live_continuity;
   return policy?.eligible === true && Array.isArray(policy.allowed_platforms) && policy.allowed_platforms.includes(inputs.platform);
 }
-
-import {
-  accountOptionMatchesInputs,
-  defaultInputValue,
-  resolvedVariableScope,
-} from "../../strategy_and_account_normalizers/input_matching.js";
-
-export {
-  accountOptionMatchesInputs,
-  defaultInputValue,
-  resolvedVariableScope,
-};

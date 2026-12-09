@@ -44,8 +44,7 @@ export async function loadWorkerSurface({
 
 /** Concatenated sources of the split sibling modules under `relDir`. */
 async function readDirectorySources(relDir) {
-  let names = [];
-  try { names = await readdir(new URL(`${relDir}/`, ROOT)); } catch { return ""; }
+  const names = await readdir(new URL(`${relDir}/`, ROOT));
   const parts = [];
   for (const name of names.filter(name => name.endsWith(".js")).sort()) {
     parts.push(await readFile(new URL(`${relDir}/${name}`, ROOT), "utf8"));

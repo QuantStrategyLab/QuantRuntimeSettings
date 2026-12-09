@@ -1462,10 +1462,8 @@ function installedMethodGroups(ts, file, sf) {
   const roots = [];
   const arrays = [];
   for (const statement of sf.statements) {
-    if (ts.isForOfStatement(statement) && ts.isVariableDeclarationList(statement.initializer)
-      && ts.isArrayLiteralExpression(unwrap(ts, statement.expression))) {
-      arrays.push(unwrap(ts, statement.expression));
-    }
+    const matched = reviewedMethodInstallLoop(ts, statement, sf);
+    if (matched) arrays.push(matched.array);
   }
   for (const array of arrays) {
     for (const element of array.elements) {
@@ -2192,28 +2190,76 @@ function localDeclarationName(ts, sf, name) {
 // symbol, and prototype reach (files are cached, so is this).
 const summaries = new WeakMap();
 const PROTOTYPE_REACH = new Set(["getPrototypeOf", "setPrototypeOf", "__proto__"]);
-/** The reviewed prototype installation: `for (const methods of [...Methods]) for (...) Object.defineProperty(RuntimeInstances.prototype, name, ...)`. */
+/** Verify the exact top-level method-install loop and return `{ array, call }`, or null. */
+function reviewedMethodInstallLoop(ts, outer, sf) {
+  if (!ts.isForOfStatement(outer) || outer.parent !== sf || !ts.isVariableDeclarationList(outer.initializer)) return null;
+  if (outer.initializer.declarations.length !== 1) return null;
+  const [outerDecl] = outer.initializer.declarations;
+  if (!ts.isIdentifier(outerDecl.name)) return null;
+  const groupVar = outerDecl.name.text;
+  const array = unwrap(ts, outer.expression);
+  if (!ts.isArrayLiteralExpression(array)) return null;
+  const outerBody = outer.statement;
+  if (!ts.isBlock(outerBody) || outerBody.statements.length !== 1) return null;
+  const [inner] = outerBody.statements;
+  if (!ts.isForOfStatement(inner) || !ts.isVariableDeclarationList(inner.initializer) || inner.initializer.declarations.length !== 1) return null;
+  const [innerDecl] = inner.initializer.declarations;
+  if (!ts.isArrayBindingPattern(innerDecl.name) || innerDecl.name.elements.length !== 2) return null;
+  const [nameBinding, methodBinding] = innerDecl.name.elements;
+  if (!ts.isBindingElement(nameBinding) || nameBinding.dotDotDotToken || nameBinding.initializer || !ts.isIdentifier(nameBinding.name)) return null;
+  if (!ts.isBindingElement(methodBinding) || methodBinding.dotDotDotToken || methodBinding.initializer || !ts.isIdentifier(methodBinding.name)) return null;
+  const nameVar = nameBinding.name.text;
+  const methodVar = methodBinding.name.text;
+  const innerExpr = unwrap(ts, inner.expression);
+  if (!ts.isCallExpression(innerExpr) || innerExpr.arguments.length !== 1) return null;
+  const iterCallee = unwrap(ts, innerExpr.expression);
+  if (!ts.isPropertyAccessExpression(iterCallee) || iterCallee.name.text !== "entries" || !ts.isIdentifier(iterCallee.expression) || iterCallee.expression.text !== "Object") return null;
+  const iterArg = unwrap(ts, innerExpr.arguments[0]);
+  if (!ts.isIdentifier(iterArg) || iterArg.text !== groupVar) return null;
+  const innerBody = inner.statement;
+  if (!ts.isBlock(innerBody) || innerBody.statements.length !== 1) return null;
+  const [stmt] = innerBody.statements;
+  if (!ts.isExpressionStatement(stmt)) return null;
+  const call = unwrap(ts, stmt.expression);
+  if (!ts.isCallExpression(call) || call.arguments.length !== 3) return null;
+  const callee = unwrap(ts, call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "defineProperty" || !ts.isIdentifier(callee.expression) || callee.expression.text !== "Object") return null;
+  const target = unwrap(ts, call.arguments[0]);
+  if (!ts.isPropertyAccessExpression(target) || target.name.text !== "prototype" || !ts.isIdentifier(target.expression) || target.expression.text !== "RuntimeInstances") return null;
+  const keyArg = unwrap(ts, call.arguments[1]);
+  if (!ts.isIdentifier(keyArg) || keyArg.text !== nameVar) return null;
+  const descriptor = unwrap(ts, call.arguments[2]);
+  if (!ts.isObjectLiteralExpression(descriptor)) return null;
+  let valueBound = false;
+  for (const prop of descriptor.properties) {
+    if (ts.isShorthandPropertyAssignment(prop)) {
+      if (prop.name.text === "value" && methodVar === "value") { valueBound = true; continue; }
+      return null;
+    }
+    if (!ts.isPropertyAssignment(prop)) return null;
+    const propName = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : null;
+    if (!propName) return null;
+    if (propName === "value") {
+      const val = unwrap(ts, prop.initializer);
+      if (!ts.isIdentifier(val) || val.text !== methodVar) return null;
+      valueBound = true;
+    } else if (propName === "writable" || propName === "configurable" || propName === "enumerable") {
+      const flag = unwrap(ts, prop.initializer);
+      if (flag.kind !== ts.SyntaxKind.TrueKeyword && flag.kind !== ts.SyntaxKind.FalseKeyword) return null;
+    } else {
+      return null;
+    }
+  }
+  if (!valueBound) return null;
+  return { array, call };
+}
+
+/** The reviewed prototype installation: `for (const methods of [...Methods]) for (...) Object.defineProperty(RuntimeInstances.prototype, name, { value: method, ... })`. */
 function isMethodInstallCall(ts, node, sf) {
-  if (!ts.isCallExpression(node) || node.arguments.length < 2) return false;
-  const callee = unwrap(ts, node.expression);
-  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "defineProperty" || callee.expression.getText(sf) !== "Object") return false;
-  const target = unwrap(ts, node.arguments[0]);
-  if (!ts.isPropertyAccessExpression(target) || target.name.text !== "prototype" || !ts.isIdentifier(target.expression) || target.expression.text !== "RuntimeInstances") return false;
-  const statement = node.parent;
-  if (!ts.isExpressionStatement(statement) || !ts.isBlock(statement.parent)) return false;
-  const inner = statement.parent.parent;
-  if (!ts.isForOfStatement(inner) || !ts.isVariableDeclarationList(inner.initializer)) return false;
-  const [declaration] = inner.initializer.declarations;
-  if (!declaration || !ts.isArrayBindingPattern(declaration.name) || declaration.name.elements.length !== 2) return false;
-  if (!ts.isCallExpression(inner.expression) || inner.expression.arguments.length !== 1 || inner.expression.arguments[0].getText(sf) !== "methods") return false;
-  const iterCallee = unwrap(ts, inner.expression.expression);
-  if (!ts.isPropertyAccessExpression(iterCallee) || iterCallee.name.text !== "entries" || iterCallee.expression.getText(sf) !== "Object") return false;
-  const block = inner.parent;
-  if (!ts.isBlock(block)) return false;
-  const outer = block.parent;
-  if (!ts.isForOfStatement(outer) || !ts.isVariableDeclarationList(outer.initializer)) return false;
-  if (!ts.isArrayLiteralExpression(unwrap(ts, outer.expression))) return false;
-  return outer.parent === sf;
+  let cursor = node;
+  while (cursor && cursor.parent && cursor.parent !== sf) cursor = cursor.parent;
+  if (!cursor || cursor.parent !== sf) return false;
+  return reviewedMethodInstallLoop(ts, cursor, sf)?.call === node;
 }
 
 function moduleSummary(ts, sf) {
