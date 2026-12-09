@@ -1,213 +1,30 @@
 // deploy: 2026-06-30 — config driven by platform-config.json
-import {
-  MARKET_BENCHMARK_DO_ACTIONS,
-  requireMarketBenchmarkSyncToken,
-  marketBenchmarkResponse,
-  requireMarketBenchmarkRevisionToken,
-  reviseMarketBenchmarkResponse,
-  syncMarketBenchmarkResponse,
-} from "../market_benchmark/http.js";
-import {
-  OWNER_DECISION_INTENT_PREFIX,
-  OWNER_DECISION_CURRENT_PREFIX,
-  OWNER_DECISION_INTENT_SCHEMA_VERSION,
-  OWNER_DECISION_QUEUE_SCHEMA_VERSION,
-  OWNER_DECISION_CHOICES,
-  OWNER_DECISION_MAX_CANDIDATES,
-} from "../approval/constants.js";
-import { currentOwnerDecisionCandidate, normalizeOwnerDecisionRequest, ownerDecisionCandidateEvidenceSha256, buildOwnerDecisionIntent, calculateOwnerDecisionSha256, ownerDecisionArchiveKey, ownerDecisionCurrentKey, emptyOwnerDecisionQueue } from "../approval/helpers.js";
-import { RESEARCH_PROMOTION_TICKET_PREFIX, RESEARCH_PROMOTION_TICKET_SCHEMA, RESEARCH_PROMOTION_QUEUE_SCHEMA, RESEARCH_PROMOTION_MAX_TICKETS, RESEARCH_PROMOTION_MAX_BODY_BYTES, RESEARCH_PROMOTION_EXECUTION_MODES, DEFAULT_RESEARCH_PROMOTION_RISK_PROFILE } from "../research_promotion/constants.js";
-import { requireDedicatedResearchPromotionSyncToken, researchPromotionTicketKey, platformSupportsBrokerPaperMode, supportedBrokerEnvironmentsForPlatform, normalizeResearchPromotionRiskProfile, normalizePromotionConfirmation, RESEARCH_SUMMARY_HAN, RESEARCH_SUMMARY_LATIN, RESEARCH_SUMMARY_DIGIT, RESEARCH_SUMMARY_LOCALE_FIELDS, RESEARCH_SUMMARY_NEW_KEYS, RESEARCH_SUMMARY_OLD_KEYS, RESEARCH_SUMMARY_HIDDEN, researchSummaryExactKeys, researchSummaryCodePointLength, researchSummarySegment, sameResearchSummaryMaterial, readBilingualResearchPromotionExplanation, readLegacyResearchPromotionExplanation, normalizeSavedResearchPromotionExplanation, normalizeResearchPromotionSummary, normalizeResearchPromotionTicket, attachPromotionQueueReadMetadata } from "../research_promotion/tickets.js";
-import {
-  RESEARCH_TASK_SOURCE_PREFIX,
-  RESEARCH_TASK_SOURCE_SCHEMA_VERSION,
-  RESEARCH_TASK_SCHEMA_VERSION,
-  RESEARCH_TASK_DASHBOARD_SCHEMA_VERSION,
-  RESEARCH_TASK_MAX_SOURCES,
-  RESEARCH_TASK_MAX_BODY_BYTES,
-  RESEARCH_TASK_DEFAULT_STALE_TTL_SECONDS,
-  RESEARCH_TASK_OBJECTIVES,
-} from "../research_task/constants.js";
-import { requireDedicatedResearchTaskSyncToken, researchTaskSourceKey, assertExactFields, assertRequiredAndOptionalFields, normalizeResearchTaskIdentity, normalizeResearchTaskDigest, normalizeResearchTaskRevision, normalizeResearchTaskTimestamp, normalizeResearchTaskText, assertResearchTaskHasNoUnsafeMaterial, canonicalResearchTaskJson, sha256Hex, calculateResearchTaskSha256, normalizeResearchTaskRepository, normalizeResearchTaskBound, emptyResearchTaskSourceSnapshot, emptyResearchTaskPayload, researchTaskStaleTtlSeconds } from "../research_task/helpers.js";
+export { MARKET_BENCHMARK_DO_ACTIONS, requireMarketBenchmarkSyncToken, marketBenchmarkResponse, requireMarketBenchmarkRevisionToken, reviseMarketBenchmarkResponse, syncMarketBenchmarkResponse } from "../market_benchmark/http.js";
+export { OWNER_DECISION_INTENT_PREFIX, OWNER_DECISION_CURRENT_PREFIX, OWNER_DECISION_INTENT_SCHEMA_VERSION, OWNER_DECISION_QUEUE_SCHEMA_VERSION, OWNER_DECISION_CHOICES, OWNER_DECISION_MAX_CANDIDATES } from "../approval/constants.js";
+export { currentOwnerDecisionCandidate, normalizeOwnerDecisionRequest, ownerDecisionCandidateEvidenceSha256, buildOwnerDecisionIntent, calculateOwnerDecisionSha256, ownerDecisionArchiveKey, ownerDecisionCurrentKey, emptyOwnerDecisionQueue } from "../approval/helpers.js";
+export { RESEARCH_PROMOTION_TICKET_PREFIX, RESEARCH_PROMOTION_TICKET_SCHEMA, RESEARCH_PROMOTION_QUEUE_SCHEMA, RESEARCH_PROMOTION_MAX_TICKETS, RESEARCH_PROMOTION_MAX_BODY_BYTES, RESEARCH_PROMOTION_EXECUTION_MODES, DEFAULT_RESEARCH_PROMOTION_RISK_PROFILE } from "../research_promotion/constants.js";
+export { requireDedicatedResearchPromotionSyncToken, researchPromotionTicketKey, platformSupportsBrokerPaperMode, supportedBrokerEnvironmentsForPlatform, normalizeResearchPromotionRiskProfile, normalizePromotionConfirmation, RESEARCH_SUMMARY_HAN, RESEARCH_SUMMARY_LATIN, RESEARCH_SUMMARY_DIGIT, RESEARCH_SUMMARY_LOCALE_FIELDS, RESEARCH_SUMMARY_NEW_KEYS, RESEARCH_SUMMARY_OLD_KEYS, RESEARCH_SUMMARY_HIDDEN, researchSummaryExactKeys, researchSummaryCodePointLength, researchSummarySegment, sameResearchSummaryMaterial, readBilingualResearchPromotionExplanation, readLegacyResearchPromotionExplanation, normalizeSavedResearchPromotionExplanation, normalizeResearchPromotionSummary, normalizeResearchPromotionTicket, attachPromotionQueueReadMetadata } from "../research_promotion/tickets.js";
+export { RESEARCH_TASK_SOURCE_PREFIX, RESEARCH_TASK_SOURCE_SCHEMA_VERSION, RESEARCH_TASK_SCHEMA_VERSION, RESEARCH_TASK_DASHBOARD_SCHEMA_VERSION, RESEARCH_TASK_MAX_SOURCES, RESEARCH_TASK_MAX_BODY_BYTES, RESEARCH_TASK_DEFAULT_STALE_TTL_SECONDS, RESEARCH_TASK_OBJECTIVES } from "../research_task/constants.js";
+export { requireDedicatedResearchTaskSyncToken, researchTaskSourceKey, assertExactFields, assertRequiredAndOptionalFields, normalizeResearchTaskIdentity, normalizeResearchTaskDigest, normalizeResearchTaskRevision, normalizeResearchTaskTimestamp, normalizeResearchTaskText, assertResearchTaskHasNoUnsafeMaterial, canonicalResearchTaskJson, sha256Hex, calculateResearchTaskSha256, normalizeResearchTaskRepository, normalizeResearchTaskBound, emptyResearchTaskSourceSnapshot, emptyResearchTaskPayload, researchTaskStaleTtlSeconds } from "../research_task/helpers.js";
 
-import {
-  ACCOUNT_DIAGNOSIS_REQUEST_PATH,
-  ACCOUNT_DIAGNOSIS_INTERNAL_PREFIX,
-  ACCOUNT_DIAGNOSIS_TARGET_ID,
-  ACCOUNT_DIAGNOSIS_TARGETS,
-  ACCOUNT_DIAGNOSIS_TRIGGERS,
-  ACCOUNT_DIAGNOSIS_STATUSES,
-  ACCOUNT_DIAGNOSIS_REASON_CODES,
-  ACCOUNT_DIAGNOSIS_MAX_BODY_BYTES,
-  ACCOUNT_DIAGNOSIS_SUMMARY_MAX_CHARS,
-  ACCOUNT_DIAGNOSIS_DEDUPE_WINDOW_MS,
-  ACCOUNT_DIAGNOSIS_AUTO_ENABLED_ENV,
-  ACCOUNT_DIAGNOSIS_DO_ACTIONS,
-  ACCOUNT_DIAGNOSIS_CONFLICT_REASON_TEXT,
-} from "../account_diagnosis/constants.js";
-import {
-  accountDiagnosisConflict,
-  accountDiagnosisErrorPayload,
-  accountDiagnosisTaskFromRow,
-} from "../account_diagnosis/helpers.js";
-import {
-  requireAccountDiagnosisToken,
-  accountDiagnosisRequestId,
-  accountDiagnosisChecks,
-  accountDiagnosisHasConfirmedAttention,
-  accountDiagnosisStateFingerprint,
-  accountDiagnosisTargetSpec,
-  accountDiagnosisPublicTask,
-  accountDiagnosisInternalTask,
-  accountDiagnosisNativeContext,
-  accountDiagnosisNativeRequest,
-  accountDiagnosisAutoEnabled,
-} from "../account_diagnosis/checks.js";
-import { accountDiagnosisNativeIO } from "../account_diagnosis/native.js";
-import {
-  HK_STOP_DO_ACTIONS,
-  HK_STOP_REQUEST_ID,
-  HK_STOP_TARGET_ID,
-} from "../hk_stop/constants.js";
-import {
-  hkStopDigestOrEmpty,
-  hkStopExactObject,
-  hkStopIdentityComplete,
-  hkStopObservation,
-  hkStopSourceIdentity,
-  normalizeHkStopResult,
-  presentHkStop,
-} from "../hk_stop/helpers.js";
-import { RUNTIME_CONTROL_DO_ACTIONS } from "../runtime_control/constants.js";
-import { presentRuntimeControl, runtimeControlIdentityIsComplete } from "../runtime_control/helpers.js";
-import {
-  CONTROL_PLANE_SNAPSHOT_KEY,
-  CONTROL_PLANE_SOURCE_PREFIX,
-  CONTROL_PLANE_SOURCE_SCHEMA_VERSION,
-  CONTROL_PLANE_SOURCE_RETIREMENTS_KEY,
-  CONTROL_PLANE_ATTENTION_STATUSES,
-  CONTROL_PLANE_MAX_SOURCES,
-  CONTROL_PLANE_MAX_BODY_BYTES,
-  CONTROL_PLANE_DEFAULT_STALE_TTL_SECONDS,
-  CONTROL_PLANE_RESEARCH_SCHEDULE_UTC_DAYS,
-  CONTROL_PLANE_RESEARCH_SCHEDULE_UTC_HOUR,
-  CONTROL_PLANE_RESEARCH_DELIVERY_GRACE_MS,
-  CONTROL_PLANE_CANDIDATE_KINDS,
-  CONTROL_PLANE_STAGES,
-  CONTROL_PLANE_AUTOMATION_STATES,
-  FORWARD_OBSERVATION_RESEARCH_STAGES,
-} from "../control_plane/constants.js";
-import {
-  controlPlaneDecisionExpiryAt,
-  isOwnerDecisionCandidate,
-  normalizeControlPlaneSourceRetirements,
-  controlPlaneSourceKey,
-  controlPlaneSnapshotFreshness,
-  controlPlaneResearchSnapshotFreshness,
-  nextControlPlaneResearchScheduleAfter,
-  mergeControlPlaneFreshness,
-  earliestControlPlaneTimestamp,
-  requireDedicatedControlPlaneSyncToken,
-  requireControlPlaneSourceSyncToken,
-  normalizeControlPlaneSnapshot,
-  normalizeControlPlaneSourceSnapshot,
-  emptyControlPlaneSourceSnapshot,
-  normalizeControlPlaneCandidates,
-  normalizeForwardObservation,
-  normalizeForwardObservationDate,
-  normalizeControlPlaneIdentifier,
-  normalizeControlPlaneLifecycle,
-  normalizeControlPlaneEvidence,
-  normalizeControlPlaneRecommendation,
-  normalizeControlPlaneSummary,
-  normalizeControlPlaneAttention,
-  normalizeControlPlanePolicy,
-  emptyControlPlanePayload,
-  controlPlaneStaleTtlSeconds,
-} from "../control_plane/helpers.js";
-import {
-  HUMAN_DECISION_DO_ACTIONS,
-  RESEARCH_PROMOTION_REVIEW_INVALID,
-} from "../human_decisions/constants.js";
-import { ResearchPromotionReviewMaterialError, humanDecisionRequestKey, researchPromotionMaterialKey, researchPromotionReviewMaterial, researchPromotionReviewBinding, promotionReviewBindingsMatch, promotionMaterialReviewBinding, recoveryDecisionMaterialKey, humanDecisionTimestamp, recoveryMaterialEligible, humanDecisionAuthorityView } from "../human_decisions/helpers.js";
-import {
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_PATH,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_AUDIENCE,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_REPOSITORY,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_REF,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_WORKFLOW_REF,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_JWKS_URL,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_MAX_TOKEN_BYTES,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_MAX_JWKS_BYTES,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_TIMEOUT_MS,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_REQUEST_TIMEOUT_MS,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_MAX_BODY_BYTES,
-  ACCOUNT_SETTINGS_DO_ACTIONS,
-  ACCOUNT_SETTING_OVERRIDE_FIELDS,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_REQUEST_KEY,
-} from "../account_settings/constants.js";
-import { accountSettingsIdentity, accountSettingsIdentityIsComplete, accountSettingsProfileName, accountSettingPositiveAmount, accountSettingRatio, applyAccountSettingOverrides, accountSettingsOperations, accountSettingsPayload, accountSettingsAuditChanges, profileDefinesOptionOverlay, optionOverlayDraftAllowed, accountSettingsProfileApplicationIsFixedHk, decodeProfileApplicationJwtPart } from "../account_settings/helpers.js";
-import {
-  readGitHubProfileApplicationJwks,
-  verifyGitHubProfileApplicationToken,
-  readGitHubProfileApplicationRequestBody,
-} from "../account_settings/oidc.js";
-import {
-  RECONCILIATION_RECOVERY_SOURCE_PREFIX,
-  RECONCILIATION_RECOVERY_CONFIRMATION_PREFIX,
-  RECONCILIATION_RECOVERY_CURRENT_PREFIX,
-  RECONCILIATION_RECOVERY_SOURCE_SCHEMA_VERSION,
-  RECONCILIATION_RECOVERY_DASHBOARD_SCHEMA_VERSION,
-  RECONCILIATION_RECOVERY_CONFIRMATION_SCHEMA_VERSION,
-  RECONCILIATION_RECOVERY_CONTROLLER_READ_SCHEMA_VERSION,
-  RECONCILIATION_RECOVERY_MAX_SOURCES,
-  RECONCILIATION_RECOVERY_MAX_BODY_BYTES,
-  RECONCILIATION_RECOVERY_DEFAULT_STALE_TTL_SECONDS,
-  RECONCILIATION_RECOVERY_MAX_SAMPLE_WINDOW_MS,
-  RECONCILIATION_RECOVERY_PLATFORMS,
-  RECONCILIATION_RECOVERY_ENVIRONMENTS,
-  RECONCILIATION_RECOVERY_STATES,
-  RECONCILIATION_RECOVERY_READINESS,
-  RECONCILIATION_RECOVERY_DUAL_REVIEW_OUTCOMES,
-  RECONCILIATION_RECOVERY_MAX_REQUESTS,
-} from "../reconciliation_recovery/constants.js";
-import {
-  requireDedicatedReconciliationRecoverySyncToken,
-  requireDedicatedReconciliationRecoveryControllerToken,
-  reconciliationRecoverySourceKey,
-  reconciliationRecoveryConfirmationArchiveKey,
-  reconciliationRecoveryConfirmationCurrentKey,
-  reconciliationRecoveryStaleTtlSeconds,
-  reconciliationRecoveryEvidenceFreshness,
-  reconciliationRecoveryDecisionExpiryAt,
-  currentReconciliationRecoveryRequest,
-  normalizeReconciliationRecoveryConfirmationRequest,
-  calculateReconciliationRecoveryConfirmationSha256,
-  buildReconciliationRecoveryConfirmation,
-  normalizeReconciliationRecoveryConfirmation,
-  normalizeReconciliationRecoverySourceSnapshot,
-  normalizeReconciliationRecoveryRequest,
-  emptyReconciliationRecoverySourceSnapshot,
-  emptyReconciliationRecoveryPayload,
-} from "../reconciliation_recovery/helpers.js";
-import {
-  M0_RESEARCH_TRANSPORT_SCHEMA_VERSION,
-  M0_RESEARCH_LEDGER_SCHEMA_VERSION,
-  M0_RESEARCH_DASHBOARD_SCHEMA_VERSION,
-  M0_RESEARCH_STORAGE_SCHEMA_VERSION,
-  M0_RESEARCH_CURRENT_KEY,
-  M0_RESEARCH_ARCHIVE_PREFIX,
-  M0_RESEARCH_MAX_BODY_BYTES,
-  M0_RESEARCH_RETENTION_SECONDS,
-  M0_RESEARCH_ALLOWED_SOURCE_REPOSITORY,
-  M0_RESEARCH_ALLOWED_PRODUCER_REPOSITORY,
-  M0_RESEARCH_SUBJECT_KINDS,
-  M0_RESEARCH_HORIZONS,
-  M0_RESEARCH_STATES,
-  M0_RESEARCH_CONFIDENCE,
-  M0_RESEARCH_STYLES,
-  M0_RESEARCH_SUMMARY_FIELDS,
-} from "../m0_research/constants.js";
+export { ACCOUNT_DIAGNOSIS_REQUEST_PATH, ACCOUNT_DIAGNOSIS_INTERNAL_PREFIX, ACCOUNT_DIAGNOSIS_TARGET_ID, ACCOUNT_DIAGNOSIS_TARGETS, ACCOUNT_DIAGNOSIS_TRIGGERS, ACCOUNT_DIAGNOSIS_STATUSES, ACCOUNT_DIAGNOSIS_REASON_CODES, ACCOUNT_DIAGNOSIS_MAX_BODY_BYTES, ACCOUNT_DIAGNOSIS_SUMMARY_MAX_CHARS, ACCOUNT_DIAGNOSIS_DEDUPE_WINDOW_MS, ACCOUNT_DIAGNOSIS_AUTO_ENABLED_ENV, ACCOUNT_DIAGNOSIS_DO_ACTIONS, ACCOUNT_DIAGNOSIS_CONFLICT_REASON_TEXT } from "../account_diagnosis/constants.js";
+export { accountDiagnosisConflict, accountDiagnosisErrorPayload, accountDiagnosisTaskFromRow } from "../account_diagnosis/helpers.js";
+export { requireAccountDiagnosisToken, accountDiagnosisRequestId, accountDiagnosisChecks, accountDiagnosisHasConfirmedAttention, accountDiagnosisStateFingerprint, accountDiagnosisTargetSpec, accountDiagnosisPublicTask, accountDiagnosisInternalTask, accountDiagnosisNativeContext, accountDiagnosisNativeRequest, accountDiagnosisAutoEnabled } from "../account_diagnosis/checks.js";
+export { accountDiagnosisNativeIO } from "../account_diagnosis/native.js";
+export { HK_STOP_DO_ACTIONS, HK_STOP_REQUEST_ID, HK_STOP_TARGET_ID } from "../hk_stop/constants.js";
+export { hkStopDigestOrEmpty, hkStopExactObject, hkStopIdentityComplete, hkStopObservation, hkStopSourceIdentity, normalizeHkStopResult, presentHkStop } from "../hk_stop/helpers.js";
+export { RUNTIME_CONTROL_DO_ACTIONS } from "../runtime_control/constants.js";
+export { presentRuntimeControl, runtimeControlIdentityIsComplete } from "../runtime_control/helpers.js";
+export { CONTROL_PLANE_SNAPSHOT_KEY, CONTROL_PLANE_SOURCE_PREFIX, CONTROL_PLANE_SOURCE_SCHEMA_VERSION, CONTROL_PLANE_SOURCE_RETIREMENTS_KEY, CONTROL_PLANE_ATTENTION_STATUSES, CONTROL_PLANE_MAX_SOURCES, CONTROL_PLANE_MAX_BODY_BYTES, CONTROL_PLANE_DEFAULT_STALE_TTL_SECONDS, CONTROL_PLANE_RESEARCH_SCHEDULE_UTC_DAYS, CONTROL_PLANE_RESEARCH_SCHEDULE_UTC_HOUR, CONTROL_PLANE_RESEARCH_DELIVERY_GRACE_MS, CONTROL_PLANE_CANDIDATE_KINDS, CONTROL_PLANE_STAGES, CONTROL_PLANE_AUTOMATION_STATES, FORWARD_OBSERVATION_RESEARCH_STAGES } from "../control_plane/constants.js";
+export { controlPlaneDecisionExpiryAt, isOwnerDecisionCandidate, normalizeControlPlaneSourceRetirements, controlPlaneSourceKey, controlPlaneSnapshotFreshness, controlPlaneResearchSnapshotFreshness, nextControlPlaneResearchScheduleAfter, mergeControlPlaneFreshness, earliestControlPlaneTimestamp, requireDedicatedControlPlaneSyncToken, requireControlPlaneSourceSyncToken, normalizeControlPlaneSnapshot, normalizeControlPlaneSourceSnapshot, emptyControlPlaneSourceSnapshot, normalizeControlPlaneCandidates, normalizeForwardObservation, normalizeForwardObservationDate, normalizeControlPlaneIdentifier, normalizeControlPlaneLifecycle, normalizeControlPlaneEvidence, normalizeControlPlaneRecommendation, normalizeControlPlaneSummary, normalizeControlPlaneAttention, normalizeControlPlanePolicy, emptyControlPlanePayload, controlPlaneStaleTtlSeconds } from "../control_plane/helpers.js";
+export { HUMAN_DECISION_DO_ACTIONS, RESEARCH_PROMOTION_REVIEW_INVALID } from "../human_decisions/constants.js";
+export { ResearchPromotionReviewMaterialError, humanDecisionRequestKey, researchPromotionMaterialKey, researchPromotionReviewMaterial, researchPromotionReviewBinding, promotionReviewBindingsMatch, promotionMaterialReviewBinding, recoveryDecisionMaterialKey, humanDecisionTimestamp, recoveryMaterialEligible, humanDecisionAuthorityView } from "../human_decisions/helpers.js";
+export { ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_PATH, ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_AUDIENCE, ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_REPOSITORY, ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_REF, ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_WORKFLOW_REF, ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_JWKS_URL, ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_MAX_TOKEN_BYTES, ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_MAX_JWKS_BYTES, ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_TIMEOUT_MS, ACCOUNT_SETTINGS_PROFILE_APPLICATION_REQUEST_TIMEOUT_MS, ACCOUNT_SETTINGS_PROFILE_APPLICATION_MAX_BODY_BYTES, ACCOUNT_SETTINGS_DO_ACTIONS, ACCOUNT_SETTING_OVERRIDE_FIELDS, ACCOUNT_SETTINGS_PROFILE_APPLICATION_REQUEST_KEY } from "../account_settings/constants.js";
+export { accountSettingsIdentity, accountSettingsIdentityIsComplete, accountSettingsProfileName, accountSettingPositiveAmount, accountSettingRatio, applyAccountSettingOverrides, accountSettingsOperations, accountSettingsPayload, accountSettingsAuditChanges, profileDefinesOptionOverlay, optionOverlayDraftAllowed, accountSettingsProfileApplicationIsFixedHk, decodeProfileApplicationJwtPart } from "../account_settings/helpers.js";
+export { readGitHubProfileApplicationJwks, verifyGitHubProfileApplicationToken, readGitHubProfileApplicationRequestBody } from "../account_settings/oidc.js";
+export { RECONCILIATION_RECOVERY_SOURCE_PREFIX, RECONCILIATION_RECOVERY_CONFIRMATION_PREFIX, RECONCILIATION_RECOVERY_CURRENT_PREFIX, RECONCILIATION_RECOVERY_SOURCE_SCHEMA_VERSION, RECONCILIATION_RECOVERY_DASHBOARD_SCHEMA_VERSION, RECONCILIATION_RECOVERY_CONFIRMATION_SCHEMA_VERSION, RECONCILIATION_RECOVERY_CONTROLLER_READ_SCHEMA_VERSION, RECONCILIATION_RECOVERY_MAX_SOURCES, RECONCILIATION_RECOVERY_MAX_BODY_BYTES, RECONCILIATION_RECOVERY_DEFAULT_STALE_TTL_SECONDS, RECONCILIATION_RECOVERY_MAX_SAMPLE_WINDOW_MS, RECONCILIATION_RECOVERY_PLATFORMS, RECONCILIATION_RECOVERY_ENVIRONMENTS, RECONCILIATION_RECOVERY_STATES, RECONCILIATION_RECOVERY_READINESS, RECONCILIATION_RECOVERY_DUAL_REVIEW_OUTCOMES, RECONCILIATION_RECOVERY_MAX_REQUESTS } from "../reconciliation_recovery/constants.js";
+export { requireDedicatedReconciliationRecoverySyncToken, requireDedicatedReconciliationRecoveryControllerToken, reconciliationRecoverySourceKey, reconciliationRecoveryConfirmationArchiveKey, reconciliationRecoveryConfirmationCurrentKey, reconciliationRecoveryStaleTtlSeconds, reconciliationRecoveryEvidenceFreshness, reconciliationRecoveryDecisionExpiryAt, currentReconciliationRecoveryRequest, normalizeReconciliationRecoveryConfirmationRequest, calculateReconciliationRecoveryConfirmationSha256, buildReconciliationRecoveryConfirmation, normalizeReconciliationRecoveryConfirmation, normalizeReconciliationRecoverySourceSnapshot, normalizeReconciliationRecoveryRequest, emptyReconciliationRecoverySourceSnapshot, emptyReconciliationRecoveryPayload } from "../reconciliation_recovery/helpers.js";
+export { M0_RESEARCH_TRANSPORT_SCHEMA_VERSION, M0_RESEARCH_LEDGER_SCHEMA_VERSION, M0_RESEARCH_DASHBOARD_SCHEMA_VERSION, M0_RESEARCH_STORAGE_SCHEMA_VERSION, M0_RESEARCH_CURRENT_KEY, M0_RESEARCH_ARCHIVE_PREFIX, M0_RESEARCH_MAX_BODY_BYTES, M0_RESEARCH_RETENTION_SECONDS, M0_RESEARCH_ALLOWED_SOURCE_REPOSITORY, M0_RESEARCH_ALLOWED_PRODUCER_REPOSITORY, M0_RESEARCH_SUBJECT_KINDS, M0_RESEARCH_HORIZONS, M0_RESEARCH_STATES, M0_RESEARCH_CONFIDENCE, M0_RESEARCH_STYLES, M0_RESEARCH_SUMMARY_FIELDS } from "../m0_research/constants.js";
 import {
   requireDedicatedM0ResearchSyncToken,
   normalizeM0ResearchLedgerTransport,
@@ -557,145 +374,8 @@ export {
   cookie,
   parseCookies,
   randomToken,
-  HK_STOP_DO_ACTIONS,
-  HK_STOP_REQUEST_ID,
-  HK_STOP_TARGET_ID,
-  hkStopDigestOrEmpty,
-  hkStopExactObject,
-  hkStopIdentityComplete,
-  hkStopObservation,
-  hkStopSourceIdentity,
-  normalizeHkStopResult,
-  presentHkStop,
-  MARKET_BENCHMARK_DO_ACTIONS,
-  requireMarketBenchmarkSyncToken,
-  marketBenchmarkResponse,
-  requireMarketBenchmarkRevisionToken,
-  reviseMarketBenchmarkResponse,
-  syncMarketBenchmarkResponse,
-  RUNTIME_CONTROL_DO_ACTIONS,
-  presentRuntimeControl,
-  runtimeControlIdentityIsComplete,
-  RESEARCH_PROMOTION_TICKET_PREFIX,
-  RESEARCH_PROMOTION_TICKET_SCHEMA,
-  RESEARCH_PROMOTION_QUEUE_SCHEMA,
-  RESEARCH_PROMOTION_MAX_TICKETS,
-  RESEARCH_PROMOTION_MAX_BODY_BYTES,
-  RESEARCH_PROMOTION_EXECUTION_MODES,
-  DEFAULT_RESEARCH_PROMOTION_RISK_PROFILE,
-  requireDedicatedResearchPromotionSyncToken,
-  researchPromotionTicketKey,
-  platformSupportsBrokerPaperMode,
-  supportedBrokerEnvironmentsForPlatform,
-  normalizeResearchPromotionRiskProfile,
-  normalizePromotionConfirmation,
-  RESEARCH_SUMMARY_HAN,
-  RESEARCH_SUMMARY_LATIN,
-  RESEARCH_SUMMARY_DIGIT,
-  RESEARCH_SUMMARY_LOCALE_FIELDS,
-  RESEARCH_SUMMARY_NEW_KEYS,
-  RESEARCH_SUMMARY_OLD_KEYS,
-  RESEARCH_SUMMARY_HIDDEN,
-  researchSummaryExactKeys,
-  researchSummaryCodePointLength,
-  researchSummarySegment,
-  sameResearchSummaryMaterial,
-  readBilingualResearchPromotionExplanation,
-  readLegacyResearchPromotionExplanation,
-  normalizeSavedResearchPromotionExplanation,
-  normalizeResearchPromotionSummary,
-  normalizeResearchPromotionTicket,
-  attachPromotionQueueReadMetadata,
-  RESEARCH_TASK_SOURCE_PREFIX,
-  RESEARCH_TASK_SOURCE_SCHEMA_VERSION,
-  RESEARCH_TASK_SCHEMA_VERSION,
-  RESEARCH_TASK_DASHBOARD_SCHEMA_VERSION,
-  RESEARCH_TASK_MAX_SOURCES,
-  RESEARCH_TASK_MAX_BODY_BYTES,
-  RESEARCH_TASK_DEFAULT_STALE_TTL_SECONDS,
-  RESEARCH_TASK_OBJECTIVES,
-  requireDedicatedResearchTaskSyncToken,
-  researchTaskSourceKey,
-  assertExactFields,
-  assertRequiredAndOptionalFields,
-  normalizeResearchTaskIdentity,
-  normalizeResearchTaskDigest,
-  normalizeResearchTaskRevision,
-  normalizeResearchTaskTimestamp,
-  normalizeResearchTaskText,
-  assertResearchTaskHasNoUnsafeMaterial,
-  canonicalResearchTaskJson,
-  sha256Hex,
-  calculateResearchTaskSha256,
-  normalizeResearchTaskRepository,
-  normalizeResearchTaskBound,
-  emptyResearchTaskSourceSnapshot,
-  emptyResearchTaskPayload,
-  researchTaskStaleTtlSeconds,
-};
-export {
-  ACCOUNT_DIAGNOSIS_REQUEST_PATH,
-  ACCOUNT_DIAGNOSIS_INTERNAL_PREFIX,
-  ACCOUNT_DIAGNOSIS_TARGET_ID,
-  ACCOUNT_DIAGNOSIS_TARGETS,
-  ACCOUNT_DIAGNOSIS_TRIGGERS,
-  ACCOUNT_DIAGNOSIS_STATUSES,
-  ACCOUNT_DIAGNOSIS_REASON_CODES,
-  ACCOUNT_DIAGNOSIS_MAX_BODY_BYTES,
-  ACCOUNT_DIAGNOSIS_SUMMARY_MAX_CHARS,
-  ACCOUNT_DIAGNOSIS_DEDUPE_WINDOW_MS,
-  ACCOUNT_DIAGNOSIS_AUTO_ENABLED_ENV,
-  ACCOUNT_DIAGNOSIS_DO_ACTIONS,
-  ACCOUNT_DIAGNOSIS_CONFLICT_REASON_TEXT,
-  accountDiagnosisConflict,
-  accountDiagnosisErrorPayload,
-  accountDiagnosisTaskFromRow,
-  requireAccountDiagnosisToken,
-  accountDiagnosisRequestId,
-  accountDiagnosisChecks,
-  accountDiagnosisHasConfirmedAttention,
-  accountDiagnosisStateFingerprint,
-  accountDiagnosisTargetSpec,
-  accountDiagnosisPublicTask,
-  accountDiagnosisInternalTask,
-  accountDiagnosisNativeContext,
-  accountDiagnosisNativeRequest,
-  accountDiagnosisAutoEnabled,
-  accountDiagnosisNativeIO,
 };
 
-export {
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_PATH,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_AUDIENCE,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_REPOSITORY,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_REF,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_WORKFLOW_REF,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_JWKS_URL,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_MAX_TOKEN_BYTES,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_MAX_JWKS_BYTES,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_TIMEOUT_MS,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_REQUEST_TIMEOUT_MS,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_MAX_BODY_BYTES,
-  ACCOUNT_SETTINGS_DO_ACTIONS,
-  ACCOUNT_SETTING_OVERRIDE_FIELDS,
-  ACCOUNT_SETTINGS_PROFILE_APPLICATION_REQUEST_KEY,
-  accountSettingsIdentity,
-  accountSettingsIdentityIsComplete,
-  accountSettingsProfileName,
-  accountSettingPositiveAmount,
-  accountSettingRatio,
-  applyAccountSettingOverrides,
-  accountSettingsOperations,
-  accountSettingsPayload,
-  accountSettingsAuditChanges,
-  profileDefinesOptionOverlay,
-  optionOverlayDraftAllowed,
-  accountSettingsProfileApplicationIsFixedHk,
-  decodeProfileApplicationJwtPart,
-  readGitHubProfileApplicationJwks,
-  verifyGitHubProfileApplicationToken,
-  readGitHubProfileApplicationRequestBody,
-};
 // Risk preferences are a separate, low-frequency owner-intent record.  They
 // must never be merged into a strategy switch input, runtime target, or any
 // execution credential/policy path.
@@ -714,23 +394,6 @@ export {
   STRATEGY_HEALTH_DOMAINS,
   STRATEGY_HEALTH_DATA_STATUSES,
 };
-export {
-  CONTROL_PLANE_SNAPSHOT_KEY,
-  CONTROL_PLANE_SOURCE_PREFIX,
-  CONTROL_PLANE_SOURCE_SCHEMA_VERSION,
-  CONTROL_PLANE_SOURCE_RETIREMENTS_KEY,
-  CONTROL_PLANE_ATTENTION_STATUSES,
-  CONTROL_PLANE_MAX_SOURCES,
-  CONTROL_PLANE_MAX_BODY_BYTES,
-  CONTROL_PLANE_DEFAULT_STALE_TTL_SECONDS,
-  CONTROL_PLANE_RESEARCH_SCHEDULE_UTC_DAYS,
-  CONTROL_PLANE_RESEARCH_SCHEDULE_UTC_HOUR,
-  CONTROL_PLANE_RESEARCH_DELIVERY_GRACE_MS,
-  CONTROL_PLANE_CANDIDATE_KINDS,
-  CONTROL_PLANE_STAGES,
-  CONTROL_PLANE_AUTOMATION_STATES,
-  FORWARD_OBSERVATION_RESEARCH_STAGES,
-};
 
 // M1 adaptive selections are a separate read-only projection. They are not
 // lifecycle evidence, an account instruction, or an execution permission.
@@ -748,58 +411,13 @@ export {
 // snapshot.  It is deliberately neither an M1 selection input nor a research
 // task: this Worker only retains a closed, no-order ledger for authenticated
 // readers.  No strategy/platform/runtime/broker helper may consume it here.
-export {
-  M0_RESEARCH_TRANSPORT_SCHEMA_VERSION,
-  M0_RESEARCH_LEDGER_SCHEMA_VERSION,
-  M0_RESEARCH_DASHBOARD_SCHEMA_VERSION,
-  M0_RESEARCH_STORAGE_SCHEMA_VERSION,
-  M0_RESEARCH_CURRENT_KEY,
-  M0_RESEARCH_ARCHIVE_PREFIX,
-  M0_RESEARCH_MAX_BODY_BYTES,
-  M0_RESEARCH_RETENTION_SECONDS,
-  M0_RESEARCH_ALLOWED_SOURCE_REPOSITORY,
-  M0_RESEARCH_ALLOWED_PRODUCER_REPOSITORY,
-  M0_RESEARCH_SUBJECT_KINDS,
-  M0_RESEARCH_HORIZONS,
-  M0_RESEARCH_STATES,
-  M0_RESEARCH_CONFIDENCE,
-  M0_RESEARCH_STYLES,
-  M0_RESEARCH_SUMMARY_FIELDS,
-};
 // A console decision is intentionally an auditable owner intent, not an
 // execution permit.  It remains separate from workflow dispatch credentials,
 // broker credentials, and any future deterministic execution gateway.
-export {
-  OWNER_DECISION_INTENT_PREFIX,
-  OWNER_DECISION_CURRENT_PREFIX,
-  OWNER_DECISION_INTENT_SCHEMA_VERSION,
-  OWNER_DECISION_QUEUE_SCHEMA_VERSION,
-  OWNER_DECISION_CHOICES,
-  OWNER_DECISION_MAX_CANDIDATES,
-};
 // Reconciliation recovery has a different authority boundary from P6
 // strategy promotion.  It can only describe an already-authorised legacy
 // target that is currently RECONCILE_ONLY; it can never create a new strategy
 // release, order, broker credential, or runtime mutation from this Worker.
-export {
-  RECONCILIATION_RECOVERY_SOURCE_PREFIX,
-  RECONCILIATION_RECOVERY_CONFIRMATION_PREFIX,
-  RECONCILIATION_RECOVERY_CURRENT_PREFIX,
-  RECONCILIATION_RECOVERY_SOURCE_SCHEMA_VERSION,
-  RECONCILIATION_RECOVERY_DASHBOARD_SCHEMA_VERSION,
-  RECONCILIATION_RECOVERY_CONFIRMATION_SCHEMA_VERSION,
-  RECONCILIATION_RECOVERY_CONTROLLER_READ_SCHEMA_VERSION,
-  RECONCILIATION_RECOVERY_MAX_SOURCES,
-  RECONCILIATION_RECOVERY_MAX_BODY_BYTES,
-  RECONCILIATION_RECOVERY_DEFAULT_STALE_TTL_SECONDS,
-  RECONCILIATION_RECOVERY_MAX_SAMPLE_WINDOW_MS,
-  RECONCILIATION_RECOVERY_PLATFORMS,
-  RECONCILIATION_RECOVERY_ENVIRONMENTS,
-  RECONCILIATION_RECOVERY_STATES,
-  RECONCILIATION_RECOVERY_READINESS,
-  RECONCILIATION_RECOVERY_DUAL_REVIEW_OUTCOMES,
-  RECONCILIATION_RECOVERY_MAX_REQUESTS,
-};
 // Private Binance holdings use one isolated KV record. They are never folded
 // into public health, recovery, control-plane, or admin aggregates.
 export {
@@ -849,20 +467,6 @@ export {
   RUNTIME_TARGET_LIFECYCLE_DISPOSITIONS,
   RUNTIME_TARGET_LIFECYCLE_EXECUTION_OBSERVATIONS,
 };
-export { HUMAN_DECISION_DO_ACTIONS, RESEARCH_PROMOTION_REVIEW_INVALID };
-export {
-  ResearchPromotionReviewMaterialError,
-  humanDecisionRequestKey,
-  researchPromotionMaterialKey,
-  researchPromotionReviewMaterial,
-  researchPromotionReviewBinding,
-  promotionReviewBindingsMatch,
-  promotionMaterialReviewBinding,
-  recoveryDecisionMaterialKey,
-  humanDecisionTimestamp,
-  recoveryMaterialEligible,
-  humanDecisionAuthorityView,
-};
 
 export {
   SUPPORTED_PLATFORMS,
@@ -892,22 +496,6 @@ export {
 // Actionable material expires when the evidence that produced it would itself be
 // stale. A missing or future-dated anchor yields null, which callers treat as
 // "not actionable" rather than inventing authority.
-export { controlPlaneDecisionExpiryAt };
-
-export { reconciliationRecoveryDecisionExpiryAt };
-
-export { isOwnerDecisionCandidate };
-
-export {
-  currentOwnerDecisionCandidate,
-  normalizeOwnerDecisionRequest,
-  ownerDecisionCandidateEvidenceSha256,
-  buildOwnerDecisionIntent,
-  calculateOwnerDecisionSha256,
-  ownerDecisionArchiveKey,
-  ownerDecisionCurrentKey,
-  emptyOwnerDecisionQueue,
-};
 
 // Recovery snapshots contain digest-bound review metadata. Initial enrollment
 // additionally carries bounded broker facts for the authenticated review;
@@ -917,16 +505,6 @@ export {
 // This is a least-privilege service-to-service read for a platform-owned
 // controller.  It deliberately returns only the current, redacted digest
 // binding and immutable human receipt; broker state remains in the platform.
-
-export { currentReconciliationRecoveryRequest };
-export { normalizeReconciliationRecoveryConfirmationRequest };
-export { calculateReconciliationRecoveryConfirmationSha256 };
-export { buildReconciliationRecoveryConfirmation };
-export { normalizeReconciliationRecoveryConfirmation };
-export { reconciliationRecoveryConfirmationArchiveKey };
-export { reconciliationRecoveryConfirmationCurrentKey };
-
-export { reconciliationRecoverySourceKey };
 
 // A protected registration opts an account into this read model; account-facts
 // bindings alone do not register a daily source or authorize a publisher.
@@ -965,10 +543,6 @@ export {
   runtimeTargetLifecycleSourceKey,
 };
 
-export { normalizeControlPlaneSourceRetirements };
-
-export { controlPlaneSourceKey };
-
 export {
   m0ResearchLedgerReplayError,
   m0ResearchLedgerArchiveKey,
@@ -977,29 +551,6 @@ export {
 };
 
 export { adaptiveSelectionSourceKey };
-
-export {
-  controlPlaneSnapshotFreshness,
-  controlPlaneResearchSnapshotFreshness,
-  nextControlPlaneResearchScheduleAfter,
-};
-
-export { reconciliationRecoveryEvidenceFreshness };
-
-export {
-  mergeControlPlaneFreshness,
-  earliestControlPlaneTimestamp,
-};
-
-export {
-  requireDedicatedControlPlaneSyncToken,
-  requireControlPlaneSourceSyncToken,
-};
-
-export {
-  requireDedicatedReconciliationRecoverySyncToken,
-  requireDedicatedReconciliationRecoveryControllerToken,
-};
 
 export { normalizeBrokerEnvironment } from "../strategy_and_account_normalizers/helpers.js";
 
@@ -1021,12 +572,6 @@ export {
   normalizeStrategyHealthPolicy,
   emptyStrategyHealthPayload,
   strategyHealthStaleTtlSeconds,
-};
-
-export {
-  normalizeControlPlaneSnapshot,
-  normalizeControlPlaneSourceSnapshot,
-  emptyControlPlaneSourceSnapshot,
 };
 
 export {
@@ -1082,26 +627,10 @@ export {
 };
 
 export {
-  normalizeControlPlaneCandidates,
-  normalizeForwardObservation,
-  normalizeForwardObservationDate,
-  normalizeControlPlaneIdentifier,
-  normalizeControlPlaneLifecycle,
-  normalizeControlPlaneEvidence,
-  normalizeControlPlaneRecommendation,
-  normalizeControlPlaneSummary,
-  normalizeControlPlaneAttention,
-  normalizeControlPlanePolicy,
-};
-
-export {
   normalizeBinancePrivateScopeReport,
   normalizeBinancePrivateScopeDecimal,
   binancePrivateScopeDecimalIsZero,
 };
-
-export { normalizeReconciliationRecoverySourceSnapshot };
-export { normalizeReconciliationRecoveryRequest };
 
 export {
   normalizeExecutionEvidenceSourceSnapshot,
@@ -1116,16 +645,7 @@ export {
   emptyExecutionEvidencePayload,
 };
 
-export { emptyReconciliationRecoverySourceSnapshot };
-export { emptyReconciliationRecoveryPayload };
-export { reconciliationRecoveryStaleTtlSeconds };
-
 export { executionEvidenceStaleTtlSeconds };
-
-export {
-  emptyControlPlanePayload,
-  controlPlaneStaleTtlSeconds,
-};
 
 export {
   parseAccountOptions,
