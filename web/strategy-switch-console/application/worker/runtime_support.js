@@ -1091,10 +1091,7 @@ export {
 
 export const CYCLE_HEALTH_HISTORY_PAGE_SIZE = 50;
 export const CYCLE_HEALTH_SUMMARY_SCHEMA_VERSION = "qsl_runtime_cycle_health_state_summary.v1";
-export const DEFAULT_REPOSITORY = "QuantStrategyLab/QuantRuntimeSettings";
-export const DEFAULT_WORKFLOW = "manual-strategy-switch.yml";
 export const ACCOUNT_OPTIONS_KEY = "account_options";
-export const STRATEGY_PROFILES_KEY = "strategy_profiles";
 // Risk preferences are a separate, low-frequency owner-intent record.  They
 // must never be merged into a strategy switch input, runtime target, or any
 // execution credential/policy path.
@@ -1105,24 +1102,7 @@ export {
   RISK_PROFILE_SELECTION_SCHEMA_VERSION,
   RISK_PROFILE_PREFERENCES,
 };
-export const DECISION_ACTION_SCHEMA_VERSION = "qsl.decision_action_result.v1";
-export const OPERATION_SCHEMA_VERSION = "qsl.operation.v1";
-export const AUDIT_EVENTS_SCHEMA_VERSION = "qsl.audit_events.v1";
-export const DECISION_ACTION_MAX_BODY_BYTES = 8 * 1024;
 export const AUDIT_EVENTS_MAX_ROWS = 101;
-export const AUDIT_LOG_KEY = "audit_log";
-export const AUDIT_LOG_LIMIT = 50;
-export const CURRENT_STRATEGIES_TIMEOUT_MS = 25000;
-export const CURRENT_STRATEGIES_CACHE_KEY = "current_strategies_cache";
-// The keep-alive bump stays well below the KV fresh window so two missed cron ticks
-// (the schedule is */20) still leave the entry inside it; a cold isolate then
-// never has to fan out to GitHub just because the stamp aged out.
-export const CURRENT_STRATEGIES_MEMO_TTL_MS = 60_000;      // 60 sec — a warm isolate re-checks GitHub after this
-export const CURRENT_STRATEGIES_KV_FRESH_MS = 5_400_000;   // 90 min — a cold isolate serves the KV entry without any GitHub fan-out
-export const CURRENT_STRATEGIES_STALE_TTL_MS = 7_200_000;  // 120 min — return stale plus background refresh before blocking on GitHub
-export const CURRENT_STRATEGIES_KV_BUMP_MS = 3_600_000;    // 60 min — ceiling for ts-only rewrites when the content did not change
-export const GITHUB_API_TIMEOUT_MS = 8000;
-export const GITHUB_LOGIN_REQUEST_TIMEOUT_MS = 20000;
 export {
   STRATEGY_HEALTH_SNAPSHOT_KEY,
   STRATEGY_HEALTH_MAX_BODY_BYTES,
@@ -1288,32 +1268,6 @@ export const ACCOUNT_FACTS_DO_ACTIONS = new Set([
   "binance_wallet_history_put", "binance_wallet_history_read",
   "binance_detail_put", "binance_detail_read",
 ]);
-export const V7_PAPER_PREVIEW_PROFILE = "soxl_soxx_core_only_p2_v7_longterm_compounding_cash_reserve";
-export const V7_PAPER_APPLICATION_WORKFLOW_REPOSITORY = "QuantStrategyLab/LongBridgePlatform";
-export const V7_PAPER_APPLICATION_WORKFLOW = "apply-paper-candidate.yml";
-export const V7_PAPER_APPLICATION_UES_REVISION = "b83ef4b3ae67c47d132ddd660ba3ccc60d474c85";
-// Reviewed LongBridge application merge SHA for the paused validation slice.
-// This remains a server constant and is never caller input or an enablement.
-export const V7_PAPER_APPLICATION_SOURCE_COMMIT = "dcdcb579001e0be5579810121fc7894206e06445";
-export const V7_PAPER_APPLICATION_TICKET_RE = /^rpt_[0-9a-f]{64}$/;
-export const V7_PAPER_APPLICATION_ACCOUNT_KEY = "paper";
-export const V7_PAPER_APPLICATION_ACCOUNT_SCOPE = "PAPER";
-export const V7_PAPER_APPLICATION_SERVICE = "longbridge-quant-paper-service";
-export const V7_PAPER_APPLICATION_MAX_BODY_BYTES = 16 * 1024;
-export const V7_PAPER_APPLICATION_STATUSES = ["approved", "claimed", "applied_paused", "rejected", "uncertain"];
-export const V7_PAPER_APPLICATION_DISPATCH_STATES = ["pending", "sent", "unknown"];
-export const V7_PAPER_APPLICATION_REASON_CODES = ["", "readback_mismatch", "workflow_rejected", "workflow_uncertain", "dispatch_unverified", "account_changed", "qualification_failed"];
-export const V7_PAPER_APPLICATION_DO_ACTIONS = new Set([
-  "application_create", "application_latest", "application_read", "application_mark_dispatch", "application_claim", "application_result",
-]);
-// The workflow has an explicit fail-closed guard until immutable activation
-// and durable single-use consumption are connected. Keep the console from
-// dispatching a workflow that cannot apply the requested target.
-export const SWITCH_ACTIVATION_CONNECTED = false;
-
-
-
-
 
 export {
   SUPPORTED_PLATFORMS,
@@ -1333,71 +1287,6 @@ export {
   OPTION_OVERLAY_VARIABLES,
   OPTION_OVERLAY_MODES,
 };
-
-const LIVE_CONTINUITY_STATES = [
-  "NONE",
-  "ACTIVE_LKG",
-  "ACTIVE_REDUCED",
-  "RECONCILE_ONLY",
-  "RISK_REDUCTION_ONLY",
-  "PAUSED",
-  "ROLLBACK_LKG",
-];
-const SECURITY_HEADERS = {
-  "Content-Security-Policy": [
-    "default-src 'self'",
-    "base-uri 'none'",
-    "object-src 'none'",
-    "frame-ancestors 'none'",
-    "frame-src https://fred.stlouisfed.org/graph/graph-landing.php",
-    "form-action 'self'",
-    "img-src 'self' data:",
-    "connect-src 'self'",
-    "script-src 'self'",
-    "style-src 'self'",
-  ].join("; "),
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
-  "Referrer-Policy": "no-referrer",
-  "X-Content-Type-Options": "nosniff",
-  "X-Frame-Options": "DENY",
-};
-
-// This is deliberately a same-origin, public configuration bootstrap. It
-// contains only the config projections already shown by the public console;
-// private account routing still arrives after an authenticated /api/config
-// request. Keeping it external preserves the strict CSP without unsafe-inline.
-export const BOOTSTRAP_CONFIG_JS = [
-  "// Generated from non-secret console configuration. Do not edit by hand.",
-  `window.__PLATFORM_META__ = ${JSON.stringify(PLATFORM_META)};`,
-  `window.__PLATFORM_REPOSITORIES__ = ${JSON.stringify(PLATFORM_REPOSITORIES)};`,
-  `window.__PLATFORM_CONFIG__ = ${JSON.stringify(PLATFORM_CONFIG)};`,
-  `window.__DEFAULT_ACCOUNT_OPTIONS__ = ${JSON.stringify(DEFAULT_ACCOUNT_OPTIONS)};`,
-  `window.__DOMAIN_LABELS__ = ${JSON.stringify(DOMAIN_LABELS)};`,
-  `window.__DEFAULT_STRATEGY_PROFILES__ = ${JSON.stringify(DEFAULT_STRATEGY_PROFILES)};`,
-  `window.__DCA_PROFILE_DEFAULTS__ = ${JSON.stringify(DCA_PROFILE_DEFAULTS)};`,
-  `window.__INCOME_LAYER_DEFAULTS__ = ${JSON.stringify(FALLBACK_INCOME_LAYER_DEFAULTS)};`,
-  `window.__OPTION_OVERLAY_DEFAULTS__ = ${JSON.stringify(FALLBACK_OPTION_OVERLAY_DEFAULTS)};`,
-  `window.__PLATFORM_MIN_RESERVED_CASH_VARIABLES__ = ${JSON.stringify(PLATFORM_MIN_RESERVED_CASH_VARIABLES)};`,
-  `window.__PLATFORM_RESERVED_CASH_RATIO_VARIABLES__ = ${JSON.stringify(PLATFORM_RESERVED_CASH_RATIO_VARIABLES)};`,
-].join("\n");
-
-// A secondary external script keeps a failed or stale main bundle from
-// trapping a visitor behind the loading screen forever. It does not fetch,
-// mutate configuration, or grant access: it only reveals the static login
-// surface after the main boot flow has had time to finish its own timeout.
-export const BOOT_RECOVERY_JS = [
-  "(() => {",
-  "  const delayMs = 20_000;",
-  "  window.setTimeout(() => {",
-  "    if (!document.body?.classList.contains('app-loading')) return;",
-  "    document.body.classList.remove('app-loading');",
-  "    const login = document.getElementById('login-link');",
-  "    if (login) login.hidden = false;",
-  "  }, delayMs);",
-  "})();",
-].join("\n");
-
-
 
 export async function credentialMaintenanceResponse(request, env, url) {
   const machine = url.pathname.startsWith("/api/internal/");
@@ -1432,9 +1321,6 @@ export async function credentialMaintenanceResponse(request, env, url) {
   const result = await runtimeInstanceCommand(env, { action, body });
   return json(!machine && request.method === "GET" ? { ...result, ...decisionFields(result, "credential_maintenance") } : result);
 }
-
-
-
 
 export async function runtimeInstancesResponse(request, env) {
   const session = await readSession(request, env);
@@ -1531,8 +1417,19 @@ export async function adminConfigResponse(request, env) {
 
 import { dateOnlyExternalFlow, externalFlowEnabled, initializeExternalFlow, normalizeExternalFlow, putExternalFlow, readExternalFlow, readExternalFlowCoverage } from "../account_facts/external_flow.js";
 import { initializeExecutions, normalizeExecutions, putExecutions, readExecutions } from "../account_facts/executions.js";
-
-
+import { DEFAULT_REPOSITORY, DEFAULT_WORKFLOW, STRATEGY_PROFILES_KEY, DECISION_ACTION_SCHEMA_VERSION, OPERATION_SCHEMA_VERSION, AUDIT_EVENTS_SCHEMA_VERSION, DECISION_ACTION_MAX_BODY_BYTES, AUDIT_LOG_KEY, AUDIT_LOG_LIMIT, CURRENT_STRATEGIES_TIMEOUT_MS, CURRENT_STRATEGIES_CACHE_KEY, CURRENT_STRATEGIES_MEMO_TTL_MS, CURRENT_STRATEGIES_KV_FRESH_MS, CURRENT_STRATEGIES_STALE_TTL_MS, CURRENT_STRATEGIES_KV_BUMP_MS, V7_PAPER_PREVIEW_PROFILE, V7_PAPER_APPLICATION_WORKFLOW_REPOSITORY, V7_PAPER_APPLICATION_WORKFLOW, V7_PAPER_APPLICATION_UES_REVISION, V7_PAPER_APPLICATION_SOURCE_COMMIT, V7_PAPER_APPLICATION_TICKET_RE, V7_PAPER_APPLICATION_ACCOUNT_KEY, V7_PAPER_APPLICATION_ACCOUNT_SCOPE, V7_PAPER_APPLICATION_SERVICE, V7_PAPER_APPLICATION_MAX_BODY_BYTES, SWITCH_ACTIVATION_CONNECTED } from "./runtime_support/constants.js";
+import { loadPlatformMeta } from "./runtime_support/platform_meta.js";
+import { withTimeout, fetchWithTimeout } from "./runtime_support/net_utils.js";
+import { readBoundedJson, requireSameOrigin, json } from "./runtime_support/http_utils.js";
+import { fetchGithubVariables, resolveVariableScope, resolveGithubEnvironment, githubHeaders } from "./runtime_support/github_variables.js";
+import { runtimeTargetFromServiceTargets, readCashOnlyVariables, cashOnlyPayloadFromObject, readReservedCashVariables, readIncomeLayerVariables, readOptionOverlayVariables, readRuntimeTargetEnabledVariable, readDcaVariables, reservedCashPayloadFromObject, incomeLayerPayloadFromObject, optionOverlayPayloadFromObject, runtimeTargetEnabledPayloadFromObject, dcaPayloadFromObject, stripLegacyIbitZscoreExitControls, dcaControlsFromInputs, cashOnlyExecutionModeFromInputs, dcaPayloadForProfile, runtimeModePayload, cleanCurrentRatio, runtimeTargetMatchesAccount, splitSelectorValues, normalizeMatchValue, parseJsonObject, cleanOptionalJsonObject } from "./runtime_support/runtime_target_variables.js";
+export * from "./runtime_support/constants.js";
+export * from "./runtime_support/platform_meta.js";
+export * from "./runtime_support/net_utils.js";
+export * from "./runtime_support/http_utils.js";
+export * from "./runtime_support/github_variables.js";
+export * from "./runtime_support/overview_fx.js";
+export * from "./runtime_support/runtime_target_variables.js";
 
 export async function saveAdminConfig(request, env) {
   requireSameOrigin(request, { requireOrigin: true });
@@ -1758,19 +1655,6 @@ export async function buildAdminState(session, env) {
     runtimeInstanceStrategies,
     runtimeInstanceStrategiesAvailable: runtimeInstanceStrategies.length > 0,
   };
-}
-
-export async function loadPlatformMeta(env = {}) {
-  // Use the same bundled configuration as routing and capability validation.
-  // Fetching GitHub main here could mix a newer catalog with an older Worker.
-  const merged = Object.fromEntries(Object.entries(PLATFORM_META)
-    .map(([platform, meta]) => [platform, { ...meta }]));
-  const hidden = new Set(String(env.STRATEGY_SWITCH_HIDDEN_PLATFORMS || "")
-    .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
-  for (const [platform, meta] of Object.entries(merged)) {
-    meta.console_visible = !hidden.has(platform);
-  }
-  return merged;
 }
 
 // In-memory cache for the lifetime of this Worker isolate.
@@ -2023,27 +1907,6 @@ export async function loadCurrentStrategiesSafely(accountOptions, env) {
     );
   } catch {
     return executionEvidenceFallback(accountOptions, "read_failed");
-  }
-}
-
-export function withTimeout(promise, timeoutMs, fallback) {
-  let timeoutId;
-  const timeout = new Promise((resolve) => {
-    timeoutId = setTimeout(() => resolve(fallback), timeoutMs);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timeoutId));
-}
-
-export async function fetchWithTimeout(resource, init = {}, timeoutMs = GITHUB_API_TIMEOUT_MS, fetchImpl = fetch) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetchImpl(resource, { ...init, signal: controller.signal });
-  } catch (error) {
-    if (error?.name === "AbortError") throw new Error("GitHub request timed out");
-    throw error;
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 
@@ -3836,18 +3699,6 @@ export {
   earliestControlPlaneTimestamp,
 };
 
-export async function readBoundedJson(request, maxBytes) {
-  const declaredLength = Number(request.headers.get("Content-Length") || 0);
-  if (declaredLength > maxBytes) throw new HttpError("request body is too large", 413);
-  const bytes = await request.arrayBuffer();
-  if (bytes.byteLength > maxBytes) throw new HttpError("request body is too large", 413);
-  try {
-    return JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    throw new HttpError("request body must be valid JSON", 400);
-  }
-}
-
 export function requireDedicatedStrategyHealthSyncToken(request, env) {
   const expected = String(env.STRATEGY_HEALTH_SYNC_TOKEN || "");
   if (!expected) throw new HttpError("strategy health sync token is not configured", 500);
@@ -4291,11 +4142,6 @@ export {
   requireDedicatedReconciliationRecoverySyncToken,
   requireDedicatedReconciliationRecoveryControllerToken,
 };
-
-
-
-
-
 
 export { normalizeBrokerEnvironment };
 
@@ -6324,484 +6170,11 @@ export {
   supportedExecutionModesForPlatform,
 };
 
-export function requireSameOrigin(request, options = {}) {
-  const origin = request.headers.get("Origin");
-  if (!origin) {
-    if (options.requireOrigin) throw new HttpError("Origin header is required", 403);
-    return;
-  }
-  if (origin !== new URL(request.url).origin) throw new HttpError("cross-origin request rejected", 403);
-}
-
 export const deskAuth = createDeskAuth({ readSession, requireSameOrigin });
-
-export async function fetchGithubVariables(token, repository, scope, githubEnvironment, { reportReadErrors = false, onReadFailure = () => {} } = {}) {
-  const apiUrl = githubVariablesUrl(repository, scope, githubEnvironment);
-  const values = new Map();
-  // Evidence-aware readers opt in. Other callers retain their existing fallback.
-  const failed = (reason = "read_failed") => { onReadFailure(reason); return reportReadErrors ? null : new Map(); };
-  if (!apiUrl) return failed();
-  try {
-    // Follow the variable-list pages, never arbitrary URLs returned by an upstream.
-    for (let page = 1; ; page += 1) {
-      const response = await fetchWithTimeout(`${apiUrl}?per_page=100&page=${page}`, {
-        headers: githubHeaders(token),
-      });
-      if (!response.ok) return failed([401, 403].includes(response.status) ? "permission_denied" : "read_failed");
-      const payload = await response.json();
-      if (!Array.isArray(payload?.variables)) return failed();
-      for (const item of payload.variables) {
-        if (typeof item.name === "string" && typeof item.value === "string") values.set(item.name, item.value);
-      }
-      if (!response.headers.get("Link")?.includes('rel="next"')) return values;
-    }
-  } catch {
-    return failed();
-  }
-}
-
-
-export function githubVariablesUrl(repository, scope, githubEnvironment) {
-  const [owner, repo] = String(repository || "").split("/");
-  if (!owner || !repo) return "";
-  const base = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-  if (scope === "environment") {
-    if (!githubEnvironment) return "";
-    return `${base}/environments/${encodeURIComponent(githubEnvironment)}/variables`;
-  }
-  return `${base}/actions/variables`;
-}
-
-export function resolveVariableScope(platform, option) {
-  const configured = String(option?.variable_scope || "").trim();
-  if (configured && configured !== "default") return configured;
-  return DEFAULT_VARIABLE_SCOPE[platform] || "repository";
-}
-
-export function resolveGithubEnvironment(platform, option, variableScope) {
-  if (variableScope !== "environment") return "";
-  const configured = String(option?.github_environment || "").trim();
-  if (configured) return configured;
-  const targetName = String(option?.target_name || option?.key || "").trim();
-  if (!targetName) return "";
-  if (platform === "longbridge") return `longbridge-${targetName.toLowerCase()}`;
-  return targetName;
-}
-
-export function runtimeTargetFromServiceTargets(rawValue, platform, option) {
-  const payload = parseJsonValue(rawValue);
-  const targets = Array.isArray(payload)
-    ? payload
-    : (Array.isArray(payload?.targets) ? payload.targets : []);
-  const matches = [];
-  for (const entry of targets) {
-    if (!entry || Array.isArray(entry) || typeof entry !== "object") continue;
-    const runtimeTarget = entry.runtime_target && typeof entry.runtime_target === "object"
-      ? entry.runtime_target
-      : {};
-    if (!runtimeTargetMatchesAccount(runtimeTarget, platform, option, entry)) continue;
-    // Match deployment identity before reading overrides. The deploy planner
-    // supports nested env values and gives explicit top-level values precedence.
-    const nestedEnv = entry.env && typeof entry.env === "object" && !Array.isArray(entry.env)
-      ? entry.env : {};
-    const settings = { ...nestedEnv, ...entry };
-    matches.push({
-      ...runtimeTarget,
-      strategy_profile: runtimeTarget.strategy_profile || entry.strategy_profile,
-      ...reservedCashPayloadFromObject(platform, settings),
-      ...incomeLayerPayloadFromObject(settings),
-      ...optionOverlayPayloadFromObject(settings),
-      ...runtimeTargetEnabledPayloadFromObject(settings),
-      ...dcaPayloadFromObject(settings),
-      ...cashOnlyPayloadFromObject(platform, settings),
-    });
-  }
-  return matches.length === 1 ? matches[0] : null;
-}
-
-export async function readCashOnlyVariables({ platform, repository, variableScope, githubEnvironment, readVariable }) {
-  const platformVariable = PLATFORM_CASH_ONLY_EXECUTION_VARIABLES[platform];
-  const [platformValue, legacyValue] = await Promise.all([
-    readVariable(repository, variableScope, githubEnvironment, platformVariable),
-    readVariable(repository, variableScope, githubEnvironment, LEGACY_CASH_ONLY_EXECUTION_VARIABLE),
-  ]);
-  return cashOnlyPayloadFromValues(platformValue ?? legacyValue);
-}
-
-export function cashOnlyPayloadFromObject(platform, payload) {
-  if (!payload || Array.isArray(payload) || typeof payload !== "object") return {};
-  return cashOnlyPayloadFromValues(
-    payload[PLATFORM_CASH_ONLY_EXECUTION_VARIABLES[platform]] ??
-      payload[LEGACY_CASH_ONLY_EXECUTION_VARIABLE] ??
-      payload.cash_only_execution,
-  );
-}
-
-export function cashOnlyPayloadFromValues(value) {
-  const enabled = cleanOptionalBoolean(value);
-  if (enabled === null) return {};
-  return { cash_only_execution: enabled };
-}
-
-export async function readReservedCashVariables({ platform, repository, variableScope, githubEnvironment, readVariable }) {
-  const [floorValue, ratioValue] = await Promise.all([
-    readVariable(repository, variableScope, githubEnvironment, PLATFORM_MIN_RESERVED_CASH_VARIABLES[platform]),
-    readVariable(repository, variableScope, githubEnvironment, PLATFORM_RESERVED_CASH_RATIO_VARIABLES[platform]),
-  ]);
-  return reservedCashPayloadFromValues(floorValue, ratioValue);
-}
-
-export async function readIncomeLayerVariables({ repository, variableScope, githubEnvironment, readVariable }) {
-  const [enabledValue, startUsdValue, maxRatioValue] = await Promise.all([
-    readVariable(repository, variableScope, githubEnvironment, INCOME_LAYER_ENABLED_VARIABLE),
-    readVariable(repository, variableScope, githubEnvironment, INCOME_LAYER_START_USD_VARIABLE),
-    readVariable(repository, variableScope, githubEnvironment, INCOME_LAYER_MAX_RATIO_VARIABLE),
-  ]);
-  return incomeLayerPayloadFromValues(enabledValue, startUsdValue, maxRatioValue);
-}
-
-export async function readOptionOverlayVariables({ repository, variableScope, githubEnvironment, readVariable }) {
-  const enabledValue = await readVariable(repository, variableScope, githubEnvironment, OPTION_OVERLAY_ENABLED_VARIABLE);
-  return optionOverlayPayloadFromValue(enabledValue);
-}
-
-export async function readRuntimeTargetEnabledVariable({ repository, variableScope, githubEnvironment, readVariable }) {
-  const value = await readVariable(repository, variableScope, githubEnvironment, RUNTIME_TARGET_ENABLED_VARIABLE);
-  return runtimeTargetEnabledPayloadFromValue(value);
-}
-
-export async function readDcaVariables({ repository, variableScope, githubEnvironment, readVariable }) {
-  const [modeValue, baseInvestmentValue] = await Promise.all([
-    readVariable(repository, variableScope, githubEnvironment, DCA_MODE_VARIABLE),
-    readVariable(repository, variableScope, githubEnvironment, DCA_BASE_INVESTMENT_VARIABLE),
-  ]);
-  return dcaPayloadFromValues(modeValue, baseInvestmentValue);
-}
-
-export function reservedCashPayloadFromObject(platform, payload) {
-  if (!payload || Array.isArray(payload) || typeof payload !== "object") return {};
-  return reservedCashPayloadFromValues(
-    payload[PLATFORM_MIN_RESERVED_CASH_VARIABLES[platform]] ??
-      payload.min_reserved_cash_usd ??
-      payload.reserved_cash_floor_usd,
-    payload[PLATFORM_RESERVED_CASH_RATIO_VARIABLES[platform]] ??
-      payload.reserved_cash_ratio,
-  );
-}
-
-export function reservedCashPayloadFromValues(floorValue, ratioValue) {
-  const result = {};
-  const floor = cleanCurrentNonNegativeNumber(floorValue);
-  const ratio = cleanCurrentRatio(ratioValue);
-  if (floor) result.min_reserved_cash_usd = floor;
-  if (ratio) result.reserved_cash_ratio = ratio;
-  return result;
-}
-
-export function incomeLayerPayloadFromObject(payload) {
-  if (!payload || Array.isArray(payload) || typeof payload !== "object") return {};
-  return incomeLayerPayloadFromValues(
-    payload[INCOME_LAYER_ENABLED_VARIABLE] ?? payload.income_layer_enabled,
-    payload[INCOME_LAYER_START_USD_VARIABLE] ?? payload.income_layer_start_usd,
-    payload[INCOME_LAYER_MAX_RATIO_VARIABLE] ?? payload.income_layer_max_ratio,
-  );
-}
-
-export function incomeLayerPayloadFromValues(enabledValue, startUsdValue, maxRatioValue) {
-  const result = {};
-  const enabled = cleanOptionalBoolean(enabledValue);
-  const startUsd = cleanCurrentNonNegativeNumber(startUsdValue);
-  const maxRatio = cleanCurrentRatio(maxRatioValue);
-  if (enabled !== null) result.income_layer_enabled = enabled;
-  if (startUsd) result.income_layer_start_usd = startUsd;
-  if (maxRatio) result.income_layer_max_ratio = maxRatio;
-  return result;
-}
-
-export function optionOverlayPayloadFromObject(payload) {
-  if (!payload || Array.isArray(payload) || typeof payload !== "object") return {};
-  return optionOverlayPayloadFromValue(
-    payload[OPTION_OVERLAY_ENABLED_VARIABLE] ?? payload.option_overlay_enabled,
-  );
-}
-
-export function optionOverlayPayloadFromValue(value) {
-  const enabled = cleanOptionalBoolean(value);
-  return enabled === null ? {} : { option_overlay_enabled: enabled };
-}
-
-export function runtimeTargetEnabledPayloadFromObject(payload) {
-  if (!payload || Array.isArray(payload) || typeof payload !== "object") return {};
-  return runtimeTargetEnabledPayloadFromValue(
-    payload[RUNTIME_TARGET_ENABLED_VARIABLE] ?? payload.runtime_target_enabled,
-  );
-}
-
-export function runtimeTargetEnabledPayloadFromValue(value) {
-  const enabled = cleanOptionalBoolean(value);
-  return enabled === null ? {} : { runtime_target_enabled: enabled };
-}
-
-export function dcaPayloadFromObject(payload) {
-  if (!payload || Array.isArray(payload) || typeof payload !== "object") return {};
-  return dcaPayloadFromValues(
-    payload[DCA_MODE_VARIABLE] ?? payload.dca_mode,
-    payload[DCA_BASE_INVESTMENT_VARIABLE] ??
-      payload.dca_base_investment_usd ??
-      payload.base_investment_usd,
-  );
-}
-
-export function stripLegacyIbitZscoreExitControls(payload) {
-  if (!payload || Array.isArray(payload) || typeof payload !== "object") return;
-  for (const field of [
-    "ibit_zscore_exit_mode",
-    "ibit_zscore_exit_enabled",
-    "ibit_zscore_exit_parking_symbol",
-    "ibit_zscore_exit_risk_reduced_exposure",
-    "ibit_zscore_exit_risk_off_exposure",
-    "ibit_zscore_exit_allow_outside_execution_window",
-  ]) {
-    delete payload[field];
-  }
-}
-
-export function dcaPayloadFromValues(modeValue, baseInvestmentValue) {
-  const result = {};
-  const mode = cleanCurrentDcaMode(modeValue);
-  const baseInvestmentUsd = cleanCurrentPositiveNumber(baseInvestmentValue);
-  if (mode) result.dca_mode = mode;
-  if (baseInvestmentUsd) result.dca_base_investment_usd = baseInvestmentUsd;
-  return result;
-}
-
-export function dcaControlsFromInputs(inputs) {
-  const payload = inputs?.extra_variables_json ? JSON.parse(inputs.extra_variables_json) : {};
-  return {
-    ...dcaPayloadFromObject(payload),
-    ...dcaPayloadFromObject(inputs),
-  };
-}
-
-export function cashOnlyExecutionModeFromInputs(inputs) {
-  const direct = String(inputs?.cash_only_execution_mode || "").trim().toLowerCase();
-  if (direct === "enabled" || direct === "disabled") return direct;
-  try {
-    const payload = inputs?.extra_variables_json ? JSON.parse(inputs.extra_variables_json) : {};
-    const mode = String(payload.cash_only_execution_mode || "").trim().toLowerCase();
-    return mode === "enabled" || mode === "disabled" ? mode : "";
-  } catch {
-    return "";
-  }
-}
-
-export function dcaPayloadForProfile(profile, payload) {
-  return isDcaProfile(profile) ? payload : {};
-}
-
-export function runtimeModePayload(runtimeTarget) {
-  const executionMode = normalizeRuntimeExecutionMode(runtimeTarget?.execution_mode, runtimeTarget?.dry_run_only);
-  const payload = {};
-  if (executionMode) payload.execution_mode = executionMode;
-  const dryRunOnly = cleanOptionalBoolean(runtimeTarget?.dry_run_only);
-  if (dryRunOnly !== null) payload.dry_run_only = dryRunOnly;
-  return payload;
-}
-
-export function normalizeRuntimeExecutionMode(value, dryRunOnly) {
-  const mode = String(value || "").trim().toLowerCase();
-  if (mode === "live" || mode === "dry_run") return mode;
-  if (mode === "paper" && cleanOptionalBoolean(dryRunOnly) !== true) return mode;
-  const dryRun = cleanOptionalBoolean(dryRunOnly);
-  if (dryRun === true) return "dry_run";
-  if (dryRun === false) return "live";
-  return "";
-}
 
 export { cleanOptionalBoolean };
 
-export function cleanCurrentNonNegativeNumber(value) {
-  const text = String(value ?? "").trim();
-  if (!text || text.length > 32 || !/^(?:\d+|\d*\.\d+)$/.test(text)) return "";
-  const numeric = Number(text);
-  if (!Number.isFinite(numeric) || numeric < 0) return "";
-  return text;
-}
-
-export function cleanCurrentRatio(value) {
-  const text = cleanCurrentNonNegativeNumber(value);
-  if (!text) return "";
-  const numeric = Number(text);
-  if (numeric < 0 || numeric > 1) return "";
-  return text;
-}
-
-export function cleanCurrentPositiveNumber(value) {
-  const text = cleanCurrentNonNegativeNumber(value);
-  if (!text || Number(text) <= 0) return "";
-  return text;
-}
-
-export function cleanCurrentDcaMode(value) {
-  try {
-    return cleanDcaMode(value || "");
-  } catch {
-    return "";
-  }
-}
-
-export function runtimeTargetMatchesAccount(runtimeTarget, platform, option, entry = {}) {
-  const runtimePlatform = String(runtimeTarget?.platform_id || "").trim().toLowerCase();
-  if (runtimePlatform && runtimePlatform !== platform) return false;
-
-  const serviceName = String(option?.service_name || defaultCurrentServiceName(platform, option?.target_name || option?.key) || "");
-  const serviceCandidates = [
-    runtimeTarget?.service_name,
-    entry?.service,
-    entry?.service_name,
-  ].filter((value) => normalizeMatchValue(value));
-  if (serviceName && serviceCandidates.length) {
-    return hasCandidate(serviceName, serviceCandidates);
-  }
-
-  if (hasCandidate(option?.account_scope, [
-    runtimeTarget?.account_scope,
-    entry?.ACCOUNT_GROUP,
-    entry?.account_scope,
-  ])) return true;
-
-  if (hasCandidate(option?.deployment_selector, [
-    runtimeTarget?.deployment_selector,
-    entry?.deployment_selector,
-  ])) return true;
-
-  const optionSelectors = splitSelectorValues(option?.account_selector);
-  const runtimeSelectors = splitSelectorValues(runtimeTarget?.account_selector || entry?.account_selector);
-  if (optionSelectors.some((value) => runtimeSelectors.includes(value))) return true;
-
-  const targetName = String(option?.target_name || option?.key || "").trim();
-  return Boolean(targetName && hasCandidate(targetName, [
-    runtimeTarget?.target_name,
-    runtimeTarget?.deployment_selector,
-    runtimeTarget?.account_scope,
-    entry?.target_name,
-  ]));
-}
-
-export function defaultCurrentServiceName(platform, targetName) {
-  const normalized = String(targetName || "").trim().toLowerCase();
-  if (!normalized) return "";
-  if (platform === "longbridge") return `longbridge-quant-${normalized}-service`;
-  if (platform === "ibkr") return `interactive-brokers-${normalized}-service`;
-  if (platform === "schwab") return "charles-schwab-quant-service";
-  if (platform === "firstrade") return "firstrade-quant-service";
-  if (platform === "qmt") return "qmt-quant-service";
-  return "";
-}
-
-export function hasCandidate(expected, candidates) {
-  const normalizedExpected = normalizeMatchValue(expected);
-  if (!normalizedExpected) return false;
-  return candidates.some((candidate) => normalizeMatchValue(candidate) === normalizedExpected);
-}
-
-export function splitSelectorValues(value) {
-  if (Array.isArray(value)) return value.map(normalizeMatchValue).filter(Boolean);
-  return String(value || "")
-    .split(/[,\s]+/)
-    .map(normalizeMatchValue)
-    .filter(Boolean);
-}
-
-export function normalizeMatchValue(value) {
-  return String(value || "").trim().toLowerCase();
-}
-
-export function parseJsonObject(value) {
-  const text = String(value || "").trim();
-  if (!text) return null;
-  for (const candidate of [text, text.replaceAll("\\n", "\n")]) {
-    try {
-      const payload = JSON.parse(candidate);
-      return payload && !Array.isArray(payload) && typeof payload === "object" ? payload : null;
-    } catch {
-      // Try the next representation.
-    }
-  }
-  return null;
-}
-
-export function parseJsonValue(value) {
-  const text = String(value || "").trim();
-  if (!text) return null;
-  for (const candidate of [text, text.replaceAll("\\n", "\n")]) {
-    try {
-      return JSON.parse(candidate);
-    } catch {
-      // Try the next representation.
-    }
-  }
-  return null;
-}
-
 export { cleanCurrentStrategy, cleanCsv };
-
-export function cleanJson(value, field) {
-  const text = String(value || "").trim();
-  if (!text) return "";
-  if (text.length > 8000) throw new Error(`${field} is too long`);
-  JSON.parse(text);
-  return text;
-}
-
-export function cleanOptionalJsonObject(value, field) {
-  const text = cleanJson(value, field);
-  if (!text) return "";
-  const payload = JSON.parse(text);
-  if (!payload || Array.isArray(payload) || typeof payload !== "object") {
-    throw new Error(`${field} must be a JSON object`);
-  }
-  for (const name of Object.keys(payload)) {
-    if (looksLikeSecretName(name)) {
-      throw new Error(`${field}.${name} looks like a secret and must not be stored here`);
-    }
-  }
-  return text;
-}
-
-export function looksLikeSecretName(name) {
-  const upperName = String(name || "").toUpperCase();
-  if (/_SECRET_(ID|NAME|REF|RESOURCE|RESOURCE_NAME|VERSION)$/.test(upperName)) return false;
-  return /PASSWORD|PRIVATE_KEY|TOKEN|API_KEY|ACCESS_KEY|CLIENT_SECRET|SECRET/.test(upperName);
-}
-
-export function githubHeaders(token) {
-  return {
-    Authorization: `Bearer ${token}`,
-    Accept: "application/vnd.github+json",
-    "Content-Type": "application/json",
-    "User-Agent": "QuantRuntimeSettings-StrategySwitchConsole",
-    "X-GitHub-Api-Version": "2022-11-28",
-  };
-}
-
-export async function fetchGithubOrgLogins(token, timeoutMs = GITHUB_API_TIMEOUT_MS) {
-  const orgs = [];
-  for (let page = 1; page <= 5; page += 1) {
-    const response = await fetchWithTimeout(`https://api.github.com/user/orgs?per_page=100&page=${page}`, {
-      headers: githubHeaders(token),
-    }, timeoutMs);
-    if (!response.ok) return orgs;
-    const payload = await response.json();
-    if (!Array.isArray(payload) || !payload.length) break;
-    for (const org of payload) {
-      const login = cleanGithubOrg(org?.login || "", "github org");
-      if (login) orgs.push(login);
-    }
-    if (payload.length < 100) break;
-  }
-  return uniqueStrings(orgs);
-}
 
 const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
 
@@ -7180,71 +6553,4 @@ export function accountCounts(accountOptions) {
     counts[platform] = Array.isArray(accountOptions[platform]) ? accountOptions[platform].length : 0;
   }
   return counts;
-}
-
-export async function overviewFxResponse(request, fetchImpl = fetch) {
-  return overviewFxResponseImpl(request, {
-    fetchImpl,
-    fetchWithTimeout,
-    json,
-    responseHeaders,
-  });
-}
-
-export function json(payload, status = 200, headers = {}) {
-  return new Response(JSON.stringify(payload, null, 2), {
-    status,
-    headers: responseHeaders({
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-    }, headers),
-  });
-}
-
-export function html(body, status = 200, headers = {}) {
-  return new Response(body, {
-    status,
-    headers: responseHeaders({
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-    }, headers),
-  });
-}
-
-export function redirect(location, headers = {}) {
-  return new Response(null, {
-    status: 302,
-    headers: responseHeaders({ Location: location }, headers),
-  });
-}
-
-export function responseHeaders(base = {}, extra = {}) {
-  const headers = new Headers(SECURITY_HEADERS);
-  appendHeaderEntries(headers, base);
-  appendHeaderEntries(headers, extra);
-  return headers;
-}
-
-export function appendHeaderEntries(headers, values) {
-  for (const [name, value] of Object.entries(values)) {
-    if (Array.isArray(value)) {
-      for (const item of value) headers.append(name, item);
-    } else {
-      headers.set(name, value);
-    }
-  }
-}
-
-export function renderMessage(title, message) {
-  return `<!doctype html><meta charset="utf-8"><title>${escapeHtml(title)}</title>
-<body style="font-family:system-ui,sans-serif;margin:40px;color:#1c211d;background:#f7f8f3">
-<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p><p><a href="/">返回控制台</a></p></body>`;
-}
-
-export function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 }
