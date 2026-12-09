@@ -1017,6 +1017,8 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
 // is gone, narrow the exception in the same change instead of editing the
 // anchor.
 const RS = `${CONSOLE}/application/worker/runtime_support.js`;
+const RS_ACCOUNT_SETTINGS = `${CONSOLE}/application/worker/runtime_support/account_settings.js`;
+const RS_CURRENT_STRATEGIES = `${CONSOLE}/application/worker/runtime_support/current_strategies.js`;
 const RS_RUNTIME_DAILY = `${CONSOLE}/application/worker/runtime_support/runtime_daily.js`;
 const RS_CONFIG_STORE = `${CONSOLE}/application/worker/runtime_support/config_store.js`;
 const DO = `${CONSOLE}/application/runtime_instances/durable_object.js`;
@@ -1026,13 +1028,13 @@ const INDIRECT_EDGES = [
   { exception: "B1", operations: ["route:console api group#GET"], description: "Console group injects accountSettingsResponse (diff) and consoleRunControls (run-controls), both requesting account_settings_read", anchors: [
     { route: CONSOLE_GROUP, text: "settings: accountSettingsResponse" },
     { route: CONSOLE_GROUP, text: "runControls: consoleRunControls" },
-    { file: RS, block: "export async function accountSettingsResponse(request, env) {", text: "accountSettingsResponseImpl(" },
+    { file: RS_ACCOUNT_SETTINGS, block: "export async function accountSettingsResponse(request, env) {", text: "accountSettingsResponseImpl(" },
     { file: `${CONSOLE}/application/account_settings/http.js`, block: "export async function accountSettingsResponse(request, env, deps) {", text: 'action: "account_settings_read"' },
-    { file: RS, block: "export async function consoleRunControls(_request, env, account, session) {", text: 'action: "account_settings_read"' },
+    { file: RS_ACCOUNT_SETTINGS, block: "export async function consoleRunControls(_request, env, account, session) {", text: 'action: "account_settings_read"' },
   ] },
   { exception: "B1", operations: ["route:/api/admin/config#GET"], description: "adminConfigResponse -> buildAdminState -> loadRiskProfileBindings -> risk_profile_read", anchors: [
     { file: RS, block: "export async function adminConfigResponse(request, env) {", text: "buildAdminState(session, env)" },
-    { file: RS, block: "export async function buildAdminState(session, env) {", text: "loadRiskProfileBindings(env)" },
+    { file: RS_ACCOUNT_SETTINGS, block: "export async function buildAdminState(session, env) {", text: "loadRiskProfileBindings(env)" },
     { file: RS_CONFIG_STORE, block: "export async function loadRiskProfileBindings(env) {", text: 'action: "risk_profile_read"' },
   ] },
   { exception: "B1", operations: ["action:account_settings_read", "action:risk_profile_read"], description: "readAccountSettings -> readRiskProfileAuthority -> ensureRiskProfileAuthority", anchors: [
@@ -1041,7 +1043,7 @@ const INDIRECT_EDGES = [
   ] },
   { exception: "B3", operations: ["route:console api group#GET"], description: "run-controls -> consoleRunControls -> platformControl -> readPlatformRuntimeControl", anchors: [
     { route: CONSOLE_GROUP, text: "runControls: consoleRunControls" },
-    { file: RS, block: "export async function consoleRunControls(_request, env, account, session) {", text: "platformControl: [\"ibkr\", \"schwab\"].includes(account.platform)\n      ? () => readPlatformRuntimeControl(env, account.platform, account.target_name)" },
+    { file: RS_ACCOUNT_SETTINGS, block: "export async function consoleRunControls(_request, env, account, session) {", text: "platformControl: [\"ibkr\", \"schwab\"].includes(account.platform)\n      ? () => readPlatformRuntimeControl(env, account.platform, account.target_name)" },
     { file: `${CONSOLE}/application/console_api/run_controls.js`, block: "export async function runControls(account, session, deps) {", text: "await deps.platformControl()" },
   ] },
   { exception: "I2", operations: ["route:console api group#GET"], description: "Console group injects runtime-daily bindings and reader", anchors: [
@@ -1049,7 +1051,7 @@ const INDIRECT_EDGES = [
     { route: CONSOLE_GROUP, text: "daily: (req, e) => runtimeDailyResponse(" },
   ] },
   { exception: "I2", operations: ["route:/api/config#*"], description: "configPayload -> runtimeDailyPublicBindings -> runtimeDailyRegisteredBindings", anchors: [
-    { file: RS, block: "export async function configPayload(request, env, ctx) {", text: "runtimeDailyPublicBindings(env, accountConfig.options)" },
+    { file: RS_CURRENT_STRATEGIES, block: "export async function configPayload(request, env, ctx) {", text: "runtimeDailyPublicBindings(env, accountConfig.options)" },
     { file: RS_RUNTIME_DAILY, text: "export async function runtimeDailyPublicBindings(env, accountOptions, readRegistered = () => runtimeDailyRegisteredBindings(env, accountOptions)) {" },
   ] },
   { exception: "I2", operations: ["route:/api/runtime-daily#GET"], description: "selected-account runtime-daily read resolves registered bindings", anchors: [
@@ -2157,9 +2159,9 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   expectError(edges({ register: withoutSync }), /^edge I2 route:\/api\/runtime-daily\/sync#POST/, "probe (f) I2 sync");
   for (const [file, from, pattern] of [
     ["application/runtime_instances/durable_object/account_settings.js", "risk = this.readRiskProfileAuthority(command.legacy)", /^edge B1 .*anchor gone/],
-    ["application/worker/runtime_support.js", "loadRiskProfileBindings(env);\n  const runtimeInstances", /^edge B1 route:\/api\/admin\/config#GET: anchor gone/],
+    ["application/worker/runtime_support/account_settings.js", "loadRiskProfileBindings(env);\n  const runtimeInstances", /^edge B1 route:\/api\/admin\/config#GET: anchor gone/],
     ["worker.js", "runControls: consoleRunControls", /^edge B[13] route:console api group#GET: anchor gone/],
-    ["application/worker/runtime_support.js", "? () => readPlatformRuntimeControl(env, account.platform, account.target_name)", /^edge B3 .*anchor gone/],
+    ["application/worker/runtime_support/account_settings.js", "? () => readPlatformRuntimeControl(env, account.platform, account.target_name)", /^edge B3 .*anchor gone/],
     ["application/desk/overview.js", "deps.runtimeDay(request, env, configuredAccounts(config.value), businessDate)", /^edge I2 .*overview.*anchor gone/],
   ]) {
     const probedSources = edit(file, from, `probeRemoved${from.length}`);
