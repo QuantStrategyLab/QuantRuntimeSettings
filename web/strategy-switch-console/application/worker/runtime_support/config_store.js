@@ -183,7 +183,7 @@ export async function readConfigJson(env, key) {
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(`STRATEGY_SWITCH_CONFIG.${key} must be valid JSON`);
+    throw new Error(`STRATEGY_SWITCH_CONFIG.${key} must be valid JSON`, { cause: error });
   }
 }
 
@@ -225,7 +225,7 @@ export async function loadAuditLog(env, { preserveAvailability = false } = {}) {
 
 export async function appendAuditLog(env, entry) {
   if (!hasConfigStore(env)) return;
-  const current = await loadAuditLog(env);
+  const current = await loadAuditLog(env, { preserveAvailability: true });
   if (!Array.isArray(current)) {
     throw new Error(`STRATEGY_SWITCH_CONFIG.${AUDIT_LOG_KEY} must be a JSON array`);
   }

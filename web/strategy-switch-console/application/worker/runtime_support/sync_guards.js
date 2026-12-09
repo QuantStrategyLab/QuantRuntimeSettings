@@ -39,7 +39,7 @@ export function requireCycleHealthProvisionToken(request, env) {
   const sourceTokens = [
     env.ACCOUNT_FACTS_SYNC_TOKEN, env.IBKR_ACCOUNT_FACTS_SYNC_TOKEN,
     env.SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN, env.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN, env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN,
-    env.EXECUTION_EVIDENCE_SYNC_TOKEN,
+    env.EXECUTION_EVIDENCE_SYNC_TOKEN, env.STRATEGY_HEALTH_SYNC_TOKEN, env.ADAPTIVE_SELECTION_SYNC_TOKEN,
   ].filter(Boolean).map(String);
   if (sourceTokens.includes(expected)) throw new HttpError("cycle_health_provisioner_token_alias", 503);
   const token = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1] || "";
@@ -50,7 +50,7 @@ export async function resolveCycleHealthBindingFingerprint(env, targetId, bindin
   const config = await loadAccountOptionsConfig(env);
   const options = Array.isArray(config?.options?.longbridge) ? config.options.longbridge : [];
   const matches = options.filter(o => o.runtime_status_target_id === targetId);
-  const allMatches = Object.entries(config.options || {}).flatMap(([platform, items]) =>
+  const allMatches = Object.entries(config?.options || {}).flatMap(([platform, items]) =>
     (Array.isArray(items) ? items : []).filter(o => o.runtime_status_target_id === targetId).map(o => ({ platform, key: o.key })));
   if (matches.length !== 1 || allMatches.length !== 1 || allMatches[0].platform !== "longbridge"
     || options.filter(o => o.key === matches[0]?.key).length !== 1) throw new HttpError("cycle_health_option_not_unique", 409);
@@ -87,8 +87,11 @@ export async function runtimeCycleHealthAdmissionResponse(request, env) {
       required_from: requiredFrom, expected_authority_revision: raw.expected_authority_revision,
     }));
   } catch (error) {
-    return json({ ok: false, error: error instanceof HttpError || error instanceof CycleHealthError
-      ? error.message : "cycle_health_admission_unavailable" }, error.status || 400);
+    if (error instanceof HttpError || error instanceof CycleHealthError) {
+      return json({ ok: false, error: error.message }, error.status || 400);
+    }
+    console.error("cycle_health_admission_unexpected_error", error?.name || "Error");
+    return json({ ok: false, error: "cycle_health_admission_unavailable" }, 500);
   }
 }
 
@@ -152,6 +155,10 @@ export async function runtimeCycleHealthSourceResponse(request, env) {
     }
     return json(await runtimeInstanceCommand(env, command));
   } catch (error) {
-    return json({ ok: false, error: error instanceof HttpError || error instanceof CycleHealthError ? error.message : "cycle_health_invalid_source" }, error.status || 400);
+    if (error instanceof HttpError || error instanceof CycleHealthError) {
+      return json({ ok: false, error: error.message }, error.status || 400);
+    }
+    console.error("cycle_health_source_unexpected_error", error?.name || "Error");
+    return json({ ok: false, error: "cycle_health_invalid_source" }, 500);
   }
 }
