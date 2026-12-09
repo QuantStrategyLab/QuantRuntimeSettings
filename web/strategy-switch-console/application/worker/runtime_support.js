@@ -921,7 +921,7 @@ import {
   cleanCsv,
 } from "../strategy_and_account_normalizers/helpers.js";
 import { ACCOUNT_OPTIONS_KEY, DEFAULT_REPOSITORY, DEFAULT_WORKFLOW, STRATEGY_PROFILES_KEY, DECISION_ACTION_SCHEMA_VERSION, OPERATION_SCHEMA_VERSION, AUDIT_EVENTS_SCHEMA_VERSION, DECISION_ACTION_MAX_BODY_BYTES, AUDIT_LOG_KEY, AUDIT_LOG_LIMIT, CURRENT_STRATEGIES_TIMEOUT_MS, CURRENT_STRATEGIES_CACHE_KEY, CURRENT_STRATEGIES_MEMO_TTL_MS, CURRENT_STRATEGIES_KV_FRESH_MS, CURRENT_STRATEGIES_STALE_TTL_MS, CURRENT_STRATEGIES_KV_BUMP_MS, V7_PAPER_PREVIEW_PROFILE, V7_PAPER_APPLICATION_WORKFLOW_REPOSITORY, V7_PAPER_APPLICATION_WORKFLOW, V7_PAPER_APPLICATION_UES_REVISION, V7_PAPER_APPLICATION_SOURCE_COMMIT, V7_PAPER_APPLICATION_TICKET_RE, V7_PAPER_APPLICATION_ACCOUNT_KEY, V7_PAPER_APPLICATION_ACCOUNT_SCOPE, V7_PAPER_APPLICATION_SERVICE, V7_PAPER_APPLICATION_MAX_BODY_BYTES, SWITCH_ACTIVATION_CONNECTED, LIVE_CONTINUITY_STATES } from "./runtime_support/constants.js";
-export { CYCLE_HEALTH_HISTORY_PAGE_SIZE, CYCLE_HEALTH_SUMMARY_SCHEMA_VERSION, ACCOUNT_OPTIONS_KEY, AUDIT_EVENTS_MAX_ROWS, DEFAULT_REPOSITORY, DEFAULT_WORKFLOW, STRATEGY_PROFILES_KEY, DECISION_ACTION_SCHEMA_VERSION, OPERATION_SCHEMA_VERSION, AUDIT_EVENTS_SCHEMA_VERSION, DECISION_ACTION_MAX_BODY_BYTES, AUDIT_LOG_KEY, AUDIT_LOG_LIMIT, CURRENT_STRATEGIES_TIMEOUT_MS, CURRENT_STRATEGIES_CACHE_KEY, CURRENT_STRATEGIES_MEMO_TTL_MS, CURRENT_STRATEGIES_KV_FRESH_MS, CURRENT_STRATEGIES_STALE_TTL_MS, CURRENT_STRATEGIES_KV_BUMP_MS, GITHUB_API_TIMEOUT_MS, GITHUB_LOGIN_REQUEST_TIMEOUT_MS, V7_PAPER_PREVIEW_PROFILE, V7_PAPER_APPLICATION_WORKFLOW_REPOSITORY, V7_PAPER_APPLICATION_WORKFLOW, V7_PAPER_APPLICATION_UES_REVISION, V7_PAPER_APPLICATION_SOURCE_COMMIT, V7_PAPER_APPLICATION_TICKET_RE, V7_PAPER_APPLICATION_ACCOUNT_KEY, V7_PAPER_APPLICATION_ACCOUNT_SCOPE, V7_PAPER_APPLICATION_SERVICE, V7_PAPER_APPLICATION_MAX_BODY_BYTES, V7_PAPER_APPLICATION_STATUSES, V7_PAPER_APPLICATION_DISPATCH_STATES, V7_PAPER_APPLICATION_REASON_CODES, V7_PAPER_APPLICATION_DO_ACTIONS, SWITCH_ACTIVATION_CONNECTED, BOOTSTRAP_CONFIG_JS, BOOT_RECOVERY_JS } from "./runtime_support/constants.js";
+export { CYCLE_HEALTH_HISTORY_PAGE_SIZE, CYCLE_HEALTH_SUMMARY_SCHEMA_VERSION, ACCOUNT_OPTIONS_KEY, ACCOUNT_FACTS_DO_ACTIONS, AUDIT_EVENTS_MAX_ROWS, DEFAULT_REPOSITORY, DEFAULT_WORKFLOW, STRATEGY_PROFILES_KEY, DECISION_ACTION_SCHEMA_VERSION, OPERATION_SCHEMA_VERSION, AUDIT_EVENTS_SCHEMA_VERSION, DECISION_ACTION_MAX_BODY_BYTES, AUDIT_LOG_KEY, AUDIT_LOG_LIMIT, CURRENT_STRATEGIES_TIMEOUT_MS, CURRENT_STRATEGIES_CACHE_KEY, CURRENT_STRATEGIES_MEMO_TTL_MS, CURRENT_STRATEGIES_KV_FRESH_MS, CURRENT_STRATEGIES_STALE_TTL_MS, CURRENT_STRATEGIES_KV_BUMP_MS, GITHUB_API_TIMEOUT_MS, GITHUB_LOGIN_REQUEST_TIMEOUT_MS, V7_PAPER_PREVIEW_PROFILE, V7_PAPER_APPLICATION_WORKFLOW_REPOSITORY, V7_PAPER_APPLICATION_WORKFLOW, V7_PAPER_APPLICATION_UES_REVISION, V7_PAPER_APPLICATION_SOURCE_COMMIT, V7_PAPER_APPLICATION_TICKET_RE, V7_PAPER_APPLICATION_ACCOUNT_KEY, V7_PAPER_APPLICATION_ACCOUNT_SCOPE, V7_PAPER_APPLICATION_SERVICE, V7_PAPER_APPLICATION_MAX_BODY_BYTES, V7_PAPER_APPLICATION_STATUSES, V7_PAPER_APPLICATION_DISPATCH_STATES, V7_PAPER_APPLICATION_REASON_CODES, V7_PAPER_APPLICATION_DO_ACTIONS, SWITCH_ACTIVATION_CONNECTED, BOOTSTRAP_CONFIG_JS, BOOT_RECOVERY_JS } from "./runtime_support/constants.js";
 import { loadPlatformMeta } from "./runtime_support/platform_meta.js";
 export { loadPlatformMeta } from "./runtime_support/platform_meta.js";
 import { withTimeout, fetchWithTimeout } from "./runtime_support/net_utils.js";
@@ -953,6 +953,7 @@ import { binanceResumeTarget, loadHkStopAccount, readPlatformRuntimeControl } fr
 import { resolveCurrentStrategyForAccount } from "./runtime_support/current_strategies.js";
 import { buildAdminState } from "./runtime_support/account_settings.js";
 import { loadStoredResearchPromotionTicket, publicResearchPromotionApplication, recordResearchPromotionDecisionResponse, researchPromotionTicketsResponse } from "./runtime_support/research_promotion.js";
+import { credentialMaintenanceResponse } from "./runtime_support/session_auth.js";
 export { requireInternalSyncToken, syncStrategyProfilesResponse, syncStrategyHealthResponse, strategyHealthResponse, mirrorConfigJson, readLegacyConfig, syncStrategyProfilesConfig, updateAccountOptionsDefaultStrategy } from "./runtime_support/strategy_sync.js";
 
 export {
@@ -1289,14 +1290,6 @@ export {
   recoveryMaterialEligible,
   humanDecisionAuthorityView,
 };
-export const ACCOUNT_FACTS_DO_ACTIONS = new Set([
-  "account_external_flow_put",
-  "account_executions_put", "account_executions_read",
-  "account_period_return_put", "account_period_return_read", "account_daily_native_return_research_read",
-  "account_facts_put", "account_facts_read", "account_facts_list", "account_facts_history_read", "account_facts_history_put",
-  "binance_wallet_history_put", "binance_wallet_history_read",
-  "binance_detail_put", "binance_detail_read",
-]);
 
 export {
   SUPPORTED_PLATFORMS,
@@ -1317,132 +1310,11 @@ export {
   OPTION_OVERLAY_MODES,
 };
 
-export async function credentialMaintenanceResponse(request, env, url) {
-  const machine = url.pathname.startsWith("/api/internal/");
-  const suffix = url.pathname.split("/").at(-1);
-  let action = "credential_maintenance_read";
-  if (machine) {
-    const expected = typeof env.STRATEGY_SWITCH_SYNC_TOKEN === "string" ? env.STRATEGY_SWITCH_SYNC_TOKEN : "";
-    // No dispatch fallback, and no alias for broker, control or session authority.
-    const aliases = Object.entries(env).filter(([name, value]) => name !== "STRATEGY_SWITCH_SYNC_TOKEN" &&
-      (name.endsWith("_TOKEN") || name === "SESSION_SECRET") && typeof value === "string" && value && value === expected);
-    if (!expected || aliases.length) throw new HttpError("credential_maintenance_auth_unavailable", 503);
-    const supplied = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1] || "";
-    if (supplied !== expected) throw new HttpError("credential_maintenance_auth_invalid", 401);
-    if (suffix === "claim" || suffix === "ack") {
-      if (request.method !== "POST") throw new HttpError("method_not_allowed", 405);
-      action = `credential_maintenance_${suffix}`;
-    } else if (request.method !== "GET") throw new HttpError("method_not_allowed", 405);
-  } else {
-    const session = await requireUx1Session(request, env);
-    if (request.method === "POST") {
-      if (!session.admin) throw new HttpError("admin required", 403);
-      requireSameOrigin(request, { requireOrigin: true });
-      action = "credential_maintenance_save";
-    } else if (request.method !== "GET") throw new HttpError("method_not_allowed", 405);
-  }
-  let body;
-  if (request.method === "POST") {
-    const text = await request.text();
-    if (text.length > 1024) throw new HttpError("invalid_credential_maintenance_request", 400);
-    try { body = JSON.parse(text); } catch { throw new HttpError("invalid_credential_maintenance_request", 400); }
-  }
-  const result = await runtimeInstanceCommand(env, { action, body });
-  return json(!machine && request.method === "GET" ? { ...result, ...decisionFields(result, "credential_maintenance") } : result);
-}
-
-export async function runtimeInstancesResponse(request, env) {
-  const session = await readSession(request, env);
-  if (!session) return json({ ok: false, error: "login required" }, 401);
-  if (!session.admin) return json({ ok: false, error: "admin required" }, 403);
-  if (request.method === "GET") return json(await runtimeInstanceCommand(env));
-  if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
-  requireSameOrigin(request, { requireOrigin: true });
-  let raw;
-  try {
-    const text = await request.text();
-    if (text.length > 16384) throw new Error();
-    raw = JSON.parse(text);
-  } catch {
-    throw new HttpError("invalid_runtime_instance_request", 400);
-  }
-  runtimeInstanceFields(raw, ["action", "expected_revision", "platform", "key", "config", "broker_environment", "confirm"]);
-  const command = { action: raw.action, expected_revision: raw.expected_revision, actor: session.login };
-  if (raw.action === "initialize") {
-    if (raw.confirm !== "IMPORT_EXISTING_CONFIG") throw new HttpError("runtime_instance_import_confirmation_required", 400);
-    // Explicit, one-time import only. A deployment must freeze legacy writers
-    // and review this input before enabling the binding and importing it.
-    command.account_options = (await loadLegacyAccountOptionsConfig(env)).options || {};
-  } else if (raw.action === "create" || raw.action === "edit") {
-    try {
-      if (!SUPPORTED_PLATFORMS.includes(raw.platform) || PLATFORM_CONFIG[raw.platform].dry_run_only) throw new Error();
-      runtimeInstanceFields(raw.config, ["key", "label", "target_name", "account_selector", "deployment_selector", "account_scope", "service_name", "github_environment", "variable_scope", "cash_currency", "supported_domains", "broker_environment", "default_strategy_profile", "default_execution_mode"]);
-      const option = cleanAccountOption(raw.config, raw.platform, 0);
-      if (!option.account_selector || !option.deployment_selector || !option.service_name) throw new Error();
-      option.default_execution_mode = raw.config.default_execution_mode || "dry_run";
-      option.default_strategy_profile = cleanSlug(raw.config.default_strategy_profile, "default_strategy_profile");
-      assertStrategyAllowedForAccount({ platform: raw.platform, strategy_profile: option.default_strategy_profile, execution_mode: option.default_execution_mode }, option, await loadStrategyProfilesConfig(env));
-      command.platform = raw.platform;
-      command.config = option;
-      if (raw.action === "edit") command.key = cleanSlug(raw.key, "key");
-    } catch {
-      throw new HttpError("invalid_runtime_instance_config", 400);
-    }
-  } else if (raw.action === "set_broker_environment") {
-    try {
-      if (!SUPPORTED_PLATFORMS.includes(raw.platform) || PLATFORM_CONFIG[raw.platform].dry_run_only) throw new Error();
-      command.platform = cleanChoice(raw.platform, SUPPORTED_PLATFORMS, "platform");
-      command.key = cleanSlug(raw.key, "key");
-      command.broker_environment = normalizeBrokerEnvironment(raw.broker_environment);
-      if (!supportedBrokerEnvironmentsForPlatform(command.platform).includes(command.broker_environment)) throw new Error();
-    } catch {
-      throw new HttpError("invalid_broker_environment", 400);
-    }
-  } else if (raw.action === "request_retirement") {
-    command.platform = raw.platform;
-    command.key = raw.key;
-  } else {
-    throw new HttpError("unsupported_runtime_instance_action", 400);
-  }
-  return json(await runtimeInstanceCommand(env, command));
-}
-
-const DEFAULT_CONSOLE_TIME_ZONE = "America/New_York";
-
 /**
  * The console's display zone: an IANA name from CONSOLE_TIME_ZONE, validated with
  * Intl so a typo cannot reach the UI. Unset, blank or invalid uses the documented
  * default rather than the device zone.
  */
-function consoleTimeZone(env) {
-  const raw = typeof env?.CONSOLE_TIME_ZONE === "string" ? env.CONSOLE_TIME_ZONE.trim() : "";
-  if (!raw || raw.length > 64) return DEFAULT_CONSOLE_TIME_ZONE;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: raw });
-    return raw;
-  } catch {
-    return DEFAULT_CONSOLE_TIME_ZONE;
-  }
-}
-
-export async function sessionPayload(request, env) {
-  const session = await readSession(request, env);
-  return {
-    authenticated: Boolean(session),
-    login: session?.login || null,
-    allowed: Boolean(session?.allowed),
-    admin: Boolean(session?.admin),
-    server_time: new Date().toISOString(),
-    time_zone: consoleTimeZone(env),
-  };
-}
-
-export async function adminConfigResponse(request, env) {
-  const session = await readSession(request, env);
-  if (!session) return json({ ok: false, error: "login required" }, 401);
-  if (!session.admin) return json({ ok: false, error: "admin required" }, 403);
-  return json(await buildAdminState(session, env));
-}
 
 import { dateOnlyExternalFlow, externalFlowEnabled, initializeExternalFlow, normalizeExternalFlow, putExternalFlow, readExternalFlow, readExternalFlowCoverage } from "../account_facts/external_flow.js";
 import { initializeExecutions, normalizeExecutions, putExecutions, readExecutions } from "../account_facts/executions.js";
@@ -2393,8 +2265,6 @@ export {
   supportedExecutionModesForPlatform,
 };
 
-export const deskAuth = createDeskAuth({ readSession, requireSameOrigin });
-
 export { cleanOptionalBoolean };
 
 export { cleanCurrentStrategy, cleanCsv };
@@ -2411,30 +2281,6 @@ export {
   buildRiskProfileBindings,
 };
 
-function deskTargetReadbackDeps() {
-  return {
-    runtimeInstanceCommand,
-    readRiskProfileLegacy,
-    platformRepositories,
-    fetchGithubVariables,
-    resolveCurrentStrategyForAccount,
-    resolveVariableScope,
-    resolveGithubEnvironment,
-    runtimeTargetFromServiceTargets,
-    parseJsonObject,
-    runtimeTargetMatchesAccount,
-    cleanCurrentRatio,
-    splitSelectorValues,
-    readLifecycleSnapshot: aggregateRuntimeTargetLifecycleSources,
-  };
-}
-
-const deskTargetReadbackImpl = createDeskTargetReadback(deskTargetReadbackDeps());
-
-export async function deskTargetReadback(env, target, actor, suppliedObserved = undefined, suppliedAccountOptions = undefined) {
-  return deskTargetReadbackImpl(env, target, actor, suppliedObserved, suppliedAccountOptions);
-}
-
 export { accountDiagnosisAccount, accountDiagnosisContext, accountDiagnosisIdentityForTarget, accountDiagnosisInternalResponse, accountDiagnosisNativeReadback, accountDiagnosisNativeStop, accountDiagnosisRecheckStatus, accountDiagnosisResponse, aggregateExecutionEvidenceSources, aggregateRuntimeTargetLifecycleSources, dispatchAccountDiagnosis, dispatchAccountDiagnosisRecheck, executionEvidenceResponse, maybeAutoDispatchAccountDiagnosis, readExecutionEvidenceSources, readRuntimeTargetLifecycleSources, reconcileAccountDiagnosis, runtimeReadbackResponse, runtimeTargetLifecycleResponse, syncExecutionEvidenceSourceResponse, syncRuntimeTargetLifecycleSourceResponse } from "./runtime_support/runtime_lifecycle.js";
 export { adaptiveSelectionResponse, aggregateAdaptiveSelectionSources, aggregateControlPlaneSources, aggregateResearchTaskSources, m0ResearchLedgerResponse, readAdaptiveSelectionSources, readControlPlaneSources, readResearchTaskSources, researchTaskResponse, syncAdaptiveSelectionSourceResponse, syncM0ResearchLedgerResponse, syncResearchTaskSourceResponse } from "./runtime_support/source_aggregates.js";
 export { normalizeResearchTask, normalizeResearchTaskSourceSnapshot } from "./runtime_support/research_task.js";
@@ -2445,3 +2291,5 @@ export { acceptHkStopResult, binanceResumeTarget, dispatchBinanceResume, dispatc
 export { configPayload, executionEvidenceFallback, isConfigJsonParseError, isDegradedCurrentStrategies, loadCurrentStrategies, loadCurrentStrategiesSafely, loadStrategiesForPlatform, readCurrentStrategies, readCurrentStrategiesCacheEntry, resetCurrentStrategiesMemo, resolveCurrentStrategyForAccount, runtimeCatalogResponse, strategyProfilesPayload, usesServiceTargetsAsRuntimeSource, writeCurrentStrategiesCache } from "./runtime_support/current_strategies.js";
 export { accountDraftStrategyChoices, accountSettingsProfileRuntimeReadback, accountSettingsResponse, approveAccountSettingsProfileApplication, assertAccountDraftPatch, buildAdminState, claimAccountSettingsProfileApplicationFromGitHub, consoleRunControls, dcaDraftSupported, effectiveAccountSettings, loadAccountDraftProfiles, presentAccountSettings, riskProfileBindingsResponse, saveAccountSettings, saveAdminConfig, saveCombinedAccountDraft, saveRiskProfileBindings } from "./runtime_support/account_settings.js";
 export { applicationIdFromPath, applyResearchPromotionDecision, assertResearchPromotionExpectedCandidate, attachResearchPromotionApplicationPreparation, dispatchV7PaperApplication, fetchResearchPromotionTicketResponse, listResearchPromotionTickets, loadStoredResearchPromotionTicket, publicResearchPromotionApplication, qualifyV7PaperApplication, recordResearchPromotionDecisionResponse, researchCandidateApplicationAdapter, researchCandidateIdentityForStrategy, researchPromotionApplicationBlocker, researchPromotionApplicationInternalResponse, researchPromotionApplicationResponse, researchPromotionCandidateIdentity, researchPromotionCandidatesMatch, researchPromotionTicketsResponse, syncResearchPromotionTicketResponse, v7PaperApplicationCandidate, validateResearchPromotionSelectedAccount, validateV7PaperApplicationReadback } from "./runtime_support/research_promotion.js";
+export { deskTargetReadback } from "./runtime_support/desk_readback.js";
+export { adminConfigResponse, credentialMaintenanceResponse, deskAuth, runtimeInstancesResponse, sessionPayload } from "./runtime_support/session_auth.js";
