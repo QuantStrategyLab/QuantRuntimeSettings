@@ -19,7 +19,8 @@ export async function loadWorkerSurface({
   applicationModules = [],
 } = {}) {
   const workerSource = await readFile(new URL("worker.js", ROOT), "utf8");
-  const supportSource = await readFile(new URL("application/worker/runtime_support.js", ROOT), "utf8");
+  const supportFacade = await readFile(new URL("application/worker/runtime_support.js", ROOT), "utf8");
+  const supportSource = `${supportFacade}\n${await readDirectorySources("application/worker/runtime_support")}`;
   const durableFacade = includeDurableObject
     ? await readFile(new URL("application/runtime_instances/durable_object.js", ROOT), "utf8")
     : "";

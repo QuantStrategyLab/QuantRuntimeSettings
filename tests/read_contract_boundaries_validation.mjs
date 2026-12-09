@@ -1017,6 +1017,7 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
 // is gone, narrow the exception in the same change instead of editing the
 // anchor.
 const RS = `${CONSOLE}/application/worker/runtime_support.js`;
+const RS_CONFIG_STORE = `${CONSOLE}/application/worker/runtime_support/config_store.js`;
 const DO = `${CONSOLE}/application/runtime_instances/durable_object.js`;
 const CONSOLE_GROUP = "console api group";
 const INDIRECT_EDGES = [
@@ -1030,7 +1031,7 @@ const INDIRECT_EDGES = [
   { exception: "B1", operations: ["route:/api/admin/config#GET"], description: "adminConfigResponse -> buildAdminState -> loadRiskProfileBindings -> risk_profile_read", anchors: [
     { file: RS, block: "export async function adminConfigResponse(request, env) {", text: "buildAdminState(session, env)" },
     { file: RS, block: "export async function buildAdminState(session, env) {", text: "loadRiskProfileBindings(env)" },
-    { file: RS, block: "export async function loadRiskProfileBindings(env) {", text: 'action: "risk_profile_read"' },
+    { file: RS_CONFIG_STORE, block: "export async function loadRiskProfileBindings(env) {", text: 'action: "risk_profile_read"' },
   ] },
   { exception: "B1", operations: ["action:account_settings_read", "action:risk_profile_read"], description: "readAccountSettings -> readRiskProfileAuthority -> ensureRiskProfileAuthority", anchors: [
     { file: DO, block: "readAccountSettings(command) {", text: "this.readRiskProfileAuthority(command.legacy)" },
