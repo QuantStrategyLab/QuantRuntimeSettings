@@ -513,10 +513,10 @@
           }
         },
         {
-          "file": "web/strategy-switch-console/application/runtime_instances/durable_object.js",
+          "file": "web/strategy-switch-console/application/runtime_instances/durable_object/account_facts.js",
           "literal": ".slice(0, 366)",
           "sites": {
-            "web/strategy-switch-console/application/runtime_instances/durable_object.js": 1
+            "web/strategy-switch-console/application/runtime_instances/durable_object/account_facts.js": 1
           }
         },
         {
