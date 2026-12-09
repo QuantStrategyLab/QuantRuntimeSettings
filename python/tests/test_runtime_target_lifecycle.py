@@ -39,7 +39,11 @@ class RuntimeTargetLifecycleTest(unittest.TestCase):
         self.assertNotIn("function renderRuntimeTargetLifecycle()", console)
         self.assertNotIn("/api/runtime-target-lifecycle", console)
         self.assertNotIn("/api/runtime-target-lifecycle", page)
-        presentation = (ROOT / "web" / "strategy-switch-console" / "frontend" / "src" / "presentation.ts").read_text(encoding="utf-8")
+        src_root = ROOT / "web" / "strategy-switch-console" / "frontend" / "src"
+        presentation = "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in [src_root / "presentation.ts", *sorted((src_root / "presentation").glob("*.ts"))]
+        )
         self.assertIn("export function accountStatusView(", presentation)
         self.assertIn("export function overviewActivationLabelFromProjection(", presentation)
 
