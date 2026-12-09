@@ -260,7 +260,7 @@ export function witnessFixtures(sources, consoleDir) {
   const text = sources.get(`${consoleDir}/${DO}`);
   const anchor = '    const row = this.sql.exec("SELECT revision, payload FROM instance_state WHERE id = 1").toArray()[0];';
   const start = text.indexOf("  ensureRiskProfileAuthority(legacy) {");
-  const method = text.slice(start, text.indexOf("\n  storedRiskBindings", start)).trimEnd();
+  const method = text.slice(start, text.indexOf("\n\n  readRiskProfileAuthority", start)).trimEnd();
   const body = method.slice(method.indexOf("{"));
   const key = '["ensureRisk", "ProfileAuthority"].join("")';
   const legacy = '{ state: "valid", bindings: [] }';
