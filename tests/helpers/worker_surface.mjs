@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 
 const ROOT = new URL("../../web/strategy-switch-console/", import.meta.url);
 
@@ -20,8 +20,11 @@ export async function loadWorkerSurface({
 } = {}) {
   const workerSource = await readFile(new URL("worker.js", ROOT), "utf8");
   const supportSource = await readFile(new URL("application/worker/runtime_support.js", ROOT), "utf8");
-  const durableSource = includeDurableObject
+  const durableFacade = includeDurableObject
     ? await readFile(new URL("application/runtime_instances/durable_object.js", ROOT), "utf8")
+    : "";
+  const durableSource = includeDurableObject
+    ? `${durableFacade}\n${await readDirectorySources("application/runtime_instances/durable_object")}`
     : "";
   const moduleSources = [];
   for (const rel of applicationModules) {
@@ -36,6 +39,16 @@ export async function loadWorkerSurface({
     extraSource,
     wiredSource: `${workerSource}\n${supportSource}\n${durableSource}\n${extraSource}`,
   };
+}
+
+/** Concatenated sources of the split sibling modules under `relDir`. */
+async function readDirectorySources(relDir) {
+  const names = await readdir(new URL(`${relDir}/`, ROOT));
+  const parts = [];
+  for (const name of names.filter(name => name.endsWith(".js")).sort()) {
+    parts.push(await readFile(new URL(`${relDir}/${name}`, ROOT), "utf8"));
+  }
+  return parts.join("\n");
 }
 
 /** True if worker or runtime_support imports a module whose path ends with `modulePathSuffix`. */

@@ -298,6 +298,60 @@ function declaredMembers(file, text) {
   return names;
 }
 
+/** The reviewed `Object.defineProperty(RuntimeInstances.prototype, name, { value: method, ... })` install loop. */
+function isReviewedMethodInstall(node) {
+  const sf = node.getSourceFile();
+  const access = node.parent;
+  if (!ts.isPropertyAccessExpression(access) || access.expression !== node || access.name.text !== "prototype") return false;
+  const call = access.parent;
+  if (!ts.isCallExpression(call) || call.arguments[0] !== access || call.arguments.length !== 3) return false;
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "defineProperty" || !ts.isIdentifier(callee.expression) || callee.expression.text !== "Object") return false;
+  const statement = call.parent;
+  if (!ts.isExpressionStatement(statement) || !ts.isBlock(statement.parent) || statement.parent.statements.length !== 1) return false;
+  const inner = statement.parent.parent;
+  if (!ts.isForOfStatement(inner) || !ts.isVariableDeclarationList(inner.initializer) || inner.initializer.declarations.length !== 1) return false;
+  const [innerDecl] = inner.initializer.declarations;
+  if (!ts.isArrayBindingPattern(innerDecl.name) || innerDecl.name.elements.length !== 2) return false;
+  const [nameBinding, methodBinding] = innerDecl.name.elements;
+  if (!ts.isBindingElement(nameBinding) || nameBinding.dotDotDotToken || nameBinding.initializer || !ts.isIdentifier(nameBinding.name)) return false;
+  if (!ts.isBindingElement(methodBinding) || methodBinding.dotDotDotToken || methodBinding.initializer || !ts.isIdentifier(methodBinding.name)) return false;
+  const nameVar = nameBinding.name.text;
+  const methodVar = methodBinding.name.text;
+  if (!ts.isIdentifier(call.arguments[1]) || call.arguments[1].text !== nameVar) return false;
+  const descriptor = call.arguments[2];
+  if (!ts.isObjectLiteralExpression(descriptor)) return false;
+  let valueBound = false;
+  for (const prop of descriptor.properties) {
+    if (ts.isShorthandPropertyAssignment(prop)) {
+      if (prop.name.text === "value" && methodVar === "value") { valueBound = true; continue; }
+      return false;
+    }
+    if (!ts.isPropertyAssignment(prop)) return false;
+    const propName = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : null;
+    if (!propName) return false;
+    if (propName === "value") {
+      if (!ts.isIdentifier(prop.initializer) || prop.initializer.text !== methodVar) return false;
+      valueBound = true;
+    } else if (propName === "writable" || propName === "configurable" || propName === "enumerable") {
+      if (prop.initializer.kind !== ts.SyntaxKind.TrueKeyword && prop.initializer.kind !== ts.SyntaxKind.FalseKeyword) return false;
+    } else {
+      return false;
+    }
+  }
+  if (!valueBound) return false;
+  if (!ts.isCallExpression(inner.expression) || inner.expression.arguments.length !== 1) return false;
+  const iterCallee = inner.expression.expression;
+  if (!ts.isPropertyAccessExpression(iterCallee) || iterCallee.name.text !== "entries" || !ts.isIdentifier(iterCallee.expression) || iterCallee.expression.text !== "Object") return false;
+  const block = inner.parent;
+  if (!ts.isBlock(block) || block.statements.length !== 1) return false;
+  const outer = block.parent;
+  if (!ts.isForOfStatement(outer) || outer.parent !== sf || !ts.isVariableDeclarationList(outer.initializer) || outer.initializer.declarations.length !== 1) return false;
+  const [outerDecl] = outer.initializer.declarations;
+  if (!ts.isIdentifier(outerDecl.name) || !ts.isIdentifier(inner.expression.arguments[0]) || inner.expression.arguments[0].text !== outerDecl.name.text) return false;
+  return ts.isArrayLiteralExpression(outer.expression);
+}
+
 /** Per-file binding facts: errors, export edges and namespace reads. */
 const bindingFacts = new Map();
 function fileBindingFacts(file, text, shapes, shapesKey) {
@@ -319,6 +373,7 @@ function fileBindingFacts(file, text, shapes, shapesKey) {
   };
   const symbolReference = node => {
     const name = node.text;
+    if (name === "RuntimeInstances" && isReviewedMethodInstall(node)) return;
     const parent = node.parent;
     // A call or construction the site count sees: the helper's own spelling
     // directly followed by `(`.
@@ -1898,6 +1953,8 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     reject("sql setter through a receiver alias", setter(`const probeSelf = this;\n    ${SETTER_BODY.replace("(this,", "(probeSelf,")}`), /entry_replaced: this used as a value in RuntimeInstances \(line \d+\): const probeSelf = this;/);
     reject("sql setter body in another member", edit(DO_FILE, SETTER, `${SETTER}\n\n  set probe(value) {\n    ${SETTER_BODY}\n  }`), SETTER_ESCAPE);
     reject("sql setter body in another class", edit("kv_directory.js", "export class KvDirectory {", `export class KvDirectory {\n  set sql(value) {\n    ${SETTER_BODY}\n  }`), /kv_directory\.js: entry_replaced: this used as a value in KvDirectory/);
+    expectError(extracted(edit(DO_FILE, "value: method,", "value: () => {},")).errors, /defineProperty on a prototype/, "method install loop replacing value");
+    expectError(extracted(edit(DO_FILE, "value: method,", "get: () => method,")).errors, /defineProperty on a prototype/, "method install loop with getter descriptor");
     pass("reformatted sql setter", setter('Object.defineProperty(\n      this,\n      "sql",\n      { value, writable: true, configurable: true, enumerable: true },\n    );'));
     pass("reformatted inventory preamble", edit(DO_FILE, DISPATCH, DISPATCH.replace(") return", ")\n      return")));
 
