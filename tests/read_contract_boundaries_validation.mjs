@@ -1019,6 +1019,7 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
 const RS = `${CONSOLE}/application/worker/runtime_support.js`;
 const RS_CONFIG_STORE = `${CONSOLE}/application/worker/runtime_support/config_store.js`;
 const DO = `${CONSOLE}/application/runtime_instances/durable_object.js`;
+const DO_ACCOUNT_SETTINGS = `${CONSOLE}/application/runtime_instances/durable_object/account_settings.js`;
 const CONSOLE_GROUP = "console api group";
 const INDIRECT_EDGES = [
   { exception: "B1", operations: ["route:console api group#GET"], description: "Console group injects accountSettingsResponse (diff) and consoleRunControls (run-controls), both requesting account_settings_read", anchors: [
@@ -1034,7 +1035,7 @@ const INDIRECT_EDGES = [
     { file: RS_CONFIG_STORE, block: "export async function loadRiskProfileBindings(env) {", text: 'action: "risk_profile_read"' },
   ] },
   { exception: "B1", operations: ["action:account_settings_read", "action:risk_profile_read"], description: "readAccountSettings -> readRiskProfileAuthority -> ensureRiskProfileAuthority", anchors: [
-    { file: DO, block: "readAccountSettings(command) {", text: "this.readRiskProfileAuthority(command.legacy)" },
+    { file: DO_ACCOUNT_SETTINGS, block: "readAccountSettings(command) {", text: "this.readRiskProfileAuthority(command.legacy)" },
     { file: DO, block: "readRiskProfileAuthority(legacy) {", text: "this.ensureRiskProfileAuthority(legacy)" },
   ] },
   { exception: "B3", operations: ["route:console api group#GET"], description: "run-controls -> consoleRunControls -> platformControl -> readPlatformRuntimeControl", anchors: [
@@ -1661,7 +1662,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   // that fails, and each case in the Durable Object file runs below and
   // reaches the writer.
   const DO_TEXT = sources.get(`${CONSOLE}/${DO_FILE}`);
-  const WRITER = DO_TEXT.slice(DO_TEXT.indexOf("  ensureRiskProfileAuthority(legacy) {"), DO_TEXT.indexOf("\n\n  storedRiskBindings(") + 1);
+  const WRITER = `${DO_TEXT.slice(DO_TEXT.indexOf("  ensureRiskProfileAuthority(legacy) {"), DO_TEXT.indexOf("\n\n  readRiskProfileAuthority(")).replace(/\s+$/, "")}\n`;
   assert.match(WRITER, /^ {2}ensureRiskProfileAuthority\(legacy\) \{\n[^]*INSERT INTO risk_profile_authority[^]*\n {2}\}\n$/, "the B1 writer copied into member-host probes");
   const OTHER_CLASS = `class ProbeOther {\n  constructor(sql) { this.sql = sql; }\n${WRITER}}`;
   const PROBE_OTHER_FILE = "application/runtime_instances/probe_other.js";
@@ -2153,7 +2154,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   i2.reachable_operations = i2.reachable_operations.filter(op => op !== "route:/api/runtime-daily/sync#POST");
   expectError(edges({ register: withoutSync }), /^edge I2 route:\/api\/runtime-daily\/sync#POST/, "probe (f) I2 sync");
   for (const [file, from, pattern] of [
-    ["application/runtime_instances/durable_object.js", "risk = this.readRiskProfileAuthority(command.legacy)", /^edge B1 .*anchor gone/],
+    ["application/runtime_instances/durable_object/account_settings.js", "risk = this.readRiskProfileAuthority(command.legacy)", /^edge B1 .*anchor gone/],
     ["application/worker/runtime_support.js", "loadRiskProfileBindings(env);\n  const runtimeInstances", /^edge B1 route:\/api\/admin\/config#GET: anchor gone/],
     ["worker.js", "runControls: consoleRunControls", /^edge B[13] route:console api group#GET: anchor gone/],
     ["application/worker/runtime_support.js", "? () => readPlatformRuntimeControl(env, account.platform, account.target_name)", /^edge B3 .*anchor gone/],
