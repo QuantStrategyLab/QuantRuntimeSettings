@@ -945,6 +945,9 @@ export { syncBinancePrivateScopeResponse, trustedBinanceFactsBinding, binanceFac
 import { defaultInputValue, resolvedVariableScope, normalizeSwitchInputs, assertSwitchIntent, assertConfiguredAccount, configuredAccountForInputs, assertStrategyAllowedForAccount } from "./runtime_support/switch_inputs.js";
 export { accountOptionMatchesInputs, defaultInputValue, resolvedVariableScope, normalizeSwitchInputs, normalizeLiveContinuityInputs, assertSwitchIntent, assertConfiguredAccount, configuredAccountForInputs, registerLegacyContinuityAccount, assertStrategyAllowedForAccount, isEligibleLegacyContinuityInput } from "./runtime_support/switch_inputs.js";
 import { requireInternalSyncToken, mirrorConfigJson, readLegacyConfig } from "./runtime_support/strategy_sync.js";
+import { aggregateRuntimeTargetLifecycleSources } from "./runtime_support/runtime_lifecycle.js";
+import { runtimeDailyPublicBindings } from "./runtime_support/runtime_daily.js";
+import { exactHumanDecisionResponse, humanDecisionReceipt, overlayPromotionDecision, ownerDecisionQueueResponse, promotionTicketWithAuthority, publishHumanPromotionMaterial, publishHumanRecoveryMaterials, readHumanDecisionAuthority, recordOwnerDecisionResponse } from "./runtime_support/human_decisions.js";
 export { requireInternalSyncToken, syncStrategyProfilesResponse, syncStrategyHealthResponse, strategyHealthResponse, mirrorConfigJson, readLegacyConfig, syncStrategyProfilesConfig, updateAccountOptionsDefaultStrategy } from "./runtime_support/strategy_sync.js";
 
 export {
@@ -2589,94 +2592,6 @@ export { controlPlaneDecisionExpiryAt };
 
 export { reconciliationRecoveryDecisionExpiryAt };
 
-function humanDecisionReceiptDeps() {
-  return {
-    calculateReconciliationRecoveryConfirmationSha256,
-  };
-}
-
-function humanDecisionPromotionDeps() {
-  return {
-    normalizeResearchPromotionTicket,
-  };
-}
-
-function humanDecisionOwnerMaterialDeps() {
-  return {
-    ownerDecisionCandidateEvidenceSha256,
-    readLegacyConfig,
-    ownerDecisionCurrentKey,
-    normalizeOwnerDecisionIntent,
-  };
-}
-
-function humanDecisionRecoveryMaterialDeps() {
-  return {
-    reconciliationRecoveryStaleTtlSeconds,
-    reconciliationRecoveryEvidenceFreshness,
-    readLegacyConfig,
-    reconciliationRecoveryConfirmationCurrentKey,
-    normalizeReconciliationRecoveryConfirmation,
-    reconciliationRecoveryDecisionExpiryAt,
-  };
-}
-
-export async function publishHumanOwnerMaterials(env, snapshot, sourceId) {
-  return publishHumanOwnerMaterialsImpl(env, snapshot, sourceId, humanDecisionOwnerMaterialDeps());
-}
-
-export async function publishHumanRecoveryMaterials(env, source) {
-  return publishHumanRecoveryMaterialsImpl(env, source, humanDecisionRecoveryMaterialDeps());
-}
-
-export async function publishHumanPromotionMaterial(env, ticket, existing) {
-  return publishHumanPromotionMaterialImpl(env, ticket, existing);
-}
-
-export async function humanDecisionReceipt(record, expected) {
-  return humanDecisionReceiptImpl(record, expected, humanDecisionReceiptDeps());
-}
-
-export async function exactHumanDecisionResponse(request, env, session, kind) {
-  return exactHumanDecisionResponseImpl(request, env, session, kind, humanDecisionReceiptDeps());
-}
-
-export async function readHumanDecisionAuthority(env, kind, subjectId) {
-  return readHumanDecisionAuthorityImpl(env, kind, subjectId);
-}
-
-export function overlayPromotionDecision(ticket, authority) {
-  return overlayPromotionDecisionImpl(ticket, authority, humanDecisionPromotionDeps());
-}
-
-export async function promotionTicketWithAuthority(env, ticket) {
-  return promotionTicketWithAuthorityImpl(env, ticket, humanDecisionPromotionDeps());
-}
-
-function controlPlaneRuntimeDeps() {
-  return {
-    readBoundedJson,
-    publishHumanOwnerMaterials,
-    appendAuditLog,
-  };
-}
-
-export async function syncControlPlaneResponse(request, env) {
-  return syncControlPlaneResponseImpl(request, env, controlPlaneRuntimeDeps());
-}
-
-export async function syncControlPlaneSourceResponse(request, env) {
-  return syncControlPlaneSourceResponseImpl(request, env, controlPlaneRuntimeDeps());
-}
-
-export async function controlPlaneResponse(request, env) {
-  return controlPlaneResponseImpl(request, env);
-}
-
-export async function currentControlPlanePayload(env) {
-  return currentControlPlanePayloadImpl(env);
-}
-
 export { isOwnerDecisionCandidate };
 
 export {
@@ -2689,58 +2604,6 @@ export {
   ownerDecisionCurrentKey,
   emptyOwnerDecisionQueue,
 };
-
-export async function normalizeOwnerDecisionIntent(payload, fieldName) {
-  return normalizeOwnerDecisionIntentImpl(payload, fieldName);
-}
-
-export async function readOwnerDecisionIntent(env, candidateId, materialKey) {
-  return readOwnerDecisionIntentImpl(env, candidateId, materialKey, {
-    readHumanDecisionAuthority,
-    humanDecisionAuthorityView,
-  });
-}
-
-export async function ownerDecisionQueueResponse(request, env) {
-  return ownerDecisionQueueResponseImpl(request, env, {
-    json,
-    readSession,
-    exactHumanDecisionResponse,
-    hasConfigStore,
-    currentControlPlanePayload,
-    isOwnerDecisionCandidate,
-    ownerDecisionCandidateEvidenceSha256,
-    readOwnerDecisionIntent,
-    emptyOwnerDecisionQueue,
-    uniqueStrings,
-    OWNER_DECISION_MAX_CANDIDATES,
-    OWNER_DECISION_QUEUE_SCHEMA_VERSION,
-  });
-}
-
-export async function recordOwnerDecisionResponse(request, env) {
-  return recordOwnerDecisionResponseImpl(request, env, {
-    json,
-    requireSameOrigin,
-    readSession,
-    hasConfigStore,
-    readBoundedJson,
-    normalizeOwnerDecisionRequest,
-    currentControlPlanePayload,
-    currentOwnerDecisionCandidate,
-    ownerDecisionCandidateEvidenceSha256,
-    humanDecisionTimestamp,
-    buildOwnerDecisionIntent,
-    canonicalResearchTaskJson,
-    humanDecisionRequestKey,
-    runtimeInstanceCommand,
-    humanDecisionReceipt,
-    mirrorConfigJson,
-    ownerDecisionArchiveKey,
-    ownerDecisionCurrentKey,
-    appendAuditLog,
-  });
-}
 
 // Recovery snapshots contain digest-bound review metadata. Initial enrollment
 // additionally carries bounded broker facts for the authenticated review;
@@ -2843,94 +2706,8 @@ export async function readReconciliationRecoverySources(env) {
 
 export { reconciliationRecoverySourceKey };
 
-export async function runtimeDailyTrustedBinding(env, target, accountOptions = null) {
-  const config = accountOptions ? { options: accountOptions } : await loadAccountOptionsConfig(env);
-  const accountKey = runtimeDailyBoundAccountKey(config?.options, target.platform);
-  if (!accountKey) return null;
-  if (target.platform === "longbridge") return { accountKey, fingerprint: null };
-  // The payload never supplies this identity. Reuse the protected account-facts
-  // contract rather than inferring a physical account from service/live labels.
-  const bindings = await loadAccountFactsBindings(env, { propagateReadErrors: true });
-  const matches = (bindings?.bindings || []).filter(item => item.platform === target.platform
-    && item.service_name === target.service && item.account_scope === target.account_scope);
-  const option = config.options.schwab.find(item => item.key === accountKey);
-  if (matches.length !== 1 || !accountFactsOptionMatchesBinding(option, matches[0])) return null;
-  return { accountKey, sourceBindingId: matches[0].source_binding.id,
-    fingerprint: await sha256Hex(canonicalResearchTaskJson({ target, binding: matches[0] })) };
-}
-
 // A protected registration opts an account into this read model; account-facts
 // bindings alone do not register a daily source or authorize a publisher.
-export async function runtimeDailyRegisteredBindings(env, accountOptions) {
-  if (!hasConfigStore(env)) throw Error("runtime_daily_bindings_store_unavailable");
-  const registry = await readConfigJson(env, "runtime_daily_bindings");
-  if (registry === null) return [];
-  if (!runtimeDailyExactKeys(registry, ["schema_version", "bindings"])
-    || registry.schema_version !== "qsl_runtime_daily_bindings.v1" || !Array.isArray(registry.bindings) || registry.bindings.length > 64)
-    throw Error("runtime_daily_bindings_invalid");
-  if (!registry.bindings.length) return [];
-  const facts = await loadAccountFactsBindings(env, { propagateReadErrors: true });
-  const entries = registry.bindings.map(item => {
-    const platform = item?.platform || "ibkr";
-    const keys = ["account_key", "target_id", "source_binding_id", "strategy_profile", "target_key", ...(Object.hasOwn(item || {}, "platform") ? ["platform"] : [])];
-    if (!runtimeDailyExactKeys(item, keys) || !["ibkr", "longbridge", "firstrade", "binance"].includes(platform)
-      || !runtimeDailyBoundedText(item.account_key, 120) || !runtimeDailyBoundedText(item.target_id, 120)
-      || typeof item.source_binding_id !== "string" || !/^[a-f0-9]{64}$/.test(item.source_binding_id)
-      || !runtimeDailyBoundedText(item.strategy_profile, 120)) throw Error("runtime_daily_bindings_invalid");
-    const target = parseRuntimeDailyTargetKey(item.target_key, platform);
-    if (!target || (platform === "ibkr" && item.target_key.split("|").length !== 4)
-      || target.strategy_profile !== item.strategy_profile
-      || ![target.service, target.strategy_profile, target.account_scope].every(value => /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(value)))
-      throw Error("runtime_daily_bindings_invalid");
-    return { item, target, platform };
-  });
-  let binance = null, binanceReadFailed = false;
-  if (entries.some(entry => entry.platform === "binance")) {
-    try { binance = await trustedBinanceFactsBinding(env); }
-    catch { binanceReadFailed = true; }
-  }
-  return Promise.all(entries.map(async ({ item, target, platform }) => {
-    if (platform === "binance" && binanceReadFailed) return { platform, target_key: item.target_key, account_key: item.account_key, status: "read_failed" };
-    const collision = entries.some(other => other.item !== item && (other.item.account_key === item.account_key && other.platform === platform
-      || other.item.target_key === item.target_key || other.item.target_id === item.target_id
-      || other.item.source_binding_id === item.source_binding_id));
-    const resolved = platform === "binance" ? {ok: Boolean(binance), binding: binance}
-      : resolveTrustedAccountFactsBinding(facts, item.target_id, item.source_binding_id);
-    const options = (accountOptions?.[platform] || []).filter(option => option.key === item.account_key);
-    const b = resolved.binding;
-    const optionMatches = Boolean(b) && (platform === "binance" ? options.length === 1 && binanceFactsOptionMatches(options[0], b)
-      : options.length === 1 && accountFactsOptionMatchesBinding(options[0], b));
-    const binding = resolved.ok && b.platform === platform && b.account_key === item.account_key
-      && b.target_id === item.target_id && b.source_binding.id === item.source_binding_id && optionMatches
-      && (target.service === b.service_name || (platform === "binance" && b.service_name === ""))
-      && (target.account_scope === b.account_scope || (platform === "longbridge" && target.account_scope === "hk" && b.account_scope === "HK")) ? b : null;
-    const sharedPhysicalAccount = platform === "ibkr" && binding && entries.some(other => other.platform === "ibkr" && other.item !== item && other.item.account_key !== item.account_key
-      && facts?.bindings.some(otherBinding => otherBinding.platform === "ibkr" && otherBinding.account_key === other.item.account_key
-        && otherBinding.account_selector === binding.account_selector));
-    if (collision || !binding || sharedPhysicalAccount) return { platform, target_key: item.target_key, account_key: item.account_key, status: "conflict" };
-    return { platform, target_key: item.target_key, account_key: item.account_key, status: "bound", target,
-      sourceBindingId: item.source_binding_id,
-      fingerprint: await sha256Hex(canonicalResearchTaskJson({ target, registration: item, binding })) };
-  }));
-}
-
-export async function runtimeDailyPublicBindings(env, accountOptions, readRegistered = () => runtimeDailyRegisteredBindings(env, accountOptions)) {
-  const legacy = await Promise.all(Object.values(RUNTIME_DAILY_TARGETS).map(async target => {
-    try {
-      const binding = await runtimeDailyTrustedBinding(env, target, accountOptions);
-      return { platform: target.platform, target_key: target.target_key, account_key: binding?.accountKey || null,
-        status: binding ? "bound" : "unresolved" };
-    } catch {
-      return { platform: target.platform, target_key: target.target_key, account_key: null, status: "read_failed" };
-    }
-  }));
-  try {
-    const registered = await readRegistered();
-    return [...legacy, ...registered.map(({ platform, target_key, account_key, status }) => ({ platform, target_key, account_key, status }))];
-  } catch {
-    return [...legacy, { platform: "ibkr", target_key: "", account_key: null, status: "read_failed" }];
-  }
-}
 
 export {
   runtimeDailyReadModelEnabled,
@@ -2958,332 +2735,7 @@ export {
   runtimeDailyReadStatus,
 };
 
-export async function syncRuntimeDailyResponse(request, env) {
-  if (!runtimeDailyReadModelEnabled(env)) return runtimeDailyDisabledResponse();
-  const ibkrToken = String(env.IBKR_RUNTIME_DAILY_SYNC_TOKEN || "");
-  const supplied = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1] || "";
-  const isIbkr = !!ibkrToken && supplied === ibkrToken && supplied !== String(env.EXECUTION_EVIDENCE_SYNC_TOKEN || "");
-  if (isIbkr && [env.ACCOUNT_FACTS_SYNC_TOKEN,
-    env.IBKR_ACCOUNT_FACTS_SYNC_TOKEN, env.SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN,
-    env.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN, env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN,
-    env.STRATEGY_SWITCH_SYNC_TOKEN, env.RECONCILIATION_RECOVERY_SYNC_TOKEN,
-    env.RECONCILIATION_RECOVERY_CONTROLLER_TOKEN, env.CYCLE_HEALTH_PROVISIONER_TOKEN]
-    .some(value => value && String(value) === ibkrToken)) {
-    throw new HttpError("runtime_daily_token_ambiguous", 503);
-  }
-  if (!isIbkr) requireDedicatedExecutionEvidenceSyncToken(request, env);
-  if (!hasConfigStore(env)) return json({ ok: false, error: "runtime daily KV is not configured" }, 503);
-  let raw;
-  try {
-    raw = await readBoundedJson(request, RUNTIME_DAILY_MAX_BODY_BYTES);
-  } catch (error) {
-    return json({ ok: false, error: error.message || "invalid_runtime_daily_projection" }, error.status || 400);
-  }
-  let target, binding, projection;
-  try {
-    const configured = String(env.IBKR_RUNTIME_DAILY_TARGET_KEY || "");
-    let authorized;
-    try { authorized = configured.startsWith("[") || configured.startsWith("{") ? JSON.parse(configured) : [configured]; }
-    catch { throw new HttpError("runtime_daily_target_unauthorized", 403); }
-    const isGroups = authorized && !Array.isArray(authorized) && typeof authorized === "object";
-    if (isGroups && !runtimeDailyExactKeys(authorized, ["ibkr", "execution"])) throw new HttpError("runtime_daily_target_unauthorized", 403);
-    const allowed = isGroups ? authorized[isIbkr ? "ibkr" : "execution"] : isIbkr ? authorized : [];
-    if (!Array.isArray(allowed) || allowed.length > 64 || new Set(allowed).size !== allowed.length
-      || allowed.some(key => typeof key !== "string" || !parseRuntimeDailyTargetKey(key, isIbkr ? "ibkr" : "longbridge")
-        || (isIbkr && key.split("|").length !== 4))) throw new HttpError("runtime_daily_target_unauthorized", 403);
-    const registeredRequest = raw?.records?.length === 1 && allowed.includes(raw.records[0]?.target_key);
-    if (isIbkr || registeredRequest) {
-      if (!registeredRequest || (isIbkr ? raw?.platform !== "ibkr" : raw?.platform === "ibkr")) throw new HttpError("runtime_daily_target_unauthorized", 403);
-      const options = (await loadAccountOptionsConfig(env)).options;
-      const matches = (await runtimeDailyRegisteredBindings(env, options)).filter(item => item.target_key === raw.records[0].target_key && item.platform === raw.platform);
-      if (matches.length !== 1 || matches[0].status !== "bound") return runtimeDailyUnattributedResponse();
-      target = matches[0].target;
-      binding = { accountKey: matches[0].account_key, fingerprint: matches[0].fingerprint, sourceBindingId: matches[0].sourceBindingId };
-    } else {
-      projection = normalizeRuntimeDailyProjection(raw);
-      target = runtimeDailyTarget(projection.platform);
-      binding = await runtimeDailyTrustedBinding(env, target);
-    }
-  }
-  catch (error) {
-    if (error instanceof HttpError) throw error;
-    return json({ ok: false, error: "runtime_daily_read_failed" }, 503);
-  }
-  if (!binding) return runtimeDailyUnattributedResponse();
-  if (!projection) projection = normalizeRuntimeDailyProjection(raw, Date.now(), target);
-  if (target.platform === "schwab" || binding.sourceBindingId) {
-    // Reuse the existing protected source_binding.id, not a new identity or a
-    // body-supplied account. This also guards a new day with no cached fingerprint.
-    const sourceBindingId = request.headers.get("X-QSL-Source-Binding-ID");
-    if (typeof sourceBindingId !== "string" || !/^[0-9a-f]{64}$/.test(sourceBindingId)) {
-      return json({ ok: false, error: "runtime_daily_source_binding_invalid" }, 400);
-    }
-    if (sourceBindingId !== binding.sourceBindingId) {
-      return json({ ok: false, error: "runtime_daily_source_binding_mismatch" }, 409);
-    }
-  }
-  const accountKey = binding.accountKey;
-  const businessDate = projection.records[0].business_date;
-  const store = configStore(env);
-  const key = runtimeDailyKey(businessDate, target);
-  const storedText = await store.get(key);
-  if (storedText !== null && storedText !== undefined) {
-    let storedRaw;
-    let storedProjection;
-    try {
-      storedRaw = JSON.parse(storedText);
-      storedProjection = normalizeRuntimeDailyProjection(runtimeDailyStoredProjection(storedRaw, target, binding), Date.now(), target);
-    } catch (error) {
-      if (error.message === "runtime_daily_binding_changed") return json({ ok: false, error: error.message }, 409);
-      return json({ ok: false, error: "runtime_daily_existing_record_invalid" }, 409);
-    }
-    if (storedProjection.records[0].business_date !== businessDate || storedProjection.platform !== target.platform
-      || storedProjection.records[0].target_key !== target.target_key) {
-      return json({ ok: false, error: "runtime_daily_existing_record_invalid" }, 409);
-    }
-    const storedObservedAt = runtimeDailyInstant(storedProjection.observed_at);
-    const incomingObservedAt = runtimeDailyInstant(projection.observed_at);
-    if (storedObservedAt === null || incomingObservedAt === null) {
-      return json({ ok: false, error: "runtime_daily_existing_record_invalid" }, 409);
-    }
-    if (incomingObservedAt < storedObservedAt) {
-      return json({ ok: false, error: "runtime_daily_stale_observation" }, 409);
-    }
-    if (incomingObservedAt === storedObservedAt) {
-      if (canonicalResearchTaskJson(projection) === canonicalResearchTaskJson(storedProjection)) {
-        return json({
-          ok: true,
-          stored: true,
-          business_date: businessDate,
-          platform: target.platform,
-          target_key: target.target_key,
-          account_key: accountKey,
-          ...(binding.fingerprint && target.platform !== "schwab" ? { observed_at: projection.observed_at } : {}),
-        });
-      }
-      return json({ ok: false, error: "runtime_daily_observation_conflict" }, 409);
-    }
-  }
-  await writeConfigJson(env, key, binding.fingerprint
-    ? { binding_fingerprint: binding.fingerprint, projection } : projection);
-  return json({
-    ok: true,
-    stored: true,
-    business_date: businessDate,
-    platform: target.platform,
-    target_key: target.target_key,
-    account_key: accountKey,
-    ...(binding.fingerprint && target.platform !== "schwab" ? { observed_at: projection.observed_at } : {}),
-  });
-}
-
-export async function runtimeDailyResponse(request, env, url, context = null) {
-  if (!runtimeDailyReadModelEnabled(env)) return runtimeDailyDisabledResponse();
-  const session = await (context ? context.readSession() : readSession(request, env));
-  if (!session?.allowed) return json({ ok: false, error: "login required" }, 401);
-  if (!hasConfigStore(env)) return json({ ok: false, error: "runtime daily KV is not configured" }, 503);
-  const platforms = url.searchParams.getAll("platform");
-  const accounts = url.searchParams.getAll("account_key");
-  if (platforms.length > 1 || accounts.length > 1 || url.searchParams.getAll("date").length !== 1
-    || (platforms.length !== accounts.length)) return json({ ok: false, error: "invalid_runtime_daily_selection" }, 400);
-  // Legacy date-only reads always mean PAPER, never the first configured target.
-  let target = platforms.length ? runtimeDailyTarget(platforms[0]) : RUNTIME_DAILY_TARGET;
-  if ((!target && !["ibkr", "firstrade", "binance"].includes(platforms[0])) || (accounts.length && !runtimeDailyBoundedText(accounts[0], 120))) return json({ ok: false, error: "invalid_runtime_daily_selection" }, 400);
-  const historyOptions = url.searchParams.getAll("include_history");
-  if (historyOptions.length > 1 || historyOptions.some(value => !["true", "false"].includes(value)))
-    return json({ ok: false, error: "invalid_runtime_daily_selection" }, 400);
-  const includeHistory = historyOptions[0] !== "false";
-  const businessDate = runtimeDailyCalendarDate(url.searchParams.get("date"));
-  if (!businessDate || businessDate > runtimeDailyToday()) return json({ ok: false, error: "invalid_runtime_daily_date" }, 400);
-  let binding;
-  try {
-    const config = await (context ? context.readOptions() : loadAccountOptionsConfig(env));
-    const matches = accounts.length ? (await (context ? context.readRegistered() : runtimeDailyRegisteredBindings(env, config.options)))
-      .filter(item => item.platform === platforms[0] && item.account_key === accounts[0]) : [];
-    if (matches.length) {
-      if (matches.length !== 1 || matches[0].status !== "bound") return runtimeDailyUnattributedResponse();
-      binding = { accountKey: matches[0].account_key, fingerprint: matches[0].fingerprint };
-      target = matches[0].target;
-    } else if (platforms[0] === "ibkr" || !target) return runtimeDailyUnattributedResponse();
-    else binding = await runtimeDailyTrustedBinding(env, target, config.options);
-  }
-  catch { return json({ ok: false, error: "runtime_daily_read_failed" }, 503); }
-  if (!binding || (accounts.length && accounts[0] !== binding.accountKey)) return runtimeDailyUnattributedResponse();
-  const accountKey = binding.accountKey;
-  let stored;
-  try {
-    stored = await readConfigJson(env, runtimeDailyKey(businessDate, target));
-  } catch {
-    return json({ ok: false, error: "runtime_daily_read_failed",
-      read_summary: runtimeDailyReadSummary("read_failed", "runtime_daily_read_failed") }, 503);
-  }
-  const base = {
-    ok: true,
-    date: businessDate,
-    timezone: RUNTIME_DAILY_TIMEZONE,
-    account_key: accountKey,
-    platform: target.platform,
-    target_key: target.target_key,
-    history: includeHistory ? await runtimeDailyHistory(env, target) : null,
-  };
-  if (stored === null || stored === undefined) {
-    return json({ ...base, data_status: "unavailable", record: null, fills: null, read_error_count: 0, unmatched_count: 0,
-      read_summary: runtimeDailyReadSummary("no_data", "runtime_daily_record_missing") });
-  }
-  let projection;
-  try {
-    projection = normalizeRuntimeDailyProjection(runtimeDailyStoredProjection(stored, target, binding), Date.now(), target);
-  } catch (error) {
-    if (error.message === "runtime_daily_binding_changed") return json({ ok: false, error: error.message }, 409);
-    return json({ ok: false, error: "runtime_daily_record_invalid",
-      read_summary: runtimeDailyReadSummary("read_failed", "runtime_daily_record_invalid") }, 503);
-  }
-  if (projection.records[0].business_date !== businessDate || projection.platform !== target.platform
-    || projection.records[0].target_key !== target.target_key) {
-    return json({ ok: false, error: "runtime_daily_record_invalid",
-      read_summary: runtimeDailyReadSummary("read_failed", "runtime_daily_record_invalid") }, 503);
-  }
-  return json({ ...base, ...runtimeDailyReadStatus(projection, Date.now()) });
-}
-
-function executionEvidenceRuntimeDeps() {
-  return {
-    requireDedicatedExecutionEvidenceSyncToken,
-    hasConfigStore,
-    configStore,
-    directoryList,
-    json,
-    readBoundedJson,
-    readConfigJson,
-    writeConfigJson,
-    loadAuditLog,
-    appendAuditLog,
-    readSession,
-  };
-}
-
-export async function syncExecutionEvidenceSourceResponse(request, env) {
-  return syncExecutionEvidenceSourceResponseImpl(request, env, executionEvidenceRuntimeDeps());
-}
-
-export async function executionEvidenceResponse(request, env) {
-  return executionEvidenceResponseImpl(request, env, executionEvidenceRuntimeDeps());
-}
-
-export async function aggregateExecutionEvidenceSources(env) {
-  return aggregateExecutionEvidenceSourcesImpl(env, executionEvidenceRuntimeDeps());
-}
-
-export async function readExecutionEvidenceSources(env) {
-  return readExecutionEvidenceSourcesImpl(env, executionEvidenceRuntimeDeps());
-}
-
-function runtimeTargetLifecycleRuntimeDeps() {
-  return {
-    requireDedicatedExecutionEvidenceSyncToken,
-    hasConfigStore,
-    configStore,
-    directoryList,
-    json,
-    readBoundedJson,
-    readConfigJson,
-    writeConfigJson,
-    appendAuditLog,
-    readSession,
-    loadAccountOptionsConfig,
-    maybeAutoDispatchAccountDiagnosis,
-  };
-}
-
-export async function syncRuntimeTargetLifecycleSourceResponse(request, env) {
-  return syncRuntimeTargetLifecycleSourceResponseImpl(request, env, runtimeTargetLifecycleRuntimeDeps());
-}
-
-export async function runtimeReadbackResponse(request, env, url) {
-  return runtimeReadbackResponseImpl(request, env, url, runtimeTargetLifecycleRuntimeDeps());
-}
-
-export async function runtimeTargetLifecycleResponse(request, env) {
-  return runtimeTargetLifecycleResponseImpl(request, env, runtimeTargetLifecycleRuntimeDeps());
-}
-
 export { executionEvidenceSourceKey, runtimeTargetLifecycleAuditState };
-
-function accountDiagnosisRuntimeDeps() {
-  return {
-    json,
-    readSession,
-    requireSameOrigin,
-    readBoundedJson,
-    hasConfigStore,
-    hasRuntimeInstanceStore,
-    loadAccountOptionsConfig,
-    readRuntimeTargetLifecycleSources,
-    executionEvidenceStaleTtlSeconds,
-    controlPlaneSnapshotFreshness,
-    runtimeInstanceCommand,
-    canonicalResearchTaskJson,
-    sha256Hex,
-    fetchWithTimeout,
-    githubHeaders,
-  };
-}
-
-export async function accountDiagnosisAccount(env, platform, key) {
-  return accountDiagnosisAccountImpl(env, platform, key, accountDiagnosisRuntimeDeps());
-}
-
-export async function accountDiagnosisContext(env, platform, key) {
-  return accountDiagnosisContextImpl(env, platform, key, accountDiagnosisRuntimeDeps());
-}
-
-export async function accountDiagnosisRecheckStatus(env, task) {
-  return accountDiagnosisRecheckStatusImpl(env, task, accountDiagnosisRuntimeDeps());
-}
-
-export async function accountDiagnosisIdentityForTarget(env, targetId) {
-  return accountDiagnosisIdentityForTargetImpl(env, targetId, accountDiagnosisRuntimeDeps());
-}
-
-export async function accountDiagnosisNativeStop(env, context, task) {
-  return accountDiagnosisNativeStopImpl(env, context, task, accountDiagnosisRuntimeDeps());
-}
-
-export async function accountDiagnosisNativeReadback(env, context, task, record, cancelRequested = false) {
-  return accountDiagnosisNativeReadbackImpl(env, context, task, record, cancelRequested, accountDiagnosisRuntimeDeps());
-}
-
-export async function reconcileAccountDiagnosis(env, requestId, cancel = false) {
-  return reconcileAccountDiagnosisImpl(env, requestId, cancel, accountDiagnosisRuntimeDeps());
-}
-
-export async function dispatchAccountDiagnosis(env, requestId) {
-  return dispatchAccountDiagnosisImpl(env, requestId, accountDiagnosisRuntimeDeps());
-}
-
-export async function dispatchAccountDiagnosisRecheck(env, task) {
-  return dispatchAccountDiagnosisRecheckImpl(env, task, accountDiagnosisRuntimeDeps());
-}
-
-export async function maybeAutoDispatchAccountDiagnosis(env, source) {
-  return maybeAutoDispatchAccountDiagnosisImpl(env, source, accountDiagnosisRuntimeDeps());
-}
-
-export async function accountDiagnosisResponse(request, env, url) {
-  return accountDiagnosisResponseImpl(request, env, url, accountDiagnosisRuntimeDeps());
-}
-
-export async function accountDiagnosisInternalResponse(request, env, url) {
-  return accountDiagnosisInternalResponseImpl(request, env, url, accountDiagnosisRuntimeDeps());
-}
-
-export async function aggregateRuntimeTargetLifecycleSources(env) {
-  return aggregateRuntimeTargetLifecycleSourcesImpl(env, runtimeTargetLifecycleRuntimeDeps());
-}
-
-export async function readRuntimeTargetLifecycleSources(env) {
-  return readRuntimeTargetLifecycleSourcesImpl(env, runtimeTargetLifecycleRuntimeDeps());
-}
 
 export {
   projectRuntimeAccountState,
@@ -3291,76 +2743,9 @@ export {
   runtimeTargetLifecycleSourceKey,
 };
 
-export async function syncResearchTaskSourceResponse(request, env) {
-  return syncResearchTaskSourceResponseImpl(request, env, {
-    readBoundedJson,
-    appendAuditLog,
-    normalizeResearchTaskSourceSnapshot,
-  });
-}
-
-export async function researchTaskResponse(request, env) {
-  return researchTaskResponseImpl(request, env, {
-    aggregateResearchTaskSources,
-  });
-}
-
-export async function aggregateResearchTaskSources(env) {
-  return aggregateResearchTaskSourcesImpl(env, {
-    readResearchTaskSources,
-    controlPlaneSnapshotFreshness,
-    earliestControlPlaneTimestamp,
-  });
-}
-
-export async function readResearchTaskSources(env) {
-  return readResearchTaskSourcesImpl(env, {
-    normalizeResearchTaskSourceSnapshot,
-  });
-}
-
-export async function aggregateControlPlaneSources(env) {
-  return aggregateControlPlaneSourcesImpl(env);
-}
-
 export { normalizeControlPlaneSourceRetirements };
 
-export async function readControlPlaneSources(env) {
-  return readControlPlaneSourcesImpl(env);
-}
-
 export { controlPlaneSourceKey };
-
-function adaptiveSelectionRuntimeDeps() {
-  return {
-    requireDedicatedAdaptiveSelectionSyncToken,
-    hasConfigStore,
-    configStore,
-    directoryList,
-    json,
-    readBoundedJson,
-    readConfigJson,
-    writeConfigJson,
-    appendAuditLog,
-    readSession,
-  };
-}
-
-export async function syncAdaptiveSelectionSourceResponse(request, env) {
-  return syncAdaptiveSelectionSourceResponseImpl(request, env, adaptiveSelectionRuntimeDeps());
-}
-
-function m0ResearchRuntimeDeps() {
-  return { readBoundedJson, appendAuditLog };
-}
-
-export async function syncM0ResearchLedgerResponse(request, env) {
-  return syncM0ResearchLedgerResponseImpl(request, env, m0ResearchRuntimeDeps());
-}
-
-export async function m0ResearchLedgerResponse(request, env) {
-  return m0ResearchLedgerResponseImpl(request, env, m0ResearchRuntimeDeps());
-}
 
 export {
   m0ResearchLedgerReplayError,
@@ -3368,18 +2753,6 @@ export {
   writeM0ResearchLedgerRecord,
   readCurrentM0ResearchLedgerRecord,
 };
-
-export async function adaptiveSelectionResponse(request, env) {
-  return adaptiveSelectionResponseImpl(request, env, adaptiveSelectionRuntimeDeps());
-}
-
-export async function aggregateAdaptiveSelectionSources(env) {
-  return aggregateAdaptiveSelectionSourcesImpl(env, adaptiveSelectionRuntimeDeps());
-}
-
-export async function readAdaptiveSelectionSources(env) {
-  return readAdaptiveSelectionSourcesImpl(env, adaptiveSelectionRuntimeDeps());
-}
 
 export { adaptiveSelectionSourceKey };
 
@@ -4780,26 +4153,6 @@ export async function researchPromotionApplicationInternalResponse(request, env,
   });
 }
 
-export async function normalizeResearchTask(payload, fieldName) {
-  return normalizeResearchTaskImpl(payload, fieldName, {
-    cleanChoice,
-    CONTROL_PLANE_CANDIDATE_KINDS,
-    STRATEGY_HEALTH_DOMAINS,
-  });
-}
-
-export async function normalizeResearchTaskSourceSnapshot(payload, fieldName = "research task source snapshot") {
-  return normalizeResearchTaskSourceSnapshotImpl(payload, fieldName, {
-    cleanChoice,
-    CONTROL_PLANE_CANDIDATE_KINDS,
-    STRATEGY_HEALTH_DOMAINS,
-    STRATEGY_HEALTH_DATA_STATUSES,
-    normalizeControlPlaneIdentifier,
-    normalizeStrategyHealthTimestamp,
-    normalizeStrategyHealthErrors,
-  });
-}
-
 export {
   normalizeStrategyHealthSnapshot,
   normalizeStrategyHealthStrategies,
@@ -5123,3 +4476,8 @@ export async function accountSettingsProfileRuntimeReadback(env, observed, resol
     return null;
   }
 }
+export { accountDiagnosisAccount, accountDiagnosisContext, accountDiagnosisIdentityForTarget, accountDiagnosisInternalResponse, accountDiagnosisNativeReadback, accountDiagnosisNativeStop, accountDiagnosisRecheckStatus, accountDiagnosisResponse, aggregateExecutionEvidenceSources, aggregateRuntimeTargetLifecycleSources, dispatchAccountDiagnosis, dispatchAccountDiagnosisRecheck, executionEvidenceResponse, maybeAutoDispatchAccountDiagnosis, readExecutionEvidenceSources, readRuntimeTargetLifecycleSources, reconcileAccountDiagnosis, runtimeReadbackResponse, runtimeTargetLifecycleResponse, syncExecutionEvidenceSourceResponse, syncRuntimeTargetLifecycleSourceResponse } from "./runtime_support/runtime_lifecycle.js";
+export { adaptiveSelectionResponse, aggregateAdaptiveSelectionSources, aggregateControlPlaneSources, aggregateResearchTaskSources, m0ResearchLedgerResponse, readAdaptiveSelectionSources, readControlPlaneSources, readResearchTaskSources, researchTaskResponse, syncAdaptiveSelectionSourceResponse, syncM0ResearchLedgerResponse, syncResearchTaskSourceResponse } from "./runtime_support/source_aggregates.js";
+export { normalizeResearchTask, normalizeResearchTaskSourceSnapshot } from "./runtime_support/research_task.js";
+export { runtimeDailyPublicBindings, runtimeDailyRegisteredBindings, runtimeDailyResponse, runtimeDailyTrustedBinding, syncRuntimeDailyResponse } from "./runtime_support/runtime_daily.js";
+export { controlPlaneResponse, currentControlPlanePayload, exactHumanDecisionResponse, humanDecisionReceipt, normalizeOwnerDecisionIntent, overlayPromotionDecision, ownerDecisionQueueResponse, promotionTicketWithAuthority, publishHumanOwnerMaterials, publishHumanPromotionMaterial, publishHumanRecoveryMaterials, readHumanDecisionAuthority, readOwnerDecisionIntent, recordOwnerDecisionResponse, syncControlPlaneResponse, syncControlPlaneSourceResponse } from "./runtime_support/human_decisions.js";

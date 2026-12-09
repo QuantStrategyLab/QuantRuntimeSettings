@@ -389,10 +389,10 @@
           }
         },
         {
-          "file": "web/strategy-switch-console/application/worker/runtime_support.js",
+          "file": "web/strategy-switch-console/application/worker/runtime_support/runtime_daily.js",
           "literal": "option.key === item.account_key",
           "sites": {
-            "web/strategy-switch-console/application/worker/runtime_support.js": 1
+            "web/strategy-switch-console/application/worker/runtime_support/runtime_daily.js": 1
           }
         }
       ],

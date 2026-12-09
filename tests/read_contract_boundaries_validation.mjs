@@ -1017,6 +1017,7 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
 // is gone, narrow the exception in the same change instead of editing the
 // anchor.
 const RS = `${CONSOLE}/application/worker/runtime_support.js`;
+const RS_RUNTIME_DAILY = `${CONSOLE}/application/worker/runtime_support/runtime_daily.js`;
 const RS_CONFIG_STORE = `${CONSOLE}/application/worker/runtime_support/config_store.js`;
 const DO = `${CONSOLE}/application/runtime_instances/durable_object.js`;
 const DO_ACCOUNT_SETTINGS = `${CONSOLE}/application/runtime_instances/durable_object/account_settings.js`;
@@ -1049,13 +1050,13 @@ const INDIRECT_EDGES = [
   ] },
   { exception: "I2", operations: ["route:/api/config#*"], description: "configPayload -> runtimeDailyPublicBindings -> runtimeDailyRegisteredBindings", anchors: [
     { file: RS, block: "export async function configPayload(request, env, ctx) {", text: "runtimeDailyPublicBindings(env, accountConfig.options)" },
-    { file: RS, text: "export async function runtimeDailyPublicBindings(env, accountOptions, readRegistered = () => runtimeDailyRegisteredBindings(env, accountOptions)) {" },
+    { file: RS_RUNTIME_DAILY, text: "export async function runtimeDailyPublicBindings(env, accountOptions, readRegistered = () => runtimeDailyRegisteredBindings(env, accountOptions)) {" },
   ] },
   { exception: "I2", operations: ["route:/api/runtime-daily#GET"], description: "selected-account runtime-daily read resolves registered bindings", anchors: [
-    { file: RS, block: "export async function runtimeDailyResponse(request, env, url, context = null) {", text: "runtimeDailyRegisteredBindings(env, config.options)" },
+    { file: RS_RUNTIME_DAILY, block: "export async function runtimeDailyResponse(request, env, url, context = null) {", text: "runtimeDailyRegisteredBindings(env, config.options)" },
   ] },
   { exception: "I2", operations: ["route:/api/runtime-daily/sync#POST"], description: "runtime-daily sync (a command) resolves registered bindings", anchors: [
-    { file: RS, block: "export async function syncRuntimeDailyResponse(request, env) {", text: "runtimeDailyRegisteredBindings(env, options)" },
+    { file: RS_RUNTIME_DAILY, block: "export async function syncRuntimeDailyResponse(request, env) {", text: "runtimeDailyRegisteredBindings(env, options)" },
   ] },
   { exception: "I2", operations: ["route:/api/desk/ribbon#GET", "route:/api/desk/overview#GET"], description: "Desk N1 runtimeDay -> todaySummary with runtimeDailyPublicBindings", anchors: [
     { file: `${CONSOLE}/worker.js`, block: "function deskN1Deps() {", text: "runtimeDailyPublicBindings(e, (await options(e)).options)" },
