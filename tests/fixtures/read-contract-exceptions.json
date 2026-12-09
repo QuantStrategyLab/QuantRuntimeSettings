@@ -251,7 +251,8 @@
           "file": "web/strategy-switch-console/application/runtime_control/http.js",
           "symbol": "readPlatformRuntimeControl",
           "sites": {
-            "web/strategy-switch-console/application/worker/runtime_support.js": 3
+            "web/strategy-switch-console/application/worker/runtime_support.js": 1,
+            "web/strategy-switch-console/application/worker/runtime_support/runtime_control.js": 2
           }
         }
       ],
