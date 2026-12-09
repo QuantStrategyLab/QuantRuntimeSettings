@@ -66,7 +66,7 @@ jobs:
     permissions:
       id-token: write
       actions: read
-    uses: QuantStrategyLab/.github/.github/workflows/deploy-azure-blob.yml@9fdc77ecc83bdfadf520e57c77b7e72c8ef4e251
+    uses: QuantStrategyLab/.github/.github/workflows/deploy-azure-blob.yml@ff01c1ec24692c16552ca816de97f8e48cecd4c3
     with:
       environment: ${{ inputs.target }}
       operation: ${{ inputs.operation }}
