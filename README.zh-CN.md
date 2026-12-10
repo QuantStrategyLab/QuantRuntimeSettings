@@ -84,7 +84,7 @@ python3 -m unittest discover -s python/tests -v
 
 ## 一键切换策略
 
-`.github/workflows/manual-strategy-switch.yml` 提供手动触发的中控切换入口。它会根据表单参数生成运行目标，复用 `python/scripts/runtime_settings.py` 校验并写入目标平台仓库的 GitHub variables。当前支持 `longbridge`、`ibkr`、`schwab`、`firstrade`、`qmt`、`binance`。
+`.github/workflows/manual-strategy-switch.yml` 提供手动触发的中控切换入口。它会根据表单参数生成运行目标，复用 `python/scripts/runtime_settings.py` 校验并写入目标平台仓库的 GitHub variables。现役券商目标支持 `longbridge`、`ibkr`、`schwab`、`firstrade`（`qmt` 仅支持 dry-run；`binance` 已退役归档）。
 
 这是遗留设置变更路径，不会创建或扩大运行时执行授权；当上面的状态仍是未接入 runtime 时，不能把它当作任何运行许可。
 
@@ -121,7 +121,8 @@ confirm_apply=APPLY_AND_SYNC
 - 跨仓写 variables 和触发 workflow 必须在本仓配置 `RUNTIME_SETTINGS_GH_TOKEN` secret，token 至少需要目标仓库的 variables/workflow 写权限；不会回退到默认 `github.token` 写远端变量。
 - `RUNTIME_TARGET_JSON` 与多服务清单 `CLOUD_RUN_SERVICE_TARGETS_JSON` 都是经过 schema 校验的非敏感部署意图，控制台会写入 GitHub Variable；下游平台应优先读取这些 Variable，旧同名 Secret 仅可作为迁移回退。两者都不得包含券商凭据、账户密码或 API key；校验器也会拒绝嵌套的疑似 secret 字段。
 - LongBridge、IBKR、Schwab、Firstrade 的 `service_targets_mode=auto` 会检查目标仓库是否已有多服务清单，因此即使只做 preview 也需要 `RUNTIME_SETTINGS_GH_TOKEN`。
-- Binance 运行在 Oracle Cloud VPS 的 self-hosted runner。仓库变量会在外部调度器下一次触发 `main.yml` 时被读取；中控不会自动触发该运行 workflow，因为它可能直接执行实盘。切换到不同运行频率的策略时，还必须单独复核 VPS 外部调度器。
+- Binance 已退役并只读归档（不再有现役 VPS runner、轮询或实盘交易目标）。
+- 策略切换控制台（`web/strategy-switch-console/`）提供按账户的三模式控制开关（`snapshot_only` 只读 / `paused` 暂停 / `active` 交易），由 fail-closed 接口 `GET /api/internal/runtime-control-config` 对外提供只读真源。Worker、Durable Object 与前端展示逻辑已模块化拆分至 `application/worker/runtime_support/`、`application/runtime_instances/durable_object/` 与 `frontend/src/presentation/`，并由 `runtime_support.js`、`durable_object.js` 与 `presentation.ts` 保留精简门面出口。
 - QMT 当前仅支持 dry-run，尚无实盘部署配置；可以生成目标并暂存仓库变量，但会拒绝 `trigger_platform_sync=true`。
 - 所有策略都必须有至少一条按策略域匹配的平台 `dry_run`（不下单）路径；健康报告会分别验证“已声明”和“默认可构建”的路径，缺少必需运行时制品的策略会被受控暂停而不会伪造输入。它不等同于 paper 模拟交易，详见[通用不下单演练覆盖 V1](docs/qsl-universal-dry-run-coverage-v1.zh-CN.md)。
 - 当前 `plugin_mode=none` 是安全默认值。`auto` 仅为兼容旧请求而保留，实际等同于 `none`；不得再按策略名称自动挂载 `latest_signal.json`。旧 `custom` mount 已禁用，不能借由手动表单绕过策略绑定与候选校验。未来只有被冻结候选明确引用、并可在运行时复算的插件 artifact 才能接入运行时，详见[策略插件契约 V2](docs/qsl-strategy-plugin-contract-v2.zh-CN.md)。
