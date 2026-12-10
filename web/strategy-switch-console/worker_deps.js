@@ -1,0 +1,208 @@
+// Desk/Digest/Runtime-Control dependency builders extracted verbatim from
+// worker.js. The module graph stays one-way: worker.js -> worker_deps.js ->
+// existing sibling modules. Nothing here imports worker.js.
+import { readSession } from "./application/auth/session.js";
+import { readConfigJsonBatch } from "./application/config_kv.js";
+import { readOwnerQueueSources12A } from "./application/console_api/inbox.js";
+import { accountsCredentialCalendarProjection } from "./application/desk/accounts.js";
+import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.js";
+import { deskReadbackSessionOwner } from "./application/desk/readback.js";
+import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
+import { HttpError } from "./application/http_error.js";
+import { readAccountCashFlows } from "./application/runtime_control_config/http.js";
+import { runtimeInstanceDeskRead } from "./application/runtime_instances/command.js";
+import {
+  cleanLifecycleStage,
+  isDcaProfile,
+  isFrozenStrategyProfile,
+  supportedDomainsForAccount,
+  supportedExecutionModesForPlatform,
+} from "./application/strategy_and_account_normalizers/helpers.js";
+import { loadAccountFactsBindings, loadStoredAccountFactsMap } from "./application/worker/runtime_support/account_facts.js";
+import { trustedBinanceFactsBinding } from "./application/worker/runtime_support/binance.js";
+import {
+  appendAuditLog,
+  loadAccountOptionsConfig,
+  loadRiskProfileBindings,
+  loadStrategyProfilesConfig,
+  readConfigJson,
+  writeConfigJson,
+} from "./application/worker/runtime_support/config_store.js";
+import { ownerDecisionQueueResponse } from "./application/worker/runtime_support/human_decisions.js";
+import { requireSameOrigin } from "./application/worker/runtime_support/http_utils.js";
+import { overviewFxResponse } from "./application/worker/runtime_support/overview_fx.js";
+import { reconciliationRecoveryResponse } from "./application/worker/runtime_support/reconciliation_recovery.js";
+import { researchPromotionTicketsResponse } from "./application/worker/runtime_support/research_promotion.js";
+import { aggregateRuntimeTargetLifecycleSources } from "./application/worker/runtime_support/runtime_lifecycle.js";
+import { deskAuth } from "./application/worker/runtime_support/session_auth.js";
+import { isLiveSwitchAllowed } from "./catalog.js";
+import { DCA_SUPPORTED_PLATFORMS } from "./config.js";
+
+// N1 desk reads may call only these existing read-only RuntimeInstances commands
+// (they use the DO's POST transport). Writes, dispatch, scheduler, readback
+// creation and provider collection are not reachable through this wrapper.
+export const DESK_N1_READ_COMMANDS = Object.freeze(["account_facts_list", "account_facts_history_read", "credential_maintenance_read", "desk_readback_latest"]);
+
+export async function deskN1ReadCommand(env, command) {
+  if (!DESK_N1_READ_COMMANDS.includes(command?.action)) throw new HttpError("desk_read_command_not_allowed", 500);
+  return runtimeInstanceDeskRead(env, command);
+}
+
+// N1 section 4.A eligibility: only what the saved configuration and the catalog
+// prove. Configuration compatibility is not runtime switchability; anything the
+// existing checks cannot classify stays unknown (null).
+export function deskStrategyEligibility(platform, option, profile, profiles, domains) {
+  void option; void profiles;
+  if (typeof profile?.domain !== "string" || !domains.includes(profile.domain)) return { value: "blocked", reason: "domain_not_supported" };
+  if (isFrozenStrategyProfile(profile)) return { value: "blocked", reason: "strategy_frozen" };
+  if (isDcaProfile(profile.profile) && !DCA_SUPPORTED_PLATFORMS.has(platform)) return null;
+  if (!supportedExecutionModesForPlatform(platform).includes("live")) return { value: "no_live", reason: "platform_live_not_supported" };
+  const stage = cleanLifecycleStage(profile.lifecycle_stage || "research_active");
+  const liveModes = Array.isArray(profile.allowed_execution_modes) && profile.allowed_execution_modes.includes("live");
+  if (isLiveSwitchAllowed(profile) && ["live_enabled", "runtime_enabled"].includes(stage) && liveModes && !profile.blocked_live_reason) {
+    return { value: "eligible", reason: null };
+  }
+  return { value: "no_live", reason: "catalog_not_live_enabled" };
+}
+
+export function buildDeskN1BaseDeps(options) {
+  return {
+    auth: deskAuth,
+    now: () => Date.now(),
+    options,
+    profiles: loadStrategyProfilesConfig,
+    domains: supportedDomainsForAccount,
+    eligibility: deskStrategyEligibility,
+    command: deskN1ReadCommand,
+    factsBindings: e => loadAccountFactsBindings(e, { propagateReadErrors: true }),
+    // The stored-facts loader issues only the allowlisted account_facts_list read.
+    factsStored: (e, options, bindings) => loadStoredAccountFactsMap(e, options, bindings),
+    // Unified Desk BFF bridge: reads the verified stored Binance snapshot via domain loader.
+    binanceFacts: (e, now) => loadStoredBinanceAccountFacts(e, { trustedBinanceFactsBinding, readConfigJson }, { now }),
+    runtimeLifecycle: e => aggregateRuntimeTargetLifecycleSources(e),
+    ownerQueueSources: (req, e, { credential, now }) => readOwnerQueueSources12A(req, e, {
+      owner: ownerDecisionQueueResponse,
+      promotion: researchPromotionTicketsResponse,
+      recovery: reconciliationRecoveryResponse,
+      credential,
+      now,
+      accountsCredentialCalendarProjection,
+    }),
+    readbacks9a: async (req, e, session) => {
+      const owner = await deskReadbackSessionOwner(req, session);
+      const res = await deskN1ReadCommand(e, { action: "desk_readback_latest", owner, actor: session.login });
+      return res?.readbacks || {};
+    },
+    cashFlows: (e, targetIds) => readAccountCashFlows(e, targetIds, readConfigJson, readConfigJsonBatch),
+  };
+}
+
+// Digest portfolio context is read-only over the cold-safe Desk read path
+// (DESK_READ_DO_PATH, before storage initialization). Absent sources omit their
+// fields cleanly; malformed env JSON or configured-DO errors emit sanitized
+// warnings (never raw values) instead of silently pretending the source is empty.
+export const DIGEST_CONTEXT_DAY_MS = 86400000;
+
+export function digestEnvObject(env, name) {
+  const raw = env?.[name];
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw !== "string") {
+    console.warn("digest_portfolio_context_env_invalid", name);
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+    // Fall through to sanitized warning below.
+  }
+  console.warn("digest_portfolio_context_env_invalid", name);
+  return undefined;
+}
+
+export function digestExpiryDays(value, now) {
+  if (typeof value !== "string") return undefined;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? `${value}T00:00:00Z`
+    : /^\d{4}-\d{2}-\d{2}T/.test(value)
+      ? value
+      : null;
+  if (!iso) return undefined;
+  const instant = Date.parse(iso);
+  if (!Number.isFinite(instant)) return undefined;
+  return Math.max(0, Math.ceil((instant - now) / DIGEST_CONTEXT_DAY_MS));
+}
+
+export async function digestCredentialExpiryDays(env) {
+  if (env?.STRATEGY_SWITCH_RUNTIME_INSTANCES === undefined || env?.STRATEGY_SWITCH_RUNTIME_INSTANCES === null) {
+    return [];
+  }
+  try {
+    const record = await runtimeInstanceDeskRead(env, { action: "credential_maintenance_read" });
+    const entries = Array.isArray(record) ? record : [record];
+    const now = Date.now();
+    return entries.flatMap((entry) => entry && typeof entry === "object"
+      ? ["expires_at", "token_expires_at"].flatMap((field) => {
+          const days = digestExpiryDays(entry[field], now);
+          return days === undefined ? [] : [days];
+        })
+      : []);
+  } catch (error) {
+    console.warn("digest_portfolio_context_credential_read_failed", error?.status || error?.name || "error");
+    throw error;
+  }
+}
+
+export async function digestFxToBase(env, fetchImpl = fetch) {
+  const hasExplicit = env?.DIGEST_FX_TO_BASE_JSON !== undefined
+    && env?.DIGEST_FX_TO_BASE_JSON !== null
+    && env?.DIGEST_FX_TO_BASE_JSON !== "";
+  if (hasExplicit) return digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON");
+  if (!env?.STRATEGY_SWITCH_CONFIG) return undefined;
+  const fetcher = typeof fetchImpl === "function" ? fetchImpl : fetch;
+  try {
+    // overviewFxResponse caches ECB USD reference rates in-worker and bounds upstream latency via fetchWithTimeout.
+    const res = await overviewFxResponse(new Request("https://console.internal/api/overview-fx"), fetcher);
+    if (!res?.ok) {
+      console.warn("digest_portfolio_context_fx_fetch_failed", res?.status || "non_ok");
+      return undefined;
+    }
+    const parsed = parseOverviewFxToBase(await res.json());
+    if (!parsed) {
+      console.warn("digest_portfolio_context_fx_fetch_failed", "invalid_payload");
+    }
+    return parsed;
+  } catch (error) {
+    console.warn("digest_portfolio_context_fx_fetch_failed", error?.name || "error");
+    return undefined;
+  }
+}
+
+export function runtimeControlConfigDeps() {
+  return {
+    loadAccountOptions: (env) => loadAccountOptionsConfig(env),
+    loadRiskBindings: (env) => loadRiskProfileBindings(env),
+    requireSameOrigin,
+    readSession,
+    readConfigJson,
+    writeConfigJson,
+    appendAuditLog,
+  };
+}
+
+export function digestPortfolioContextDeps(buildDeskDeps) {
+  return {
+    readRiskSummary: (env) => digestEnvObject(env, "DIGEST_PORTFOLIO_RISK_JSON"),
+    readPerformanceSummary: () => undefined,
+    readFxToBase: (env) => digestFxToBase(env),
+    readLiveSnapshot: async (env, _day, fxToBase) => {
+      try {
+        return await readColdSafePortfolioSnapshot(env, buildDeskDeps(), { fxToBase });
+      } catch (error) {
+        console.warn("digest_portfolio_context_snapshot_read_failed", error?.name || "error");
+        return undefined;
+      }
+    },
+    readCredentialExpiryDays: digestCredentialExpiryDays,
+  };
+}
