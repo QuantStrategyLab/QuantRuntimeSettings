@@ -1,20 +1,16 @@
 import { performanceBenchmarkResponse } from "./application/console_api/performance_benchmarks.js";
 import { binanceDetailCommand } from "./binance_detail_archive.js";
 import { createDeskAuth, DeskError, deskErrorResponse } from "./application/desk/http.js";
-import { DeskReadbackStore, deskReadbackResponse, deskReadbackSessionOwner, buildReadback, readbackTargets } from "./application/desk/readback.js";
+import { DeskReadbackStore, deskReadbackResponse, buildReadback, readbackTargets } from "./application/desk/readback.js";
 import { deskCredentialsResponse } from "./application/desk/credentials.js";
 import { deskSwitchTargetsResponse } from "./application/desk/switch_targets.js";
-import { deskAccountsResponse, accountsCredentialCalendarProjection } from "./application/desk/accounts.js";
-import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.js";
+import { deskAccountsResponse } from "./application/desk/accounts.js";
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
-import { readConfigJsonBatch } from "./application/config_kv.js";
-import { readAccountCashFlows, runtimeControlConfigResponse, saveAccountCashFlowResponse, saveAccountObservationRoleResponse } from "./application/runtime_control_config/http.js";
-import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
+import { runtimeControlConfigResponse, saveAccountCashFlowResponse, saveAccountObservationRoleResponse } from "./application/runtime_control_config/http.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
 import { deskSwitchStrategiesResponse } from "./application/desk/switch_strategies.js";
-import { todaySummary } from "./application/console_api/operations.js";
 import { auditPageQuery, auditEventInPage, auditEventOrder, auditNextCursor } from "./application/console_api/audit_pagination.js";
 import { runtimeReadbackProjection } from "./application/console_api/runtime_readback.js";
 import { initialEnrollmentBindingsMatch, initialEnrollmentDigest } from "./application/console_api/initial_enrollment.js";
@@ -27,7 +23,7 @@ import { performanceResponse } from "./application/console_api/performance_route
 import { consoleApiResponse } from "./application/console_api/routes.js";
 import { runControls } from "./application/console_api/run_controls.js";
 import { decorateQueue, decisionFields, actorAlias, pageQuery, shortId } from "./application/console_api/presentation.js";
-import { inbox, readOwnerQueueSources12A } from "./application/console_api/inbox.js";
+import { inbox } from "./application/console_api/inbox.js";
 import {
   DECISION_ACTIONS, DECISION_REVIEW_SCHEMA_VERSION, decisionCategoryPart, decisionCurrentEligibility,
   decisionExpiry, decisionExpiryState, decisionKind, decisionOperationId, decisionOperationReference,
@@ -79,7 +75,7 @@ import {
   resolvePlatformRepositories,
   isDcaSupportedPlatform,
 } from "./platform_registry.js";
-import { assertLiveSwitchAllowed, catalogVersionMetadata, isLiveSwitchAllowed } from "./catalog.js";
+import { assertLiveSwitchAllowed, catalogVersionMetadata } from "./catalog.js";
 import {
   BROKER_ENVIRONMENTS,
   normalizeAccountOptionsPayload as normalizeAccountOptionsSchemaPayload,
@@ -185,7 +181,7 @@ import {
   UX1_JOB_UNKNOWN_AFTER_MS,
 } from "./application/ux1/constants.js";
 import {
-  runtimeInstanceCommand, runtimeInstanceDeskRead,
+  runtimeInstanceCommand,
 } from "./application/runtime_instances/command.js";
 import { readSession, makeSession } from "./application/auth/session.js";
 import { INVENTORY_ROUTE } from "./application/account_identity_inventory/constants.js";
@@ -211,6 +207,17 @@ import {
 
 import * as api from './application/worker/runtime_support.js';
 import { RuntimeInstances } from "./application/runtime_instances/durable_object.js";
+import { todaySummary } from "./application/console_api/operations.js";
+import {
+  buildDeskN1BaseDeps,
+  DESK_N1_READ_COMMANDS,
+  deskN1ReadCommand,
+  deskStrategyEligibility,
+  digestCredentialExpiryDays,
+  digestFxToBase,
+  digestPortfolioContextDeps as buildDigestPortfolioContextDeps,
+  runtimeControlConfigDeps as buildRuntimeControlConfigDeps,
+} from "./worker_deps.js";
 export { RuntimeInstances };
 
 const {
@@ -290,17 +297,6 @@ const {
   isDegradedCurrentStrategies,
   json,
   loadAccountOptionsConfig,
-  loadRiskProfileBindings,
-  loadAccountFactsBindings,
-  loadStoredAccountFactsMap,
-  readConfigJson,
-  writeConfigJson,
-  appendAuditLog,
-  trustedBinanceFactsBinding,
-  isFrozenStrategyProfile,
-  isDcaProfile,
-  supportedExecutionModesForPlatform,
-  cleanLifecycleStage,
   loadAuditLog,
   loadCurrentStrategies,
   loadCurrentStrategiesSafely,
@@ -801,33 +797,6 @@ export default {
   },
 };
 
-// N1 desk reads may call only these existing read-only RuntimeInstances commands
-// (they use the DO's POST transport). Writes, dispatch, scheduler, readback
-// creation and provider collection are not reachable through this wrapper.
-const DESK_N1_READ_COMMANDS = Object.freeze(["account_facts_list", "account_facts_history_read", "credential_maintenance_read", "desk_readback_latest"]);
-
-async function deskN1ReadCommand(env, command) {
-  if (!DESK_N1_READ_COMMANDS.includes(command?.action)) throw new HttpError("desk_read_command_not_allowed", 500);
-  return runtimeInstanceDeskRead(env, command);
-}
-
-// N1 section 4.A eligibility: only what the saved configuration and the catalog
-// prove. Configuration compatibility is not runtime switchability; anything the
-// existing checks cannot classify stays unknown (null).
-function deskStrategyEligibility(platform, option, profile, profiles, domains) {
-  void option; void profiles;
-  if (typeof profile?.domain !== "string" || !domains.includes(profile.domain)) return { value: "blocked", reason: "domain_not_supported" };
-  if (isFrozenStrategyProfile(profile)) return { value: "blocked", reason: "strategy_frozen" };
-  if (isDcaProfile(profile.profile) && !DCA_SUPPORTED_PLATFORMS.has(platform)) return null;
-  if (!supportedExecutionModesForPlatform(platform).includes("live")) return { value: "no_live", reason: "platform_live_not_supported" };
-  const stage = cleanLifecycleStage(profile.lifecycle_stage || "research_active");
-  const liveModes = Array.isArray(profile.allowed_execution_modes) && profile.allowed_execution_modes.includes("live");
-  if (isLiveSwitchAllowed(profile) && ["live_enabled", "runtime_enabled"].includes(stage) && liveModes && !profile.blocked_live_reason) {
-    return { value: "eligible", reason: null };
-  }
-  return { value: "no_live", reason: "catalog_not_live_enabled" };
-}
-
 function deskN1Deps() {
   let cachedOptionsPromise = null;
   const options = (e) => (cachedOptionsPromise ??= loadAccountOptionsConfig(e));
@@ -836,149 +805,20 @@ function deskN1Deps() {
     daily: (req, e) => runtimeDailyResponse(req, e, new URL(req.url)),
   };
   return {
-    auth: deskAuth,
-    now: () => Date.now(),
-    options,
-    profiles: loadStrategyProfilesConfig,
-    domains: supportedDomainsForAccount,
-    eligibility: deskStrategyEligibility,
-    command: deskN1ReadCommand,
-    factsBindings: e => loadAccountFactsBindings(e, { propagateReadErrors: true }),
-    // The stored-facts loader issues only the allowlisted account_facts_list read.
-    factsStored: (e, options, bindings) => loadStoredAccountFactsMap(e, options, bindings),
-    // Unified Desk BFF bridge: reads the verified stored Binance snapshot via domain loader.
-    binanceFacts: (e, now) => loadStoredBinanceAccountFacts(e, { trustedBinanceFactsBinding, readConfigJson }, { now }),
-    // The shared management cohort of the totals (Q5).
-    managementReadback: fetchManagementReadback,
+    ...buildDeskN1BaseDeps(options),
     // One stored runtime-daily summary for a New York business date (16:00Z is inside it).
     // `options.schedule` is the ribbon's explicit opt-in; the same single read is made.
     runtimeDay: (req, e, accounts, date, options) => todaySummary(req, e, dailyDeps, accounts, Date.parse(`${date}T16:00:00Z`), options),
-    runtimeLifecycle: e => aggregateRuntimeTargetLifecycleSources(e),
-    ownerQueueSources: (req, e, { credential, now }) => readOwnerQueueSources12A(req, e, {
-      owner: ownerDecisionQueueResponse,
-      promotion: researchPromotionTicketsResponse,
-      recovery: reconciliationRecoveryResponse,
-      credential,
-      now,
-      accountsCredentialCalendarProjection,
-    }),
-    readbacks9a: async (req, e, session) => {
-      const owner = await deskReadbackSessionOwner(req, session);
-      const res = await deskN1ReadCommand(e, { action: "desk_readback_latest", owner, actor: session.login });
-      return res?.readbacks || {};
-    },
-    cashFlows: (e, targetIds) => readAccountCashFlows(e, targetIds, readConfigJson, readConfigJsonBatch),
   };
 }
 
-// Digest portfolio context is read-only over the cold-safe Desk read path
-// (DESK_READ_DO_PATH, before storage initialization). Absent sources omit their
-// fields cleanly; malformed env JSON or configured-DO errors emit sanitized
-// warnings (never raw values) instead of silently pretending the source is empty.
-const DIGEST_CONTEXT_DAY_MS = 86400000;
-
-function digestEnvObject(env, name) {
-  const raw = env?.[name];
-  if (raw === undefined || raw === null || raw === "") return undefined;
-  if (typeof raw !== "string") {
-    console.warn("digest_portfolio_context_env_invalid", name);
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-  } catch {
-    // Fall through to sanitized warning below.
-  }
-  console.warn("digest_portfolio_context_env_invalid", name);
-  return undefined;
-}
-
-function digestExpiryDays(value, now) {
-  if (typeof value !== "string") return undefined;
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? `${value}T00:00:00Z`
-    : /^\d{4}-\d{2}-\d{2}T/.test(value)
-      ? value
-      : null;
-  if (!iso) return undefined;
-  const instant = Date.parse(iso);
-  if (!Number.isFinite(instant)) return undefined;
-  return Math.max(0, Math.ceil((instant - now) / DIGEST_CONTEXT_DAY_MS));
-}
-
-async function digestCredentialExpiryDays(env) {
-  if (env?.STRATEGY_SWITCH_RUNTIME_INSTANCES === undefined || env?.STRATEGY_SWITCH_RUNTIME_INSTANCES === null) {
-    return [];
-  }
-  try {
-    const record = await runtimeInstanceDeskRead(env, { action: "credential_maintenance_read" });
-    const entries = Array.isArray(record) ? record : [record];
-    const now = Date.now();
-    return entries.flatMap((entry) => entry && typeof entry === "object"
-      ? ["expires_at", "token_expires_at"].flatMap((field) => {
-          const days = digestExpiryDays(entry[field], now);
-          return days === undefined ? [] : [days];
-        })
-      : []);
-  } catch (error) {
-    console.warn("digest_portfolio_context_credential_read_failed", error?.status || error?.name || "error");
-    throw error;
-  }
-}
-
-async function digestFxToBase(env, fetchImpl = fetch) {
-  const hasExplicit = env?.DIGEST_FX_TO_BASE_JSON !== undefined
-    && env?.DIGEST_FX_TO_BASE_JSON !== null
-    && env?.DIGEST_FX_TO_BASE_JSON !== "";
-  if (hasExplicit) return digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON");
-  if (!env?.STRATEGY_SWITCH_CONFIG) return undefined;
-  const fetcher = typeof fetchImpl === "function" ? fetchImpl : fetch;
-  try {
-    // overviewFxResponse caches ECB USD reference rates in-worker and bounds upstream latency via fetchWithTimeout.
-    const res = await overviewFxResponse(new Request("https://console.internal/api/overview-fx"), fetcher);
-    if (!res?.ok) {
-      console.warn("digest_portfolio_context_fx_fetch_failed", res?.status || "non_ok");
-      return undefined;
-    }
-    const parsed = parseOverviewFxToBase(await res.json());
-    if (!parsed) {
-      console.warn("digest_portfolio_context_fx_fetch_failed", "invalid_payload");
-    }
-    return parsed;
-  } catch (error) {
-    console.warn("digest_portfolio_context_fx_fetch_failed", error?.name || "error");
-    return undefined;
-  }
+// Reviewed forward targets stay local by contract; the builders live in worker_deps.js.
+function digestPortfolioContextDeps() {
+  return buildDigestPortfolioContextDeps();
 }
 
 function runtimeControlConfigDeps() {
-  return {
-    loadAccountOptions: (env) => loadAccountOptionsConfig(env),
-    loadRiskBindings: (env) => loadRiskProfileBindings(env),
-    requireSameOrigin,
-    readSession,
-    readConfigJson,
-    writeConfigJson,
-    appendAuditLog,
-  };
-}
-
-function digestPortfolioContextDeps() {
-  return {
-    readRiskSummary: (env) => digestEnvObject(env, "DIGEST_PORTFOLIO_RISK_JSON"),
-    readPerformanceSummary: () => undefined,
-    readFxToBase: (env) => digestFxToBase(env),
-    readLiveSnapshot: async (env, _day, fxToBase) => {
-      try {
-        return await readColdSafePortfolioSnapshot(env, deskN1Deps(), { fxToBase });
-      } catch (error) {
-        console.warn("digest_portfolio_context_snapshot_read_failed", error?.name || "error");
-        return undefined;
-      }
-    },
-    readCredentialExpiryDays: digestCredentialExpiryDays,
-  };
+  return buildRuntimeControlConfigDeps();
 }
 
 export const __test = {
