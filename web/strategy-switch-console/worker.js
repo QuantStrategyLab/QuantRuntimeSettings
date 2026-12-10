@@ -806,6 +806,8 @@ function deskN1Deps() {
   };
   return {
     ...buildDeskN1BaseDeps(options),
+    // The shared management cohort of the totals (Q5).
+    managementReadback: fetchManagementReadback,
     // One stored runtime-daily summary for a New York business date (16:00Z is inside it).
     // `options.schedule` is the ribbon's explicit opt-in; the same single read is made.
     runtimeDay: (req, e, accounts, date, options) => todaySummary(req, e, dailyDeps, accounts, Date.parse(`${date}T16:00:00Z`), options),
@@ -814,7 +816,7 @@ function deskN1Deps() {
 
 // Reviewed forward targets stay local by contract; the builders live in worker_deps.js.
 function digestPortfolioContextDeps() {
-  return buildDigestPortfolioContextDeps();
+  return buildDigestPortfolioContextDeps(deskN1Deps);
 }
 
 function runtimeControlConfigDeps() {

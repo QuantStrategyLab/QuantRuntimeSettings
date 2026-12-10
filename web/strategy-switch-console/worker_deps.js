@@ -10,7 +10,6 @@ import { deskReadbackSessionOwner } from "./application/desk/readback.js";
 import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
 import { HttpError } from "./application/http_error.js";
 import { readAccountCashFlows } from "./application/runtime_control_config/http.js";
-import { fetchManagementReadback } from "./application/runtime_instances/account_management_readback.js";
 import { runtimeInstanceDeskRead } from "./application/runtime_instances/command.js";
 import {
   cleanLifecycleStage,
@@ -23,6 +22,7 @@ import { loadAccountFactsBindings, loadStoredAccountFactsMap } from "./applicati
 import { trustedBinanceFactsBinding } from "./application/worker/runtime_support/binance.js";
 import {
   appendAuditLog,
+  loadAccountOptionsConfig,
   loadRiskProfileBindings,
   loadStrategyProfilesConfig,
   readConfigJson,
@@ -79,8 +79,6 @@ export function buildDeskN1BaseDeps(options) {
     factsStored: (e, options, bindings) => loadStoredAccountFactsMap(e, options, bindings),
     // Unified Desk BFF bridge: reads the verified stored Binance snapshot via domain loader.
     binanceFacts: (e, now) => loadStoredBinanceAccountFacts(e, { trustedBinanceFactsBinding, readConfigJson }, { now }),
-    // The shared management cohort of the totals (Q5).
-    managementReadback: fetchManagementReadback,
     runtimeLifecycle: e => aggregateRuntimeTargetLifecycleSources(e),
     ownerQueueSources: (req, e, { credential, now }) => readOwnerQueueSources12A(req, e, {
       owner: ownerDecisionQueueResponse,
@@ -192,14 +190,14 @@ export function runtimeControlConfigDeps() {
   };
 }
 
-export function digestPortfolioContextDeps() {
+export function digestPortfolioContextDeps(buildDeskDeps) {
   return {
     readRiskSummary: (env) => digestEnvObject(env, "DIGEST_PORTFOLIO_RISK_JSON"),
     readPerformanceSummary: () => undefined,
     readFxToBase: (env) => digestFxToBase(env),
     readLiveSnapshot: async (env, _day, fxToBase) => {
       try {
-        return await readColdSafePortfolioSnapshot(env, deskN1Deps(), { fxToBase });
+        return await readColdSafePortfolioSnapshot(env, buildDeskDeps(), { fxToBase });
       } catch (error) {
         console.warn("digest_portfolio_context_snapshot_read_failed", error?.name || "error");
         return undefined;
