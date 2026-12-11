@@ -22,7 +22,7 @@
 | `firstrade-telegram-token` | 遗留 |
 | `charles-schwab-telegram-token` | 遗留 |
 
-Binance 历史 GH secret 名 `TG_TOKEN` 应与 sentinel **同一 bot**；公开仓只记录名称，不写 token。
+Binance GH secret 名 `TELEGRAM_BOT_TOKEN` 应与 sentinel **同一 bot**；公开仓只记录名称，不写 token。
 
 ## GitHub 变量契约（名称，不是值）
 
@@ -180,7 +180,7 @@ Receipt totals follow the same evidence boundary: absent evidence, stale candida
 - 聚合键：`platform_id + strategy + opaque_account_uid|unknown + target_id|unknown`；同策略多账户不得混拼
 - 发送：正式入口通过 `TELEGRAM_TOKEN` 的原 Secret 引用及批准的 `QSL_GLOBAL_TELEGRAM_CHAT_ID`；按接收范围和报告日期使用 GCS 防重账本（Cloud Run 设计合同）。
 - 预览：`workflow_dispatch` 仅 `dry_run=true` 可运行；Cloud Run `/preview` 仅回传安全状态，不预留或发送。
-- Binance：历史 `TG_TOKEN` 仍独立；对齐步骤见 `platform-config.json` → `daily_digest.aggregator.binance_alignment_note_*`（公开仓只记名称）
+- Binance：`TELEGRAM_BOT_TOKEN` 仍独立；对齐步骤见 `platform-config.json` → `daily_digest.aggregator.binance_alignment_note_*`（公开仓只记名称）
 
 **secret 名与变量契约以本文为准**；缺失 Environment secret 时 receipt 写明缺项，不在日志打印 token/chat id。
 
@@ -245,7 +245,7 @@ dry-run receipt 同样写入 `token_source_kind` / `chat_source_kind` / `warning
 ## 验证（不泄露 secret）
 
 - 允许：`workflow_dispatch` 各平台 `paper-notification-preview`（PAPER 合成预览，不下单）。
-- 预览前确认 `TELEGRAM_TOKEN_SECRET_NAME`（或 Binance `TG_TOKEN`）已指向 **同一 sentinel bot**。
+- 预览前确认 `TELEGRAM_TOKEN_SECRET_NAME`（或 Binance `TELEGRAM_BOT_TOKEN`）已指向 **同一 sentinel bot**。
 - 报告只写：是否送达、路径、revision、观察时间；不得输出 token、chat id、金额。
 
 ## 2026-10-06 单入口与降噪验收（仍有效）

@@ -343,8 +343,10 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("DIGEST_CANDIDATES", source)
         self.assertNotIn("STRATEGY_PLUGIN_ALERT_TELEGRAM_CHAT_IDS", source)
         self.assertIn("DIAGNOSTIC_SM_AUTH_STATUS: unavailable", source)
-        for name in ("TELEGRAM_TOKEN", "TG_TOKEN", "QSL_GLOBAL_TELEGRAM_CHAT_ID", "GLOBAL_TELEGRAM_CHAT_ID"):
+        for name in ("TELEGRAM_TOKEN", "GLOBAL_TELEGRAM_CHAT_ID"):
             self.assertIn(f"{name}: ${{{{ secrets.{name} }}}}", source)
+        self.assertIn("TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}", source)
+        self.assertNotIn("secrets.QSL_GLOBAL_TELEGRAM_CHAT_ID", source)
 
 
 if __name__ == "__main__":

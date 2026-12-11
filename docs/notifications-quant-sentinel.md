@@ -22,7 +22,7 @@ Legacy per-platform bot secrets must not be used for execution digests:
 | `<legacy-telegram-secret>` | Legacy |
 | `<legacy-schwab-secret>` | Legacy |
 
-Binance's historical GitHub secret `TG_TOKEN` must point to the **same sentinel bot**; public repositories record names only, never token values.
+Binance's GitHub secret `TELEGRAM_BOT_TOKEN` must point to the **same sentinel bot**; public repositories record names only, never token values.
 
 ## GitHub variable contract (names only)
 
@@ -173,7 +173,7 @@ Receipt `total_fills` follows the same boundary: missing evidence, stale candida
 - Aggregation key: `platform_id + strategy + opaque_account_uid|unknown + target_id|unknown`.
 - Delivery: `TELEGRAM_TOKEN` secret reference + `QSL_GLOBAL_TELEGRAM_CHAT_ID`, with GCS deduplication ledger per scope and report date.
 - Preview: `workflow_dispatch` requires `dry_run=true`; Cloud Run `/preview` returns safe status only without reserving or sending.
-- Binance: historical `TG_TOKEN` alignment notes reside in `platform-config.json` → `daily_digest.aggregator.binance_alignment_note_*`.
+- Binance: `TELEGRAM_BOT_TOKEN` alignment notes reside in `platform-config.json` → `daily_digest.aggregator.binance_alignment_note_*`.
 
 ## VPS / Cloud Run references
 
@@ -231,6 +231,6 @@ Note: several `LongBridgePlatform` scripts prioritize `GLOBAL_TELEGRAM_CHAT_ID` 
 ## Verification (no secret leakage)
 
 - Permitted: manual `workflow_dispatch` on platform `paper-notification-preview` (synthetic PAPER preview, no orders).
-- Confirm `TELEGRAM_TOKEN_SECRET_NAME` (or Binance `TG_TOKEN`) points to the same sentinel bot beforehand.
+- Confirm `TELEGRAM_TOKEN_SECRET_NAME` (or Binance `TELEGRAM_BOT_TOKEN`) points to the same sentinel bot beforehand.
 - Reports record delivery status, path, revision, and observation time only—never tokens, chat IDs, or balances.
 - Same-named env/secret entries do not prove identical underlying bots without equality checks; healthy no-order / dry-run ticks stay quiet while real orders and exceptions still alert.
