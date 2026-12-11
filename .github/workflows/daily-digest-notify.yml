@@ -416,7 +416,7 @@ jobs:
       STRATEGY_SWITCH_SYNC_TOKEN: ${{ secrets.STRATEGY_SWITCH_SYNC_TOKEN }}
       # Same injected token aliases as the digest; compare only, never use them.
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-      TG_TOKEN: ${{ secrets.TG_TOKEN }}
+      TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       GH_TOKEN: ${{ secrets.RUNTIME_SETTINGS_GH_TOKEN || github.token }}
       DIGEST_GH_TOKEN: ${{ secrets.RUNTIME_SETTINGS_GH_TOKEN || github.token }}
     steps:

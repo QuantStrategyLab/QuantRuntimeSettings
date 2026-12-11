@@ -19,5 +19,5 @@ no Bot credentials in the preview job, secret-fetch step, scheduled send or forc
 Existing historical receipts remain available for audit. Roll back the Cloud
 Run image against the same GCS ledger rather than restoring an old sender.
 
-Binance still uses legacy secret name `TG_TOKEN`; align it to the same
+Binance still uses secret name `TELEGRAM_BOT_TOKEN`; align it to the same
 QuantSentinel bot (names only in public docs).
