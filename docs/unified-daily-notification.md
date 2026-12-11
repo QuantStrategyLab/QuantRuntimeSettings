@@ -49,7 +49,7 @@ Chinese and English templates share the same facts and routing. Production
 accepts `zh`/`en` and regional variants such as `zh-CN`, `ZH_hans` and `en-US`,
 normalizing them before rendering; unsupported or malformed locales fail
 configuration validation. The code default is English; the production locale is set by the
-explicit `QSL_NOTIFY_LANG` of the Azure invocation. Locale does not change the
+explicit `QSL_NOTIFY_LANG` of the Cloud Run service. Locale does not change the
 recipient/date delivery reservation or permit a second daily send.
 
 ## Unified operator display
@@ -179,15 +179,10 @@ authentic broker outcomes and real notification delivery remain unproven.
 
 ## Cloud Run delivery
 
-> **Status: older design, partly superseded.** This section and the cutover
-> steps below record the Cloud Run and Cloud Scheduler design. Repository
-> evidence now points to an Azure scheduled sender that shares the same digest
-> core (`cloud_run_daily_digest.py`), with its package published as described in
-> [Shared Azure package release](#shared-azure-package-release). The operator
-> verified live activation on 2026-11-16; the live resource configuration is
-> not recorded in this repository. Cloud Run remains a supported entry
-> point; read the Cloud Scheduler and Cloud Run statements here as that design,
-> not as proof that Cloud Run owns production delivery today.
+> **Status: current.** The Cloud Run service `qsl-daily-digest`, triggered by
+> Cloud Scheduler, is the only production daily digest sender. The former Azure
+> scheduled sender and its package release have been retired; the live resource
+> configuration is not recorded in this repository.
 
 The standalone notification image uses `python/Dockerfile.digest`. Cloud Scheduler
 calls its authenticated `POST /daily-digest` endpoint at `0,30 7 * * *`, timezone
@@ -321,9 +316,7 @@ execution separately, using the existing operations alert channel.
 
 ### Cutover and retirement
 
-This is the Cloud Run cutover plan. It is retained as design history and is
-superseded where it conflicts with the Azure package contract below: it does not
-establish that Cloud Run is the active sender. The retirement of the Actions
+This is the Cloud Run cutover plan, retained as design history. The retirement of the Actions
 sender and schedules still holds.
 
 1. Deploy the immutable notification image with delivery disabled and no active
@@ -378,14 +371,13 @@ sessions provide an `actually_ran=false` candidate without a no-trade heartbeat.
 
 ## Candidate readiness before 07:00
 
-The central scheduled read (Cloud Scheduler in the Cloud Run design; the Azure
-send and check schedules per repository evidence) remains at 07:00 Asia/Shanghai, after the
+The central scheduled read (Cloud Scheduler triggering the Cloud Run service) remains at 07:00 Asia/Shanghai, after the
 completed business window ends at 06:00. Its 07:30 deadline check reads the
 stored delivery receipt; it does not recollect late candidates or prove receiver
 receipt. Do not postpone the central read or widen the business window to hide
 late producer jobs.
 
-The Azure deadline check also saves its first result under
+The deadline check also saves its first result under
 `<recipient-scope>/deadline-checks/<report-date>.json` within the delivery
 prefix. The record is create-only. It can be read after the job's console
 logs expire and records the check result, the original slot and check time.
@@ -434,28 +426,3 @@ bindings or turn a disabled target into a verified zero-activity window.
 Future broker-side confirmation is described in
 [Fill confirmation design](fill-confirm-design.md). It is design only and grants no
 runtime, broker, deployment or notification authority.
-
-## Shared Azure package release
-
-Run `Central digest package release` from the default branch. Select the
-protected package environment and configure the fixed previous and candidate
-digests. Start with `verify`. The caller requires successful validation of its
-exact main commit and uploads the three reviewed digest scripts as a same-run
-artifact. The shared workflow rebuilds the ZIP from the authenticated active
-package, changing only those existing scripts. Verify checks the candidate
-digest without writes. Select `deploy` to stage that exact ZIP in the private
-container and release it. The shared workflow verifies the backup,
-updates the live package conditionally, and reads it back. Use `rollback`
-with the same digest pair when the candidate is still live. The Azure
-send and check schedules keep their existing package path and runtime identity.
-
-Repository evidence points to this Azure package as the active production
-sender, sharing the digest core with the Cloud Run entry point above. The
-operator verified live activation on 2026-11-16. The effective locale is
-`Configuration.locale`, set explicitly by the caller, read from
-`QSL_NOTIFY_LANG` by `Configuration.from_environment()`, or the constructor
-default `en`. The production locale comes from the explicit `QSL_NOTIFY_LANG`
-of the Azure invocation, not from the code default; the live resource
-configuration is not recorded in this repository.
-
-[Organization package release contract](https://github.com/QuantStrategyLab/.github/blob/main/docs/deployment-workflows.md#azure-blob-packages)

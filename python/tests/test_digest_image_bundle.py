@@ -66,7 +66,7 @@ for template_version in ('account', 'portfolio'):
         assert 'Daily Report' in text
     store = _MemoryStore()
     sent = []
-    # Exercise real Cloud Run / Azure execute() entrypoint (07:00 delivery + 07:30 deadline check).
+    # Exercise real Cloud Run execute() entrypoint (07:00 delivery + 07:30 deadline check).
     status, body = app.execute(
         {'X-CloudScheduler-JobName': 'digest', 'X-CloudScheduler-ScheduleTime': '2026-10-16T07:00:00+08:00'},
         configuration, store, lambda msg: (sent.append(msg), 101)[1],

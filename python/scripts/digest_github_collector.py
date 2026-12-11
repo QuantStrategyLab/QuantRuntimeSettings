@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GitHub Actions workflow evidence collector for the daily digest.
 
-Kept out of the Cloud Run / Azure digest image on purpose: only the GitHub
+Kept out of the Cloud Run digest image on purpose: only the GitHub
 Actions runner needs workflow-run existence evidence. `daily_digest_aggregator`
 delegates here lazily so that image never imports this module.
 """

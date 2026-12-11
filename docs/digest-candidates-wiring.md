@@ -2,7 +2,7 @@
 
 English | [简体中文](digest-candidates-wiring.zh-CN.md)
 
-Repository evidence points to the Azure scheduled sender (sharing the digest core with the Cloud Run entry point) as the current production path, verified in production by operators on 2026-11-16 with live resource configs kept outside this repository. Cloud Scheduler → Cloud Run remains an earlier supported design documented in the [unified daily notification contract](unified-daily-notification.md). The digest core reads authorized GCS candidate objects directly via the official SDK rather than Actions state variables. The Environment, list/copy, and workflow sections below apply to manual read-only previews and legacy evidence only and must not re-enable the retired Actions sender.
+The only production digest sender is the Cloud Run service `qsl-daily-digest`, triggered by Cloud Scheduler; see the [unified daily notification contract](unified-daily-notification.md). The former Azure scheduled sender has been retired. The digest core reads authorized GCS candidate objects directly via the official SDK rather than Actions state variables. The Environment, list/copy, and workflow sections below apply to manual read-only previews and legacy evidence only and must not re-enable the retired Actions sender.
 
 This document describes how to wire a platform's daily digest candidate evidence into `QuantRuntimeSettings` without storing secrets, real account IDs, or asset balances in public files.
 
@@ -120,7 +120,7 @@ The central fetch step passes `DIGEST_CANDIDATES_STORE_STATUS=loaded|failed` and
 
 ### Production wiring
 
-Formal candidate bindings and production configuration updates follow explicit user authorization using the production sender's protected configuration (Cloud Run or Azure package), least-privilege IAM, and read-only preview checks. Disabling `dry_run` in Actions does not restore the retired Actions sender.
+Formal candidate bindings and production configuration updates follow explicit user authorization using the production sender's protected configuration (Cloud Run), least-privilege IAM, and read-only preview checks. Disabling `dry_run` in Actions does not restore the retired Actions sender.
 
 ## Dry-run validation
 
