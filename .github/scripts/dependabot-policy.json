@@ -1,6 +1,10 @@
 {
   "action_files": [
+    ".github/workflows/docs-check.yml",
+    ".github/workflows/engineering-governance.yml",
+    ".github/workflows/js-architecture.yml",
+    ".github/workflows/producer-receiver-contract.yml",
     ".github/workflows/validate.yml",
-    ".github/workflows/docs-check.yml"
+    ".github/workflows/weekly-gitleaks.yml"
   ]
 }
