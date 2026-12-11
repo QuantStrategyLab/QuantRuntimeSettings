@@ -7,7 +7,7 @@ Production rendering in the shared digest core selects one normalized `zh` or
 `QSL_NOTIFY_LANG` by `Configuration.from_environment()`, or the constructor
 default `en`. `daily_digest.default_locale` and `locales` in
 `platform-config.json` do not select it. The production locale comes from the
-explicit `QSL_NOTIFY_LANG` configuration of the Azure invocation, whose value
+explicit `QSL_NOTIFY_LANG` configuration of the Cloud Run service, whose value
 is not recorded in this repository.
 The legacy preview layouts `v1` and `sections_v2` also support `zh-CN` (`zh`)
 and `en`; their bilingual compatibility text is separate from that production
@@ -57,8 +57,10 @@ Telegram account field comes from the verified broker selector, independently
 of any strategy or runtime label change. A changed binding requires verifying
 the enrollment link before applying a display update.
 
-The central Azure scheduled sender can additionally show full IBKR account IDs in the
-authorized Telegram recipient's message. Set the private
+The core can additionally show full IBKR account IDs in the authorized Telegram
+recipient's message, but only for a schedule record carrying the retired
+`azure_logic_sliding_window` trigger provenance. The Cloud Scheduler entry point
+never sets it, so production messages keep the safe account display. Set the private
 `DIGEST_TELEGRAM_IBKR_ACCOUNT_IDS_JSON` to the approved `recipient_id` and an
 `accounts` array, binding each `account_id` to its exact `candidate_slot`,
 `opaque_account_uid`, and `target_id`. The sender falls back to the existing
@@ -131,11 +133,9 @@ targets expected for that digest; periodic strategies retain their run-day polic
 
 ## Production delivery and duplicate protection
 
-The delivery contract below was written for the Cloud Run entry point, which
-shares the digest core with the central Azure scheduled sender noted above.
-Repository evidence points to the Azure sender as the current production path;
-the operator verified live activation on 2026-11-16, and the live resource
-configuration is not recorded in this repository. The documented Cloud
+The delivery contract below describes the Cloud Run service `qsl-daily-digest`,
+triggered by Cloud Scheduler, which is the only production daily digest sender.
+The former Azure scheduled sender no longer exists. The Cloud
 Scheduler contract specifies 07:00 and 07:30 Asia/Singapore. For
 valid, same-day slots at or after cutover, when delivery is enabled, the 07:00
 slot may send after a successful reservation. The 07:30 slot only checks the

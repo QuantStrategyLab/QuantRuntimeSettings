@@ -2,7 +2,7 @@
 
 # 中央日报 DIGEST_CANDIDATES 接线（无密钥）
 
-仓库证据指向 Azure 定时发送器（与 Cloud Run 入口共用日报核心）为当前生产路径，运维人员已于 2026-11-16 验证线上启用，线上资源配置不记录在本仓库；Cloud Scheduler → Cloud Run 是较早的文档设计，仍是受支持的入口，见[统一日报运行合同](unified-daily-notification.md)。日报核心直接读取批准绑定的 GCS 对象并显式传入 SDK 读取结果；不依赖 Actions 状态变量。本页的 Environment、列表/复制、历史状态及 workflow 说明仅用于手动只读预览和旧证据解释，不能重新启用旧发送器。
+唯一的生产日报发送器是 Cloud Run 服务 `qsl-daily-digest`，由 Cloud Scheduler 触发，见[统一日报运行合同](unified-daily-notification.md)；原 Azure 定时发送器已退役。日报核心直接读取批准绑定的 GCS 对象并显式传入 SDK 读取结果；不依赖 Actions 状态变量。本页的 Environment、列表/复制、历史状态及 workflow 说明仅用于手动只读预览和旧证据解释，不能重新启用旧发送器。
 
 本文说明如何把**某一平台**的日报候选证据接到 `QuantRuntimeSettings` 中央日报，不写密钥、不写真实账户号、不写资产金额。
 
@@ -155,7 +155,7 @@ python3 python/scripts/send_daily_digest_telegram.py \
 
 ### 生产接线
 
-新增正式候选绑定及生产配置变更遵循具体用户授权，使用正式发送入口（Cloud Run 或 Azure 包）的受保护配置、最小权限及只读预览验收。Actions 中的候选 JSON/文件只用于手动预览；关闭 dry-run 也不会恢复旧生产发送路径。
+新增正式候选绑定及生产配置变更遵循具体用户授权，使用正式发送入口（Cloud Run）的受保护配置、最小权限及只读预览验收。Actions 中的候选 JSON/文件只用于手动预览；关闭 dry-run 也不会恢复旧生产发送路径。
 
 ## Dry-run 验收
 

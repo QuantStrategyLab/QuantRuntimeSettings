@@ -30,7 +30,7 @@ Binance's historical GitHub secret `TG_TOKEN` must point to the **same sentinel 
 | --- | --- |
 | `TELEGRAM_TOKEN_SECRET_NAME` | `<sentinel-telegram-secret>` |
 | `STRATEGY_PLUGIN_ALERT_TELEGRAM_BOT_TOKEN_SECRET_NAME` | `<sentinel-telegram-secret>` |
-| `NOTIFY_LANG` / `QSL_NOTIFY_LANG` | `zh` or `en` (code default `en`). Production digest language comes from `QSL_NOTIFY_LANG` set explicitly by the Azure invocation; `daily_digest.default_locale` / `locales` in `platform-config.json` do not select it |
+| `NOTIFY_LANG` / `QSL_NOTIFY_LANG` | `zh` or `en` (code default `en`). Production digest language comes from `QSL_NOTIFY_LANG` set explicitly on the Cloud Run service; `daily_digest.default_locale` / `locales` in `platform-config.json` do not select it |
 
 Chat targets are injected at runtime only: `QSL_GLOBAL_TELEGRAM_CHAT_ID` (preferred) → `GLOBAL_TELEGRAM_CHAT_ID` → `STRATEGY_PLUGIN_ALERT_TELEGRAM_CHAT_IDS`. Public config carries `telegram_chat_id_ref` only and forbids literal chat IDs.
 
@@ -66,7 +66,7 @@ Configuration block: `notifications.quant_sentinel.daily_digest` (schema `qsl.da
 ### Production digest schedule
 
 - Timezone: `Asia/Singapore`
-- Daily send at 07:00; read-only receipt check at 07:30. Repository evidence points to the Azure scheduled sender (sharing the digest core with the Cloud Run entry point), verified live on 2026-11-16 with live configs kept out of this repo. Cloud Scheduler → Cloud Run remains a supported earlier design. Legacy Actions cron is retired; the stats window still closes at 06:00.
+- Daily send at 07:00; read-only receipt check at 07:30. Sent by the Cloud Run service `qsl-daily-digest` via Cloud Scheduler, the only production sender (live configs are kept out of this repo). Legacy Actions cron is retired; the stats window still closes at 06:00.
 - Crypto strategies merge into the same window whenever UTC cycles ran.
 
 ### Copy and i18n
@@ -166,8 +166,8 @@ Receipt `total_fills` follows the same boundary: missing evidence, stale candida
 
 ### Aggregator implementation in this repository
 
-- Contract: [unified daily notification contract](unified-daily-notification.md). Production evidence points to the Azure scheduled sender (packaged via `release-digest-package.yml`), with Cloud Run supported as an earlier entry point. `.github/workflows/daily-digest-notify.yml` is manual read-only preview only.
-- Core: `python/scripts/cloud_run_daily_digest.py` (shared by Azure and Cloud Run) backed by `daily_digest_aggregator.py`; `send_daily_digest_telegram.py` handles legacy compatibility and read-only previews.
+- Contract: [unified daily notification contract](unified-daily-notification.md). The only production sender is the Cloud Run service `qsl-daily-digest` (Cloud Scheduler trigger). `.github/workflows/daily-digest-notify.yml` is manual read-only preview only.
+- Core: `python/scripts/cloud_run_daily_digest.py` (the Cloud Run service entry point) backed by `daily_digest_aggregator.py`; `send_daily_digest_telegram.py` handles legacy compatibility and read-only previews.
 - Schedule: 07:00 `Asia/Singapore` send, 07:30 read-only receipt check, 06:00 window cutoff.
 - Evidence: formal sender reads bound GCS candidate objects via the official SDK without bucket listing or GitHub queries. Legacy JSON/file merges and existence checks apply to manual previews only (see [candidate wiring](./digest-candidates-wiring.md)).
 - Aggregation key: `platform_id + strategy + opaque_account_uid|unknown + target_id|unknown`.

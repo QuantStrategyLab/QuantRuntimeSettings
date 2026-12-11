@@ -602,6 +602,7 @@ def execute_slot(report_date, day, check, schedule_record, configuration, store,
         text, coverage = _report(configuration, rows, outcomes, day, platform_config, stale_observations=stale,
                                  portfolio_context=fetched_context,
                                  include_telegram_account_ids=(
+                                     # Legacy provenance: Cloud Scheduler never sets it, so this stays off in production.
                                      not preview and schedule_record.get('trigger_provenance') == 'azure_logic_sliding_window'))
     # Recheck after intake/rendering: wall-clock expiry cannot be extended by retries.
     late = late or now() + timedelta(seconds=30) >= deadline_at
