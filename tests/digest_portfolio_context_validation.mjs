@@ -428,6 +428,34 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   assert.equal(metrics.performance.return_30d_pct, Number((((1145 / 1100) - 1) * 100).toFixed(4)));
   assert.equal(metrics.performance.drawdown_pct, Number((((1145 / 1200) - 1) * 100).toFixed(4)));
 
+  // A recorded withdrawal must not read as a loss in return or drawdown.
+  const flowMetrics = computePortfolioDigestMetrics({
+    targets, factsModel, fxToBase: { HKD: 0.125 },
+    members: [{
+      target_id: "ibkr/a", platform: "ibkr", failure: null,
+      series: [{ currency: "USD", points: [
+        { date: "2026-11-01", value: 1000 },
+        { date: "2026-12-02", value: 1000 },
+        { date: "2026-12-03", value: 500 },
+      ] }],
+    }],
+    cashFlowsByTarget: { "ibkr/a": [{ date: "2026-12-03", type: "withdrawal", amount: 500, currency: "USD" }] },
+  });
+  assert.equal(flowMetrics.performance.drawdown_pct, 0);
+  assert.equal(flowMetrics.performance.return_1d_pct, 0);
+  const rawMetrics = computePortfolioDigestMetrics({
+    targets, factsModel, fxToBase: { HKD: 0.125 },
+    members: [{
+      target_id: "ibkr/a", platform: "ibkr", failure: null,
+      series: [{ currency: "USD", points: [
+        { date: "2026-11-01", value: 1000 },
+        { date: "2026-12-02", value: 1000 },
+        { date: "2026-12-03", value: 500 },
+      ] }],
+    }],
+  });
+  assert.equal(rawMetrics.performance.drawdown_pct, -50);
+
   // Sparse history whose only point <= cutoff is > 7 days stale omits return_30d_pct instead of mislabeling.
   const sparseMetrics = computePortfolioDigestMetrics({
     targets: [targets[0]],

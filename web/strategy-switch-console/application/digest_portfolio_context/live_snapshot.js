@@ -47,10 +47,12 @@ function usdRateFor(currency, fxToBase) {
 /**
  * Pure portfolio digest projection matching the Console Home live-account cohort:
  * - Total USD equity across all non-paper, non-retired bound accounts (using fxToBase for non-USD).
+ * - Recorded external cash flows (deposits/withdrawals) are netted out when present; otherwise the
+ *   curve is raw NAV change.
  * - Observed portfolio 1-day return, 30-day return (only when a base point exists within 7d of -30d),
  *   and peak-to-latest drawdown over the same live non-paper cohort.
  */
-export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase } = {}) {
+export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase, cashFlowsByTarget } = {}) {
   const targetList = Array.isArray(targets) ? targets : [];
   const fxMap = fxToBase && typeof fxToBase === "object" ? fxToBase : {};
 
@@ -89,6 +91,7 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
     : undefined;
 
   const usdMembers = [];
+  const usdFlows = {};
   for (const member of Array.isArray(members) ? members : []) {
     if (!member || member.failure || isPlatformRetired(member.platform)) continue;
     if (!liveTargetIds.has(member.target_id)) continue;
@@ -97,6 +100,15 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
     if (!series || typeof series.currency !== "string" || !Array.isArray(series.points)) continue;
     const rate = usdRateFor(series.currency.trim().toUpperCase(), fxMap);
     if (rate === null) continue;
+    // Recorded external flows are in the account currency; restate them in USD so
+    // returns and drawdown are not distorted by deposits or withdrawals.
+    const seriesCcy = series.currency.trim().toUpperCase();
+    const rawFlows = cashFlowsByTarget && Array.isArray(cashFlowsByTarget[member.target_id])
+      ? cashFlowsByTarget[member.target_id] : [];
+    const converted = rawFlows
+      .filter(item => item?.currency === seriesCcy && Number.isFinite(Number(item.amount)))
+      .map(item => ({ ...item, currency: "USD", amount: Number(item.amount) * rate }));
+    if (converted.length) usdFlows[member.target_id] = converted;
     usdMembers.push({
       ...member,
       series: [{
@@ -111,7 +123,7 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
   }
 
   let performance;
-  const observed = usdMembers.length ? buildObservedCurves(usdMembers)?.portfolio : null;
+  const observed = usdMembers.length ? buildObservedCurves(usdMembers, usdFlows)?.portfolio : null;
   if (observed && Array.isArray(observed.dates) && Array.isArray(observed.indexed) && observed.indexed.length >= 2) {
     const values = observed.indexed.map(Number);
     if (values.every(v => Number.isFinite(v) && v > 0)) {
@@ -181,10 +193,19 @@ export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase } = {}
   }
   const targets = readbackTargets(config.value);
   const members = await readCohortHistories(env, deps, { config, facts });
+  let cashFlowsByTarget = null;
+  if (typeof deps.cashFlows === "function") {
+    try {
+      cashFlowsByTarget = await deps.cashFlows(env, members.map(member => member.target_id));
+    } catch {
+      cashFlowsByTarget = null;
+    }
+  }
   return computePortfolioDigestMetrics({
     targets,
     factsModel: facts.model,
     members,
     fxToBase,
+    cashFlowsByTarget,
   });
 }
