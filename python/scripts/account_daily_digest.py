@@ -743,7 +743,7 @@ def _portfolio_risk_line(portfolio_context, zh):
     raw_tier = portfolio_context.get('risk_tier') if isinstance(portfolio_context, Mapping) else None
     tier_key = str(raw_tier).strip().lower() if isinstance(raw_tier, str) else ''
     tier_pair = _PORTFOLIO_RISK_TIERS.get(tier_key)
-    label = '风险等级  ' if zh else 'Risk Tier  '
+    label = '🛡️ 风险等级：' if zh else '🛡️ Risk tier: '
     if not tier_pair:
         return label + ('未启用' if zh else 'Inactive')
     tier_name = tier_pair[0] if zh else tier_pair[1]
@@ -841,6 +841,13 @@ def _portfolio_equity_summary(groups, facts, portfolio_context, zh):
     return text, missing
 
 
+def _return_icon(ctx):
+    r1d = ctx.get('return_1d_pct')
+    if not isinstance(r1d, bool) and _number(r1d) and r1d < 0:
+        return '📉'
+    return '📈'
+
+
 def _portfolio_return_line(portfolio_context, zh):
     ctx = portfolio_context if isinstance(portfolio_context, Mapping) else {}
     unknown = '未知' if zh else 'N/A'
@@ -851,11 +858,11 @@ def _portfolio_return_line(portfolio_context, zh):
         parts = [f'日 {r1d}', f'30日 {r30d}']
         if dd != unknown:
             parts.append(f'回撤 {dd}')
-        return '收益率    ' + '｜'.join(parts)
+        return _return_icon(ctx) + ' 收益率：' + ' · '.join(parts)
     parts = [f'1D {r1d}', f'30D {r30d}']
     if dd != unknown:
         parts.append(f'Drawdown {dd}')
-    return 'Return     ' + ' | '.join(parts)
+    return _return_icon(ctx) + ' Return: ' + ' · '.join(parts)
 
 
 _CONFIRMED_NO_ACTION_STATUSES = frozenset({'no_action', 'no_op', 'no_signal', 'no_rebalance'})
@@ -1014,21 +1021,21 @@ def render_portfolio_daily(payload, expected, outcomes, *, facts=None, portfolio
             groups.append((key, seen[key]))
         seen[key].append((binding, outcome))
 
-    title = (f'每日日报 · {payload.business_day}（UTC+8）' if zh
-             else f'Daily Report · {payload.business_day} (UTC+8)')
+    title = (f'📊 每日日报 · {payload.business_day}（UTC+8）' if zh
+             else f'📊 Daily Report · {payload.business_day} (UTC+8)')
     risk_line = _portfolio_risk_line(portfolio_context, zh)
     equity_text, missing_snapshots = _portfolio_equity_summary(groups, facts, portfolio_context, zh)
-    equity_line = ('总资产    ' if zh else 'Equity     ') + equity_text
+    equity_line = ('💰 总资产：' if zh else '💰 Equity: ') + equity_text
     return_line = _portfolio_return_line(portfolio_context, zh)
     trading_text, blocked_count, unconfirmed_count = _portfolio_trading_summary(groups, payload, facts, zh)
-    trading_line = ('今日交易  ' if zh else 'Trading    ') + trading_text
+    trading_line = ('🔁 今日交易：' if zh else '🔁 Trading: ') + trading_text
 
-    lines = [title, risk_line, equity_line, return_line, trading_line]
+    lines = [title, '', risk_line, equity_line, return_line, trading_line]
     attention = _portfolio_attention_items(
         missing_snapshots, blocked_count, unconfirmed_count, portfolio_context, zh
     )
     if attention:
-        header = '【需要关注】' if zh else '[Attention]'
+        header = '⚠️ 需要关注' if zh else '⚠️ Attention'
         lines.extend(('', header))
         omitted = 0
         for index, item in enumerate(attention):
@@ -1047,7 +1054,7 @@ def render_portfolio_daily(payload, expected, outcomes, *, facts=None, portfolio
 
 def render_portfolio_daily_unavailable(day, locale):
     zh = normalize_locale(locale) == 'zh'
-    title = f'每日日报 · {day}（UTC+8）' if zh else f'Daily Report · {day} (UTC+8)'
+    title = f'📊 每日日报 · {day}（UTC+8）' if zh else f'📊 Daily Report · {day} (UTC+8)'
     detail = ('状态暂不可用，请以即时告警或控制台为准' if zh
               else 'Report unavailable; check real-time alerts or the console')
     return '\n'.join((title, detail))
