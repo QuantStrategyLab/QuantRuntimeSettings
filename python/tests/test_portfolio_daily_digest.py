@@ -770,12 +770,11 @@ class PortfolioDailyDigestTests(unittest.TestCase):
                     self.assertIn('今日交易：委托待确认', fail_closed)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class PortfolioReturnIconTest(unittest.TestCase):
     def test_negative_daily_return_uses_down_icon(self):
         self.assertTrue(digest._portfolio_return_line({'return_1d_pct': -5.64, 'drawdown_pct': -35.15}, True)
                         .startswith('📉 收益率：日 -5.64% · 30日 未知 · 回撤 -35.15%'))
         self.assertTrue(digest._portfolio_return_line({}, False).startswith('📈 Return: 1D N/A · 30D N/A'))
+
+if __name__ == '__main__':
+    unittest.main()
