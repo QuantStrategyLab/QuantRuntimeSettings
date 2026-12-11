@@ -134,8 +134,8 @@
               "note_en": "Canonical entry is runtime-daily-sync.yml (publish-runtime-daily-once.yml 404); existence-only, counts unknown."
             }
           ],
-          "binance_alignment_note_zh": "Binance GH secret 名 TELEGRAM_BOT_TOKEN 仍独立；对齐步骤：将 TELEGRAM_BOT_TOKEN 换成与 quant-sentinel-telegram-bot-token 同一 bot，或改为 TELEGRAM_TOKEN_SECRET_NAME 模式。公开仓只记名称。",
-          "binance_alignment_note_en": "Binance still uses GH secret name TELEGRAM_BOT_TOKEN; align by pointing TELEGRAM_BOT_TOKEN at the same bot as quant-sentinel-telegram-bot-token, or migrate to TELEGRAM_TOKEN_SECRET_NAME. Public repo records names only.",
+          "binance_alignment_note_zh": "Binance 历史 GH secret 名 TG_TOKEN 仍独立；对齐步骤：将 TG_TOKEN 换成与 quant-sentinel-telegram-bot-token 同一 bot，或改为 TELEGRAM_TOKEN_SECRET_NAME 模式。公开仓只记名称。",
+          "binance_alignment_note_en": "Binance still uses legacy GH secret name TG_TOKEN; align by pointing TG_TOKEN at the same bot as quant-sentinel-telegram-bot-token, or migrate to TELEGRAM_TOKEN_SECRET_NAME. Public repo records names only.",
           "workflow_install_path": ".github/workflows/daily-digest-notify.yml",
           "workflow_install_note_zh": "公开 OAuth 无 workflow scope 时，本仓以 docs/workflows/ 为真源文稿；具备 workflow 权限的维护者拷贝到 .github/workflows/ 后 schedule/dispatch 才会生效。",
           "workflow_install_note_en": "When the pushing credential lacks the workflow OAuth scope, docs/workflows/ is the authored source; a maintainer with workflow scope must copy it to .github/workflows/ before schedule/dispatch runs.",

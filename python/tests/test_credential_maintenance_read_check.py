@@ -56,7 +56,7 @@ class MaintenanceReadCheckTests(unittest.TestCase):
         # Freeze the independent maintenance job without changing its authority.
         self.assertNotIn('      actions: read', digest)
         self.assertEqual(hashlib.sha256(check.encode()).hexdigest(),
-                         '5428cb38231ab989264297f9d9a16ac3584c7243c12b50bbb2202a39e7ed5915')
+                         'c5b6abd6f05f2ebd42ac24ea19e7c03dd98bf60abd267a72db0f4c7127923e6b')
         self.assertIn("    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.maintenance_read_check == true }}\n", check)
         self.assertIn('    permissions:\n      contents: read\n    runs-on:', check)
         self.assertIn('    environment: runtime-strategy-switch\n', check)
@@ -65,7 +65,7 @@ class MaintenanceReadCheckTests(unittest.TestCase):
       STRATEGY_SWITCH_SYNC_TOKEN: ${{ secrets.STRATEGY_SWITCH_SYNC_TOKEN }}
       # Same injected token aliases as the digest; compare only, never use them.
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-      TG_TOKEN: ${{ secrets.TG_TOKEN }}
+      TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       GH_TOKEN: ${{ secrets.RUNTIME_SETTINGS_GH_TOKEN || github.token }}
       DIGEST_GH_TOKEN: ${{ secrets.RUNTIME_SETTINGS_GH_TOKEN || github.token }}
 ''')
