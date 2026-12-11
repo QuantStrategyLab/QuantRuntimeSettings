@@ -197,18 +197,20 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         }
         for locale, expected_lines in (
             ('zh', [
-                '每日日报 · 2026-12-04（UTC+8）',
-                '风险等级  平衡档（有效暴露 65% · 正常）',
-                '总资产    USD 50,180.00',
-                '收益率    日 +0.48%｜30日 +3.18%｜回撤 -1.20%',
-                '今日交易  无交易',
+                '📊 每日日报 · 2026-12-04（UTC+8）',
+                '',
+                '🛡️ 风险等级：平衡档（有效暴露 65% · 正常）',
+                '💰 总资产：USD 50,180.00',
+                '📈 收益率：日 +0.48% · 30日 +3.18% · 回撤 -1.20%',
+                '🔁 今日交易：无交易',
             ]),
             ('en', [
-                'Daily Report · 2026-12-04 (UTC+8)',
-                'Risk Tier  Balanced (Exposure 65% · Normal)',
-                'Equity     USD 50,180.00',
-                'Return     1D +0.48% | 30D +3.18% | Drawdown -1.20%',
-                'Trading    No trades',
+                '📊 Daily Report · 2026-12-04 (UTC+8)',
+                '',
+                '🛡️ Risk tier: Balanced (Exposure 65% · Normal)',
+                '💰 Equity: USD 50,180.00',
+                '📈 Return: 1D +0.48% · 30D +3.18% · Drawdown -1.20%',
+                '🔁 Trading: No trades',
             ]),
         ):
             payload = SimpleNamespace(
@@ -224,7 +226,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             self.assertNotIn('SCHD', rendered)
             self.assertNotIn('IBKR', rendered)
             self.assertNotIn('需要关注', rendered)
-            self.assertNotIn('[Attention]', rendered)
+            self.assertNotIn('⚠️ Attention', rendered)
 
     def test_fills_and_attention_items_render_cleanly_in_both_languages(self):
         expected = [
@@ -261,10 +263,10 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             ],
         )
         zh_text = digest.render_portfolio_daily(zh_payload, expected, outcomes, facts=facts, portfolio_context=ctx)
-        self.assertIn('风险等级  保守档（有效暴露 35% · 降险）', zh_text)
-        self.assertIn('总资产    USD 50,180.00（覆盖 1/2）', zh_text)
-        self.assertIn('今日交易  有交易（2 笔）', zh_text)
-        self.assertIn('【需要关注】', zh_text)
+        self.assertIn('风险等级：保守档（有效暴露 35% · 降险）', zh_text)
+        self.assertIn('总资产：USD 50,180.00（覆盖 1/2）', zh_text)
+        self.assertIn('今日交易：有交易（2 笔）', zh_text)
+        self.assertIn('⚠️ 需要关注', zh_text)
         self.assertIn('• 1 项资产快照未更新', zh_text)
         self.assertIn('• 1 项凭据剩余 10 天到期', zh_text)
         self.assertNotIn('acct-1', zh_text)
@@ -272,10 +274,10 @@ class PortfolioDailyDigestTests(unittest.TestCase):
 
         en_payload = SimpleNamespace(business_day='2026-12-04', locale='en', runs=zh_payload.runs)
         en_text = digest.render_portfolio_daily(en_payload, expected, outcomes, facts=facts, portfolio_context=ctx)
-        self.assertIn('Risk Tier  Conservative (Exposure 35% · De-risking)', en_text)
-        self.assertIn('Equity     USD 50,180.00 (1/2 covered)', en_text)
-        self.assertIn('Trading    Trades recorded (2 fills)', en_text)
-        self.assertIn('[Attention]', en_text)
+        self.assertIn('Risk tier: Conservative (Exposure 35% · De-risking)', en_text)
+        self.assertIn('Equity: USD 50,180.00 (1/2 covered)', en_text)
+        self.assertIn('Trading: Trades recorded (2 fills)', en_text)
+        self.assertIn('⚠️ Attention', en_text)
         self.assertIn('• 1 account snapshot(s) missing', en_text)
         self.assertIn('• 1 credential expires in 10 days', en_text)
 
@@ -291,16 +293,16 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         }
         payload = SimpleNamespace(business_day='2026-12-04', locale='zh', runs=[])
         no_fx = digest.render_portfolio_daily(payload, expected, outcomes, facts=facts, portfolio_context={})
-        self.assertIn('风险等级  未启用', no_fx)
-        self.assertIn('总资产    未知', no_fx)
-        self.assertIn('收益率    日 未知｜30日 未知', no_fx)
-        self.assertIn('今日交易  无交易', no_fx)
+        self.assertIn('风险等级：未启用', no_fx)
+        self.assertIn('总资产：未知', no_fx)
+        self.assertIn('收益率：日 未知 · 30日 未知', no_fx)
+        self.assertIn('今日交易：无交易', no_fx)
 
         with_fx = digest.render_portfolio_daily(
             payload, expected, outcomes, facts=facts,
             portfolio_context={'base_currency': 'USD', 'fx_to_base': {'HKD': 0.128205}},
         )
-        self.assertIn('总资产    ≈ USD 200.00', with_fx)
+        self.assertIn('总资产：≈ USD 200.00', with_fx)
 
     def test_attention_truncates_cleanly_within_max_units(self):
         expected = [_binding('ibkr', 'acct-1', 't-1', 'core', snapshot_only=True)]
@@ -343,10 +345,10 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         text, coverage = app._report(cfg, [], ['snapshot_only'], '2026-12-04', None)
         self.assertEqual(coverage, 'complete')
         self.assertIn('每日日报 · 2026-12-04（UTC+8）', text)
-        self.assertIn('风险等级  平衡档（有效暴露 65% · 正常）', text)
-        self.assertIn('总资产    USD 50,000.00', text)
-        self.assertIn('收益率    日 0.00%｜30日 +2.50%', text)
-        self.assertIn('今日交易  无交易', text)
+        self.assertIn('风险等级：平衡档（有效暴露 65% · 正常）', text)
+        self.assertIn('总资产：USD 50,000.00', text)
+        self.assertIn('收益率：日 0.00% · 30日 +2.50%', text)
+        self.assertIn('今日交易：无交易', text)
         self.assertNotIn('synthetic-acct', text)
 
         with patch.dict(os.environ, {**env, 'DIGEST_TEMPLATE_VERSION': 'unknown'}, clear=True):
@@ -371,8 +373,8 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             ('schwab', 'acct-u'): {'snapshots': [{'equity': 2000.0, 'equity_currency': 'USD'}]},
         }
         rendered = digest.render_portfolio_daily(payload, expected, ['present', 'present'], facts=facts)
-        self.assertIn('总资产    USD 3,000.00', rendered)
-        self.assertIn('今日交易  交易状态待核实', rendered)
+        self.assertIn('总资产：USD 3,000.00', rendered)
+        self.assertIn('今日交易：交易状态待核实', rendered)
         self.assertIn('• 1 项策略触发风控拦截', rendered)
         self.assertIn('• 1 项执行状态未确认', rendered)
         self.assertNotIn('acct-b', rendered)
@@ -458,15 +460,15 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         }).encode()
         cases = (
             ('zh', [
-                '风险等级  平衡档（有效暴露 65% · 正常）',
-                '总资产    ≈ USD 200.00',
-                '收益率    日 +0.48%｜30日 +3.18%｜回撤 -1.20%',
+                '风险等级：平衡档（有效暴露 65% · 正常）',
+                '总资产：≈ USD 200.00',
+                '收益率：日 +0.48% · 30日 +3.18% · 回撤 -1.20%',
                 '• 1 项凭据剩余 10 天到期',
             ], '保守档'),
             ('en', [
-                'Risk Tier  Balanced (Exposure 65% · Normal)',
-                'Equity     ≈ USD 200.00',
-                'Return     1D +0.48% | 30D +3.18% | Drawdown -1.20%',
+                'Risk tier: Balanced (Exposure 65% · Normal)',
+                'Equity: ≈ USD 200.00',
+                'Return: 1D +0.48% · 30D +3.18% · Drawdown -1.20%',
                 '• 1 credential expires in 10 days',
             ], 'Conservative'),
         )
@@ -544,8 +546,8 @@ class PortfolioDailyDigestTests(unittest.TestCase):
                     [entry for entry in record['source_evidence'] if entry['source'] == 'portfolio_context'],
                     [{'source': 'portfolio_context', 'status': expected_status}])
                 text, = self.sent
-                self.assertIn('风险等级  未启用', text)
-                self.assertIn('总资产    未知', text)
+                self.assertIn('风险等级：未启用', text)
+                self.assertIn('总资产：未知', text)
                 self.assertNotIn('保守档', text)
                 self.assertNotIn('999,999', text)
                 serialized = json.dumps({'record': record, 'result': result, 'text': text})
@@ -564,7 +566,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertEqual(
             [entry for entry in record['source_evidence'] if entry['source'] == 'portfolio_context'],
             [{'source': 'portfolio_context', 'status': 'read_failed'}])
-        self.assertIn('风险等级  未启用', self.sent[0])
+        self.assertIn('风险等级：未启用', self.sent[0])
 
     def test_static_portfolio_context_remains_when_endpoint_is_empty(self):
         self.store = MemoryStore()
@@ -574,9 +576,9 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertEqual((status, result['delivery']), (200, 'accepted'))
         self.assertEqual(opener.calls, [])
         text, = self.sent
-        self.assertIn('风险等级  保守档（有效暴露 10% · 熔断停机）', text)
-        self.assertIn('总资产    USD 999,999.00', text)
-        self.assertIn('收益率    日 -9.99%｜30日 -99.00%', text)
+        self.assertIn('风险等级：保守档（有效暴露 10% · 熔断停机）', text)
+        self.assertIn('总资产：USD 999,999.00', text)
+        self.assertIn('收益率：日 -9.99% · 30日 -99.00%', text)
         record = self.store.records[f'synthetic/{REPORT_DATE}.json']
         self.assertFalse([entry for entry in record['source_evidence']
                           if entry['source'] == 'portfolio_context'])
@@ -630,16 +632,16 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             SimpleNamespace(business_day='2026-12-06', locale='zh', runs=[]), expected, ['not_run'], facts=facts,
             portfolio_context={'total_equity': 1000.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
         )
-        self.assertIn('今日交易  休市无交易', weekend_zh)
-        self.assertNotIn('【需要关注】', weekend_zh)
+        self.assertIn('今日交易：休市无交易', weekend_zh)
+        self.assertNotIn('⚠️ 需要关注', weekend_zh)
         self.assertNotIn('交易状态待核实', weekend_zh)
 
         weekend_en = digest.render_portfolio_daily(
             SimpleNamespace(business_day='2026-12-06', locale='en', runs=[]), expected, ['not_run'], facts=facts,
             portfolio_context={'total_equity': 1000.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
         )
-        self.assertIn('Trading    Market closed; no trades', weekend_en)
-        self.assertNotIn('[Attention]', weekend_en)
+        self.assertIn('Trading: Market closed; no trades', weekend_en)
+        self.assertNotIn('⚠️ Attention', weekend_en)
 
         # Weekday not_run still fails closed as unconfirmed with an attention alert.
         weekday_zh = digest.render_portfolio_daily(
@@ -647,7 +649,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             portfolio_context={'total_equity': 1000.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
         )
         self.assertIn('交易状态待核实', weekday_zh)
-        self.assertIn('【需要关注】', weekday_zh)
+        self.assertIn('⚠️ 需要关注', weekday_zh)
 
     def test_weekday_control_plane_paused_standby_clears_unconfirmed_and_rejects_alert_status(self):
         expected = [
@@ -668,9 +670,9 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             facts=facts,
             portfolio_context=ctx,
         )
-        self.assertIn('今日交易  无交易', rendered_zh)
+        self.assertIn('今日交易：无交易', rendered_zh)
         self.assertNotIn('交易状态待核实', rendered_zh)
-        self.assertNotIn('【需要关注】', rendered_zh)
+        self.assertNotIn('⚠️ 需要关注', rendered_zh)
 
         rendered_en = digest.render_portfolio_daily(
             SimpleNamespace(business_day='2026-12-08', locale='en', runs=[]),
@@ -679,8 +681,8 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             facts=facts,
             portfolio_context=ctx,
         )
-        self.assertIn('Trading    No trades', rendered_en)
-        self.assertNotIn('[Attention]', rendered_en)
+        self.assertIn('Trading: No trades', rendered_en)
+        self.assertNotIn('⚠️ Attention', rendered_en)
 
         # End-to-end collection: paused status='ok' classifies as 'paused', while status='alert' fails closed to 'not_run'.
         binding = _binding('schwab', 'acct-2', 't-2', 'soxl_soxx_trend_income')
@@ -729,9 +731,9 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             no_action_payload, expected, ['present'], facts=facts,
             portfolio_context={'total_equity': 1500.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
         )
-        self.assertIn('今日交易  无交易', rendered)
+        self.assertIn('今日交易：无交易', rendered)
         self.assertNotIn('交易状态待核实', rendered)
-        self.assertNotIn('【需要关注】', rendered)
+        self.assertNotIn('⚠️ 需要关注', rendered)
 
         # Known non-zero order_count, unknown order_count, fill read failure/contradiction,
         # degraded/unconfirmed, or non-ok status still fail closed.
@@ -763,10 +765,17 @@ class PortfolioDailyDigestTests(unittest.TestCase):
                 )
                 self.assertIn('• 1 项执行状态未确认', fail_closed)
                 if label != 'nonzero_orders':
-                    self.assertIn('今日交易  交易状态待核实', fail_closed)
+                    self.assertIn('今日交易：交易状态待核实', fail_closed)
                 else:
-                    self.assertIn('今日交易  委托待确认', fail_closed)
+                    self.assertIn('今日交易：委托待确认', fail_closed)
 
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PortfolioReturnIconTest(unittest.TestCase):
+    def test_negative_daily_return_uses_down_icon(self):
+        self.assertTrue(digest._portfolio_return_line({'return_1d_pct': -5.64, 'drawdown_pct': -35.15}, True)
+                        .startswith('📉 收益率：日 -5.64% · 30日 未知 · 回撤 -35.15%'))
+        self.assertTrue(digest._portfolio_return_line({}, False).startswith('📈 Return: 1D N/A · 30D N/A'))
