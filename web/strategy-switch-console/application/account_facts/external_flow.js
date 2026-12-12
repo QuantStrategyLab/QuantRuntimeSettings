@@ -86,9 +86,74 @@ export function normalizeExternalFlow(raw, { now = Date.now(), maxWindows = 31, 
   return { schema_version: raw.schema_version, windows };
 }
 
+function preciseSchwabRecords(windows) {
+  const precise = new Map();
+  for (const w of windows) {
+    if (w.source !== "schwab_transactions" || w.time_precision) continue;
+    for (const { effective_at, ...record } of w.records) {
+      precise.set(record.source_ref, { currency: w.currency, ...record, effective_date: effective_at.slice(0, 10) });
+    }
+  }
+  return precise;
+}
+
+// Both inputs are normalized. A date-only replay can defer to the stored instant
+// only when every other field (including the UTC date and currency) matches.
+function preferSchwabInstants(w, precise) {
+  if (w.source !== "schwab_transactions" || w.time_precision !== "date" || !precise.size) return w;
+  return { ...w, records: w.records.filter(r => {
+    const match = precise.get(r.source_ref);
+    if (!match) return true;
+    if (match.currency !== w.currency || !Object.keys(r).every(key => match[key] === r[key])) {
+      throw flowError("external_flow_conflict", 409);
+    }
+    return false;
+  }) };
+}
+
+export function externalFlowReadbackMatches(readback, incoming) {
+  if (!readback) return false;
+  const precise = preciseSchwabRecords(readback.windows);
+  const saved = new Map(readback.windows.map(w => [windowKey(w), w]));
+  return incoming.windows.every(w => stable(saved.get(windowKey(w))) === stable(preferSchwabInstants(w, precise)));
+}
+
+// Rolling probes close yesterday's partial UTC day and can span an older v1
+// probe. Replace only incomplete windows, preserving every accepted cash fact.
+function mergeSchwabLookback(rows, incoming) {
+  const windows = incoming.windows;
+  if (incoming.schema_version !== DATED_FLOW_SCHEMA || !windows.every((w, i) =>
+    w.source === "schwab_transactions" && w.currency === "USD" && w.coverage === "incomplete"
+    && w.period_start.endsWith("T23:59:59.999Z") && instant(w.period_end) - instant(w.period_start) <= DAY
+    && (!i || windows[i - 1].period_end === w.period_start))) return;
+  const start = instant(windows[0].period_start);
+  const end = instant(windows.at(-1).period_end);
+  const records = new Map(windows.flatMap(w => w.records.map(r => [r.source_ref, stable(r)])));
+  for (const [key, old] of rows) {
+    if (old.source !== "schwab_transactions" || old.currency !== "USD" || old.coverage !== "incomplete"
+        || instant(old.period_end) <= start || instant(old.period_end) > end) continue;
+    for (const r of old.records) {
+      if (instant(r.effective_at) > start && records.get(r.source_ref) !== stable(r)) {
+        throw flowError("external_flow_conflict", 409);
+      }
+    }
+    rows.delete(key);
+    if (instant(old.period_start) < start) {
+      const period_end = windows[0].period_start;
+      const prefix = { ...old, period_end, date: period_end.slice(0, 10),
+        records: old.records.filter(r => instant(r.effective_at) <= start) };
+      rows.set(windowKey(prefix), prefix);
+    }
+  }
+}
+
 export function mergeExternalFlow(prior, incoming) {
-  const rows = new Map((prior?.windows || []).map(w => [windowKey(w), w]));
-  for (const w of incoming.windows) {
+  const previous = prior?.windows || [];
+  const precise = preciseSchwabRecords([...previous, ...incoming.windows]);
+  const rows = new Map(previous.map(w => [windowKey(w), preferSchwabInstants(w, precise)]));
+  mergeSchwabLookback(rows, incoming);
+  for (const window of incoming.windows) {
+    const w = preferSchwabInstants(window, precise);
     const old = rows.get(windowKey(w));
     if (old && stable(old) !== stable(w)) {
       // Coverage may be completed later, but facts already accepted are immutable.

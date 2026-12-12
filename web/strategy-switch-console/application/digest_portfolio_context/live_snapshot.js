@@ -1,6 +1,6 @@
 import { isPlatformPaperAccountId, isPlatformRetired } from "../../platform_adapters.js";
 import { factsRowFor, readConfig, readFactsModel } from "../desk/accounts.js";
-import { buildObservedCurves, readCohortHistories } from "../desk/performance.js";
+import { buildObservedCurves, cashFlowInInterval, readCohortHistories } from "../desk/performance.js";
 import { readbackTargets } from "../desk/readback.js";
 
 const DAY_MS = 86_400_000;
@@ -44,28 +44,49 @@ export function usdRateFor(currency, fxToBase) {
   return typeof rate === "number" && Number.isFinite(rate) && rate > 0 ? rate : null;
 }
 
-/**
- * Restate live-cohort member series and recorded external flows in USD. Recorded flows are in the
- * account currency; they are converted so returns and drawdown are not distorted by deposits or
- * withdrawals. Shared by the digest metrics and the read-only flow diagnostics.
- */
+// Use the same FX snapshot for balances and flows, each in its own original currency.
+export function convertCashFlows(flows, currency, fxMap) {
+  const converted = [];
+  const unconverted = [];
+  const targetRate = usdRateFor(currency, fxMap);
+  for (const item of flows) {
+    if (!["deposit", "withdrawal"].includes(item?.type) || !Number.isFinite(Number(item.amount))) continue;
+    const from = String(item.currency || "").trim().toUpperCase();
+    const rate = usdRateFor(from, fxMap);
+    if (from !== currency && (rate === null || targetRate === null)) {
+      unconverted.push(item);
+      continue;
+    }
+    const amount = Number(item.amount) * (from === currency ? 1 : rate / targetRate);
+    converted.push({ ...item, currency, amount });
+  }
+  return { converted, unconverted };
+}
+
 export function toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget } = {}) {
   const usdMembers = [];
   const usdFlows = {};
+  let missingFlowFx = 0;
   for (const member of Array.isArray(members) ? members : []) {
     if (!member || member.failure || isPlatformRetired(member.platform)) continue;
     if (!liveTargetIds.has(member.target_id)) continue;
     if (!Array.isArray(member.series) || member.series.length !== 1) continue;
     const series = member.series[0];
     if (!series || typeof series.currency !== "string" || !Array.isArray(series.points)) continue;
-    const rate = usdRateFor(series.currency.trim().toUpperCase(), fxMap);
-    if (rate === null) continue;
-    const seriesCcy = series.currency.trim().toUpperCase();
+    const currency = series.currency.trim().toUpperCase();
+    const rate = usdRateFor(currency, fxMap);
     const rawFlows = cashFlowsByTarget && Array.isArray(cashFlowsByTarget[member.target_id])
       ? cashFlowsByTarget[member.target_id] : [];
-    const converted = rawFlows
-      .filter(item => item?.currency === seriesCcy && Number.isFinite(Number(item.amount)))
-      .map(item => ({ ...item, currency: "USD", amount: Number(item.amount) * rate }));
+    // Without account FX, even USD flows cannot be netted against this series.
+    const { converted, unconverted } = convertCashFlows(rawFlows, rate === null ? currency : "USD", fxMap);
+    if (unconverted.length) {
+      const points = series.points.filter(p => Number.isFinite(p?.value) && p.value > 0 && typeof p.date === "string")
+        .sort((a, b) => a.date.localeCompare(b.date));
+      if (points.length >= 2 && points[0].date !== points.at(-1).date) {
+        missingFlowFx += unconverted.filter(item => cashFlowInInterval(item, points[0], points.at(-1))).length;
+      }
+    }
+    if (rate === null) continue;
     if (converted.length) usdFlows[member.target_id] = converted;
     usdMembers.push({
       ...member,
@@ -79,7 +100,7 @@ export function toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget }
       }],
     });
   }
-  return { usdMembers, usdFlows };
+  return { usdMembers, usdFlows, missingFlowFx };
 }
 
 /**
@@ -128,7 +149,7 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
       }
     : undefined;
 
-  const { usdMembers, usdFlows } = toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget });
+  const { usdMembers, usdFlows, missingFlowFx } = toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget });
 
   let performance;
   const observed = usdMembers.length ? buildObservedCurves(usdMembers, usdFlows)?.portfolio : null;
@@ -177,7 +198,7 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
     }
   }
 
-  return { equity, performance };
+  return { equity, performance, ...(missingFlowFx ? { missingFlowFx } : {}) };
 }
 
 /**

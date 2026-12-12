@@ -4,7 +4,7 @@ import { ACCOUNT_FACTS_HISTORY_MAX_DAYS, ACCOUNT_FACTS_RETURN_UNAVAILABLE, Accou
 import { BINANCE_WALLET_HISTORY_MAX_DAYS, normalizeBinanceWalletHistoryEntry } from "../../../binance_account_facts.js";
 import { binanceDetailCommand } from "../../../binance_detail_archive.js";
 import { putExecutions, readExecutions } from "../../account_facts/executions.js";
-import { dateOnlyExternalFlow, normalizeExternalFlow, putExternalFlow, readExternalFlow } from "../../account_facts/external_flow.js";
+import { dateOnlyExternalFlow, externalFlowReadbackMatches, normalizeExternalFlow, putExternalFlow, readExternalFlow } from "../../account_facts/external_flow.js";
 import { HttpError } from "../../http_error.js";
 import { canonicalResearchTaskJson } from "../../research_task/helpers.js";
 import { runtimeDailyCalendarDate } from "../../runtime_daily_projection/helpers.js";
@@ -34,7 +34,7 @@ export const account_factsMethods = {
       if (!source || flow.windows.some(w => w.source !== source)) throw new HttpError("external_flow_source_mismatch", 409);
       const stored = putExternalFlow(this.sql, context, flow);
       const readback = readExternalFlow(this.sql, context);
-      const readbackVerified = flow.windows.every(w => readback?.windows.some(saved => JSON.stringify(saved) === JSON.stringify(w)));
+      const readbackVerified = externalFlowReadbackMatches(readback, flow);
       if (!readbackVerified) throw new HttpError("external_flow_readback_failed", 503);
       return { ok: true, ...stored, readback_verified: true };
     }

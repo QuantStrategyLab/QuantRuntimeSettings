@@ -411,6 +411,7 @@ export async function mirrorExternalFlowsToKv(env, { targetId, externalFlow, rea
         id: `auto:${ref}`,
         source_ref: ref,
         date: rawDate,
+        ...(source === "schwab_transactions" && r.effective_at ? { effective_at: r.effective_at } : {}),
         type,
         amount: absAmt,
         currency,
@@ -432,6 +433,9 @@ export async function mirrorExternalFlowsToKv(env, { targetId, externalFlow, rea
   }
   const beforeJson = JSON.stringify([...byRef.values()].sort((a, b) => a.date.localeCompare(b.date) || a.source_ref.localeCompare(b.source_ref)));
   for (const item of incoming) {
+    const saved = byRef.get(item.source_ref);
+    if (saved?.effective_at && !item.effective_at && saved.source === item.source
+        && cashFlowFingerprint(saved) === cashFlowFingerprint(item)) continue;
     byRef.set(item.source_ref, item);
   }
   const nextList = [...byRef.values()]

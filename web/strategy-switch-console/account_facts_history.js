@@ -16,6 +16,7 @@ import {
   IBKR_ACCOUNT_FACTS_PLATFORM,
   IBKR_ACCOUNT_ID_RE,
   OPTION_IDENTITY_FIELDS,
+  SCHWAB_ACCOUNT_FACTS_HISTORY_SCHEMA,
   SCHWAB_ACCOUNT_FACTS_PLATFORM,
   accountFactsScopesMatchForPlatform,
   calendarDate,
@@ -220,7 +221,9 @@ function historySeriesFromQualified(qualified, currency, maxDays) {
     matching.push({
       observation_date: observationDate,
       gap: false,
-      observed_finished_at: payload.observed_finished_at,
+      // Schwab reads the balance first. A later positions read finishes the snapshot.
+      observed_finished_at: payload.schema_version === SCHWAB_ACCOUNT_FACTS_HISTORY_SCHEMA
+        ? payload.observed_started_at : payload.observed_finished_at,
       net_assets: balance.net_assets,
       total_cash: balance.total_cash,
     });

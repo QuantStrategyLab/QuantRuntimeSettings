@@ -1,8 +1,8 @@
 import { isPlatformRetired } from "../../platform_adapters.js";
 import { factsRowFor, readConfig, readFactsModel } from "../desk/accounts.js";
-import { buildObservedCurves, readCohortHistories } from "../desk/performance.js";
+import { buildObservedCurves, cashFlowInInterval, readCohortHistories } from "../desk/performance.js";
 import { readbackTargets, targetObservationRole } from "../desk/readback.js";
-import { isPaperTarget, toUsdCohort, usdRateFor } from "./live_snapshot.js";
+import { convertCashFlows, isPaperTarget, toUsdCohort, usdRateFor } from "./live_snapshot.js";
 
 export const DIGEST_FLOW_DIAGNOSTICS_SCHEMA = "qsl.digest_flow_diagnostics.v1";
 
@@ -50,10 +50,10 @@ export function maxDailyChange(dates, values) {
 function cleanSeries(points) {
   const byDate = new Map();
   for (const point of Array.isArray(points) ? points : []) {
-    if (typeof point?.date === "string" && Number.isFinite(point.value) && point.value > 0) byDate.set(point.date, point.value);
+    if (typeof point?.date === "string" && Number.isFinite(point.value) && point.value > 0) byDate.set(point.date, point);
   }
   const dates = [...byDate.keys()].sort();
-  return { dates, values: dates.map(date => byDate.get(date)) };
+  return { dates, values: dates.map(date => byDate.get(date).value), byDate };
 }
 
 function valueAtOrBefore(dates, values, date) {
@@ -62,10 +62,9 @@ function valueAtOrBefore(dates, values, date) {
   return found;
 }
 
-function flowRowsInWindow(flows, peakDate, lastDate, equityAt) {
+function flowRowsInWindow(flows, equityAt) {
   const rows = [];
   for (const flow of flows) {
-    if (!(flow.date > peakDate && flow.date <= lastDate)) continue;
     const equity = equityAt(flow.date);
     const amount = Math.abs(Number(flow.amount));
     rows.push({
@@ -84,7 +83,7 @@ function curveView(curve) {
   return { basis: curve.basis, observations: curve.dates.length, ...drawdownOf(curve.dates, values), max_daily_change: maxDailyChange(curve.dates, values) };
 }
 
-function flowSummary(flows, currency, firstDate, lastDate) {
+function flowSummary(flows, currency, first, last) {
   const auto = flows.filter(item => typeof item.id === "string" && item.id.startsWith("auto:"));
   const dates = (list) => list.map(item => item.date).sort();
   const autoDates = dates(auto);
@@ -95,7 +94,7 @@ function flowSummary(flows, currency, firstDate, lastDate) {
     manual_count: flows.length - auto.length,
     latest_auto_flow_date: autoDates.length ? autoDates[autoDates.length - 1] : null,
     latest_flow_date: flows.length ? dates(flows)[flows.length - 1] : null,
-    in_history_range_count: firstDate && lastDate ? flows.filter(item => item.date > firstDate && item.date <= lastDate).length : 0,
+    in_history_range_count: first && last ? flows.filter(item => cashFlowInInterval(item, first, last)).length : 0,
     currency_mismatch_count: currency ? flows.filter(item => item.currency !== currency).length : 0,
   };
 }
@@ -134,7 +133,7 @@ export async function buildFlowDiagnostics({ targets, factsModel, members, fxToB
     const member = memberById.get(target.id) || null;
     const series = member && Array.isArray(member.series) && member.series.length === 1 ? member.series[0] : null;
     const currency = typeof series?.currency === "string" ? series.currency.trim().toUpperCase() : null;
-    const { dates, values } = cleanSeries(series?.points);
+    const { dates, values, byDate } = cleanSeries(series?.points);
     const flows = Array.isArray(cashFlowsByTarget?.[target.id]) ? cashFlowsByTarget[target.id] : [];
     const reason = exclusionReason({ target, row, member, fxMap, observations: dates.length });
     if (!isPlatformRetired(target.platform) && !isPaperTarget(target, row)) liveTargetIds.add(target.id);
@@ -153,7 +152,7 @@ export async function buildFlowDiagnostics({ targets, factsModel, members, fxToB
       last_observed_date: dates[dates.length - 1] ?? null,
       observations: dates.length,
       max_gap_days: dates.length > 1 ? Math.max(...dates.slice(1).map((date, i) => dayGap(dates[i], date))) : null,
-      flows: flowSummary(flows, currency, dates[0] ?? null, dates[dates.length - 1] ?? null),
+      flows: flowSummary(flows, currency, byDate.get(dates[0]), byDate.get(dates.at(-1))),
       raw: null,
       flow_adjusted: null,
       flows_in_peak_to_last_window: null,
@@ -161,11 +160,11 @@ export async function buildFlowDiagnostics({ targets, factsModel, members, fxToB
     if (dates.length >= 2) {
       const raw = drawdownOf(dates, values);
       entry.raw = { observations: dates.length, ...raw, max_daily_change: maxDailyChange(dates, values) };
-      const sameCurrency = flows.filter(item => item.currency === currency);
-      const curve = buildObservedCurves([{ ...member, series: [{ ...series, points: dates.map((date, i) => ({ date, value: values[i] })) }] }],
-        { [target.id]: sameCurrency })?.by_target?.[target.id];
+      const { converted } = convertCashFlows(flows, currency, fxMap);
+      const curve = buildObservedCurves([member], { [target.id]: converted })?.by_target?.[target.id];
       entry.flow_adjusted = curveView(curve);
-      entry.flows_in_peak_to_last_window = flowRowsInWindow(sameCurrency, raw.peak_date, raw.last_date,
+      entry.flows_in_peak_to_last_window = flowRowsInWindow(
+        converted.filter(flow => cashFlowInInterval(flow, byDate.get(raw.peak_date), byDate.get(raw.last_date))),
         date => valueAtOrBefore(dates, values, date));
     }
     accounts.push(entry);
@@ -179,8 +178,19 @@ export async function buildFlowDiagnostics({ targets, factsModel, members, fxToB
   const rawView = curveView(rawPortfolio);
   if (rawView?.peak_date) {
     const included = usdMembers.map(member => ({ id: member.target_id, ...cleanSeries(member.series[0].points) }));
-    const allFlows = Object.values(usdFlows).flat();
-    portfolioWindow = flowRowsInWindow(allFlows, rawView.peak_date, rawView.last_date, (date) => {
+    // Match buildObservedCurves: an account contributes only on consecutive cohort dates it observed.
+    const dates = [...new Set(included.flatMap(item => item.dates.length >= 2 ? item.dates : []))]
+      .filter(date => date >= rawView.peak_date && date <= rawView.last_date).sort();
+    const allFlows = included.flatMap(({ id, byDate }) => (usdFlows[id] || []).filter(flow => {
+      if (!flow.effective_at) return flow.date > rawView.peak_date && flow.date <= rawView.last_date;
+      for (let i = 1; i < dates.length; i += 1) {
+        const previous = byDate.get(dates[i - 1]);
+        const current = byDate.get(dates[i]);
+        if (previous?.observed_at && current?.observed_at && cashFlowInInterval(flow, previous, current)) return true;
+      }
+      return false;
+    }));
+    portfolioWindow = flowRowsInWindow(allFlows, (date) => {
       let total = 0;
       for (const item of included) total += valueAtOrBefore(item.dates, item.values, date) ?? 0;
       return total;
