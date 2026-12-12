@@ -11,7 +11,7 @@ function normLower(value) {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
-function isPaperTarget(target, row) {
+export function isPaperTarget(target, row) {
   const selector = target?.config?.account_selector ?? row?.account_selector ?? "";
   return normLower(target?.config?.broker_environment) === "paper"
     || normLower(target?.config?.account_scope) === "paper"
@@ -38,10 +38,48 @@ export function parseOverviewFxToBase(payload) {
   return Object.keys(fxToBase).length ? { base_currency: "USD", fx_to_base: fxToBase } : undefined;
 }
 
-function usdRateFor(currency, fxToBase) {
+export function usdRateFor(currency, fxToBase) {
   if (currency === "USD") return 1;
   const rate = fxToBase?.[currency];
   return typeof rate === "number" && Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+/**
+ * Restate live-cohort member series and recorded external flows in USD. Recorded flows are in the
+ * account currency; they are converted so returns and drawdown are not distorted by deposits or
+ * withdrawals. Shared by the digest metrics and the read-only flow diagnostics.
+ */
+export function toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget } = {}) {
+  const usdMembers = [];
+  const usdFlows = {};
+  for (const member of Array.isArray(members) ? members : []) {
+    if (!member || member.failure || isPlatformRetired(member.platform)) continue;
+    if (!liveTargetIds.has(member.target_id)) continue;
+    if (!Array.isArray(member.series) || member.series.length !== 1) continue;
+    const series = member.series[0];
+    if (!series || typeof series.currency !== "string" || !Array.isArray(series.points)) continue;
+    const rate = usdRateFor(series.currency.trim().toUpperCase(), fxMap);
+    if (rate === null) continue;
+    const seriesCcy = series.currency.trim().toUpperCase();
+    const rawFlows = cashFlowsByTarget && Array.isArray(cashFlowsByTarget[member.target_id])
+      ? cashFlowsByTarget[member.target_id] : [];
+    const converted = rawFlows
+      .filter(item => item?.currency === seriesCcy && Number.isFinite(Number(item.amount)))
+      .map(item => ({ ...item, currency: "USD", amount: Number(item.amount) * rate }));
+    if (converted.length) usdFlows[member.target_id] = converted;
+    usdMembers.push({
+      ...member,
+      series: [{
+        ...series,
+        currency: "USD",
+        points: series.points.map(point => ({
+          ...point,
+          value: typeof point?.value === "number" && Number.isFinite(point.value) ? point.value * rate : point?.value,
+        })),
+      }],
+    });
+  }
+  return { usdMembers, usdFlows };
 }
 
 /**
@@ -90,37 +128,7 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
       }
     : undefined;
 
-  const usdMembers = [];
-  const usdFlows = {};
-  for (const member of Array.isArray(members) ? members : []) {
-    if (!member || member.failure || isPlatformRetired(member.platform)) continue;
-    if (!liveTargetIds.has(member.target_id)) continue;
-    if (!Array.isArray(member.series) || member.series.length !== 1) continue;
-    const series = member.series[0];
-    if (!series || typeof series.currency !== "string" || !Array.isArray(series.points)) continue;
-    const rate = usdRateFor(series.currency.trim().toUpperCase(), fxMap);
-    if (rate === null) continue;
-    // Recorded external flows are in the account currency; restate them in USD so
-    // returns and drawdown are not distorted by deposits or withdrawals.
-    const seriesCcy = series.currency.trim().toUpperCase();
-    const rawFlows = cashFlowsByTarget && Array.isArray(cashFlowsByTarget[member.target_id])
-      ? cashFlowsByTarget[member.target_id] : [];
-    const converted = rawFlows
-      .filter(item => item?.currency === seriesCcy && Number.isFinite(Number(item.amount)))
-      .map(item => ({ ...item, currency: "USD", amount: Number(item.amount) * rate }));
-    if (converted.length) usdFlows[member.target_id] = converted;
-    usdMembers.push({
-      ...member,
-      series: [{
-        ...series,
-        currency: "USD",
-        points: series.points.map(point => ({
-          ...point,
-          value: typeof point?.value === "number" && Number.isFinite(point.value) ? point.value * rate : point?.value,
-        })),
-      }],
-    });
-  }
+  const { usdMembers, usdFlows } = toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget });
 
   let performance;
   const observed = usdMembers.length ? buildObservedCurves(usdMembers, usdFlows)?.portfolio : null;

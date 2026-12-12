@@ -8,6 +8,7 @@ import { accountsCredentialCalendarProjection } from "./application/desk/account
 import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.js";
 import { deskReadbackSessionOwner } from "./application/desk/readback.js";
 import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
+import { readColdSafeFlowDiagnostics } from "./application/digest_portfolio_context/diagnostics.js";
 import { HttpError } from "./application/http_error.js";
 import { readAccountCashFlows } from "./application/runtime_control_config/http.js";
 import { runtimeInstanceDeskRead } from "./application/runtime_instances/command.js";
@@ -200,6 +201,14 @@ export function digestPortfolioContextDeps(buildDeskDeps) {
         return await readColdSafePortfolioSnapshot(env, buildDeskDeps(), { fxToBase });
       } catch (error) {
         console.warn("digest_portfolio_context_snapshot_read_failed", error?.name || "error");
+        return undefined;
+      }
+    },
+    readFlowDiagnostics: async (env, _day, fxToBase) => {
+      try {
+        return await readColdSafeFlowDiagnostics(env, buildDeskDeps(), { fxToBase });
+      } catch (error) {
+        console.warn("digest_portfolio_context_diagnostics_failed", error?.name || "error");
         return undefined;
       }
     },

@@ -10,6 +10,7 @@ import {
   parseOverviewFxToBase,
   readColdSafePortfolioSnapshot,
 } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
+import { buildFlowDiagnostics } from "../web/strategy-switch-console/application/digest_portfolio_context/diagnostics.js";
 import { DESK_READ_DO_PATH } from "../web/strategy-switch-console/kv_directory.js";
 import worker, { RuntimeInstances, __test } from "../web/strategy-switch-console/worker.js";
 
@@ -625,6 +626,80 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   assert.equal(snapRes.body.portfolio_context.total_accounts, 2);
   assert.equal(snapRes.body.portfolio_context.return_1d_pct, metrics.performance.return_1d_pct);
   assert.equal(snapRes.body.portfolio_context.return_30d_pct, metrics.performance.return_30d_pct);
+}
+
+// Opt-in flow diagnostics: dates, counts and percentages only, with exclusion reasons.
+{
+  const dTargets = [
+    { id: "ibkr/acct-one", platform: "ibkr", key: "acct-one", config: { broker_environment: "live", account_selector: "U00000001" } },
+    { id: "schwab/manual", platform: "schwab", key: "manual", config: { broker_environment: "live", account_selector: "manual" } },
+    { id: "longbridge/paper", platform: "longbridge", key: "paper", config: { broker_environment: "paper", account_selector: "paper" } },
+    { id: "firstrade/short", platform: "firstrade", key: "short", config: { broker_environment: "live", account_selector: "default" } },
+  ];
+  const dFacts = { accounts: [
+    { platform: "ibkr", account_key: "acct-one", binding_status: "bound", data_status: "fresh", balances: [{ currency: "USD", net_assets: "123456.78" }] },
+  ] };
+  const dMembers = [
+    { target_id: "ibkr/acct-one", platform: "ibkr", failure: null, series: [{ currency: "USD", points: [
+      { date: "2026-12-01", value: 1000 }, { date: "2026-12-05", value: 1200 },
+      { date: "2026-12-06", value: 600 }, { date: "2026-12-07", value: 610 },
+    ] }] },
+    { target_id: "schwab/manual", platform: "schwab", failure: "read_failed", series: [] },
+    { target_id: "longbridge/paper", platform: "longbridge", failure: null, series: [{ currency: "HKD", points: [{ date: "2026-12-01", value: 5 }, { date: "2026-12-02", value: 6 }] }] },
+    { target_id: "firstrade/short", platform: "firstrade", failure: null, series: [{ currency: "USD", points: [{ date: "2026-12-07", value: 50 }] }] },
+  ];
+  const flows = { "ibkr/acct-one": [
+    { id: "auto:abc", source_ref: "abc", date: "2026-12-06", type: "withdrawal", amount: 600, currency: "USD", source: "ibkr_flex" },
+    { id: "manual:1", date: "2026-12-02", type: "deposit", amount: 10, currency: "USD" },
+  ] };
+  const diag = await buildFlowDiagnostics({ targets: dTargets, factsModel: dFacts, members: dMembers, fxToBase: {}, cashFlowsByTarget: flows });
+  assert.equal(diag.schema_version, "qsl.digest_flow_diagnostics.v1");
+  const byPlatform = Object.fromEntries(diag.accounts.map(a => [a.platform, a]));
+  const ib = byPlatform.ibkr;
+  assert.match(ib.account, /^ibkr:[0-9a-f]{4}$/);
+  assert.equal(ib.in_digest_cohort, true);
+  assert.equal(ib.in_equity_total, true);
+  assert.equal(ib.first_observed_date, "2026-12-01");
+  assert.equal(ib.observations, 4);
+  assert.equal(ib.raw.peak_date, "2026-12-05");
+  assert.equal(ib.raw.drawdown_pct, -49.17);
+  assert.equal(ib.flow_adjusted.basis, "cash_flow_adjusted");
+  assert.ok(ib.flow_adjusted.drawdown_pct > -2, "withdrawal netted out of drawdown");
+  assert.deepEqual(ib.raw.max_daily_change, { date: "2026-12-06", prev_date: "2026-12-05", pct: -50 });
+  assert.equal(ib.flows.auto_count, 1);
+  assert.equal(ib.flows.auto_withdrawal_count, 1);
+  assert.equal(ib.flows.manual_count, 1);
+  assert.equal(ib.flows.latest_auto_flow_date, "2026-12-06");
+  assert.deepEqual(ib.flows_in_peak_to_last_window.flows, [{ date: "2026-12-06", type: "withdrawal", pct_of_equity: 100 }]);
+  assert.equal(ib.max_gap_days, 4);
+  assert.equal(byPlatform.schwab.exclusion_reason, "history_failure:read_failed");
+  assert.equal(byPlatform.longbridge.exclusion_reason, "paper");
+  assert.equal(byPlatform.firstrade.exclusion_reason, "fewer_than_2_observations");
+  assert.equal(diag.portfolio.accounts_in_cohort, 1);
+  assert.equal(diag.portfolio.raw.drawdown_pct, -49.17);
+  assert.ok(diag.portfolio.flow_adjusted.drawdown_pct > -2);
+  const text = JSON.stringify(diag);
+  for (const secret of ["acct-one", "U00000001", "123456.78", "1200", "manual"]) {
+    if (secret === "manual") continue; // "manual_count" key is intentional
+    assert.equal(text.includes(secret), false, `diagnostics leak ${secret}`);
+  }
+
+  // Endpoint: absent by default, present only with diagnostics=1, and never errors the digest.
+  const diagDeps = happyDeps({ readFlowDiagnostics: () => diag });
+  const plain = await call({}, { deps: diagDeps });
+  assert.equal("diagnostics" in plain.body, false);
+  const reqUrl = new URL(`https://console.example${DIGEST_PORTFOLIO_CONTEXT_PATH}?business_day=${DAY}&diagnostics=1`);
+  const withDiag = await digestPortfolioContextResponse(
+    new Request(reqUrl, { headers: { Authorization: `Bearer ${TOKEN}` } }), BASE_ENV, reqUrl, diagDeps);
+  assert.equal(withDiag.status, 200);
+  assert.equal((await withDiag.json()).diagnostics.schema_version, "qsl.digest_flow_diagnostics.v1");
+  const unavailable = await digestPortfolioContextResponse(
+    new Request(reqUrl, { headers: { Authorization: `Bearer ${TOKEN}` } }), BASE_ENV, reqUrl,
+    happyDeps({ readFlowDiagnostics: () => { throw new Error("boom"); } }));
+  assert.deepEqual((await unavailable.json()).diagnostics, { error: "diagnostics_unavailable" });
+  const unauth = await digestPortfolioContextResponse(
+    new Request(reqUrl, { headers: { Authorization: "Bearer wrong" } }), BASE_ENV, reqUrl, diagDeps);
+  assert.equal(unauth.status, 401);
 }
 
 console.log("digest_portfolio_context_validation: PASS");
