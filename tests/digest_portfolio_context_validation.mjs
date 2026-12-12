@@ -577,6 +577,10 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   assert.equal(rebased.body.portfolio_context.base_currency, "HKD");
   assert.equal(rebased.body.portfolio_context.return_1d_pct, 0);
   assert.equal(rebased.body.portfolio_context.return_30d_pct, 0);
+  // total_equity stays in USD (labelled by `currency`, which the digest reads), equal to the USD-base result.
+  const usdEquity = computePortfolioDigestMetrics(cross).equity;
+  assert.equal(rebased.body.portfolio_context.currency, "USD");
+  assert.equal(rebased.body.portfolio_context.total_equity, usdEquity.total_equity);
 
   const missing = await call({}, { deps: happyDeps({
     readPerformanceSummary: () => undefined,
