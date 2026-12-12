@@ -122,6 +122,7 @@ confirm_apply=APPLY_AND_SYNC
 - `RUNTIME_TARGET_JSON` 与多服务清单 `CLOUD_RUN_SERVICE_TARGETS_JSON` 都是经过 schema 校验的非敏感部署意图，控制台会写入 GitHub Variable；下游平台应优先读取这些 Variable，旧同名 Secret 仅可作为迁移回退。两者都不得包含券商凭据、账户密码或 API key；校验器也会拒绝嵌套的疑似 secret 字段。
 - LongBridge、IBKR、Schwab、Firstrade 的 `service_targets_mode=auto` 会检查目标仓库是否已有多服务清单，因此即使只做 preview 也需要 `RUNTIME_SETTINGS_GH_TOKEN`。
 - Binance 已退役并只读归档（不再有现役 VPS runner、轮询或实盘交易目标）。
+- [试点控制](docs/pilot-runtime-control.md)为 `RUNTIME_CONTROL_PILOT_ACCOUNT_KEY` 指定的 IBKR 账户提供持久化暂停和带版本的严格读取。普通读取沿用原有角色默认规则。
 - 策略切换控制台（`web/strategy-switch-console/`）提供按账户的三模式控制开关（`snapshot_only` 只读 / `paused` 暂停 / `active` 交易），由 fail-closed 接口 `GET /api/internal/runtime-control-config` 对外提供只读真源。Worker、Durable Object 与前端展示逻辑已模块化拆分至 `application/worker/runtime_support/`、`application/runtime_instances/durable_object/` 与 `frontend/src/presentation/`，并由 `runtime_support.js`、`durable_object.js` 与 `presentation.ts` 保留精简门面出口。
 - QMT 当前仅支持 dry-run，尚无实盘部署配置；可以生成目标并暂存仓库变量，但会拒绝 `trigger_platform_sync=true`。
 - 所有策略都必须有至少一条按策略域匹配的平台 `dry_run`（不下单）路径；健康报告会分别验证“已声明”和“默认可构建”的路径，缺少必需运行时制品的策略会被受控暂停而不会伪造输入。它不等同于 paper 模拟交易，详见[通用不下单演练覆盖 V1](docs/qsl-universal-dry-run-coverage-v1.zh-CN.md)。

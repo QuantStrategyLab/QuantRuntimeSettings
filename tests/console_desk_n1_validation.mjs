@@ -71,6 +71,19 @@ for (const [value, message] of [
 ]) assert.equal(isN1Read(value), false, message);
 
 // Money stays a decimal string; a known count cannot hide an unknown member.
+for (const [stop, valid] of [
+  [null, true],
+  [{ halted: true, stop_revision: 1, reason: "snapshot_only" }, true],
+  [{ halted: false, stop_revision: 2, reason: "resume" }, true],
+  [{ halted: true, stop_revision: 0, reason: "paused" }, false],
+  [{ halted: false, stop_revision: 2, reason: "paused" }, false],
+  [{ halted: true, stop_revision: 1, reason: "paused", actor: "operator" }, false],
+]) {
+  const overview = golden("overview", "ok");
+  overview.book.value[0].pilot_stop = stop;
+  assert.equal(schemaOk("overview", overview), valid);
+  assert.equal(isN1Overview(overview), valid);
+}
 const money = golden("overview", "ok"); money.totals.nav = 2000;
 assert.equal(isN1Overview(money), false, "numeric money rejected");
 assert.equal(schemaOk("overview", money), false);

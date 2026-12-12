@@ -4,7 +4,7 @@ import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
-import { accountDisplayBadge, accountName, accountShort, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, isAccountPaused, isTrading } from "./model";
+import { accountDisplayBadge, accountName, accountShort, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, accountRunStateLabel } from "./model";
 
 interface AccountsListProps {
   book: readonly N1BookRow[];
@@ -40,14 +40,10 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
         {credentialsUnknown ? <p className="mrd-v5note mrd-v5unk" role="status" data-unknown="true">{credentialsUnknownLabel(zh)}</p> : null}
         {book.length === 0 ? <p className="mrd-v5note">{zh ? "还没有可显示的账户。" : "No accounts to show yet."}</p> : null}
         {book.map(row => {
-          const trading = isTrading(row);
           const badge = accountDisplayBadge(row, zh);
           const snapshot = row.nav.status === "known" || row.nav.status === "stale" ? row.nav.observed_at : null;
           const when = relative(snapshot, zh);
-          const paused = isAccountPaused(row) ? (zh ? "已暂停" : "Paused") : null;
-          const base = trading
-            ? (zh ? "实盘运行" : "Live")
-            : (paused ?? (zh ? "只读快照" : "Snapshot only"));
+          const base = accountRunStateLabel(row, zh);
           const credential = credentialByPlatform.get(row.platform);
           const credDays = credential && credential.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, credentialsReadAt) : null;
           const stale = row.nav.status === "stale";

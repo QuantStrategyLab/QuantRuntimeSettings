@@ -1,3 +1,4 @@
+import { pilotRoleMatches } from "../runtime_control/helpers.js";
 import { json } from "../http_response.js";
 import { targetObservationRole } from "../desk/readback.js";
 import { PLATFORM_CONFIG } from "../../config.js";
@@ -7,6 +8,7 @@ export const RUNTIME_CONTROL_CONFIG_PATH = "/api/internal/runtime-control-config
 export const OBSERVATION_ROLES_PATH = "/api/desk/observation-roles";
 export const CASH_FLOWS_PATH = "/api/desk/cash-flows";
 export const RUNTIME_CONTROL_CONFIG_SCHEMA = "qsl.runtime_control_config.v1";
+const PILOT_SCHEMA = "qsl.pilot_runtime_control.v1";
 
 const READ_TOKEN = "RUNTIME_CONTROL_CONFIG_READ_TOKEN";
 const READ_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,256}$/;
@@ -203,6 +205,65 @@ export function resolveRuntimeControlConfig({ platform, account, accountOptions,
   };
 }
 
+async function pilotConfigResponse(env, params, deps) {
+  const platform = params.get("platform");
+  const account = params.get("account");
+  const target_id = params.get("target_id");
+  const deny = (error, status = 409, stop = null) => json({
+    ok: false, error, schema_version: PILOT_SCHEMA, trading_enabled: false,
+    ...(stop ? { stop_revision: stop.stop_revision, halted: stop.halted } : {}),
+  }, status, PRIVATE_NO_STORE);
+  if (params.get("pilot") !== "1" || new Set(params.keys()).size !== params.size
+      || !ACCOUNT_PARAM_PATTERN.test(account || "") || !ACCOUNT_PARAM_PATTERN.test(target_id || "")) {
+    return deny("pilot_invalid_query", 400);
+  }
+  if (!env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY) return deny("pilot_unconfigured", 503);
+  if (platform !== "ibkr" || account !== env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY) return deny("pilot_identity_conflict");
+  let role, result;
+  try {
+    role = await deps.readConfigJson(env, `${OBSERVATION_ROLE_KEY_PREFIX}${platform}/${account}`);
+  } catch {
+    return deny("pilot_role_unavailable", 503);
+  }
+  try {
+    // Read the latch last, so a stop committed during the KV read takes precedence.
+    result = await deps.readPilotControl(env, { action: "runtime_control_pilot_read", platform, key: account, target_id });
+  } catch (error) {
+    if (["pilot_stop_missing", "pilot_identity_conflict", "pilot_risk_invalid"].includes(error?.message)) {
+      return deny(error.message);
+    }
+    return deny("pilot_control_unavailable", 503);
+  }
+  const stop = result?.stop;
+  if (result?.ok !== true || !Number.isSafeInteger(stop?.stop_revision) || stop.stop_revision < 1
+      || typeof stop.halted !== "boolean") return deny("pilot_stop_invalid", 503);
+  if (stop.halted) return deny("pilot_stop_active", 409, stop);
+  const { entry, revision, risk_revision, risk_tier } = result;
+  if (entry?.key !== account || target_id !== `${platform}/${entry.target_name}`) return deny("pilot_identity_conflict");
+  if (!role) return deny("pilot_role_missing");
+  if (!pilotRoleMatches(role, stop, target_id)) return deny("pilot_role_invalid");
+  if (!Number.isSafeInteger(revision) || revision < 1 || !Number.isSafeInteger(risk_revision) || risk_revision < 0) {
+    return deny("pilot_revision_invalid", 503);
+  }
+  for (const [name, value] of Object.entries({ revision, risk_revision, stop_revision: stop.stop_revision })) {
+    const expected = params.get(`expected_${name}`);
+    if (expected !== null && expected !== String(value)) return deny("pilot_revision_conflict", 409, stop);
+  }
+  const profile = cleanString(entry.default_strategy_profile);
+  if (isPaperAccountEntry(platform, entry) || entry.broker_environment !== "live" || entry.default_execution_mode !== "live"
+      || entry.snapshot_only === true || entry.observation_role === "archived" || entry.dry_run_only === true
+      || !profile || profile.toLowerCase() === "snapshot_only" || !RISK_TIERS.has(risk_tier)) return deny("pilot_control_ineligible");
+  return json({
+    ok: true, configured: true, schema_version: PILOT_SCHEMA, platform, account, target_id,
+    as_of: new Date(deps.now?.() ?? Date.now()).toISOString(),
+    control: {
+      found: true, observation_role: "active", execution_mode: "live", trading_enabled: true,
+      strategy_profile: profile, risk_tier, revision, risk_revision, stop_revision: stop.stop_revision,
+      halted: false, updated_at: stop.updated_at, source: "durable_object", role_source: "account_observation_role",
+    },
+  }, 200, PRIVATE_NO_STORE);
+}
+
 export async function runtimeControlConfigResponse(request, env, url, deps = {}) {
   if (request.method !== "GET") {
     return json({ ok: false, error: "method_not_allowed" }, 405, PRIVATE_NO_STORE);
@@ -220,6 +281,7 @@ export async function runtimeControlConfigResponse(request, env, url, deps = {})
     return json({ ok: false, error: "runtime_control_config_unauthorized" }, 401, PRIVATE_NO_STORE);
   }
 
+  if (url.searchParams.has("pilot")) return pilotConfigResponse(env, url.searchParams, deps);
   const platform = cleanString(url.searchParams.get("platform")).toLowerCase();
   const account = cleanString(url.searchParams.get("account"));
   if (!ALLOWED_PLATFORMS.has(platform) || !ACCOUNT_PARAM_PATTERN.test(account)) {
@@ -265,6 +327,58 @@ export async function runtimeControlConfigResponse(request, env, url, deps = {})
 const MUTABLE_OBSERVATION_ROLES = new Set(["snapshot_only", "paused", "active"]);
 const OBSERVATION_ROLE_KEY_PREFIX = "account_observation_role:";
 
+async function savePilotRole(env, deps, entry, body, role, login) {
+  const target_id = `ibkr/${entry.target_name}`;
+  const identity = { platform: "ibkr", key: entry.key, target_id };
+  const resume = role === "active";
+  const failure = (error, status = 503) => json({ ok: false, error, role_written: false }, status, PRIVATE_NO_STORE);
+  if (resume && body.action !== "resume") {
+    // Selecting active alone can only challenge the administrator to confirm a specific stop.
+    try {
+      const { stop } = await deps.readPilotControl(env, { ...identity, action: "runtime_control_pilot_read" });
+      if (!stop?.halted) return failure("pilot_not_halted", 409);
+      return json({ ok: false, error: "pilot_resume_required", stop_revision: stop.stop_revision }, 409, PRIVATE_NO_STORE);
+    } catch {
+      return failure("pilot_stop_unconfirmed");
+    }
+  }
+  if (body.action !== undefined && (!resume || body.action !== "resume")) return failure("pilot_request_invalid", 400);
+  const command = {
+    ...identity, actor: login, requested_at: new Date(deps.now?.() ?? Date.now()).toISOString(),
+    action: resume ? "runtime_control_pilot_resume" : "runtime_control_pilot_stop",
+    request_id: body.request_id ?? crypto.randomUUID(), reason: role,
+    ...(resume ? { expected_stop_revision: body.expected_stop_revision,
+      reconciled: body.reconciled, incident_closed: body.incident_closed } : {}),
+  };
+  let result;
+  try {
+    result = await deps.writePilotControl(env, command);
+  } catch (error) {
+    if (["pilot_revision_conflict", "pilot_request_conflict", "pilot_resume_confirmation_required",
+      "pilot_request_invalid", "pilot_identity_conflict"].includes(error?.message)) return failure(error.message, error.status);
+    return failure(resume ? "pilot_resume_unconfirmed" : "pilot_stop_unconfirmed");
+  }
+  const record = result?.record;
+  if (result?.ok !== true || record?.target_id !== target_id || record.canonical_account_key !== entry.key
+      || record.request_id !== command.request_id || record.halted !== !resume
+      || !Number.isSafeInteger(record.stop_revision) || record.stop_revision < 1) {
+    return failure(resume ? "pilot_resume_unconfirmed" : "pilot_stop_unconfirmed");
+  }
+  const receipt = { target_id, request_id: record.request_id, stop_revision: record.stop_revision,
+    halted: record.halted, updated_at: record.updated_at, observation_role: role };
+  const roleWritten = result.role_written === true;
+  if (!result.replayed && deps.appendAuditLog) {
+    try {
+      await deps.appendAuditLog(env, { ...receipt, action: command.action, ts: record.updated_at,
+        login, role_written: roleWritten });
+    } catch {
+      console.warn("pilot_audit_mirror_failed");
+    }
+  }
+  return json({ ...receipt, ok: roleWritten, role_written: roleWritten, replayed: result.replayed,
+    ...(!roleWritten ? { error: "pilot_role_write_unconfirmed" } : {}) }, roleWritten ? 200 : 503, PRIVATE_NO_STORE);
+}
+
 export async function saveAccountObservationRoleResponse(request, env, deps = {}) {
   if (request.method !== "POST") {
     return json({ ok: false, error: "method_not_allowed" }, 405, PRIVATE_NO_STORE);
@@ -306,7 +420,20 @@ export async function saveAccountObservationRoleResponse(request, env, deps = {}
     return json({ ok: false, error: "account_options_unavailable" }, 503, PRIVATE_NO_STORE);
   }
   const entries = optionsState?.options && typeof optionsState.options === "object" ? optionsState.options[platform] : null;
-  const entry = Array.isArray(entries) ? entries.find((item) => cleanString(item?.key) === accountKey) : null;
+  const pilotKey = platform === "ibkr" ? env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY : null;
+  // Legacy callers address account keys. Desk explicitly addresses target names.
+  const kind = body.target_kind === undefined ? "account_key" : body.target_kind;
+  if (kind !== "account_key" && kind !== "desk") {
+    return json({ ok: false, error: "invalid_observation_role_request" }, 400, PRIVATE_NO_STORE);
+  }
+  const matches = Array.isArray(entries) ? entries.filter(item =>
+    kind === "desk" ? item?.target_name === accountKey : cleanString(item?.key) === accountKey) : [];
+  const entry = matches[0];
+  const isPilot = Boolean(pilotKey && entry?.key === pilotKey);
+  if (matches.length > 1 || (entry && entries.some(item => item !== entry && item?.key === entry.key))
+      || (isPilot && body.target_id !== `ibkr/${accountKey}`) || (body.action === "resume" && !isPilot)) {
+    return json({ ok: false, error: "pilot_identity_conflict" }, 409, PRIVATE_NO_STORE);
+  }
   if (!entry) {
     return json({ ok: false, error: "unknown_target_id" }, 404, PRIVATE_NO_STORE);
   }
@@ -319,6 +446,7 @@ export async function saveAccountObservationRoleResponse(request, env, deps = {}
     return json({ ok: false, error: "observation_role_not_mutable" }, 409, PRIVATE_NO_STORE);
   }
 
+  if (isPilot) return savePilotRole(env, deps, entry, body, observationRole, session.login);
   if (typeof deps.writeConfigJson !== "function") {
     return json({ ok: false, error: "observation_roles_store_unavailable" }, 503, PRIVATE_NO_STORE);
   }

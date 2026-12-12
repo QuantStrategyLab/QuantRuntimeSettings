@@ -61,3 +61,10 @@ export function runtimeControlStopRequest(env, platform, targetName, source, dep
     },
   };
 }
+
+export function pilotRoleMatches(role, stop, targetId) {
+  return role?.target_id === targetId && role.stop_revision === stop.stop_revision
+    && role.request_id === stop.request_id && role.updated_at === stop.updated_at
+    && role.halted === stop.halted
+    && role.observation_role === (stop.halted ? stop.reason : "active");
+}
