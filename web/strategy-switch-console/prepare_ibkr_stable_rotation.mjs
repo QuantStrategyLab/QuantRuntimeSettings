@@ -25,7 +25,9 @@ function prepareDaily(registry, existing, proposed, requests) {
     const next = proposed.bindings.find(b => b.platform === "ibkr" && b.target_id === item.target_id);
     if (!current || !next || current.account_key !== item.account_key
         || target.service !== current.service_name || target.account_scope !== current.account_scope
-        || ![current.source_binding.id, next.source_binding.id].includes(item.source_binding_id)) {
+        // A daily row may lag the facts binding by earlier rotations; those ids are in its history.
+        || ![current.source_binding.id, next.source_binding.id, ...(current.history_source_binding_ids || [])]
+          .includes(item.source_binding_id)) {
       stop("daily_binding_mismatch");
     }
     registered.set(item.target_id, item);

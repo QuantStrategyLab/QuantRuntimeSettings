@@ -1019,6 +1019,13 @@ assert.deepEqual(applied.store.bindings, [...slots.map((b, i) => ({
 assert.deepEqual(applied.daily.bindings, [...dailyRows.map((b, i) => ({
   ...b, source_binding_id: requests[i].source_binding.id,
 })), otherDaily]);
+// Facts already rotated by the single-slot mode; the daily row still holds the previous id.
+const lagged = { ...primary, source_binding: { ...primary.source_binding, id: "8".repeat(64) },
+  history_source_binding_ids: [primary.source_binding.id] };
+const lagRepair = batch({ rows: [lagged, secondary, tertiary, fourth, firstrade] });
+assert.equal(lagRepair.status, 0, lagRepair.stdout + lagRepair.stderr);
+assert.equal(lagRepair.daily.bindings[0].source_binding_id, requests[0].source_binding.id);
+assert.deepEqual(lagRepair.store.bindings[0].history_source_binding_ids, [primary.source_binding.id, "8".repeat(64)]);
 const replay = batch({ rows: applied.store.bindings, daily: applied.daily });
 assert.equal(replay.status, 0);
 assert.match(replay.stdout, /status=unchanged/);
