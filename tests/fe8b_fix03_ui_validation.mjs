@@ -41,7 +41,7 @@ try {
   const ready = data => ({ phase: "ready", data });
   const account = { platform: "longbridge", account_alias: "paper", execution_mode: "live", dry_run_only: false, live_status: "configured_live" };
   const configFor = environment => ({ accountOptions: { longbridge: [{ key: "paper", broker_environment: environment }] } });
-  const summary = account => ({ status: "partial", as_of: null, strategies: [{ profile: "russell_top50_leader_rotation", domain: "us_equity", allowed_execution_modes: [], configured_accounts: [account], health_score: null, health_status: null, status: "not_connected", unavailable_reason: "strategy_health_not_connected" }] });
+  const summary = account => ({ status: "partial", strategies: [{ profile: "russell_top50_leader_rotation", domain: "us_equity", allowed_execution_modes: [], configured_accounts: [account] }] });
 
   test("health shell removes account selector while overview retains it; global explanation appears once", () => {
     for (const language of ["zh", "en"]) {
