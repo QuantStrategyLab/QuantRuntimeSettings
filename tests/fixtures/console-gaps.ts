@@ -44,11 +44,11 @@ export const mixedReturns: ReturnsResponse = {
   ],
 };
 
-export const healthStates: StrategySummary = {
-  status: "ok", as_of: observed, coverage: "configured_catalog_and_stored_health_not_runtime_deployment",
-  strategies: (["healthy", "review", "watch", "critical"] as const).map((health_status, i) => ({
+export const catalogSummary: StrategySummary = {
+  status: "ok", coverage: "configured_catalog_not_runtime_deployment",
+  strategies: [0, 1].map(i => ({
     profile: `synthetic-profile-${i}`, domain: "us_equity", allowed_execution_modes: ["paper"],
-    configured_accounts: [], health_status, health_score: 70 - i * 10, status: "ok", unavailable_reason: null,
+    configured_accounts: [],
   })), ...readonly,
 };
 

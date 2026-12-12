@@ -20,7 +20,7 @@ const env = {
   ALLOWED_GITHUB_LOGINS: "scope-admin,scope-reader",
   STRATEGY_SWITCH_ADMIN_LOGINS: "scope-admin",
   RECONCILIATION_RECOVERY_SYNC_TOKEN: "private-scope-sync",
-  STRATEGY_HEALTH_SYNC_TOKEN: "other-service-token",
+  ADAPTIVE_SELECTION_SYNC_TOKEN: "other-service-token",
   STRATEGY_SWITCH_CONFIG: kv,
 };
 
@@ -56,9 +56,9 @@ assert.equal((await worker.fetch(new Request("https://console.example/api/binanc
   headers: cookieHeaders(readerCookie),
 }), env)).status, 403);
 assert.equal((await worker.fetch(new Request("https://console.example/api/binance-private-scope", {
-  headers: { Authorization: `Bearer ${env.STRATEGY_HEALTH_SYNC_TOKEN}` },
+  headers: { Authorization: `Bearer ${env.ADAPTIVE_SELECTION_SYNC_TOKEN}` },
 }), env)).status, 401);
-assert.equal((await post(validReport, env.STRATEGY_HEALTH_SYNC_TOKEN)).status, 401);
+assert.equal((await post(validReport, env.ADAPTIVE_SELECTION_SYNC_TOKEN)).status, 401);
 const missingStore = await worker.fetch(new Request("https://console.example/api/internal/binance-private-scope", {
   method: "POST",
   headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.RECONCILIATION_RECOVERY_SYNC_TOKEN}` },
@@ -152,7 +152,7 @@ assert.deepEqual(await stale.json(), { ok: true, report: null });
 const ordinaryResponses = await Promise.all([
   worker.fetch(new Request("https://console.example/api/session", { headers: cookieHeaders(adminCookie) }), env),
   worker.fetch(new Request("https://console.example/api/admin/config", { headers: cookieHeaders(adminCookie) }), env),
-  worker.fetch(new Request("https://console.example/api/strategy-health", { headers: cookieHeaders(adminCookie) }), env),
+  worker.fetch(new Request("https://console.example/api/adaptive-selection", { headers: cookieHeaders(adminCookie) }), env),
   worker.fetch(new Request("https://console.example/api/reconciliation-recovery", { headers: cookieHeaders(adminCookie) }), env),
 ]);
 for (const response of ordinaryResponses) {

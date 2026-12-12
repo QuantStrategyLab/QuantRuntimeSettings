@@ -641,8 +641,7 @@ export interface AccountExecutionEvidence {
   runtime_observation_status: "unknown";
 }
 export interface StrategySummary extends ReadOnlyProjection {
-  status: "ok" | "partial" | "stale" | "not_connected" | "read_failed";
-  as_of: string | null;
+  status: "ok" | "partial" | "read_failed";
   coverage: string;
   configured_accounts_source?: "currentStrategies";
   account_assignment_status?: "complete" | "partial" | "unavailable" | "read_failed";
@@ -668,12 +667,6 @@ export interface StrategySummary extends ReadOnlyProjection {
       mode_source?: "RUNTIME_TARGET_JSON" | "CLOUD_RUN_SERVICE_TARGETS_JSON" | "STRATEGY_PROFILE" | null;
       runtime_observation_status?: "unknown";
     }[];
-    as_of?: string | null;
-    freshness?: { status: "fresh" | "stale" | "unknown"; age_seconds: number | null } | null;
-    health_status: StrategyHealthStatus | null;
-    health_score: number | null;
-    status: "ok" | "stale" | "not_connected" | "read_failed";
-    unavailable_reason: string | null;
   }[];
 }
 export interface NotificationReceiptItem {
@@ -723,7 +716,6 @@ export interface RunControlAvailability extends ReadOnlyProjection {
     unavailable_reason: string | null; platform_applied: boolean };
 }
 
-export type StrategyHealthStatus = "healthy" | "watch" | "review" | "critical";
 export type RunControlReason = "available" | "admin_required" | "strategy_application_not_connected"
   | "dispatch_unavailable" | "existing_recovery_not_available" | "profile_draft_required"
   | "stop_pending_or_identity_unavailable" | "stored_records_unreadable" | "runtime_readback_unavailable" | "runtime_control_pending"
