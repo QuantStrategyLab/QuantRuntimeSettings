@@ -14,7 +14,7 @@ const decisions = readFileSync(new URL(`${frontend}pages/decisions/DecisionsPage
 // Load boundary: the shell never schedules autonomous network loads and boot reads the session only.
 assert.doesNotMatch(app, /startVisibleRefreshLoop|setInterval|visibilitychange|addEventListener\("focus"/, "App must not schedule autonomous network loads");
 assert.match(app, /const next = await loadSession\(\)/);
-for (const path of ["/api/strategy-health", "/api/execution-evidence", "/api/research-tasks", "/api/runtime-catalog", "/api/m0-research", "/api/adaptive-selection"])
+for (const path of ["/api/execution-evidence", "/api/research-tasks", "/api/runtime-catalog", "/api/m0-research", "/api/adaptive-selection"])
   assert.equal(app.includes(path), false, `${path} is not part of the shell read model`);
 // Private session invalidation (401/403) drops the shell to the denied state, which unmounts the
 // decisions page and with it the in-memory decision controller; an in-flight page also ignores the signal.

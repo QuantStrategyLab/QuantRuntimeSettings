@@ -3059,16 +3059,8 @@
         "status": {
           "enum": [
             "ok",
-            "stale",
-            "not_connected",
             "read_failed",
             "partial"
-          ]
-        },
-        "as_of": {
-          "type": [
-            "string",
-            "null"
           ]
         },
         "coverage": {
@@ -3149,55 +3141,13 @@
                     "platform"
                   ]
                 }
-              },
-              "health_status": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "health_score": {
-                "type": [
-                  "number",
-                  "null"
-                ]
-              },
-              "status": {
-                "enum": [
-                  "ok",
-                  "stale",
-                  "not_connected",
-                  "read_failed"
-                ]
-              },
-              "unavailable_reason": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "as_of": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "freshness": {
-                "type": [
-                  "object",
-                  "null"
-                ]
               }
             },
             "required": [
               "profile",
               "domain",
               "allowed_execution_modes",
-              "configured_accounts",
-              "health_status",
-              "health_score",
-              "status",
-              "unavailable_reason"
+              "configured_accounts"
             ]
           }
         },
@@ -3246,7 +3196,6 @@
       },
       "required": [
         "status",
-        "as_of",
         "coverage",
         "strategies",
         "no_order",

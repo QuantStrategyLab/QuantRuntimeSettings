@@ -1177,7 +1177,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
 
   // RunDrawer: weekend closed market shows next US open + Market closed, source_unavailable drift shows Not checked,
   // and live activity feed uses ribbon.tape + alertDelivery with zero sample markers.
-  const weekendRunHtml = render(h(RunDrawer, {
+  const weekendProps = {
     open: true,
     ribbon: {
       ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-ribbon.ok.json", import.meta.url), "utf8")),
@@ -1208,7 +1208,21 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     language: "zh",
     timeZone: "Asia/Shanghai",
     onClose: () => {},
-  }));
+  };
+  for (const [language, message, empty, misleading] of [
+    ["zh", "告警送达未跟踪", "近期暂无运行记录", "近期暂无运行或告警"],
+    ["en", "Alert delivery not tracked", "No recent runs", "No recent runs or alerts"],
+  ]) {
+    const props = { ...weekendProps, language, alertDelivery: {
+      source: { read_status: "not_connected", items: [] }, last_delivery: null, digest: null,
+    } };
+    assert.ok(render(h(RunDrawer, props)).includes(message));
+    const ribbon = { ...props.ribbon, tape: { ...props.ribbon.tape, value: [],
+      coverage: { state: "complete", included: 0, total: 0, reasons: [] } } };
+    const html = render(h(RunDrawer, { ...props, ribbon }));
+    assert.ok(html.includes(message) && html.includes(empty) && !html.includes(misleading));
+  }
+  const weekendRunHtml = render(h(RunDrawer, weekendProps));
   assert.ok(
     weekendRunHtml.includes("休市 · 下次开盘")
       && weekendRunHtml.includes("今日休市")

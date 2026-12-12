@@ -160,9 +160,10 @@ assert.deepEqual(supportNames.filter(name => /inventory/i.test(name) || Object.v
   INVENTORY_COMPATIBILITY_EXPORTS, "runtime_support inventory compatibility baseline is empty");
 // Its own `sha256Hex` is an unrelated shared helper, not an inventory re-export.
 assert.deepEqual(supportNames.filter(name => Object.values(modules).some(module => Object.hasOwn(module, name))), ["sha256Hex"]);
-// 834 includes resetCurrentStrategiesMemo, the test-only memo reset exposed via worker.__test (B7 dedup test).
-assert.equal(supportNames.length, 834);
-assert.equal(sha(supportNames), "b010189e8a739e6b67868bbeced792379a595d7b157f3261f766d78a683da380", "runtime_support exports intact");
+// 808 includes resetCurrentStrategiesMemo, the test-only memo reset exposed via worker.__test (B7 dedup test);
+// the retired strategy-health receiver removed 26 exports and the shared daily-registry validator added one.
+assert.equal(supportNames.length, 808);
+assert.equal(sha(supportNames), "63708e23704c93f94aff67d149c24e2e0e05b6ecd926a6533e18734cb606cffc", "runtime_support exports intact");
 assert.doesNotMatch(source(new URL("application/worker/runtime_support.js", CONSOLE)), /account_identity_inventory/, "runtime_support does not import the inventory");
 assert.deepEqual(effects, [], "importing runtime_support has no network effect");
 
