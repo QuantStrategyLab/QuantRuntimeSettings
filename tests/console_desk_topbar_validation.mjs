@@ -42,6 +42,7 @@ for (const language of ["zh", "en"]) {
       nowIso: at, serverClock: true, mock: null, freshness: { kind: "read", data_status: "ready", age_seconds: 60 }, mode: { status: "known", value: "paper" } };
     const chip = read => barRender(barH(TopBar, { ...bar, nextRun: read }));
     const known = chip(nextRead("known"));
+    assert.ok(!known.includes(t("gateway.unknown")) && !known.includes(t("nav.alert_badge_unknown")));
     assert.ok(known.includes(t("next_run.known", { time: "19:30", zone: "UTC", target })) && known.includes('data-next-run="known"'));
     const part = chip(nextRead("partial"));
     assert.ok(part.includes(t("next_run.partial", { time: "19:30", zone: "UTC", target, coverage: "1/2" })), "partial names itself");

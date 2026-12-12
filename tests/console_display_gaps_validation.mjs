@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "../web/strategy-switch-console/frontend/node_modules/esbuild/lib/main.js";
-import { m0Subjects, healthStates, controlReasons, runtimeRecords } from "./fixtures/console-gaps.ts";
+import { m0Subjects, catalogSummary, controlReasons, runtimeRecords } from "./fixtures/console-gaps.ts";
 import { formatDateTime, formatDate } from "../web/strategy-switch-console/frontend/src/lib/format.ts";
 
 // Render production components and dictionaries. Only network/hooks are replaced.
@@ -158,22 +158,17 @@ try {
     ready(stale);
     assert.equal((ui.research(language).match(/class="card research-item"/g) || []).length, 12);
     assert.ok(ui.research(language).includes(ui.translate(language, "state.stale")));
-    for (const strategy of healthStates.strategies) {
-      const rendered = ui.badge(language, strategy.health_status);
-      noCodes(rendered);
-      assert.ok(!rendered.includes(language === "zh" ? "未知" : "Unknown"));
-    }
     // The summary owns assignments; a separately fetched config can be older or incomplete.
     const accounts = [{ platform: "schwab", account_alias: "live", account_ref: "schwab:live" },
       { platform: "firstrade", account_alias: "live", account_ref: "firstrade:live" }];
     globalThis.__displayState = { phase: "ready", reload() {}, data: {
-      ...healthStates, configured_accounts_source: "currentStrategies", account_assignment_status: "complete",
-      strategies: [{ ...healthStates.strategies[1], configured_accounts: accounts }],
+      ...catalogSummary, configured_accounts_source: "currentStrategies", account_assignment_status: "complete",
+      strategies: [{ ...catalogSummary.strategies[1], configured_accounts: accounts }],
     } };
     const config = { platformMeta: { schwab: { label: "Schwab" }, firstrade: { label: "Firstrade" } },
-      strategyProfiles: [{ profile: healthStates.strategies[1].profile, label_zh: "研究策略", label_en: "Research strategy" }] };
+      strategyProfiles: [{ profile: catalogSummary.strategies[1].profile, label_zh: "研究策略", label_en: "Research strategy" }] };
     for (const currentStrategies of [undefined, {}, { schwab: { live: { strategy_profile: "old-profile" } } },
-      { schwab: { live: { strategy_profile: healthStates.strategies[1].profile } } }]) {
+      { schwab: { live: { strategy_profile: catalogSummary.strategies[1].profile } } }]) {
       const catalog = ui.catalog(language, { ...config, currentStrategies });
       const catalogText = catalog.replace(/<!-- -->/g, "");
       for (const account of accounts) assert.ok(!catalog.includes(`title="${account.account_ref}"`), "identities are not hidden in internal-key tooltips");
@@ -187,7 +182,7 @@ try {
     }
     globalThis.__displayState.data.strategies[0].configured_accounts = [];
     const unassigned = ui.catalog(language, { ...config, currentStrategies: {
-      schwab: { live: { strategy_profile: healthStates.strategies[1].profile } },
+      schwab: { live: { strategy_profile: catalogSummary.strategies[1].profile } },
     } });
     assert.doesNotMatch(unassigned, /class="strategy-account-link"/, "config must not invent an assignment missing from the summary");
     for (const reason of controlReasons) noCodes(ui.badge(language, "blocked", reason));

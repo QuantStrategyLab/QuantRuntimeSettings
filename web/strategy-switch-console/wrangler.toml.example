@@ -17,7 +17,6 @@ placement = { mode = "off" }
 # - STRATEGY_SWITCH_SYNC_TOKEN  # optional; defaults to RUNTIME_SETTINGS_DISPATCH_TOKEN
 # - MARKET_BENCHMARK_SYNC_TOKEN # optional overview market-benchmark ingress; falls back to STRATEGY_SWITCH_SYNC_TOKEN
 # - MARKET_BENCHMARK_REVISION_TOKEN # dedicated owner-approved benchmark revision bearer; never reuse sync/dispatch tokens
-# - STRATEGY_HEALTH_SYNC_TOKEN  # dedicated outbound health snapshot token; never reuse dispatch token
 # - CONTROL_PLANE_SYNC_TOKEN    # dedicated global dashboard snapshot token; never reuse dispatch token
 # - RESEARCH_TASK_SYNC_TOKEN    # dedicated immutable research-task source token; never reuse another token
 # - RESEARCH_PROMOTION_SYNC_TOKEN # dedicated QPK→console research-promotion ticket ingress; never reuse another token

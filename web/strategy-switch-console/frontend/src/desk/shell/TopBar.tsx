@@ -45,12 +45,14 @@ interface TopBarProps {
   onOpenSettings?: () => void;
 }
 
-function gatewayView(chip: GatewayChip | undefined): { key: DeskKey; tone: string; ageSeconds?: number } {
+function gatewayView(chip: GatewayChip | undefined): { key: DeskKey | null; tone: string; ageSeconds?: number } {
   if (!chip || chip.kind === "loading") return { key: "gateway.loading", tone: "unknown" };
   if (chip.kind === "failed") return { key: "gateway.failed", tone: "unknown" };
   const read = chip.read;
   if (read.status === "unknown") {
-    return { key: "gateway.unknown", tone: read.reason === "not_supported" ? "unsupported" : "unknown" };
+    // The backend has no gateway source; a permanent "unknown" label would only be noise.
+    if (read.reason === "not_supported") return { key: null, tone: "unsupported" };
+    return { key: "gateway.unknown", tone: "unknown" };
   }
   if (read.status === "stale") return { key: "gateway.stale", tone: "attn", ageSeconds: read.age_seconds };
   const tone = read.value === "all_reachable" ? "ok" : read.value === "degraded" ? "attn" : "block";
@@ -135,7 +137,7 @@ export function TopBar({
     next?.tone === "unknown" && !nextUnsupported ? "unknown" : null,
   ]);
   const shortLabel = t(STATUS_LABEL[tone]);
-  const detail = t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" });
+  const detail = chip.key ? t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" }) : "";
 
   return (
     <header className="mrd-top mrd-v5bar">
@@ -162,7 +164,7 @@ export function TopBar({
           {mock ? <span className="mrd-v5pill mrd-v5mockbadge" data-mock={mockPartial ? "partial" : "all"} title={t(mockPartial ? "mock.title_partial" : "mock.title")}>{t(mockPartial ? "mock.badge_partial" : "mock.badge")}</span> : null}
           <button type="button" className="mrd-v5pill mrd-v5status" onClick={onOpenRun} data-top="status">
             <i className="mrd-status-dot" data-tone={tone} aria-hidden="true" />
-            <span role="status">{shortLabel}<span className="mrd-sr-only"> · {detail}</span></span>
+            <span role="status">{shortLabel}{detail ? <span className="mrd-sr-only"> · {detail}</span> : null}</span>
           </button>
           </div>
           <div className="mrd-tools-meta mrd-v5meta-tools">

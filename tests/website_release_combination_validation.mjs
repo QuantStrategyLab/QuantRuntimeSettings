@@ -63,6 +63,7 @@ try {
     { RUNTIME_SETTINGS_DISPATCH_TOKEN: "synthetic-token" });
   const data = await strategySummary(new Request("https://console.example"), {}, {
     profiles: async () => [{ profile: "synthetic_profile", domain: "us_equity" }],
+    // The release workflow pins an older backend whose strategySummary still calls deps.health.
     health: async () => Response.json({ data_status: "ready", strategies: [] }),
   }, [{ platform: "longbridge", key: "synthetic" }], current);
   const accounts = data.strategies[0].configured_accounts;

@@ -40,12 +40,6 @@ function AccountAliases({ accounts }: { accounts: Strategy["configured_accounts"
   );
 }
 
-function HealthValue({ strategy }: { strategy: Strategy }) {
-  const t = useT();
-  if (strategy.health_score === null) return <>{t("common.na")}</>;
-  return <span className="num">{t("strategies.health_score", { value: strategy.health_score })}</span>;
-}
-
 function AccountExecution({ accounts }: { accounts: Strategy["configured_accounts"] }) {
   const t = useT();
   const names = useDisplayNames();
@@ -80,13 +74,6 @@ function StrategyCard({ strategy, assignmentKnown = true, lifecycles }: {
     <article className="card strategy-card">
       <div className="strategy-card-head">
         <h3 className="strategy-card-title">{names.strategy(strategy.profile)}</h3>
-        {/* Health is labelled as strategy health so it is never read as platform status. */}
-        <span className="strategy-health-tag">
-          <span className="strategy-health-label">{t("strategies.health_label")}</span>
-          {strategy.health_status
-            ? <StatusBadge status={strategy.health_status} />
-            : <Badge tone="unknown">{t("strategies.health_not_provided")}</Badge>}
-        </span>
       </div>
       <dl className="strategy-rows">
         <div className="strategy-row">
@@ -107,12 +94,6 @@ function StrategyCard({ strategy, assignmentKnown = true, lifecycles }: {
           <div className="strategy-row">
             <dt>{t("strategies.accounts_using")}</dt>
             <dd><AccountAliases accounts={strategy.configured_accounts} /></dd>
-          </div>
-        )}
-        {strategy.health_score !== null && (
-          <div className="strategy-row">
-            <dt>{t("strategies.health")}</dt>
-            <dd><HealthValue strategy={strategy} /></dd>
           </div>
         )}
       </dl>
@@ -155,10 +136,6 @@ function StrategyCard({ strategy, assignmentKnown = true, lifecycles }: {
           </div>
         </details>
       )}
-      {(strategy.status !== "ok" || strategy.as_of) && <div className="strategy-card-foot">
-        {strategy.status !== "ok" && <StatusBadge status={strategy.status} reason={strategy.unavailable_reason} />}
-        {strategy.as_of && <AsOfStamp value={strategy.as_of} prefix="strategies.health_as_of" />}
-      </div>}
     </article>
   );
 }
@@ -201,9 +178,6 @@ function CatalogTab({ refreshEpoch }: { refreshEpoch: number }) {
     }
   }
   if (summary.strategies.length === 0) {
-    if (summary.status === "not_connected") {
-      return <EmptyState title={t("state.not_connected")} body={t("reason.strategy_health_not_connected")} />;
-    }
     return <EmptyState title={t("strategies.empty")} />;
   }
   const assignmentKnown = summary.account_assignment_status === undefined || summary.account_assignment_status === "complete";
@@ -214,11 +188,7 @@ function CatalogTab({ refreshEpoch }: { refreshEpoch: number }) {
   const unmatched = summary.unmatched_strategy_assignments || [];
   return (
     <section className="section-stack">
-      <div className="catalog-meta">
-        {summary.status !== "ok" && <StatusBadge status={summary.status} />}
-        <AsOfStamp value={summary.as_of} />
-      </div>
-      {/* Said once, in the catalogue: two different sources, neither is a run result. */}
+      {summary.status !== "ok" && <div className="catalog-meta"><StatusBadge status={summary.status} /></div>}
       <p className="card-note strategy-domain-note">{t("strategies.domain_note")}</p>
       {unmatched.length > 0 && (
         <section className="strategy-section" data-binding="unmatched">

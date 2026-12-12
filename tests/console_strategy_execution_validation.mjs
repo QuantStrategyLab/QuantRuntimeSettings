@@ -12,11 +12,9 @@ const account = { platform: "binance", key: "synthetic-legacy" };
 const profile = { profile: "synthetic-rotation", domain: "crypto",
   allowed_execution_modes: ["paper", "dry_run"],
   live_continuity: { eligible: true, allowed_platforms: ["binance"] } };
-const deps = { profiles: async () => [profile],
-  health: async () => Response.json({ data_status: "unavailable", strategies: [] }) };
 const request = new Request("https://console.example/api/strategies/summary");
 const summarize = async (current, policy = profile, brokerEnvironment = "live") => {
-  const body = await strategySummary(request, {}, { ...deps, profiles: async () => [policy] }, [account], {
+  const body = await strategySummary(request, {}, { profiles: async () => [policy] }, [account], {
     binance: { [account.key]: { strategy_profile: profile.profile, ...current,
       execution_evidence: accountExecutionEvidence({ broker_environment: brokerEnvironment }, {
         source: "RUNTIME_TARGET_JSON", strategy_execution: current.strategy_execution || strategyTargetExecution(current),
@@ -66,7 +64,7 @@ assert.equal((await summarize(live, { ...profile, live_continuity: { eligible: t
 // A configured alias belongs to its canonical catalog entry.
 const dcaCatalog = [{ profile: "ibit_smart_dca", domain: "crypto", allowed_execution_modes: ["paper", "dry_run"] }];
 const aliasAccount = { platform: "binance", key: "synthetic-alias" };
-const aliasBody = await strategySummary(request, {}, { ...deps, profiles: async () => dcaCatalog },
+const aliasBody = await strategySummary(request, {}, { profiles: async () => dcaCatalog },
   [aliasAccount], { binance: { [aliasAccount.key]: { strategy_profile: "bitcoin_etf_smart_dca" } } });
 assert.equal(aliasBody.strategies[0].configured_accounts[0]?.account_alias, aliasAccount.key,
   "legacy alias still resolves to the catalog profile");
@@ -74,7 +72,7 @@ assert.deepEqual(aliasBody.unmatched_strategy_assignments, []);
 
 // A binding the catalog no longer declares is reported, never silently dropped.
 const retiredAccount = { platform: "binance", key: "synthetic-retired" };
-const retiredBody = await strategySummary(request, {}, { ...deps, profiles: async () => dcaCatalog },
+const retiredBody = await strategySummary(request, {}, { profiles: async () => dcaCatalog },
   [retiredAccount], { binance: { [retiredAccount.key]: { strategy_profile: "retired_synthetic_profile" } } });
 assert.equal(retiredBody.strategies[0].configured_accounts.length, 0);
 assert.equal(retiredBody.unmatched_strategy_assignments.length, 1);
@@ -112,8 +110,7 @@ try {
     } }],
   });
   const ui = createRequire(import.meta.url)(outfile);
-  const card = configured => ({ ...profile, configured_accounts: [configured], health_status: null,
-    health_score: null, status: "not_connected", unavailable_reason: "strategy_health_not_connected" });
+  const card = configured => ({ ...profile, configured_accounts: [configured] });
   for (const [language, labels] of [
     ["zh", { live: "实盘", unknown: "执行模式未知", dry: "演练", paper: "模拟",
       exposure: "实盘策略使用真实资金", source: "模式来自账户配置；最近运行及成交状态未验证" }],

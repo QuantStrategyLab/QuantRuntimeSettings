@@ -50,16 +50,14 @@ try {
     assert.equal(credentialValue({phase:'unknown',requires_action:true}), language==='zh'?'未知':'Unknown');
     assert.equal(credentialValue({phase:'not_due',requires_action:false}), '0');
     assert.equal(credentialValue({phase:'expired',requires_action:true}), '1');
-    globalThis.__mobileState = {phase:'ready',data:{status:'partial',as_of:'2026-10-27T01:00:00Z',account_assignment_status:'read_failed',strategies:[{profile:'fictional-profile',domain:'us_equity',allowed_execution_modes:[],configured_accounts:[],health_score:50,health_status:'watch',status:'stale',unavailable_reason:'strategy_health_stale',as_of:'2026-10-20T01:00:00Z',freshness:{status:'stale',age_seconds:604800}}]}};
+    globalThis.__mobileState = {phase:'ready',data:{status:'partial',account_assignment_status:'read_failed',strategies:[{profile:'fictional-profile',domain:'us_equity',allowed_execution_modes:[],configured_accounts:[]}]}};
     const catalog = ui.catalog(language);
     assert.ok(catalog.includes(language==='zh'?'账户绑定待确认':'Account binding unconfirmed'));
     assert.ok(catalog.includes('data-binding="unknown"'));
     assert.ok(!catalog.includes('data-binding="unbound"'));
-    assert.ok(catalog.includes(language==='zh'?'健康数据截至':'Health data as of'));
-    assert.ok(catalog.includes('10/20') || catalog.includes('20/10') || catalog.includes('2026'));
+    assert.ok(!catalog.includes(language==='zh'?'健康数据截至':'Health data as of'));
     assert.ok(!catalog.includes(language==='zh'?'未绑定账户':'No account linked'));
     assert.ok(!catalog.includes(language==='zh'?'当前没有账户配置策略':'No account is configured'));
-    assert.ok(catalog.includes(language==='zh'?'数据偏旧':'Stale') || catalog.includes(language==='zh'?'数据过期':'Stale'));
     const holdings = ui.holdings(language, data);
     assert.ok(holdings.includes('DEMO.LONG'));
     assert.ok(holdings.includes('0.000123'));
