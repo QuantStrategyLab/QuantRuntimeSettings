@@ -855,9 +855,11 @@ for (const disabledFlag of ["false", ""]) {
   assert.match(legacy.calls[2], /kv key put/);
 }
 
+const guardStep = workflow.split("- name: Guard isolated comparison mode")[1].split("\n      - name:")[0];
+const guardShell = guardStep.split("run: |")[1];
 const runSourceRotationApply = ({
   readback = "ok", stable = false, request = rotation, preview = false,
-  rows = [primary, secondary], daily = null,
+  rows = [primary, secondary], daily = null, inspect = false, stableJson = JSON.stringify(request),
 } = {}) => {
   const temp = mkdtempSync(join(tmpdir(), "qsl-source-rotation-apply-"));
   try {
@@ -901,6 +903,7 @@ case "$*" in
       cp "$path" "$MOCK_DAILY"
     fi ;;
   *"kv key put account_facts_bindings"*)
+    if [ "$MOCK_READBACK_MODE" = "facts_write_failed" ]; then exit 28; fi
     : > "$MOCK_PUT"
     path=""
     take_path=0
@@ -915,14 +918,15 @@ case "$*" in
 esac
 `);
     chmodSync(mock, 0o700);
-    const child = spawnSync("/bin/bash", ["-e", "-u", "-o", "pipefail", "-c", setupShell + "\n" + syncShell], {
+    const child = spawnSync("/bin/bash", ["-e", "-u", "-o", "pipefail", "-c", [guardShell, setupShell, syncShell].join("\n")], {
       cwd: join(root, "web/strategy-switch-console"), encoding: "utf8",
       env: {
         ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp,
         BINDING_PLATFORM: "ibkr", PREVIEW_IBKR_SOURCE_ROTATION: String(preview),
         STABLE_IBKR_SOURCE_ROTATION: String(stable), MOCK_DAILY: dailyPath,
-        IBKR_ACCOUNT_FACTS_STABLE_ROTATIONS_JSON: stable ? JSON.stringify(request) : "",
-        INSPECT_IBKR_BINDINGS: "false", INSPECT_IBKR_LIFECYCLE: "false",
+        IBKR_ACCOUNT_FACTS_STABLE_ROTATIONS_JSON: stable ? stableJson : "",
+        BACKUP_PRIMARY_IBKR_BINDING: "false", DAILY_COMPARISON_NONCE: "", GITHUB_RUN_ATTEMPT: "1",
+        INSPECT_IBKR_BINDINGS: String(inspect), INSPECT_IBKR_LIFECYCLE: "false",
         INITIALIZE_IBKR_BINDINGS: "false", APPLY_INITIAL_IBKR_BINDINGS: "false",
         INPUT_EVENT_NAME: "workflow_dispatch", INPUT_REF: "refs/heads/main",
         IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: stable ? "" : JSON.stringify(request),
@@ -977,6 +981,16 @@ const batch = (overrides = {}) => {
   assert.doesNotMatch(result.stdout + result.stderr, /U0000000[1-4]|primary|secondary|tertiary|fourth|ibkr-placeholder-service|[a-f0-9]{64}/);
   return result;
 };
+const conflictingMode = batch({ inspect: true });
+assert.equal(conflictingMode.status, 1);
+assert.match(conflictingMode.stdout, /reason=stable_rotation_mode_invalid/);
+assert.deepEqual(conflictingMode.calls, []);
+const malformed = batch({ stableJson: "synthetic-sealed-input" });
+assert.equal(malformed.status, 1);
+assert.match(malformed.stdout, /reason=stable_rotation_unavailable/);
+assert.match(malformed.stderr, /SyntaxError: invalid JSON input/);
+assert.doesNotMatch(malformed.stdout + malformed.stderr, /synthetic|sealed-input/);
+assert.ok(!malformed.calls.some(call => call.includes("kv key put")));
 const batchPreview = batch({ preview: true });
 assert.equal(batchPreview.status, 0, batchPreview.stdout + batchPreview.stderr);
 assert.match(batchPreview.stdout, /facts_changes=4 daily_registered=4 daily_changes=4[\s\S]*status=preview reason=none/);
@@ -1022,10 +1036,20 @@ assert.deepEqual(applied.daily.bindings, [...dailyRows.map((b, i) => ({
 // Facts already rotated by the single-slot mode; the daily row still holds the previous id.
 const lagged = { ...primary, source_binding: { ...primary.source_binding, id: "8".repeat(64) },
   history_source_binding_ids: [primary.source_binding.id] };
-const lagRepair = batch({ rows: [lagged, secondary, tertiary, fourth, firstrade] });
+const laggedRows = [lagged, secondary, tertiary, fourth, firstrade];
+const lagRepair = batch({ rows: laggedRows });
 assert.equal(lagRepair.status, 0, lagRepair.stdout + lagRepair.stderr);
-assert.equal(lagRepair.daily.bindings[0].source_binding_id, requests[0].source_binding.id);
+assert.deepEqual(lagRepair.daily, applied.daily);
+assert.deepEqual(lagRepair.store.bindings[0].source_binding, requests[0].source_binding);
 assert.deepEqual(lagRepair.store.bindings[0].history_source_binding_ids, [primary.source_binding.id, "8".repeat(64)]);
+// A previous source from a different target cannot authorize this repair.
+const foreignHistory = batch({
+  rows: [lagged, { ...secondary, history_source_binding_ids: ["f".repeat(64)] }, tertiary, fourth, firstrade],
+  daily: { ...registry, bindings: [{ ...dailyRows[0], source_binding_id: "f".repeat(64) }] },
+});
+assert.equal(foreignHistory.status, 1);
+assert.match(foreignHistory.stdout, /reason=daily_binding_mismatch/);
+assert.ok(!foreignHistory.calls.some(call => call.includes("kv key put")));
 const replay = batch({ rows: applied.store.bindings, daily: applied.daily });
 assert.equal(replay.status, 0);
 assert.match(replay.stdout, /status=unchanged/);
@@ -1047,9 +1071,15 @@ const partial = batch({ readback: "daily_mismatch" });
 assert.equal(partial.status, 1);
 assert.match(partial.stdout, /binding_readback_mismatch/);
 assert.equal(partial.putCount, 0);
-const resume = batch({ daily: applied.daily });
+const interrupted = batch({ rows: laggedRows, readback: "facts_write_failed" });
+assert.equal(interrupted.status, 1);
+assert.match(interrupted.stdout, /reason=binding_write_failed/);
+assert.deepEqual(interrupted.daily, lagRepair.daily);
+assert.deepEqual(interrupted.store.bindings, laggedRows);
+const resume = batch({ rows: interrupted.store.bindings, daily: interrupted.daily });
 assert.equal(resume.status, 0);
-assert.deepEqual(resume.store, applied.store);
+assert.deepEqual(resume.store, lagRepair.store);
+assert.equal(resume.putCount, 1);
 assert.ok(!resume.calls.some(call => call.includes("kv key put runtime_daily_bindings")));
 for (const invalid of [
   { daily: null, readback: "daily_read_failed" },

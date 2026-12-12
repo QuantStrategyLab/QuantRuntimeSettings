@@ -68,6 +68,11 @@ try {
   const count = rotation.counts.rotated_count;
   if (count) write("next-bindings.json", rotation.proposed);
   console.log(`status=prepared facts_changes=${count} daily_registered=${registered} daily_changes=${changed}`);
-} catch {
+} catch (error) {
+  // JSON parser messages can quote sealed input and filesystem errors can include paths.
+  const message = error instanceof SyntaxError ? "invalid JSON input"
+    : error.syscall && error.code ? `${error.syscall} failed (${error.code})`
+    : "failed to prepare stable rotation";
+  console.error(`${error.name}: ${message}`);
   stop("stable_rotation_unavailable");
 }
