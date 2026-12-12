@@ -74,14 +74,13 @@ test("reader failures, missing reader, old alias inference and pagination failur
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("summary keeps configuration check time distinct from health time and authority", async () => {
+test("summary keeps configuration check time on account evidence only", async () => {
   const evidence = accountExecutionEvidence({ broker_environment: "live" }, live, { observedAt });
   const body = await strategySummary(new Request("https://console.example/api/strategies/summary"), {}, {
     profiles: async () => [{ profile: "synthetic", domain: "us_equity" }],
-    health: async () => Response.json({ data_status: "ready", computed_at: "2026-10-23T00:00:00Z", strategies: [] }),
   }, [{ platform: "ibkr", key: "synthetic" }], { ibkr: { synthetic: { ...live, strategy_profile: "synthetic", execution_evidence: evidence } } });
   assert.deepEqual(body.strategies[0].configured_accounts[0].execution_evidence, evidence);
-  assert.notEqual(body.as_of, evidence.observed_at);
+  assert.equal(body.as_of, undefined);
   assert.equal(body.execution_authority_granted, false);
   assert.equal(body.no_order, true);
 });

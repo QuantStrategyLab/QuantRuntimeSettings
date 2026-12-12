@@ -236,12 +236,5 @@ assert.match(httpSource, /publishHumanOwnerMaterials/, "sync path injects publis
 assert.match(httpSource, /readBoundedJson/, "sync path injects readBoundedJson via DI");
 assert.match(httpSource, /appendAuditLog/, "sync path injects appendAuditLog via DI");
 
-assert.equal(
-  /STRATEGY_HEALTH_SNAPSHOT_KEY|syncStrategyHealthResponse|normalizeStrategyHealthSnapshot/.test(
-    helpersSource + httpSource + constantsSource,
-  ),
-  false,
-  "control_plane extract must leave strategy_health in runtime_support",
-);
 
 console.log("control_plane_extract_validation: ok");

@@ -6,7 +6,7 @@ import { performanceBlocks } from "../web/strategy-switch-console/application/co
 import { settingsDiff } from "../web/strategy-switch-console/application/console_api/presentation.js";
 import { consoleApiResponse, inbox } from "../web/strategy-switch-console/application/console_api/routes.js";
 import { runControls } from "../web/strategy-switch-console/application/console_api/run_controls.js";
-import { m0Subjects, mixedReturns, healthStates, controls, controlReasons, quotaDirectory, quotaInbox, runtimeRecords } from "./fixtures/console-gaps.ts";
+import { m0Subjects, mixedReturns, catalogSummary, controls, controlReasons, quotaDirectory, quotaInbox, runtimeRecords } from "./fixtures/console-gaps.ts";
 import { validate } from "./console_api_contract_validation.mjs";
 
 const request = new Request("https://synthetic.invalid/api/runtime/today");
@@ -24,7 +24,7 @@ assert.equal(expired.data_status, "stale");
 assert.equal(expired.summary.fresh_observation_count, 0);
 
 validate("returns", mixedReturns);
-validate("strategy_summary", healthStates);
+validate("strategy_summary", catalogSummary);
 validate("run_controls", controls);
 validate("directory_status", quotaDirectory);
 validate("inbox", quotaInbox);
@@ -57,8 +57,7 @@ const accounts = [
 ].map((a, i) => ({ ...a, default_strategy_profile: `synthetic-old-${i}` }));
 const current = Object.fromEntries([...new Set(accounts.map(a => a.platform))].map(platform => [platform,
   Object.fromEntries(accounts.filter(a => a.platform === platform).map(a => [a.key, { strategy_profile: `synthetic-current-${accounts.indexOf(a)}` }]))]));
-const strategyDeps = { profiles: async () => accounts.map((_, i) => ({ profile: `synthetic-current-${i}`, domain: "us_equity" })),
-  health: async () => Response.json({ data_status: "ready", strategies: [] }) };
+const strategyDeps = { profiles: async () => accounts.map((_, i) => ({ profile: `synthetic-current-${i}`, domain: "us_equity" })) };
 const summary = await strategySummary(request, {}, strategyDeps, accounts, current);
 validate("strategy_summary", summary);
 const refs = summary.strategies.flatMap(s => s.configured_accounts.map(a => a.account_ref));
@@ -70,11 +69,6 @@ assert.equal(summary.account_assignment_status, "complete");
 const missing = await strategySummary(request, {}, strategyDeps, accounts, {});
 assert.equal(missing.account_assignment_status, "unavailable");
 assert.equal(missing.strategies.flatMap(s => s.configured_accounts).length, 0, "defaults cannot substitute for missing current identity");
-for (const status of ["review", "watch", "critical"]) {
-  const observed = await strategySummary(request, {}, { ...strategyDeps, health: async () => Response.json({ data_status: "ready",
-    strategies: [{ profile: "synthetic-current-0", status, score: 50 }] }) }, accounts, current);
-  assert.equal(observed.strategies[0].health_status, status);
-}
 
 const holdings = performanceBlocks({ accounts: accounts.map(a => ({ account_key: a.key, platform: a.platform })),
   histories: [], today: "2026-10-16", year: 2026, month: 10 }).holdings;

@@ -434,7 +434,6 @@
         "route:/api/admin/config#GET",
         "route:/api/risk-profiles#GET",
         "route:/api/account-settings#GET",
-        "route:/api/strategy-health#GET",
         "route:/api/control-plane#GET",
         "route:/api/adaptive-selection#GET",
         "route:/api/m0-research#GET",

@@ -471,23 +471,6 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertD
   })();
   const deliveryRows = (() => {
     if (!alertDelivery) return [];
-    const items = alertDelivery.source?.items ?? [];
-    const fromSource = items
-      .filter(item => typeof item.workflow_updated_at === "string" && item.workflow_updated_at.length > 0)
-      .map(item => {
-        const ok = item.sender_status === "delivered" || item.sender_accepted === true;
-        const tag = item.report_date || item.business_day;
-        const label = ok
-          ? (zh ? "每日通知已发送" : "Daily alert delivered")
-          : (zh ? "每日通知投递异常" : "Daily alert delivery issue");
-        return {
-          at: item.workflow_updated_at as string,
-          text: tag ? `${label} (${tag})` : label,
-          tone: ok ? "ok" : "attn",
-          sample: alertDeliveryMock,
-        };
-      });
-    if (fromSource.length > 0) return fromSource;
     const fallback: Array<{ at: string; text: string; tone: string; sample: boolean }> = [];
     if (alertDelivery.last_delivery?.at) {
       const ok = alertDelivery.last_delivery.outcome === "ok";
@@ -516,6 +499,7 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertD
     ...(alerts?.items ?? []).map(item => ({ at: item.last_seen_at, text: deskText(language, item.title), tone: item.severity === "critical" ? "attn" : "ok", sample: alertsMock })),
     ...(logs?.items ?? []).map(item => ({ at: item.at, text: logText(item.message, zh), tone: item.level === "error" ? "attn" : "ok", sample: logsMock })),
   ];
+  const deliveryUntracked = alertDelivery?.source?.read_status === "not_connected";
   const activity = (legacyActivity.length > 0 ? legacyActivity : [...tapeRows, ...deliveryRows])
     .sort((a, b) => instantMs(b.at) - instantMs(a.at))
     .slice(0, 6);
@@ -599,7 +583,14 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertD
         <div><dt>{zh ? "账户" : "Accounts"}</dt><dd>{accountsSummary}</dd></div>
       </dl>
       <h3 className="mrd-v5drawer-sec">{zh ? "最近动态" : "Recent"}</h3>
-      {activity.length === 0 ? <p className="mrd-v5note">{zh ? "近期暂无运行或告警动态。" : "No recent runs or alerts yet."}</p> : (
+      {deliveryUntracked && (
+        <p className="mrd-v5note">{zh ? "告警送达未跟踪" : "Alert delivery not tracked"}</p>
+      )}
+      {activity.length === 0 ? (
+        <p className="mrd-v5note">{deliveryUntracked
+          ? (zh ? "近期暂无运行记录" : "No recent runs")
+          : (zh ? "近期暂无运行或告警动态。" : "No recent runs or alerts yet.")}</p>
+      ) : (
         <ol className="mrd-v5feed">
           {activity.map((item, index) => (
             <li key={index}><time>{formatZonedHm(item.at, zone) ?? "—"}</time><span><i className={item.tone === "attn" ? "mrd-v5attn-dot" : "mrd-v5ok-dot"} />{item.text}{item.sample ? <small className="mrd-v5sample" data-sample="true"> · {zh ? "示例数据 / Sample data" : "Sample data"}</small> : null}</span></li>

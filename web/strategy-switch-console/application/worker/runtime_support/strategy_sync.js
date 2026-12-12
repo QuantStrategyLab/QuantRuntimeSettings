@@ -1,15 +1,12 @@
-// Strategy-profile synchronisation and health-sync response helpers extracted from runtime_support.js.
+// Strategy-profile synchronisation helpers extracted from runtime_support.js.
 import { DEFAULT_STRATEGY_PROFILES } from "../../../strategy_profiles_asset.js";
-import { readSession } from "../../auth/session.js";
 import { HttpError } from "../../http_error.js";
 import { isDcaProfile, normalizeAccountOptionsPayload, normalizeStrategyProfilesPayload } from "../../strategy_and_account_normalizers/helpers.js";
-import { strategyHealthResponseImpl, syncStrategyHealthResponseImpl } from "../../strategy_health_snapshot/http.js";
 import { appendAuditLog, hasConfigStore, readConfigJson, writeConfigJson } from "./config_store.js";
 import { ACCOUNT_OPTIONS_KEY, STRATEGY_PROFILES_KEY } from "./constants.js";
-import { json, readBoundedJson } from "./http_utils.js";
+import { json } from "./http_utils.js";
 import { cashOnlyExecutionModeFromInputs, dcaControlsFromInputs } from "./runtime_target_variables.js";
 import { accountOptionMatchesInputs } from "./switch_inputs.js";
-import { requireDedicatedStrategyHealthSyncToken } from "./sync_guards.js";
 
 export function requireInternalSyncToken(request, env) {
   const expected = env.STRATEGY_SWITCH_SYNC_TOKEN || env.RUNTIME_SETTINGS_DISPATCH_TOKEN;
@@ -32,27 +29,6 @@ export async function syncStrategyProfilesResponse(request, env) {
     },
     result.synced || kvSyncSkipped ? 200 : 500,
   );
-}
-
-function strategyHealthRuntimeDeps() {
-  return {
-    requireDedicatedStrategyHealthSyncToken,
-    hasConfigStore,
-    json,
-    readBoundedJson,
-    readConfigJson,
-    writeConfigJson,
-    appendAuditLog,
-    readSession,
-  };
-}
-
-export async function syncStrategyHealthResponse(request, env) {
-  return syncStrategyHealthResponseImpl(request, env, strategyHealthRuntimeDeps());
-}
-
-export async function strategyHealthResponse(request, env) {
-  return strategyHealthResponseImpl(request, env, strategyHealthRuntimeDeps());
 }
 
 export async function mirrorConfigJson(env, key, value) {

@@ -40,7 +40,6 @@ function testEnv() {
     MARKET_BENCHMARK_REVISION_TOKEN: "test-market-benchmark-revision-token",
     MARKET_BENCHMARK_SYNC_TOKEN: "test-market-benchmark-sync-token",
     STRATEGY_SWITCH_SYNC_TOKEN: "test-strategy-switch-sync-token",
-    STRATEGY_HEALTH_SYNC_TOKEN: "test-strategy-health-sync-token",
     CONTROL_PLANE_SYNC_TOKEN: "test-control-plane-sync-token",
     ADAPTIVE_SELECTION_SYNC_TOKEN: "test-adaptive-selection-sync-token",
     M0_RESEARCH_SYNC_TOKEN: "test-m0-research-sync-token",
