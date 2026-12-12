@@ -11,6 +11,9 @@ import {
   readColdSafePortfolioSnapshot,
 } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
 import { buildFlowDiagnostics } from "../web/strategy-switch-console/application/digest_portfolio_context/diagnostics.js";
+import { mirrorExternalFlowsToKv, readAccountCashFlows } from "../web/strategy-switch-console/application/runtime_control_config/http.js";
+import { buildObservedCurves, readCohortHistories } from "../web/strategy-switch-console/application/desk/performance.js";
+import { projectAccountFactsHistoryPositions } from "../web/strategy-switch-console/account_facts.js";
 import { DESK_READ_DO_PATH } from "../web/strategy-switch-console/kv_directory.js";
 import worker, { RuntimeInstances, __test } from "../web/strategy-switch-console/worker.js";
 
@@ -370,6 +373,105 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   }
 }
 
+// Only withdrawals inside matched portfolio intervals explain the adjusted drawdown.
+{
+  const targets = ["schwab", "ibkr"].map(platform => ({ platform, id: platform + "/example", config: {} }));
+  const dates = ["2026-09-29", "2026-09-30", "2026-10-01"];
+  const point = (date, value = 100) => ({ date, value, observed_at: date + "T22:21:00Z" });
+  const member = (target, points) => ({ target_id: target.id, platform: target.platform, series: [{ currency: "USD", points }] });
+  const ibkr = member(targets[1], dates.map(date => point(date)));
+  for (const [start, end, matched] of [[0, 1, true], [1, 2, true], [0, 2, false]]) {
+    const schwab = member(targets[0], [point(dates[start]), point(dates[end], 50)]);
+    const flows = ["22:20:59", "22:21:01"].map(time => ({
+      date: dates[end], effective_at: dates[end] + "T" + time + "Z", type: "withdrawal", currency: "USD", amount: 50,
+    }));
+    const { portfolio } = await buildFlowDiagnostics({ targets, members: [schwab, ibkr], cashFlowsByTarget: { "schwab/example": flows } });
+    assert.equal(portfolio.raw.drawdown_pct, matched ? -25 : 0);
+    assert.equal(portfolio.flow_adjusted.drawdown_pct, 0);
+    assert.equal(portfolio.flows_in_peak_to_last_window.flow_count, matched ? 1 : 0);
+  }
+}
+
+// Schwab reads balances before positions. A withdrawal between the two arrives in the next backfill.
+{
+  const option = { key: "example", target_name: "example", service_name: "synthetic-service",
+    deployment_selector: "example", account_selector: "live", account_scope: "live", broker_environment: "live" };
+  const binding = { ...option, platform: "schwab", account_key: option.key, target_id: "synthetic-target",
+    broker_account_hash: "synthetic-account-hash", source_binding: { kind: "deployment_runtime_account", id: "a".repeat(64) } };
+  const days = ["2026-09-29", "2026-09-30", "2026-10-01"].map((date, i) => ({
+    target_id: binding.target_id, source_binding_id: binding.source_binding.id, account_scope: "live", observation_date: date,
+    payload: {
+      schema_version: "schwab_account_snapshot_history.v1", snapshot_schema_version: "schwab_account_snapshot.v1",
+      target_id: binding.target_id, source_binding: { ...binding.source_binding, status: "bound" }, account_scope: "live",
+      account_hash: binding.broker_account_hash, observation_date: date, snapshot_atomic: false,
+      observed_started_at: date + "T22:21:00Z", observed_finished_at: date + "T22:21:03Z",
+      broker_reported_balances: [{ currency: "USD", net_assets: i === 2 ? "50" : "100",
+        source_tag: "liquidationValue", currency_source: "owner_confirmed" }], cash: [],
+    },
+  }));
+  Object.assign(days[1].payload, {
+    broker_reported_positions_scope: "stocks_only", broker_reported_positions_complete: true,
+    broker_reported_positions: [{ symbol: "FAKE", quantity: "1", market_value: "10", currency: "USD" }],
+  });
+  const members = await readCohortHistories({}, { command: async () => ({ ok: true, days }) }, {
+    config: { value: { options: { schwab: [option] } } },
+    facts: { ok: true, bindings: { bindings: [binding] }, model: { accounts: [
+      { platform: "schwab", account_key: option.key, binding_status: "bound" },
+    ] } },
+  });
+  const flow = { date: "2026-09-30", effective_at: "2026-09-30T22:21:02Z", type: "withdrawal", currency: "USD", amount: 50 };
+  const curves = buildObservedCurves(members, { "schwab/example": [flow] });
+  for (const curve of [curves.by_target["schwab/example"], curves.portfolio]) {
+    assert.deepEqual(curve.indexed, ["100", "100", "100"]);
+    assert.equal(curve.day_change.ratio, "0");
+  }
+  assert.equal(projectAccountFactsHistoryPositions({ days, binding })[1].observed_finished_at, "2026-09-30T22:21:03Z");
+}
+
+// A Schwab withdrawal after the snapshot belongs to the next actual valuation.
+{
+  const target = { id: "schwab/example", platform: "schwab", key: "example", config: {} };
+  const point = (day, value) => ({ date: day, value, observed_at: day + "T22:17:00Z" });
+  const points = [point("2026-09-28", 100), point("2026-09-29", 100), point("2026-09-30", 50)];
+  const cash = { type: "withdrawal", currency: "USD", amount: 50 };
+  for (const [at, series] of [
+    ["2026-09-29T23:00:00Z", points],
+    ["2026-09-29T22:17:00.001Z", points],
+    ["2026-09-30T00:00:00Z", points],
+    ["2026-09-30T22:17:00Z", points],
+    ["2026-09-29T23:00:00Z", [points[1], point("2026-10-02", 50)]],
+    ["2026-09-29T22:16:59Z", [points[0], point("2026-09-29", 50), points[2]]],
+  ]) {
+    const kv = new Map();
+    const readConfigJson = async (_, key) => kv.get(key);
+    const writeConfigJson = async (_, key, rows) => kv.set(key, rows);
+    const mirror = record => mirrorExternalFlowsToKv({}, {
+      targetId: target.id, readConfigJson, writeConfigJson,
+      externalFlow: { windows: [{ source: "schwab_transactions", currency: "USD", records: [
+        { ...record, source_ref: "a".repeat(64), type: "transfer_out", amount: "-50" },
+      ] }] },
+    });
+    await mirror({ effective_at: at });
+    await mirror({ effective_date: at.slice(0, 10) });
+    const cashFlowsByTarget = await readAccountCashFlows({}, [target.id], readConfigJson);
+    assert.equal(cashFlowsByTarget[target.id][0].effective_at, at);
+    const members = [{ target_id: target.id, platform: "schwab", series: [{ currency: "USD", points: series }] }];
+    const data = { targets: [target], members, cashFlowsByTarget };
+    const curves = buildObservedCurves(members, cashFlowsByTarget);
+    assert.deepEqual(curves.by_target[target.id].indexed.map(Number), series.map(() => 100));
+    assert.equal(curves.by_target[target.id].day_change.amount, "0");
+    assert.deepEqual(computePortfolioDigestMetrics(data).performance, { return_1d_pct: 0, drawdown_pct: 0 });
+    const details = await buildFlowDiagnostics(data);
+    assert.equal(details.accounts[0].flow_adjusted.drawdown_pct, 0);
+    assert.equal(details.accounts[0].flows.in_history_range_count, 1);
+    assert.equal(details.portfolio.flows_in_peak_to_last_window.flow_count, 1);
+  }
+  const members = [{ target_id: target.id, series: [{ currency: "USD", points }] }];
+  const curve = flow => buildObservedCurves(members, { [target.id]: [{ ...cash, ...flow }] }).portfolio;
+  assert.deepEqual(curve({ date: "2026-09-30" }).indexed.map(Number), [100, 100, 100]);
+  assert.deepEqual(curve({ date: "2026-09-30", effective_at: "2026-09-30T23:00:00Z" }).indexed.map(Number), [100, 100, 50]);
+}
+
 // Live snapshot helpers: FX inversion, multi-currency live equity cohort, observed returns & drawdown, and readLiveSnapshot wiring.
 {
   const parsedFx = parseOverviewFxToBase({ base: "USD", rates: { HKD: 8, SGD: 1.25, KRW: 1400, BAD: 0, lower: 2 } });
@@ -444,6 +546,75 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   });
   assert.equal(flowMetrics.performance.drawdown_pct, 0);
   assert.equal(flowMetrics.performance.return_1d_pct, 0);
+  // Both legs use their own USD multiplier. Include a deposit between observations.
+  const mixedFlows = {
+    "longbridge/hk": [
+      { date: "2026-11-12", type: "deposit", amount: 125, currency: "SGD" },
+      { date: DAY, type: "withdrawal", amount: 100, currency: "USD" },
+    ],
+  };
+  const cross = {
+    targets, factsModel, fxToBase: { HKD: 0.125, SGD: 0.8 },
+    members: [{ ...members[1], series: [{ currency: "HKD", points: [
+      { date: "2026-11-01", value: 800 }, { date: "2026-12-02", value: 1600 }, { date: DAY, value: 800 },
+    ] }] }],
+    cashFlowsByTarget: mixedFlows,
+  };
+  assert.deepEqual(computePortfolioDigestMetrics(cross).performance, {
+    return_1d_pct: 0, return_30d_pct: 0, drawdown_pct: 0,
+  });
+  const diagnostics = await buildFlowDiagnostics(cross);
+  const account = diagnostics.accounts.find(a => a.platform === "longbridge" && a.in_digest_cohort);
+  assert.equal(account.flow_adjusted.drawdown_pct, 0);
+  assert.equal(account.flows_in_peak_to_last_window.flows[0].pct_of_equity, 100);
+  assert.equal(diagnostics.portfolio.flow_adjusted.drawdown_pct, 0);
+
+  const rebased = await call({}, { deps: happyDeps({
+    readPerformanceSummary: () => undefined,
+    readFxToBase: () => ({ base_currency: "HKD", fx_to_base: { USD: 8, SGD: 6.4 } }),
+    readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({ ...cross, fxToBase }),
+  }) });
+  assert.equal(rebased.body.portfolio_context.base_currency, "HKD");
+  assert.equal(rebased.body.portfolio_context.return_1d_pct, 0);
+  assert.equal(rebased.body.portfolio_context.return_30d_pct, 0);
+
+  const missing = await call({}, { deps: happyDeps({
+    readPerformanceSummary: () => undefined,
+    readFxToBase: () => ({ HKD: 0.125, SGD: 0 }),
+    readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({
+      ...cross, fxToBase, cashFlowsByTarget: {
+        "longbridge/hk": [...mixedFlows["longbridge/hk"],
+          { date: "2026-11-01", type: "deposit", amount: 5, currency: "EUR" }],
+      },
+    }),
+  }) });
+  const context = missing.body.portfolio_context;
+  assert.equal(context.return_1d_pct, 0, "known USD withdrawal is still deducted");
+  const warning = context.attention_items[0];
+  assert.match(warning.zh, /1 笔.*汇率/);
+  assert.match(warning.en, /1 .*exchange rate/);
+  assert.equal(context.attention_items[1].kind, "credential_expiry");
+  assert.ok(!JSON.stringify(warning).includes("longbridge/hk"));
+
+  for (const fx of [{ SGD: 0.8 }, { base_currency: "HKD", fx_to_base: { SGD: 6.4 } }]) {
+    const missingAccount = await call({}, { deps: happyDeps({
+      readPerformanceSummary: () => undefined,
+      readFxToBase: () => fx,
+      readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({
+        ...cross, targets: [targets[1]], fxToBase, cashFlowsByTarget: {
+          "longbridge/hk": [...mixedFlows["longbridge/hk"],
+            { date: DAY, type: "withdrawal", amount: 10, currency: "HKD" },
+            { date: "2026-11-01", type: "deposit", amount: 5, currency: "USD" }],
+        },
+      }),
+    }) });
+    const skipped = missingAccount.body.portfolio_context;
+    assert.equal(skipped.total_equity, undefined);
+    assert.equal(skipped.return_1d_pct, undefined);
+    assert.match(skipped.attention_items[0].zh, /2 笔.*汇率/);
+    assert.match(skipped.attention_items[0].en, /2 .*exchange rate/);
+  }
+
   const rawMetrics = computePortfolioDigestMetrics({
     targets, factsModel, fxToBase: { HKD: 0.125 },
     members: [{
