@@ -174,11 +174,20 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
     }
   }
 
-  return json({
+  const body = {
     ok: true,
     schema_version: DIGEST_PORTFOLIO_CONTEXT_SCHEMA,
     business_day: day,
     as_of: new Date(nowMs).toISOString(),
     portfolio_context: buildPortfolioContext({ risk, performance, fx, equity, credentialExpiryDays }),
-  }, 200, PRIVATE_NO_STORE);
+  };
+  // Opt-in read-only diagnostics (dates, counts and percentages only; no balances or account numbers).
+  if (url.searchParams.get("diagnostics") === "1") {
+    const fxMap = normalizedFx(fx)?.fx_to_base ?? {};
+    const diagnostics = typeof deps.readFlowDiagnostics === "function"
+      ? await readOptional((e, d) => deps.readFlowDiagnostics(e, d, fxMap), env, day)
+      : undefined;
+    body.diagnostics = diagnostics ?? { error: "diagnostics_unavailable" };
+  }
+  return json(body, 200, PRIVATE_NO_STORE);
 }
