@@ -21,7 +21,7 @@ const originalFetch = globalThis.fetch;
 const denyNetwork = async () => { throw new Error("external network is forbidden in overview refresh validation"); };
 const requestedPaths = [];
 globalThis.fetch = async (path, options) => {
-  const unused = ["/api/strategy-health", "/api/execution-evidence", "/api/research-tasks", "/api/runtime-catalog", "/api/m0-research", "/api/adaptive-selection"];
+  const unused = ["/api/execution-evidence", "/api/research-tasks", "/api/runtime-catalog", "/api/m0-research", "/api/adaptive-selection"];
   assert.ok(!unused.includes(path), `${path} has no overview consumer and must not delay loading`);
   assert.ok(["/api/session", "/api/config", "/api/runtime-target-lifecycle", "/api/control-plane", "/api/ux1/draft", "/api/owner-decisions", "/api/reconciliation-recovery", "/api/research-promotion-tickets", "/api/account-facts", "/api/binance-account-facts"].includes(path), "only current read-model sources are mocked");
   assert.equal(options.method, "GET");

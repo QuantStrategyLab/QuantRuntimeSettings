@@ -437,7 +437,7 @@ const changes = recentUserChanges({
     { ts: "2026-09-27T03:00:00.000Z", login: "bea", action: "create", after: { platform: "binance", key: "crypto_combo" } },
   ],
   audit: [
-    { ts: "2026-09-28T04:00:00.000Z", login: "ada", action: "sync_strategy_health" },
+    { ts: "2026-09-28T04:00:00.000Z", login: "ada", action: "sync_control_plane" },
     { ts: "2026-09-28T02:00:00.000Z", login: "cy", action: "save_config" },
     { ts: "2026-09-28T00:00:00.000Z", login: "dee", action: "mystery_action" },
   ],

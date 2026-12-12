@@ -1,14 +1,10 @@
 /** Page-scoped copy fragment. Add keys here (both languages), never in the shared core files. */
 export const zh: Record<string, string> = {
   "strategies.assignment_unknown": "账户绑定待确认",
-  "strategies.assignment_unavailable": "账户配置未完整读取，暂无法确认策略绑定；已有健康数据仍按其来源日期展示。",
-  "strategies.health_as_of": "健康数据截至 {value}",
-  "strategies.health_label": "策略健康",
-  "strategies.health_not_provided": "未提供",
+  "strategies.assignment_unavailable": "账户配置未完整读取，暂无法确认策略绑定。",
   "strategies.execution_section": "账户执行模式",
   "strategies.execution_unknown_note": "未知表示账户目录或运行目标还缺少明确的执行配置；补齐后会自动确认。",
-  "strategies.domain_note": "策略健康来自策略评估；执行模式来自账户配置。两者都不代表平台今日运行结果。",
-  "reason.strategy_health_stale": "策略健康数据已过期。",
+  "strategies.domain_note": "执行模式来自账户配置，不代表平台今日运行结果。",
   "strategies.details": "详细信息",
   "strategies.research_unavailable": "研究资料暂时不可用。",
   "strategies.research_sources": "来源：{value}",
@@ -39,14 +35,10 @@ export const zh: Record<string, string> = {
 };
 export const en: Record<string, string> = {
   "strategies.assignment_unknown": "Account binding unconfirmed",
-  "strategies.assignment_unavailable": "Account configuration could not be read completely, so strategy bindings are unconfirmed. Available health data keeps its source date.",
-  "strategies.health_as_of": "Health data as of {value}",
-  "strategies.health_label": "Strategy health",
-  "strategies.health_not_provided": "Not provided",
+  "strategies.assignment_unavailable": "Account configuration could not be read completely, so strategy bindings are unconfirmed.",
   "strategies.execution_section": "Account execution mode",
   "strategies.execution_unknown_note": "Unknown means the account directory or runtime target still lacks explicit execution configuration; it confirms automatically once supplied.",
-  "strategies.domain_note": "Strategy health comes from strategy evaluation; execution mode comes from account configuration. Neither establishes today's platform run result.",
-  "reason.strategy_health_stale": "Strategy health data is stale.",
+  "strategies.domain_note": "Execution mode comes from account configuration. It does not establish today's platform run result.",
   "strategies.details": "Details",
   "strategies.research_unavailable": "Research data is temporarily unavailable.",
   "strategies.research_sources": "Sources: {value}",

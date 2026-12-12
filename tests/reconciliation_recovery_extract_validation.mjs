@@ -251,12 +251,5 @@ assert.match(httpSource, /readHumanDecisionAuthority/, "confirmation read inject
 assert.match(httpSource, /readBoundedJson/, "sync path injects readBoundedJson via DI");
 assert.match(httpSource, /appendAuditLog/, "sync path injects appendAuditLog via DI");
 
-assert.equal(
-  /STRATEGY_HEALTH_SNAPSHOT_KEY|syncStrategyHealthResponse|normalizeStrategyHealthSnapshot/.test(
-    helpersSource + httpSource + constantsSource,
-  ),
-  false,
-  "reconciliation_recovery extract must leave strategy_health in runtime_support",
-);
 
 console.log("reconciliation_recovery_extract_validation: ok");

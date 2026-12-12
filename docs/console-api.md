@@ -333,9 +333,13 @@ Runtime dates must not be substituted with performance dates: performance range
 boundaries remain **Asia/Shanghai**, and stored observation-date labels retain
 their producer's date. Neither API shifts yesterday's record into today.
 
-`/api/strategies/summary` joins the configured strategy catalog with the existing
-stored health snapshot. It exposes profile, domain, allowed modes, configured
-account aliases and available health status/score. `configured_accounts` joins
+`/api/strategies/summary` joins the strategy catalog (profile, domain and allowed
+modes) with configured account bindings and their execution evidence. Clients
+must no longer expect top-level `as_of` or the per-strategy fields `health_status`,
+`health_score`, `as_of`, `freshness`, `status` and `unavailable_reason`. Top-level
+`status` is `partial` for account assignment read failures and `ok` otherwise.
+
+`configured_accounts` joins
 the same `currentStrategies[platform][alias].strategy_profile` source and bounded
 cache used by `/api/config`, preserving platform, alias and additive
 `account_ref=platform:alias`. It describes observed configuration, not a verified
@@ -346,15 +350,14 @@ configured account has a current profile. Each configured account includes
 prove a runtime observation or grant execution authority. Permission and read
 failures are listed in `account_assignment_read_failures` rather than treated
 as missing configuration. Missing current assignments stay
-unassigned; declared defaults never fill the gap. Missing
-health remains null with `strategy_health_not_connected`; invalid stored health
-returns `read_failed/stored_records_unreadable`; stale health stays stale. It
-does not generate research or change strategy state. A cache miss or expiry uses
+unassigned. Declared defaults never fill the gap. The summary does not generate
+research or change strategy state. A cache miss or expiry uses
 the existing bounded GitHub configuration reader; cache TTLs are unchanged.
-Health values are `healthy|review|watch|critical`, independently of the read
-availability status. Missing health is null; a valid `review` or `watch` is not
-unknown. Holdings coverage also supports optional `platform` and `account_ref`;
+Holdings coverage also supports optional `platform` and `account_ref`;
 older coverage entries containing only `account_alias` and `scope` remain valid.
+
+The desk reports `not_connected` for alert delivery because it cannot read current
+Cloud Run receipts. It does not consult historical workflow runs.
 
 `/api/notifications/send-log` reads bounded public receipts from the earlier
 GitHub daily-digest workflow when its configured source is available. It may
@@ -600,8 +603,8 @@ research context with no execution authority; unavailable data, an HTTP read
 failure and a known empty list need separate display states.
 `mixedReturns` has an unavailable mixed aggregate and an independent partial
 seven-point USDT curve; the empty USD group does not erase it. Unknown cashflows
-keep the curve an unadjusted asset ratio, never qualified TWR. Health fixtures
-cover review/watch; runtime fixtures retain blocked/read_incomplete separately
+keep the curve an unadjusted asset ratio, never qualified TWR. Strategy fixtures
+cover the catalog. Runtime fixtures retain blocked/read_incomplete separately
 from run activity; `controlReasons` covers the current reasons without changing
 button authority. Unknown future states must have a translated unknown fallback,
 not raw `state.*` keys or guessed permissions. `existing_recovery_not_available`

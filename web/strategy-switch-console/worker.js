@@ -285,7 +285,6 @@ const {
   emptyM0ResearchDashboardPayload,
   emptyReconciliationRecoveryPayload,
   emptyResearchTaskPayload,
-  emptyStrategyHealthPayload,
   executionEvidenceResponse,
   fetchResearchPromotionTicketResponse,
   fetchWithTimeout,
@@ -318,7 +317,6 @@ const {
   normalizeResearchTaskSourceSnapshot,
   normalizeRiskProfileBindingRegistry,
   normalizeRuntimeTargetLifecycleTarget,
-  normalizeStrategyHealthSnapshot,
   normalizeStrategyProfilesPayload,
   normalizeSwitchInputs,
   operationResponse,
@@ -367,7 +365,6 @@ const {
   sessionPayload,
   sha256Hex,
   splitSelectorValues,
-  strategyHealthResponse,
   strategyProfilesPayload,
   supportedDomainsForAccount,
   syncAccountDefaultResponse,
@@ -389,7 +386,6 @@ const {
   syncResearchTaskSourceResponse,
   syncRuntimeDailyResponse,
   syncRuntimeTargetLifecycleSourceResponse,
-  syncStrategyHealthResponse,
   syncStrategyProfilesConfig,
   syncStrategyProfilesResponse,
   updateAccountOptionsDefaultStrategy,
@@ -463,6 +459,7 @@ export default {
         // Share only this request's authenticated session and binding inputs.
         let todaySession, todayOptions, todayRegistered;
         const today = url.pathname === "/api/runtime/today";
+        const historicalLog = url.pathname === "/api/notifications/send-log";
         const readTodaySession = () => todaySession ??= readSession(request, env);
         const readTodayOptions = () => todayOptions ??= loadAccountOptionsConfig(env);
         const readTodayRegistered = () => todayRegistered ??= readTodayOptions().then(config => runtimeDailyRegisteredBindings(env, config.options));
@@ -473,11 +470,11 @@ export default {
           owner: ownerDecisionQueueResponse, promotion: researchPromotionTicketsResponse,
           recovery: reconciliationRecoveryResponse, credential: (req, e) => credentialMaintenanceResponse(req, e, new URL("/api/credential-maintenance", req.url)),
           audit: e => loadAuditLog(e, { preserveAvailability: true }),
-          profiles: loadStrategyProfilesConfig, health: strategyHealthResponse,
+          profiles: loadStrategyProfilesConfig,
           currentStrategies: (options, e) => readCurrentStrategies(options, e, ctx),
           dailyBindings: async e => runtimeDailyReadModelEnabled(e) ? runtimeDailyPublicBindings(e, (await (today ? readTodayOptions() : loadAccountOptionsConfig(e))).options, today ? readTodayRegistered : undefined) : [],
           daily: (req, e) => runtimeDailyResponse(req, e, new URL(req.url), today ? { readSession: readTodaySession, readOptions: readTodayOptions, readRegistered: readTodayRegistered } : undefined),
-          notificationReceipts: e => readNotificationLog({ repository: e.RUNTIME_SETTINGS_REPO || DEFAULT_REPOSITORY, token: e.RUNTIME_SETTINGS_DISPATCH_TOKEN }),
+          notificationReceipts: historicalLog ? e => readNotificationLog({ repository: e.RUNTIME_SETTINGS_REPO || DEFAULT_REPOSITORY, token: e.RUNTIME_SETTINGS_DISPATCH_TOKEN }) : undefined,
           runControls: consoleRunControls,
         });
       }
@@ -560,12 +557,6 @@ export default {
       }
       if (url.pathname === "/api/internal/sync-strategy-profiles" && request.method === "POST") {
         return await syncStrategyProfilesResponse(request, env);
-      }
-      if (url.pathname === "/api/internal/sync-strategy-health" && request.method === "POST") {
-        return await syncStrategyHealthResponse(request, env);
-      }
-      if (url.pathname === "/api/strategy-health" && request.method === "GET") {
-        return await strategyHealthResponse(request, env);
       }
       if (url.pathname === "/api/internal/sync-control-plane" && request.method === "POST") {
         return await syncControlPlaneResponse(request, env);
@@ -898,8 +889,6 @@ export const __test = {
   MarketBenchmarkError,
   syncDefaultStrategyProfiles: syncStrategyProfilesConfig,
   syncDefaultStrategyForAccount,
-  normalizeStrategyHealthSnapshot,
-  emptyStrategyHealthPayload,
   normalizeControlPlaneSnapshot,
   normalizeControlPlaneSourceSnapshot,
   controlPlaneResearchSnapshotFreshness,

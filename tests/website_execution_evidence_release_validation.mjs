@@ -7,7 +7,6 @@ const options = { longbridge: [{ key: "synthetic", target_name: "synthetic", bro
 const accounts = [{ platform: "longbridge", key: "synthetic" }];
 const deps = {
   profiles: async () => [{ profile: "synthetic_profile", domain: "us_equity" }],
-  health: async () => Response.json({ data_status: "ready", strategies: [{ profile: "synthetic_profile", status: "healthy", score: 90 }] }),
 };
 const request = new Request("https://console.example/api/strategies/summary");
 const env = { RUNTIME_SETTINGS_DISPATCH_TOKEN: "synthetic-token" };

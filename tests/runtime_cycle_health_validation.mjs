@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { canonicalCycleJson, cycleHealthSha256, normalizeCycleHealth, normalizeCycleInstant, compareCycleInstants, cycleCoverageComplete, reduceCycleCheckpoint } from "../web/strategy-switch-console/runtime_cycle_health.js";
+import { requireCycleHealthProvisionToken } from "../web/strategy-switch-console/application/worker/runtime_support/sync_guards.js";
+
+const provisionToken = "synthetic-provisioner";
+assert.throws(() => requireCycleHealthProvisionToken(
+  new Request("https://console.example", { headers: { Authorization: `Bearer ${provisionToken}` } }),
+  { STRATEGY_SWITCH_SYNC_TOKEN: provisionToken, STRATEGY_HEALTH_SYNC_TOKEN: provisionToken },
+), { status: 503, message: "cycle_health_provisioner_token_alias" });
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/runtime_cycle_health.v1.synthetic.json", import.meta.url)));
 const context = fixture.context;

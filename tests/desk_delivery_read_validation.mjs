@@ -1,6 +1,29 @@
 import assert from "node:assert/strict";
+import worker, { __test } from "../web/strategy-switch-console/worker.js";
 import { consoleApiResponse } from "../web/strategy-switch-console/application/console_api/routes.js";
 const url = "https://console.invalid/api/desk/alerts/delivery";
+
+// A configured historical reader must never supply current alert delivery.
+{
+  const env = { SESSION_SECRET: "synthetic-session", ALLOWED_GITHUB_LOGINS: "reader",
+    RUNTIME_SETTINGS_DISPATCH_TOKEN: "synthetic-only" };
+  const cookie = `qsl_switch_session=${await __test.makeSession("reader", [], env)}`;
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async () => { requests++; throw Error("unexpected outbound request"); };
+  try {
+    const result = await worker.fetch(new Request(url, { headers: { cookie } }), env);
+    assert.equal(result.status, 200);
+    const delivery = await result.json();
+    assert.equal(requests, 0);
+    assert.equal(delivery.source.read_status, "not_connected");
+    assert.deepEqual(delivery.source.items, []);
+    assert.equal(delivery.last_delivery, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
 const deps = { json: (body, status = 200) => Response.json(body, { status }),
   readSession: async () => ({ allowed: true }),
   accountOptions: () => { throw Error("must not read account state"); },

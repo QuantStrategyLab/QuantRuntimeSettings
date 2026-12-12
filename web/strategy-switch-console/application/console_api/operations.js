@@ -183,33 +183,16 @@ export async function todaySummary(request, env, deps, accounts, now = Date.now(
 }
 export async function strategySummary(request, env, deps, accounts, currentStrategies = {}) {
   const profiles = await deps.profiles(env);
-  const response = await deps.health(request, env);
-  if (!response.ok) throw Error("strategy_health_read_failed");
-  const health = await response.json();
-  const invalid = (health.errors || []).some(e => /invalid|unreadable|failed/.test(e));
-  const status = health.data_status === "partial" ? "partial" : invalid ? "read_failed" : health.data_status === "ready" ? "ok"
-    : health.data_status === "stale" ? "stale" : "not_connected";
   const boundProfile = (account) => currentStrategies[account.platform]?.[account.key]?.strategy_profile;
   const catalogProfiles = new Set(profiles.map(profile => canonicalStrategyProfile(profile.profile)));
   const strategies = profiles.map(profile => {
       const profileKey = canonicalStrategyProfile(profile.profile);
-      const observation = (health.strategies || []).find(s => canonicalStrategyProfile(s.profile) === profileKey);
-      const rowStatus = observation && ["ok", "partial"].includes(status) && observation.freshness?.status === "stale"
-        ? "stale" : observation ? status === "partial" ? "ok" : status : status === "read_failed" ? status : "not_connected";
       return { profile: profile.profile, domain: profile.domain,
         allowed_execution_modes: profile.allowed_execution_modes || [],
         configured_accounts: accounts.filter(a => sameStrategyProfile(boundProfile(a), profileKey))
           .map(a => ({ account_alias: a.key, platform: a.platform, account_ref: `${a.platform}:${a.key}`,
             ...configuredStrategyExecution(currentStrategies[a.platform][a.key], profile, a.platform),
-            execution_evidence: currentStrategies[a.platform][a.key].execution_evidence })),
-        health_status: ["ok", "partial", "stale"].includes(status) ? observation?.status || null : null,
-        health_score: ["ok", "partial", "stale"].includes(status) ? observation?.score ?? null : null,
-        as_of: observation?.as_of || null,
-        freshness: observation?.freshness || null,
-        status: rowStatus,
-        unavailable_reason: rowStatus === "stale" ? "strategy_health_stale"
-          : observation && status !== "read_failed" ? null : status === "read_failed"
-          ? "stored_records_unreadable" : "strategy_health_not_connected" };
+            execution_evidence: currentStrategies[a.platform][a.key].execution_evidence })) };
     });
   // A bound profile the catalog no longer declares stays visible; silently
   // dropping it would make a stale binding look like an unbound account.
@@ -226,15 +209,13 @@ export async function strategySummary(request, env, deps, accounts, currentStrat
     return ["read_failed", "permission_denied"].includes(readStatus)
       ? [{ platform: account.platform, account_alias: account.key, status: readStatus }] : [];
   });
-  return { status: status === "read_failed" ? "read_failed"
-      : assignmentFailures.length || status === "ok" && strategies.some(row => row.status !== "ok") ? "partial" : status,
+  return { status: assignmentFailures.length ? "partial" : "ok",
     account_assignment_read_failures: assignmentFailures,
     unmatched_strategy_assignments,
     configured_accounts_source: "currentStrategies",
     account_assignment_status: assignmentFailures.length ? "read_failed" : accounts.every(a => currentStrategies[a.platform]?.[a.key]?.strategy_profile) ? "complete"
       : accounts.some(a => currentStrategies[a.platform]?.[a.key]?.strategy_profile) ? "partial" : "unavailable",
-    as_of: health.computed_at || health.generated_at || null,
-    coverage: "configured_catalog_and_stored_health_not_runtime_deployment", strategies, ...READ_ONLY };
+    coverage: "configured_catalog_not_runtime_deployment", strategies, ...READ_ONLY };
 }
 export function notificationLog(env = {}, deps = {}) {
   return deps.notificationReceipts ? deps.notificationReceipts(env) : {

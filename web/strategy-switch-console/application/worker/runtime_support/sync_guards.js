@@ -9,14 +9,6 @@ import { loadAccountFactsBindings, requireDedicatedAccountFactsSyncToken } from 
 import { loadAccountOptionsConfig } from "./config_store.js";
 import { json, readBoundedJson } from "./http_utils.js";
 
-export function requireDedicatedStrategyHealthSyncToken(request, env) {
-  const expected = String(env.STRATEGY_HEALTH_SYNC_TOKEN || "");
-  if (!expected) throw new HttpError("strategy health sync token is not configured", 500);
-  const header = request.headers.get("Authorization") || "";
-  const token = header.match(/^Bearer\s+(.+)$/i)?.[1] || "";
-  if (token !== expected) throw new HttpError("strategy health sync token is invalid", 401);
-}
-
 export function requireDedicatedAdaptiveSelectionSyncToken(request, env) {
   const expected = String(env.ADAPTIVE_SELECTION_SYNC_TOKEN || "");
   if (!expected) throw new HttpError("adaptive selection sync token is not configured", 500);
@@ -39,7 +31,7 @@ export function requireCycleHealthProvisionToken(request, env) {
   const sourceTokens = [
     env.ACCOUNT_FACTS_SYNC_TOKEN, env.IBKR_ACCOUNT_FACTS_SYNC_TOKEN,
     env.SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN, env.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN, env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN,
-    env.EXECUTION_EVIDENCE_SYNC_TOKEN, env.STRATEGY_HEALTH_SYNC_TOKEN, env.ADAPTIVE_SELECTION_SYNC_TOKEN,
+    env.STRATEGY_HEALTH_SYNC_TOKEN, env.EXECUTION_EVIDENCE_SYNC_TOKEN, env.ADAPTIVE_SELECTION_SYNC_TOKEN,
   ].filter(Boolean).map(String);
   if (sourceTokens.includes(expected)) throw new HttpError("cycle_health_provisioner_token_alias", 503);
   const token = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1] || "";

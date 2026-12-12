@@ -131,12 +131,9 @@ export function consoleApiFixture(
           activity: "no_signal", execution_lane: "paper", errors_present: false }] : [] }], ...READ_ONLY } };
   }
   if (path === "/api/strategies/summary") {
-    const sourceStatus = scenario === "api-not-connected" ? "not_connected" : scenario === "api-stale" ? "stale" : "ok";
-    return { body: { status: sourceStatus, as_of: sourceStatus === "not_connected" ? null : at, coverage: "synthetic",
+    return { body: { status: "ok", coverage: "synthetic",
       strategies: empty ? [] : [{ profile: "synthetic-growth", domain: "us_equity", allowed_execution_modes: ["paper"],
-        configured_accounts: [{ account_alias: "synthetic-alpha", platform: "longbridge" }],
-        health_status: sourceStatus === "not_connected" ? null : "healthy", health_score: sourceStatus === "not_connected" ? null : 80,
-        status: sourceStatus, unavailable_reason: sourceStatus === "not_connected" ? "strategy_health_not_connected" : null }], ...READ_ONLY } };
+        configured_accounts: [{ account_alias: "synthetic-alpha", platform: "longbridge" }] }], ...READ_ONLY } };
   }
   if (path === "/api/accounts/run-controls") return { body: { status,
     account_alias: "synthetic-alpha", platform: "longbridge", as_of: at,

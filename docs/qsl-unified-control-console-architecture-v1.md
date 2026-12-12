@@ -23,7 +23,7 @@ Broker credentials, orders, and funds ──held solely by future deterministic 
 
 ## Current baseline and gaps
 
-`web/strategy-switch-console` provides GitHub OAuth, allowlist authorization, admin configuration, KV auditing, and token-authenticated `strategy_health_dashboard.v1` snapshots. The home page defaults to a human decision desk surfacing pending decisions with research, evidence, and operational details collapsed on demand, and moves legacy strategy switching under Strategy Settings. Because cross-repo catalogs, full `P0`–`P6` lifecycles, `P6` decision receipts, and deterministic execution gateways wire incrementally, existing switch buttons confer no global execution authority.
+`web/strategy-switch-console` provides GitHub OAuth, allowlist authorization, admin configuration, KV auditing, and token-authenticated control-plane snapshots. The home page defaults to a human decision desk surfacing pending decisions with research, evidence, and operational details collapsed on demand, and moves legacy strategy switching under Strategy Settings. Because cross-repo catalogs, full `P0`–`P6` lifecycles, `P6` decision receipts, and deterministic execution gateways wire incrementally, existing switch buttons confer no global execution authority.
 
 ## Low-risk incremental evolution
 
@@ -84,4 +84,4 @@ Avoid replicating repositories, raw data, or secrets into Settings, letting the 
 
 ## Compatibility and security
 
-`strategy_health_dashboard.v1` stays intact alongside `qsl_control_plane_dashboard.v1`. Worker sync tokens must remain strictly separated from OAuth, workflow dispatch tokens, policy roots, and future broker credentials, with KV holding redacted snapshots and minimal audit indexes only.
+`qsl_control_plane_dashboard.v1` is the global overview contract. Worker sync tokens must remain strictly separated from OAuth, workflow dispatch tokens, policy roots, and future broker credentials, with KV holding redacted snapshots and minimal audit indexes only.

@@ -76,7 +76,7 @@ IBKR Gateway 是独立的连接/会话辅助组件；QMT 是尚未配置券商�
 - 账户列表并列显示配置策略、配置开关、实际开关、调度、应用状态、记录时间和一个下一步。缺少或过期读回保持未知；开关一致但调度未知也不显示已应用。
 - **策略设置**默认收起；点击账户或“复核设置”只展开并定位该账户，不保存或启用。启用/切换仍走既有主操作，停用走 `STOP_ONLY`；保存配置不证明平台已停止。插件、收入层和期权留在高级设置，选择不授予运行许可。
 - 候选确认独立于策略设置：接受/拒绝只记录意向，不绑定账户、不启用 paper/live、不替换正在运行的策略。意向平台明确展示；风险档数值含义与候选编号收在详情。提交结果提示不会随设置折叠而隐藏。
-- 日常页面不展示监测详情、策略健康评分或研究诊断；现有 API 与内部展示代码保留，但不向操作者开放入口，也不伪装成 AI 已自动修复。
+- 日常页面不展示监测详情或研究诊断；现有 API 与内部展示代码保留，但不向操作者开放入口，也不伪装成 AI 已自动修复。
 - 管理员可在账户配置中添加可选 `runtime_status_target_id`，明确关联现有 lifecycle 来源的 `target_id`。必须同时匹配平台且一对一；未关联、重复或过期记录不会显示为正常。该字段仅影响显示，不进入交易工作流。监测通过不代表已下单或成交。
 - 策略列表展示账户市场兼容的选项；查看和选择不代表获得运行许可。提交仍检查发布、运行许可和证据门槛；它不会自动改配置，也不会把健康、候选或历史 `live` 元数据解释为订单或实盘授权。
 
@@ -97,7 +97,6 @@ ALLOWED_GITHUB_LOGINS
 ALLOWED_GITHUB_ORGS
 STRATEGY_SWITCH_ADMIN_LOGINS
 STRATEGY_SWITCH_ADMIN_ORGS
-STRATEGY_HEALTH_SYNC_TOKEN
 CONTROL_PLANE_SYNC_TOKEN
 RESEARCH_TASK_SYNC_TOKEN
 RESEARCH_PROMOTION_SYNC_TOKEN
@@ -152,7 +151,6 @@ account_options
 strategy_profiles
 risk_profile_bindings
 audit_log
-strategy_health_snapshot
 control_plane_snapshot
 research_task_source:<source_id>
 m0_research_ledger_current
@@ -363,18 +361,6 @@ schema 仍要求 `label` 字段。对 IBKR 而言它不作为账户身份或名�
 
 策略切换成功后会将账号级设置（plugin_mode、option_overlay_mode、cash_only_execution_mode、DCA 模式）同步回 KV 的 `account_options` key。策略 profile 本身仅保存在 GitHub 变量（`RUNTIME_TARGET_JSON` / `STRATEGY_PROFILE`）中，不在 KV 中重复存储。
 
-## 策略健康只读接口
-
-quant-monitor 使用专用 `STRATEGY_HEALTH_SYNC_TOKEN` 调用：
-
-```text
-POST /api/internal/sync-strategy-health
-GET  /api/strategy-health
-```
-
-写入接口只接受专用 token、限制请求体大小，并把规范化的
-`strategy_health_dashboard.v1` 快照写入 `strategy_health_snapshot`。读取接口要求已登录且在 allowlist；缺失、无效或超过默认 2 小时 TTL 的快照会返回 `unavailable` / `stale`，不会伪造健康指标。该 token 不复用 workflow dispatch token。
-
 ## 全局控制面只读接口
 
 各仓 driver 在完成自己的验证后，可用**独立** `CONTROL_PLANE_SYNC_TOKEN` 调用：
@@ -522,7 +508,6 @@ wrangler secret put GITHUB_CLIENT_SECRET
 wrangler secret put SESSION_SECRET
 wrangler secret put RUNTIME_SETTINGS_DISPATCH_TOKEN
 wrangler secret put STRATEGY_SWITCH_SYNC_TOKEN # 可选；默认复用 RUNTIME_SETTINGS_DISPATCH_TOKEN
-wrangler secret put STRATEGY_HEALTH_SYNC_TOKEN
 wrangler secret put CONTROL_PLANE_SYNC_TOKEN
 wrangler secret put M0_RESEARCH_SYNC_TOKEN
 wrangler secret put RESEARCH_PROMOTION_SYNC_TOKEN
