@@ -1,7 +1,9 @@
 import "./daily_calendar_method_validation.mjs";
 import "./console_history_only_return_validation.mjs";
 import assert from "node:assert/strict";
-import { normalizeExternalFlow, mergeExternalFlow, externalFlowEnabled, readExternalFlow } from "../web/strategy-switch-console/application/account_facts/external_flow.js";
+import { DatabaseSync } from "node:sqlite";
+import { account_factsMethods } from "../web/strategy-switch-console/application/runtime_instances/durable_object/account_facts.js";
+import { initializeExternalFlow, normalizeExternalFlow, mergeExternalFlow, externalFlowEnabled, readExternalFlow } from "../web/strategy-switch-console/application/account_facts/external_flow.js";
 import { cashflowCurrencyResult, applyCashflowPerformance, intervalFlows } from "../web/strategy-switch-console/application/console_api/cashflow_performance.js";
 import { performanceBlocks } from "../web/strategy-switch-console/application/console_api/performance.js";
 
@@ -61,10 +63,81 @@ assert.deepEqual(adjacentResult.windows, [...adjacent].sort((a, b) =>
 const dated = { currency: "USD", date: "2026-01-02", period_start: "2026-01-01", period_end: "2026-01-02",
   source: "ibkr_flex", coverage: "reported", time_precision: "date", records: [] };
 const datedOverlap = { ...dated, period_start: "2026-01-02" };
+// A Schwab daily replay can include a transaction already stored with an exact timestamp.
+const { effective_at, ...datedFields } = record;
+const replay = normalizeExternalFlow({ schema_version: "external_flow.v2", windows: [{
+  ...datedOverlap, source: window.source, records: [
+    { ...datedFields, effective_date: effective_at.slice(0, 10) },
+    { ...datedFields, effective_date: effective_at.slice(0, 10), source_ref: "b".repeat(64) },
+  ],
+}] });
+const upgraded = mergeExternalFlow(flow, replay);
+assert.equal(upgraded.windows.flatMap(w => w.records).length, 2);
+assert.deepEqual(mergeExternalFlow(upgraded, replay), upgraded);
+assert.deepEqual(intervalFlows(upgraded, "USD", start, end), intervalFlows(flow, "USD", start, end));
+const different = structuredClone(replay);
+different.windows[0].records[0].amount = "110";
+assert.throws(() => mergeExternalFlow(flow, different), /conflict/);
 const mixed = mergeExternalFlow(adjacentResult, { schema_version: "external_flow.v2", windows: [dated, datedOverlap] });
 assert.equal(mixed.windows.length, 5, "date-only overlapping reports and mixed precision remain accepted");
 const context = { platform: "schwab", account_key: "synthetic", target_id: "t", source_binding_id: "s",
   account_scope: "live", account_selector: "selector", broker_account_hash: "synthetic-hash" };
+// The standalone command must verify what was retained, in either write order.
+for (const [first, second] of [[flow, replay], [replay, flow]]) {
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(query, ...args) {
+    const rows = db.prepare(query).all(...args);
+    return { toArray: () => rows };
+  } };
+  initializeExternalFlow(sql);
+  const store = { ...account_factsMethods, sql, externalFlowEnabled: true };
+  const put = externalFlow => store.accountFactsCommand({ ...context, action: "account_external_flow_put", externalFlow });
+  assert.equal(put(first).readback_verified, true);
+  const conflict = structuredClone(second);
+  conflict.windows[0].records[0].amount = "99";
+  assert.throws(() => put(conflict), /external_flow_conflict/);
+  assert.deepEqual(readExternalFlow(sql, context), first);
+  assert.equal(put(second).readback_verified, true);
+  assert.deepEqual(put(replay), { ok: true, unchanged: true, readback_verified: true });
+  assert.deepEqual(put(flow), { ok: true, unchanged: true, readback_verified: true });
+  assert.deepEqual(readExternalFlow(sql, context), upgraded);
+  for (const patch of [{ amount: "110" }, { type: "transfer_in" }, { settlement_date: null }, { transfer_ref: "d".repeat(64) }]) {
+    const bad = structuredClone(replay);
+    Object.assign(bad.windows[0].records[0], patch);
+    assert.throws(() => put(bad), /external_flow_conflict/);
+  }
+  const shifted = structuredClone(replay);
+  shifted.windows[0].period_start = shifted.windows[0].records[0].effective_date = "2026-01-01";
+  assert.throws(() => put(shifted), /external_flow_conflict/);
+  assert.deepEqual(readExternalFlow(sql, context), upgraded);
+  db.close();
+}
+
+// A completed UTC day supersedes the earlier partial day or a legacy rolling probe,
+// retaining every previously accepted instant. A missing or changed fact still fails.
+const daily = { schema_version: "external_flow.v2", windows: [
+  { ...window, coverage: "incomplete", date: "2026-01-01", period_start: "2025-12-31T23:59:59.999Z",
+    period_end: "2026-01-01T23:59:59.999Z", records: [] },
+  { ...window, coverage: "incomplete", period_start: "2026-01-01T23:59:59.999Z", period_end: "2026-01-02T23:59:59.999Z" },
+] };
+for (const old of [payload({ ...window, coverage: "incomplete" }),
+  { ...daily, windows: [{ ...daily.windows[1], period_end: end }] }]) {
+  assert.deepEqual(mergeExternalFlow(normalizeExternalFlow(old), normalizeExternalFlow(daily)), daily);
+  for (const records of [[], [{ ...record, amount: "101" }]]) {
+    const bad = structuredClone(daily);
+    bad.windows[1].records = records;
+    assert.throws(() => mergeExternalFlow(old, bad), /external_flow_conflict/);
+  }
+}
+assert.throws(() => mergeExternalFlow(flow, daily), overlapError);
+
+const earlierRecord = { ...record, source_ref: "c".repeat(64), effective_at: "2026-01-01T16:00:00.000Z" };
+const spanning = payload({ ...window, coverage: "incomplete", records: [record, earlierRecord] });
+const clipped = mergeExternalFlow(spanning, { ...daily, windows: [daily.windows[1]] });
+assert.deepEqual(clipped.windows[0].records, [earlierRecord]);
+assert.equal(clipped.windows[0].period_end, daily.windows[1].period_start);
+assert.deepEqual(clipped.windows[1], daily.windows[1]);
+
 const invalidStored = payload([preciseWindow("", ".200"), preciseWindow(".100", ".150"), preciseWindow(".300", ".400")]);
 let reads = 0;
 const sql = { exec(query) {

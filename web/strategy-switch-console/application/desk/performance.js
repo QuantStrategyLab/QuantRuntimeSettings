@@ -139,19 +139,20 @@ function isExcludedObservationMember(member) {
   return !platformSupportsHistory(member.platform);
 }
 
-/**
- * Observed NAV-change index curves (base 100, explicitly marked `nav_change_unadjusted` —
- * never disguised as cash-flow-adjusted TWR). Per-target curves cover every bound member with
- * >= 2 positive observations; the combined USD portfolio curve chains day-over-day across the
- * matched subset of accounts present on both consecutive dates so newly onboarded accounts
- * never create synthetic vertical jumps.
- */
-function sumCashFlowsBetween(flows, currency, afterDate, throughDate) {
+export function cashFlowInInterval(item, previous, current) {
+  if (item.effective_at) {
+    const at = Date.parse(item.effective_at);
+    return at > Date.parse(previous.observed_at) && at <= Date.parse(current.observed_at);
+  }
+  return item.date > previous.date && item.date <= current.date;
+}
+
+function sumCashFlowsBetween(flows, currency, previous, current) {
   if (!Array.isArray(flows) || flows.length === 0) return 0;
   let total = 0;
   for (const item of flows) {
     if (!item || item.currency !== currency || typeof item.date !== "string") continue;
-    if (item.date > afterDate && item.date <= throughDate) {
+    if (cashFlowInInterval(item, previous, current)) {
       const signed = item.type === "withdrawal" ? -Math.abs(Number(item.amount)) : Math.abs(Number(item.amount));
       if (Number.isFinite(signed)) total += signed;
     }
@@ -159,6 +160,13 @@ function sumCashFlowsBetween(flows, currency, afterDate, throughDate) {
   return total;
 }
 
+/**
+ * Observed NAV-change index curves (base 100, explicitly marked `nav_change_unadjusted` —
+ * never disguised as cash-flow-adjusted TWR). Per-target curves cover every bound member with
+ * >= 2 positive observations; the combined USD portfolio curve chains day-over-day across the
+ * matched subset of accounts present on both consecutive dates so newly onboarded accounts
+ * never create synthetic vertical jumps.
+ */
 export function buildObservedCurves(members, cashFlowsByTarget = null) {
   const byTarget = {};
   const usdEntries = [];
@@ -169,12 +177,13 @@ export function buildObservedCurves(members, cashFlowsByTarget = null) {
     const byDate = new Map();
     for (const point of series.points) {
       if (typeof point?.date === "string" && Number.isFinite(point.value) && point.value > 0) {
-        byDate.set(point.date, point.value);
+        byDate.set(point.date, point);
       }
     }
     const dates = [...byDate.keys()].sort();
     if (dates.length < 2) continue;
-    const values = dates.map(date => byDate.get(date));
+    const points = dates.map(date => byDate.get(date));
+    const values = points.map(point => point.value);
     const targetFlows = cashFlowsByTarget && Array.isArray(cashFlowsByTarget[member.target_id])
       ? cashFlowsByTarget[member.target_id].filter((item) => item?.currency === series.currency)
       : [];
@@ -189,7 +198,7 @@ export function buildObservedCurves(members, cashFlowsByTarget = null) {
       for (let i = 1; i < dates.length; i += 1) {
         const prevVal = values[i - 1];
         const currVal = values[i];
-        const cf = sumCashFlowsBetween(targetFlows, series.currency, dates[i - 1], dates[i]);
+        const cf = sumCashFlowsBetween(targetFlows, series.currency, points[i - 1], points[i]);
         const adjustedEnd = currVal - cf;
         if (prevVal > 0 && adjustedEnd > 0) {
           level = level * (adjustedEnd / prevVal);
@@ -201,7 +210,7 @@ export function buildObservedCurves(members, cashFlowsByTarget = null) {
     const prev = values[values.length - 2];
     const last = values[values.length - 1];
     const lastFlow = hasFlows
-      ? sumCashFlowsBetween(targetFlows, series.currency, dates[dates.length - 2], dates[dates.length - 1])
+      ? sumCashFlowsBetween(targetFlows, series.currency, points.at(-2), points.at(-1))
       : 0;
     const adjustedDelta = (last - prev) - lastFlow;
     const amount = decimal(adjustedDelta, 2);
@@ -236,11 +245,11 @@ export function buildObservedCurves(members, cashFlowsByTarget = null) {
       for (const entry of usdEntries) {
         const pv = entry.map.get(prevDate);
         const cv = entry.map.get(currDate);
-        if (pv !== undefined && cv !== undefined && pv > 0 && cv > 0) {
-          sumPrev += pv;
-          sumCurr += cv;
+        if (pv && cv) {
+          sumPrev += pv.value;
+          sumCurr += cv.value;
           if (entry.flows.length > 0) {
-            const cf = sumCashFlowsBetween(entry.flows, "USD", prevDate, currDate);
+            const cf = sumCashFlowsBetween(entry.flows, "USD", pv, cv);
             if (cf !== 0) portfolioHasFlows = true;
             sumCf += cf;
           }
