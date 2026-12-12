@@ -6,7 +6,7 @@ import { readSession } from "../../auth/session.js";
 import { HttpError } from "../../http_error.js";
 import { canonicalResearchTaskJson, sha256Hex } from "../../research_task/helpers.js";
 import { RUNTIME_DAILY_MAX_BODY_BYTES } from "../../runtime_daily_projection/constants.js";
-import { normalizeRuntimeDailyProjection, runtimeDailyBoundedText, runtimeDailyCalendarDate, runtimeDailyExactKeys, runtimeDailyInstant, runtimeDailyKey, runtimeDailyReadModelEnabled, runtimeDailyReadStatus, runtimeDailyReadSummary, runtimeDailyStoredProjection, runtimeDailyToday } from "../../runtime_daily_projection/helpers.js";
+import { normalizeRuntimeDailyProjection, runtimeDailyBoundedText, runtimeDailyCalendarDate, runtimeDailyExactKeys, runtimeDailyInstant, runtimeDailyKey, runtimeDailyReadModelEnabled, runtimeDailyRegistryEntries, runtimeDailyReadStatus, runtimeDailyReadSummary, runtimeDailyStoredProjection, runtimeDailyToday } from "../../runtime_daily_projection/helpers.js";
 import { runtimeDailyDisabledResponse, runtimeDailyHistory, runtimeDailyUnattributedResponse } from "../../runtime_daily_projection/http.js";
 import { loadAccountFactsBindings } from "./account_facts.js";
 import { trustedBinanceFactsBinding } from "./binance.js";
@@ -34,25 +34,9 @@ export async function runtimeDailyRegisteredBindings(env, accountOptions) {
   if (!hasConfigStore(env)) throw Error("runtime_daily_bindings_store_unavailable");
   const registry = await readConfigJson(env, "runtime_daily_bindings");
   if (registry === null) return [];
-  if (!runtimeDailyExactKeys(registry, ["schema_version", "bindings"])
-    || registry.schema_version !== "qsl_runtime_daily_bindings.v1" || !Array.isArray(registry.bindings) || registry.bindings.length > 64)
-    throw Error("runtime_daily_bindings_invalid");
-  if (!registry.bindings.length) return [];
+  const entries = runtimeDailyRegistryEntries(registry);
+  if (!entries.length) return [];
   const facts = await loadAccountFactsBindings(env, { propagateReadErrors: true });
-  const entries = registry.bindings.map(item => {
-    const platform = item?.platform || "ibkr";
-    const keys = ["account_key", "target_id", "source_binding_id", "strategy_profile", "target_key", ...(Object.hasOwn(item || {}, "platform") ? ["platform"] : [])];
-    if (!runtimeDailyExactKeys(item, keys) || !["ibkr", "longbridge", "firstrade", "binance"].includes(platform)
-      || !runtimeDailyBoundedText(item.account_key, 120) || !runtimeDailyBoundedText(item.target_id, 120)
-      || typeof item.source_binding_id !== "string" || !/^[a-f0-9]{64}$/.test(item.source_binding_id)
-      || !runtimeDailyBoundedText(item.strategy_profile, 120)) throw Error("runtime_daily_bindings_invalid");
-    const target = parseRuntimeDailyTargetKey(item.target_key, platform);
-    if (!target || (platform === "ibkr" && item.target_key.split("|").length !== 4)
-      || target.strategy_profile !== item.strategy_profile
-      || ![target.service, target.strategy_profile, target.account_scope].every(value => /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(value)))
-      throw Error("runtime_daily_bindings_invalid");
-    return { item, target, platform };
-  });
   let binance = null, binanceReadFailed = false;
   if (entries.some(entry => entry.platform === "binance")) {
     try { binance = await trustedBinanceFactsBinding(env); }

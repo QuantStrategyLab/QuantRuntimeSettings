@@ -237,7 +237,7 @@ const inspectorWorkflowGate = workflow.slice(
   workflow.indexOf("if ! node --input-type=module -", workflow.indexOf("account_facts_bindings_read_failed")),
 );
 assert.match(workflow, /inspect_ibkr_bindings:[\s\S]*?default: false/);
-assert.match(workflow, /IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: \$\{\{ inputs\.platform == 'ibkr' && !inputs\.backup_primary_ibkr_binding && !inputs\.inspect_ibkr_bindings && !inputs\.inspect_ibkr_lifecycle && !inputs\.initialize_ibkr_bindings && secrets\.IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON \|\| '' \}\}/);
+assert.match(workflow, /IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: \$\{\{ inputs\.platform == 'ibkr' && !inputs\.backup_primary_ibkr_binding && !inputs\.inspect_ibkr_bindings && !inputs\.stable_ibkr_source_rotation && !inputs\.inspect_ibkr_lifecycle && !inputs\.initialize_ibkr_bindings && secrets\.IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON \|\| '' \}\}/);
 assert.match(workflow, /LONGBRIDGE_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: \$\{\{ inputs\.platform == 'longbridge' && !inputs\.inspect_ibkr_bindings && !inputs\.inspect_ibkr_lifecycle && !inputs\.initialize_ibkr_bindings && secrets\.LONGBRIDGE_ACCOUNT_FACTS_SOURCE_ROTATION_JSON \|\| '' \}\}/);
 assert.match(workflow, /FIRSTRADE_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: \$\{\{ inputs\.platform == 'firstrade' && !inputs\.inspect_ibkr_bindings && !inputs\.inspect_ibkr_lifecycle && !inputs\.initialize_ibkr_bindings && secrets\.FIRSTRADE_ACCOUNT_FACTS_SOURCE_ROTATION_JSON \|\| '' \}\}/);
 assert.match(workflow, /SCHWAB_ACCOUNT_FACTS_BINDING_JSON: \$\{\{ inputs\.platform == 'schwab' && !inputs\.inspect_ibkr_bindings/);
@@ -855,7 +855,10 @@ for (const disabledFlag of ["false", ""]) {
   assert.match(legacy.calls[2], /kv key put/);
 }
 
-const runSourceRotationApply = ({ readback = "ok" } = {}) => {
+const runSourceRotationApply = ({
+  readback = "ok", stable = false, request = rotation, preview = false,
+  rows = [primary, secondary], daily = null,
+} = {}) => {
   const temp = mkdtempSync(join(tmpdir(), "qsl-source-rotation-apply-"));
   try {
     const bin = join(temp, "bin");
@@ -865,8 +868,10 @@ const runSourceRotationApply = ({ readback = "ok" } = {}) => {
     const storePath = join(temp, "kv-store.json");
     const trace = join(temp, "trace.log");
     const put = join(temp, "put-called");
-    const doc = { schema_version: schema, bindings: [primary, secondary] };
-    writeFileSync(optionsPath, JSON.stringify({ ibkr: [primary, secondary].map(optionFor) }), { mode: 0o600 });
+    const doc = { schema_version: schema, bindings: rows };
+    const dailyPath = join(temp, "daily-store.json");
+    if (daily) writeFileSync(dailyPath, JSON.stringify(daily));
+    writeFileSync(optionsPath, JSON.stringify({ ibkr: rows.filter(b => b.platform === "ibkr").map(optionFor) }), { mode: 0o600 });
     writeFileSync(originalPath, JSON.stringify(doc), { mode: 0o600 });
     writeFileSync(storePath, JSON.stringify(doc), { mode: 0o600 });
     const mock = join(bin, "npx");
@@ -884,6 +889,16 @@ case "$*" in
       cat "$MOCK_ORIGINAL"
     else
       cat "$MOCK_STORE"
+    fi ;;
+  *"kv key get runtime_daily_bindings"*)
+    if [ "$MOCK_READBACK_MODE" = "daily_not_found" ]; then echo 'Value not found'; else cat "$MOCK_DAILY"; fi ;;
+  *"kv key list --prefix runtime_daily_bindings"*)
+    if [ "$MOCK_READBACK_MODE" = "daily_read_failed" ]; then exit 28; fi
+    echo '[]' ;;
+  *"kv key put runtime_daily_bindings"*)
+    if [ "$MOCK_READBACK_MODE" != "daily_mismatch" ]; then
+      for arg in "$@"; do path="$arg"; done
+      cp "$path" "$MOCK_DAILY"
     fi ;;
   *"kv key put account_facts_bindings"*)
     : > "$MOCK_PUT"
@@ -904,11 +919,13 @@ esac
       cwd: join(root, "web/strategy-switch-console"), encoding: "utf8",
       env: {
         ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp,
-        BINDING_PLATFORM: "ibkr", PREVIEW_IBKR_SOURCE_ROTATION: "false",
+        BINDING_PLATFORM: "ibkr", PREVIEW_IBKR_SOURCE_ROTATION: String(preview),
+        STABLE_IBKR_SOURCE_ROTATION: String(stable), MOCK_DAILY: dailyPath,
+        IBKR_ACCOUNT_FACTS_STABLE_ROTATIONS_JSON: stable ? JSON.stringify(request) : "",
         INSPECT_IBKR_BINDINGS: "false", INSPECT_IBKR_LIFECYCLE: "false",
         INITIALIZE_IBKR_BINDINGS: "false", APPLY_INITIAL_IBKR_BINDINGS: "false",
         INPUT_EVENT_NAME: "workflow_dispatch", INPUT_REF: "refs/heads/main",
-        IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: JSON.stringify(rotation),
+        IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: stable ? "" : JSON.stringify(request),
         IBKR_ACCOUNT_FACTS_INITIAL_BINDINGS_JSON: "", CLOUDFLARE_API_TOKEN: "synthetic-token",
         CLOUDFLARE_WRANGLER_CONFIG_TOML: "", STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID: "synthetic-namespace",
         MOCK_OPTIONS: optionsPath, MOCK_ORIGINAL: originalPath, MOCK_STORE: storePath,
@@ -919,6 +936,8 @@ esac
     const calls = existsSync(trace) ? readFileSync(trace, "utf8").trim().split("\n").filter(Boolean) : [];
     return {
       status: child.status, stdout: child.stdout, stderr: child.stderr, calls,
+      store: JSON.parse(readFileSync(storePath, "utf8")),
+      daily: existsSync(dailyPath) ? JSON.parse(readFileSync(dailyPath, "utf8")) : null,
       putCount: calls.filter((call) => call.includes("kv key put account_facts_bindings")).length,
     };
   } finally {
@@ -931,6 +950,119 @@ assert.equal(rotateStaleOnce.status, 0, rotateStaleOnce.stderr);
 assert.match(rotateStaleOnce.stdout, /status=applied/);
 assert.equal(rotateStaleOnce.putCount, 1);
 assert.equal(rotateStaleOnce.calls.length, 5);
+
+// A sealed four-slot request contains the publisher identity but no previous id.
+assert.match(workflow, /stable_ibkr_source_rotation:[\s\S]*?default: false/);
+assert.match(workflow, /inputs\.platform == 'ibkr' && inputs\.stable_ibkr_source_rotation && secrets\.IBKR_ACCOUNT_FACTS_STABLE_ROTATIONS_JSON/);
+const slots = [primary, secondary, tertiary, fourth];
+const dailyKeys = slots.map(b => ({
+  account_key: b.account_key, target_key: [b.service_name, "example", b.account_scope, "0".repeat(32)].join("|"),
+}));
+const requests = slots.map(({ account_scope, account_selector, service_name, deployment_selector, target_id }, i) => ({
+  account_scope, account_selector, service_name, deployment_selector, target_id,
+  daily_required: i === 0, ...(i === 0 ? dailyKeys[i] : {}),
+  source_binding: { kind: "deployment_runtime_account", id: String(i + 1).repeat(64) },
+}));
+const dailyRows = slots.map((b, i) => ({
+  ...(i ? { platform: "ibkr" } : {}), target_id: b.target_id, ...dailyKeys[i],
+  source_binding_id: b.source_binding.id, strategy_profile: "example",
+}));
+const otherDaily = { platform: "firstrade", target_id: firstrade.target_id, account_key: firstrade.account_key,
+  source_binding_id: firstrade.source_binding.id, strategy_profile: "example", target_key: "other|example|live" };
+const registry = { schema_version: "qsl_runtime_daily_bindings.v1", bindings: [...dailyRows, otherDaily] };
+const batch = (overrides = {}) => {
+  const result = runSourceRotationApply({
+    stable: true, request: requests, rows: [...slots, firstrade], daily: registry, ...overrides,
+  });
+  assert.doesNotMatch(result.stdout + result.stderr, /U0000000[1-4]|primary|secondary|tertiary|fourth|ibkr-placeholder-service|[a-f0-9]{64}/);
+  return result;
+};
+const batchPreview = batch({ preview: true });
+assert.equal(batchPreview.status, 0, batchPreview.stdout + batchPreview.stderr);
+assert.match(batchPreview.stdout, /facts_changes=4 daily_registered=4 daily_changes=4[\s\S]*status=preview reason=none/);
+assert.ok(!batchPreview.calls.some(call => call.includes("kv key put")));
+const primaryOnly = { ...registry, bindings: [dailyRows[0]] };
+const primaryPreview = batch({ preview: true, daily: primaryOnly });
+assert.equal(primaryPreview.status, 0);
+assert.match(primaryPreview.stdout, /daily_registered=1/);
+const twoRequired = requests.map((r, i) => i === 1 ? { ...r, daily_required: true, ...dailyKeys[i] } : r);
+assert.equal(batch({ preview: true, request: twoRequired }).status, 0);
+for (const preview of [true, false]) {
+  const wrongSlot = batch({ preview, daily: { ...registry, bindings: [dailyRows[1]] } });
+  assert.equal(wrongSlot.status, 1);
+  assert.match(wrongSlot.stdout, /reason=daily_registration_missing daily_registered=1/);
+  assert.ok(!wrongSlot.calls.some(call => call.includes("kv key put")));
+  const missingAdditional = batch({ preview, daily: primaryOnly, request: twoRequired });
+  assert.equal(missingAdditional.status, 1);
+  assert.match(missingAdditional.stdout, /reason=daily_registration_missing/);
+  assert.ok(!missingAdditional.calls.some(call => call.includes("kv key put")));
+  for (const [slot, change] of [
+    [0, { target_key: dailyKeys[0].target_key.slice(0, -1) + "1" }],
+    [1, { account_key: tertiary.account_key }],
+    [0, { account_key: undefined }],
+    [1, { target_key: undefined }],
+  ]) {
+    const request = twoRequired.map((r, i) => i === slot ? { ...r, ...change } : r);
+    const denied = batch({ preview, request });
+    assert.equal(denied.status, 1);
+    assert.match(denied.stdout, /status=blocked reason=daily_registration_mismatch$/m);
+    assert.ok(!denied.calls.some(call => call.includes("kv key put")));
+  }
+}
+const applied = batch();
+assert.equal(applied.status, 0, applied.stdout + applied.stderr);
+assert.match(applied.stdout, /status=applied/);
+assert.equal(applied.putCount, 1);
+assert.deepEqual(applied.store.bindings, [...slots.map((b, i) => ({
+  ...b, source_binding: requests[i].source_binding, history_source_binding_ids: [b.source_binding.id],
+})), firstrade]);
+assert.deepEqual(applied.daily.bindings, [...dailyRows.map((b, i) => ({
+  ...b, source_binding_id: requests[i].source_binding.id,
+})), otherDaily]);
+const replay = batch({ rows: applied.store.bindings, daily: applied.daily });
+assert.equal(replay.status, 0);
+assert.match(replay.stdout, /status=unchanged/);
+assert.ok(!replay.calls.some(call => call.includes("kv key put")));
+for (const other of [{ ...otherDaily, platform: "unknown" }, { ...otherDaily, target_key: "bad service|example|live" }]) {
+  const invalid = batch({ daily: { ...registry, bindings: [...dailyRows, other] } });
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stdout, /reason=daily_registry_invalid/);
+  assert.ok(!invalid.calls.some(call => call.includes("kv key put")));
+}
+for (const readback of ["ok", "daily_not_found"]) {
+  const missing = batch({ daily: null, readback });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, /reason=daily_registration_missing daily_registered=0/);
+  assert.ok(!missing.calls.some(call => call.includes("kv key put")));
+  assert.equal(missing.daily, null);
+}
+const partial = batch({ readback: "daily_mismatch" });
+assert.equal(partial.status, 1);
+assert.match(partial.stdout, /binding_readback_mismatch/);
+assert.equal(partial.putCount, 0);
+const resume = batch({ daily: applied.daily });
+assert.equal(resume.status, 0);
+assert.deepEqual(resume.store, applied.store);
+assert.ok(!resume.calls.some(call => call.includes("kv key put runtime_daily_bindings")));
+for (const invalid of [
+  { daily: null, readback: "daily_read_failed" },
+  { daily: { ...registry, bindings: [{ ...dailyRows[0], unexpected: true }] } },
+  { request: requests.slice(1) },
+  { request: requests.map(r => ({ ...r, daily_required: false })) },
+  { request: [...requests.slice(0, 3), { ...requests[3], daily_required: undefined }] },
+  { request: [requests[1], ...requests.slice(1)] },
+  { request: [{ ...requests[0], service_name: "different" }, ...requests.slice(1)] },
+  { request: [{ ...requests[0], account_selector: undefined }, ...requests.slice(1)] },
+  { request: [{ ...requests[0], source_binding: requests[1].source_binding }, ...requests.slice(1)] },
+  { request: { target_id: primary.target_id, project_id: "example-project" } },
+  { daily: { ...registry, bindings: [{ ...dailyRows[0], source_binding_id: "f".repeat(64) }] } },
+  { daily: { ...registry, bindings: [{ ...dailyRows[0], account_key: secondary.account_key }] } },
+  { daily: { ...registry, bindings: [dailyRows[0], dailyRows[0]] } },
+]) {
+  const denied = batch(invalid);
+  assert.equal(denied.status, 1);
+  assert.ok(!denied.calls.some(call => call.includes("kv key put")));
+}
 
 const rotateMismatch = runSourceRotationApply({ readback: "mismatch" });
 assert.equal(rotateMismatch.status, 1);
