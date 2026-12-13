@@ -47,8 +47,12 @@ on:
         type: boolean
         required: true
         default: false
+      stable_ibkr_source_rotation:
+        description: Rotate the four IBKR sources and their existing daily registrations as a batch
+        type: boolean
+        default: false
       preview_ibkr_source_rotation:
-        description: Validate one protected IBKR source rotation without writing any remote binding
+        description: Validate the selected IBKR rotation without writing any remote binding
         type: boolean
         required: true
         default: false
@@ -76,7 +80,7 @@ jobs:
       FIRSTRADE_ACCOUNT_FACTS_BINDING_JSON: ${{ inputs.platform == 'firstrade' && !inputs.inspect_ibkr_bindings && !inputs.inspect_ibkr_lifecycle && !inputs.initialize_ibkr_bindings && secrets.FIRSTRADE_ACCOUNT_FACTS_BINDING_JSON || '' }}
       FIRSTRADE_ACCOUNT_FACTS_RUNTIME_JSON: ${{ inputs.platform == 'firstrade' && secrets.FIRSTRADE_ACCOUNT_FACTS_RUNTIME_JSON || '' }}
       GH_TOKEN: ${{ inputs.platform == 'firstrade' && secrets.RUNTIME_SETTINGS_GH_TOKEN || '' }}
-      IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: ${{ inputs.platform == 'ibkr' && !inputs.backup_primary_ibkr_binding && !inputs.inspect_ibkr_bindings && !inputs.inspect_ibkr_lifecycle && !inputs.initialize_ibkr_bindings && secrets.IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON || '' }}
+      IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: ${{ inputs.platform == 'ibkr' && !inputs.backup_primary_ibkr_binding && !inputs.inspect_ibkr_bindings && !inputs.stable_ibkr_source_rotation && !inputs.inspect_ibkr_lifecycle && !inputs.initialize_ibkr_bindings && secrets.IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON || '' }}
       LONGBRIDGE_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: ${{ inputs.platform == 'longbridge' && !inputs.inspect_ibkr_bindings && !inputs.inspect_ibkr_lifecycle && !inputs.initialize_ibkr_bindings && secrets.LONGBRIDGE_ACCOUNT_FACTS_SOURCE_ROTATION_JSON || '' }}
       FIRSTRADE_ACCOUNT_FACTS_SOURCE_ROTATION_JSON: ${{ inputs.platform == 'firstrade' && !inputs.inspect_ibkr_bindings && !inputs.inspect_ibkr_lifecycle && !inputs.initialize_ibkr_bindings && secrets.FIRSTRADE_ACCOUNT_FACTS_SOURCE_ROTATION_JSON || '' }}
       IBKR_ACCOUNT_FACTS_INITIAL_BINDINGS_JSON: ${{ inputs.platform == 'ibkr' && inputs.initialize_ibkr_bindings && !inputs.inspect_ibkr_lifecycle && secrets.IBKR_ACCOUNT_FACTS_INITIAL_BINDINGS_JSON || '' }}
@@ -87,6 +91,7 @@ jobs:
       INSPECT_IBKR_LIFECYCLE: ${{ inputs.inspect_ibkr_lifecycle }}
       INITIALIZE_IBKR_BINDINGS: ${{ inputs.initialize_ibkr_bindings }}
       APPLY_INITIAL_IBKR_BINDINGS: ${{ inputs.apply_initial_ibkr_bindings }}
+      STABLE_IBKR_SOURCE_ROTATION: ${{ inputs.stable_ibkr_source_rotation }}
       PREVIEW_IBKR_SOURCE_ROTATION: ${{ inputs.preview_ibkr_source_rotation }}
       DAILY_COMPARISON_NONCE: ${{ inputs.daily_comparison_nonce }}
       INPUT_EVENT_NAME: ${{ github.event_name }}
@@ -96,6 +101,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ "$STABLE_IBKR_SOURCE_ROTATION" = "true" ] && {
+            [ "$BINDING_PLATFORM" != "ibkr" ] || [ "$BACKUP_PRIMARY_IBKR_BINDING" = "true" ] ||
+            [ "$INSPECT_IBKR_BINDINGS" = "true" ] || [ "$INSPECT_IBKR_LIFECYCLE" = "true" ] ||
+            [ "$INITIALIZE_IBKR_BINDINGS" = "true" ] || [ "$APPLY_INITIAL_IBKR_BINDINGS" = "true" ] ||
+            [ -n "$DAILY_COMPARISON_NONCE" ] || [ "$GITHUB_RUN_ATTEMPT" != "1" ];
+          }; then
+            echo "status=blocked reason=stable_rotation_mode_invalid"
+            exit 1
+          fi
           if [ -n "${DAILY_COMPARISON_NONCE:-}" ] && { [ "$BINDING_PLATFORM" != "ibkr" ] || [ "$INSPECT_IBKR_BINDINGS" != "true" ] || [ "$INSPECT_IBKR_LIFECYCLE" = "true" ] || [ "$INITIALIZE_IBKR_BINDINGS" = "true" ] || [ "$APPLY_INITIAL_IBKR_BINDINGS" = "true" ] || [ "$PREVIEW_IBKR_SOURCE_ROTATION" = "true" ] || [ "$BACKUP_PRIMARY_IBKR_BINDING" = "true" ]; }; then
             echo "status=blocked reason=comparison_mode_invalid"
             exit 1
@@ -200,6 +214,7 @@ jobs:
         if: ${{ !inputs.backup_primary_ibkr_binding }}
         working-directory: web/strategy-switch-console
         env:
+          IBKR_ACCOUNT_FACTS_STABLE_ROTATIONS_JSON: ${{ inputs.platform == 'ibkr' && inputs.stable_ibkr_source_rotation && secrets.IBKR_ACCOUNT_FACTS_STABLE_ROTATIONS_JSON || '' }}
           GH_TOKEN: ${{ inputs.platform == 'firstrade' && (steps.app-token.outputs.token || secrets.RUNTIME_SETTINGS_GH_TOKEN) || '' }}
         run: |
           set -euo pipefail
@@ -215,7 +230,7 @@ jobs:
 
           if { [ "$BINDING_PLATFORM" = "schwab" ] && [ "$INSPECT_IBKR_BINDINGS" != "true" ] && [ "$INSPECT_IBKR_LIFECYCLE" != "true" ] && [ "$INITIALIZE_IBKR_BINDINGS" != "true" ] && [ -z "${SCHWAB_ACCOUNT_FACTS_BINDING_JSON:-}" ]; } \
             || { [ "$BINDING_PLATFORM" = "firstrade" ] && [ -z "${FIRSTRADE_ACCOUNT_FACTS_BINDING_JSON:-}" ] && [ -z "${FIRSTRADE_ACCOUNT_FACTS_RUNTIME_JSON:-}" ] && [ -z "${FIRSTRADE_ACCOUNT_FACTS_SOURCE_ROTATION_JSON:-}" ]; } \
-            || { [ "$BINDING_PLATFORM" = "ibkr" ] && [ "$INSPECT_IBKR_BINDINGS" != "true" ] && [ "$INSPECT_IBKR_LIFECYCLE" != "true" ] && [ "$INITIALIZE_IBKR_BINDINGS" != "true" ] && [ -z "${IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON:-}" ]; } \
+            || { [ "$BINDING_PLATFORM" = "ibkr" ] && [ "$INSPECT_IBKR_BINDINGS" != "true" ] && [ "$INSPECT_IBKR_LIFECYCLE" != "true" ] && [ "$INITIALIZE_IBKR_BINDINGS" != "true" ] && [ "${STABLE_IBKR_SOURCE_ROTATION:-false}" != "true" ] && [ -z "${IBKR_ACCOUNT_FACTS_SOURCE_ROTATION_JSON:-}" ]; } \
             || { [ "$BINDING_PLATFORM" = "longbridge" ] && [ "$INSPECT_IBKR_BINDINGS" != "true" ] && [ "$INSPECT_IBKR_LIFECYCLE" != "true" ] && [ "$INITIALIZE_IBKR_BINDINGS" != "true" ] && [ -z "${LONGBRIDGE_ACCOUNT_FACTS_SOURCE_ROTATION_JSON:-}" ]; }; then
             echo "status=blocked reason=binding_secret_missing"
             exit 1
@@ -238,6 +253,7 @@ jobs:
             local mode="$1"
             local expected_file="$2"
             local readback_file="$3"
+            local key="${4:-account_facts_bindings}"
             local verify_out="$temp_dir/verify-readback.out"
             local max_attempts="${KV_READBACK_MAX_ATTEMPTS:-12}"
             local sleep_secs="${KV_READBACK_SLEEP_SECONDS:-5}"
@@ -245,7 +261,7 @@ jobs:
             local saw_mismatch=false
             local attempt=1
             while [ "$attempt" -le "$max_attempts" ]; do
-              if npx --yes wrangler@4.106.0 kv key get account_facts_bindings \
+              if npx --yes wrangler@4.106.0 kv key get "$key" \
                 --namespace-id "$STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID" --remote \
                 > "$readback_file" 2>/dev/null; then
                 if [ "$mode" = "init" ]; then
@@ -312,7 +328,21 @@ jobs:
             exit 0
           fi
 
-          if ! node --input-type=module - "$temp_dir" <<'NODE'
+          if [ "${STABLE_IBKR_SOURCE_ROTATION:-false}" = "true" ]; then
+            if ! npx --yes wrangler@4.106.0 kv key get runtime_daily_bindings \
+              --namespace-id "$STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID" --remote > "$temp_dir/daily.json" 2>/dev/null \
+              || [ ! -s "$temp_dir/daily.json" ] || grep -qx 'Value not found' "$temp_dir/daily.json"; then
+              # Only a successful, empty listing establishes an absent registry.
+              if ! npx --yes wrangler@4.106.0 kv key list --prefix runtime_daily_bindings \
+                --namespace-id "$STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID" --remote 2>/dev/null \
+                | grep -Eq '^[[:space:]]*\[\][[:space:]]*$'; then
+                echo "status=blocked reason=daily_registry_read_failed"
+                exit 1
+              fi
+              echo '{"schema_version":"qsl_runtime_daily_bindings.v1","bindings":[]}' > "$temp_dir/daily.json"
+            fi
+            node ./prepare_ibkr_stable_rotation.mjs "$temp_dir"
+          elif ! node --input-type=module - "$temp_dir" <<'NODE'
           import { readFileSync, writeFileSync } from "node:fs";
           import {
             accountFactsOptionMatchesBinding,
@@ -529,6 +559,17 @@ jobs:
           if [ "${PREVIEW_IBKR_SOURCE_ROTATION:-false}" = "true" ]; then
             echo "status=preview reason=none"
             exit 0
+          fi
+          # Daily first. A failed second write can be resumed with the same sealed
+          # request because the old facts and the new daily source are both checked.
+          if [ -f "$temp_dir/next-daily.json" ]; then
+            if ! npx --yes wrangler@4.106.0 kv key put runtime_daily_bindings \
+              --namespace-id "$STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID" --remote \
+              --path "$temp_dir/next-daily.json" >/dev/null 2>&1; then
+              echo "status=blocked reason=daily_binding_write_failed"
+              exit 1
+            fi
+            verify_kv_readback "rotate" "$temp_dir/next-daily.json" "$temp_dir/readback.json" runtime_daily_bindings || exit 1
           fi
           if [ ! -f "$temp_dir/next-bindings.json" ]; then
             echo "status=unchanged"

@@ -21,6 +21,7 @@
     "prepare_firstrade_account_facts_binding.mjs",
     "prepare_ibkr_account_facts_bindings.mjs",
     "prepare_ibkr_daily_version.mjs",
+    "prepare_ibkr_stable_rotation.mjs",
     "ux1_local_demo.mjs",
     "frontend/scripts/check-budget.mjs",
     "frontend/scripts/check-style-guards.mjs",

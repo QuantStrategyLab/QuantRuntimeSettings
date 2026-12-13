@@ -1,4 +1,5 @@
 import {
+  parseRuntimeDailyTargetKey,
   RUNTIME_DAILY_TARGET,
   RUNTIME_DAILY_TIMEZONE,
   runtimeDailyBusinessDate,
@@ -72,6 +73,26 @@ export function runtimeDailyBoundedText(value, max) {
   } catch {
     return false;
   }
+}
+
+export function runtimeDailyRegistryEntries(registry) {
+  if (!runtimeDailyExactKeys(registry, ["schema_version", "bindings"])
+    || registry.schema_version !== "qsl_runtime_daily_bindings.v1" || !Array.isArray(registry.bindings) || registry.bindings.length > 64)
+    throw Error("runtime_daily_bindings_invalid");
+  return registry.bindings.map(item => {
+    const platform = item?.platform || "ibkr";
+    const keys = ["account_key", "target_id", "source_binding_id", "strategy_profile", "target_key", ...(Object.hasOwn(item || {}, "platform") ? ["platform"] : [])];
+    if (!runtimeDailyExactKeys(item, keys) || !["ibkr", "longbridge", "firstrade", "binance"].includes(platform)
+      || !runtimeDailyBoundedText(item.account_key, 120) || !runtimeDailyBoundedText(item.target_id, 120)
+      || typeof item.source_binding_id !== "string" || !/^[a-f0-9]{64}$/.test(item.source_binding_id)
+      || !runtimeDailyBoundedText(item.strategy_profile, 120)) throw Error("runtime_daily_bindings_invalid");
+    const target = parseRuntimeDailyTargetKey(item.target_key, platform);
+    if (!target || (platform === "ibkr" && item.target_key.split("|").length !== 4)
+      || target.strategy_profile !== item.strategy_profile
+      || ![target.service, target.strategy_profile, target.account_scope].every(value => /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(value)))
+      throw Error("runtime_daily_bindings_invalid");
+    return { item, target, platform };
+  });
 }
 
 export function runtimeDailyChoice(value, allowed) {
