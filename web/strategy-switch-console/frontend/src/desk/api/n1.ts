@@ -166,6 +166,11 @@ const BOOK_RUNTIME_FIELDS: Record<string, Check> = {
   deployment_observed_at: nullable(isIso),
   ttl_seconds: nullable(isCount),
   broker_account_type: nullable(oneOf("cash", "margin")),
+  pilot_stop: nullable(v => closed(v, {
+    halted: isBool,
+    stop_revision: n => Number.isSafeInteger(n) && Number(n) > 0,
+    reason: oneOf("paused", "snapshot_only", "resume"),
+  }) && v.halted === (v.reason !== "resume")),
   observation_role: nullable(oneOf("active", "paused", "snapshot_only", "archived")),
 };
 

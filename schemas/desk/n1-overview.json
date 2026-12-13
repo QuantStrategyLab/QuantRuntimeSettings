@@ -464,6 +464,19 @@
                     "type": ["string", "null"],
                     "enum": ["cash", "margin", null]
                   },
+                  "pilot_stop": {
+                    "type": ["object", "null"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "halted": { "type": "boolean" },
+                      "stop_revision": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                      "reason": { "enum": ["paused", "snapshot_only", "resume"] }
+                    },
+                    "required": ["halted", "stop_revision", "reason"],
+                    "if": { "properties": { "halted": { "const": true } } },
+                    "then": { "properties": { "reason": { "enum": ["paused", "snapshot_only"] } } },
+                    "else": { "properties": { "reason": { "const": "resume" } } }
+                  },
                   "observation_role": {
                     "type": ["string", "null"],
                     "enum": ["active", "paused", "snapshot_only", "archived", null]

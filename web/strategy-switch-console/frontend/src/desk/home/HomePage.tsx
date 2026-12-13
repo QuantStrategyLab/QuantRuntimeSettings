@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Language } from "../../lib/prefs";
 import { loadAccountSettings } from "../../api/endpoints";
-import { postJson } from "../../api/client";
+import { HttpError, postJson } from "../../api/client";
+import { ConfirmDialog } from "./Drawer";
 import type { DeskApi, DeskResult } from "../api/endpoints.ts";
 import type { N1BookRow, N1Overview, N1Performance, N1Ribbon } from "../contract/n1";
 import { readValue } from "../api/n1.ts";
@@ -71,6 +72,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const [saving, setSaving] = useState(false);
   const [switchBusyTarget, setSwitchBusyTarget] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const [resume, setResume] = useState<{ targetId: string; revision: number } | null>(null);
   const [dismissedNeeds, setDismissedNeeds] = useState<ReadonlySet<string>>(new Set());
   // Language changes are owned by DeskApp; the settings drawer only calls back.
 
@@ -207,16 +209,40 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     }
   };
 
-  const toggleSwitch = async (targetId: string, nextRole: "snapshot_only" | "paused" | "active") => {
+  const toggleSwitch = async (targetId: string, nextRole: "snapshot_only" | "paused" | "active", revision?: number) => {
     if (mock) return;
     setSwitchBusyTarget(targetId);
     setSwitchError(null);
     try {
-      await postJson("/api/desk/observation-roles", { target_id: targetId, observation_role: nextRole });
+      await postJson("/api/desk/observation-roles", {
+        target_id: targetId, target_kind: "desk", observation_role: nextRole, request_id: crypto.randomUUID(),
+        ...(revision === undefined ? {} : {
+          action: "resume", expected_stop_revision: revision, reconciled: true, incident_closed: true,
+        }),
+      });
       overview.reload();
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      setSwitchError(zh ? `切换失败（${msg}）` : `Failed to update switch (${msg})`);
+      const receipt = error instanceof HttpError ? error.payload as { stop_revision?: number; halted?: boolean } : null;
+      const version = receipt?.stop_revision;
+      const validVersion = version !== undefined && Number.isSafeInteger(version) && version > 0;
+      const pilot = msg.startsWith("pilot_") || book.some(row => row.target_id === targetId && row.pilot_stop !== undefined);
+      if (pilot && msg !== "pilot_resume_required") overview.reload();
+      if (msg === "pilot_resume_required" && validVersion) {
+        setResume({ targetId, revision: version });
+      } else if (msg === "pilot_role_write_unconfirmed" && !validVersion) {
+        setSwitchError(nextRole === "active"
+          ? (zh ? "角色写入未确认，停止版本无效。请核对后再继续。" : "Role write unconfirmed. Invalid stop revision. Verify before continuing.")
+          : (zh ? "角色写入未确认，停止版本无效。请执行紧急停止流程并核对账户状态。" : "Role write unconfirmed. Invalid stop revision. Follow the emergency stop procedure. Verify the account state."));
+      } else if (msg === "pilot_role_write_unconfirmed") {
+        setSwitchError(receipt?.halted
+          ? (zh ? `暂停已保存（版本 ${version}），角色写入未确认。请核对账户状态。` : `Stop saved (revision ${version}). Role write unconfirmed. Verify the account state.`)
+          : (zh ? `恢复记录已保存（版本 ${version}），角色写入未确认。请核对后再继续。` : `Resume recorded (revision ${version}). Role write unconfirmed. Verify before continuing.`));
+      } else if (nextRole === "paused" || (pilot && nextRole === "snapshot_only")) {
+        setSwitchError(zh ? `暂停未确认，请执行紧急停止流程（${msg}）` : `Stop unconfirmed. Follow the emergency stop procedure (${msg}).`);
+      } else {
+        setSwitchError(zh ? `切换失败（${msg}）` : `Failed to update switch (${msg})`);
+      }
     } finally {
       setSwitchBusyTarget(null);
     }
@@ -290,6 +316,15 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         liveSettings={mock ? null : { selectedTarget: selected, book, settingsByTarget: risk.settings }}
         onToggleSwitch={mock ? undefined : toggleSwitch} switchBusyTarget={switchBusyTarget} switchError={switchError}
         onLanguage={onLanguage} onTheme={onTheme} onClose={onCloseDrawer} />
+      <ConfirmDialog open={resume !== null}
+        title={zh ? "确认恢复试点账户？" : "Resume the pilot account?"}
+        body={zh ? `暂停版本 ${resume?.revision}。确认已完成对账、事故已关闭且已获恢复批准。`
+          : `Stop revision ${resume?.revision}. Confirm reconciliation is complete, the incident is closed and recovery is approved.`}
+        confirmLabel={zh ? "确认恢复" : "Confirm resume"} cancelLabel={zh ? "取消" : "Cancel"}
+        onCancel={() => setResume(null)} onConfirm={() => {
+          if (resume) void toggleSwitch(resume.targetId, "active", resume.revision);
+          setResume(null);
+        }} />
       <RiskChangeDrawer open={drawer === "risk"} targetName={drawerTarget ? (() => { const target = book.find(row => row.target_id === drawerTarget); return target ? accountName(target, language) : drawerTarget; })() : (zh ? "全部账户" : "All accounts")}
         from={drawerTarget ? risk.saved[drawerTarget] ?? null : commonTier} to={pending?.tier ?? null} language={language}
         busy={saving} error={risk.error}

@@ -250,6 +250,11 @@ readbacks, credentials and alert-delivery routes intact.
 
 ### E. `GET /api/desk/overview`
 
+- Only the configured [pilot](pilot-runtime-control.md) book row includes
+  `pilot_stop`. The SELECT-only read returns the durable `halted` flag,
+  `stop_revision` and `reason`, or null when unverified. The compatible
+  `observation_role` field can reflect a delayed KV update.
+
 - Composed in-process from the same projections (no HTTP fan-out): account
   facts, daily history, the current New York runtime-daily day and the
   credential record.
@@ -321,7 +326,8 @@ readbacks, credentials and alert-delivery routes intact.
   provider-collection function. Their Durable Object reads are limited to
   read-only operations: `deskN1ReadCommand` enforces the closed allowlist
   (`account_facts_list`, `account_facts_history_read`,
-  `credential_maintenance_read`, `desk_readback_latest`), `GET` instance state,
+  `credential_maintenance_read`, `desk_readback_latest`,
+  `runtime_control_pilot_read`), `GET` instance state,
   human-decision / `application_latest` reads, and `console-kv-directory-v1`
   `read` directory listings (called by `ribbon` and `overview`) all route
   through the fixed `DESK_READ_DO_PATH` (`/internal/desk-read`) preamble, and

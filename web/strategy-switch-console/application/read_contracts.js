@@ -285,6 +285,9 @@ export const INTERNAL_OPERATIONS = Object.freeze({
   "action:market_benchmark_read": read(),
   "action:market_benchmark_revise": write(),
   // RUNTIME_CONTROL_DO_ACTIONS
+  "action:runtime_control_pilot_stop": write(),
+  "action:runtime_control_pilot_resume": write(),
+  "action:runtime_control_pilot_read": { effect: "observation", scope: "contract:docs/pilot-runtime-control.md" },
   "action:runtime_control_claim": write(),
   "action:runtime_control_record": write(),
   "action:runtime_control_read": read(),

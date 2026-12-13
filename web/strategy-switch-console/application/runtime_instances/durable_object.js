@@ -43,6 +43,7 @@ export class RuntimeInstances {
     this.sqlStorage = ctx.storage.sql;
     this.externalFlowEnabled = externalFlowEnabled(env);
     this.rotationEnv = env;
+    this.pilotRoleStore = env?.STRATEGY_SWITCH_CONFIG;
     this.storageInitialized = false;
     this.inventory = inventoryCapability(ctx.storage, crypto.randomUUID());
     this.managementRead = managementReadCapability(ctx.storage);
@@ -483,7 +484,11 @@ export class RuntimeInstances {
         return json(this.storage.transactionSync(() => this.marketBenchmarkCommand(command)));
       }
       if (RUNTIME_CONTROL_DO_ACTIONS.has(command?.action)) {
-        return json(this.storage.transactionSync(() => this.runtimeControlCommand(command)));
+        const result = this.storage.transactionSync(() => this.runtimeControlCommand(command));
+        if (command.action === "runtime_control_pilot_stop" || command.action === "runtime_control_pilot_resume") {
+          result.role_written = await this.mirrorPilotRole(result);
+        }
+        return json(result);
       }
       if (HK_STOP_DO_ACTIONS.has(command?.action)) {
         return json(this.storage.transactionSync(() => this.hkStopCommand(command)));

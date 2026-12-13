@@ -1,11 +1,136 @@
 // runtime_control methods for RuntimeInstances, extracted from durable_object.js.
 import { HttpError } from "../../http_error.js";
+import { accountSettingsIdentity, accountSettingsIdentityIsComplete } from "../../account_settings/helpers.js";
+import { riskProfileScopeId } from "../../risk_profile_bindings/helpers.js";
+import { RISK_TIER_POLICY_BINDINGS } from "../../console_api/risk_tiers.js";
 import { HK_STOP_REQUEST_ID, HK_STOP_TARGET_ID } from "../../hk_stop/constants.js";
 import { hkStopDigestOrEmpty, hkStopIdentityComplete, hkStopSourceIdentity } from "../../hk_stop/helpers.js";
 import { canonicalResearchTaskJson } from "../../research_task/helpers.js";
-import { runtimeControlIdentityIsComplete } from "../../runtime_control/helpers.js";
+import { readConfigJson, writeConfigJson } from "../../config_kv.js";
+import { pilotRoleMatches, runtimeControlIdentityIsComplete } from "../../runtime_control/helpers.js";
+
+function latestPilotStop(sql, platform, key) {
+  const row = sql.exec(`SELECT * FROM runtime_pilot_stop WHERE platform = ? AND canonical_account_key = ?
+    ORDER BY stop_revision DESC LIMIT 1`, platform, key).toArray()[0];
+  if (!row) return null;
+  if (!Number.isSafeInteger(row.stop_revision) || row.stop_revision < 1
+      || !(row.halted === 1 && ["paused", "snapshot_only"].includes(row.reason)
+        || row.halted === 0 && row.reason === "resume")
+      || !Number.isFinite(Date.parse(row.updated_at))) throw new HttpError("pilot_stop_invalid", 503);
+  return { ...row, halted: row.halted === 1 };
+}
+
+// This path has only SELECT capability. Never import legacy risk bindings on a permit read.
+export function readPilotControl(sql, state, command) {
+  if (!state.initialized) throw new HttpError("pilot_control_unavailable", 503);
+  const { platform, key, target_id } = command;
+  const matches = state.instances.filter(item => item.kind === "existing" && item.platform === platform && item.key === key);
+  const item = matches[0];
+  if (platform !== "ibkr" || matches.length !== 1 || item.config.key !== key
+      || target_id !== `${platform}/${item.config.target_name}`) throw new HttpError("pilot_identity_conflict", 409);
+  if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'runtime_pilot_stop'").toArray().length) {
+    throw new HttpError("pilot_stop_missing", 409);
+  }
+  const record = latestPilotStop(sql, platform, key);
+  if (!record) throw new HttpError("pilot_stop_missing", 409);
+  const identity = accountSettingsIdentity(item);
+  if (record.target_id !== target_id || record.identity_json !== canonicalResearchTaskJson(identity)
+      || !accountSettingsIdentityIsComplete(identity)) throw new HttpError("pilot_identity_conflict", 409);
+  const stop = { stop_revision: record.stop_revision, halted: record.halted, reason: record.reason,
+    updated_at: record.updated_at, request_id: record.request_id };
+  if (record.halted || command.stop_only === true) return { ok: true, stop };
+  const risk = sql.exec("SELECT revision, bindings_json FROM risk_profile_authority WHERE id = 1").toArray()[0];
+  const bindings = risk && JSON.parse(risk.bindings_json).filter(binding =>
+    binding.scope_id === riskProfileScopeId(platform, identity.target_name));
+  const binding = bindings?.[0];
+  const tier = binding?.profile_selection?.risk_preference;
+  if (bindings?.length !== 1 || binding.platform !== platform || binding.target_name !== identity.target_name
+      || binding.no_order !== true || binding.execution_authority_granted !== false
+      || !Object.hasOwn(RISK_TIER_POLICY_BINDINGS, tier)
+      || binding.profile_selection.profile_id !== RISK_TIER_POLICY_BINDINGS[tier].profile_id) {
+    throw new HttpError("pilot_risk_invalid", 409);
+  }
+  return { ok: true, stop, entry: item.config, revision: state.revision, risk_revision: risk.revision, risk_tier: tier };
+}
 
 export const runtime_controlMethods = {
+  // Commit the latch immediately, even if an older KV request is still in flight.
+  // Only the mirror is queued. A superseded transition cannot report success.
+  async mirrorPilotRole({ record, replayed }) {
+    const { platform, canonical_account_key: key, target_id, request_id, stop_revision, halted, updated_at } = record;
+    const roleKey = `account_observation_role:${platform}/${key}`;
+    const env = { STRATEGY_SWITCH_CONFIG: this.pilotRoleStore };
+    const current = () => latestPilotStop(this.sql, platform, key)?.stop_revision === stop_revision;
+    this.pilotMirrors ??= new Map();
+    const previous = this.pilotMirrors.get(roleKey);
+    const mirror = async () => {
+      try {
+        if (previous) await previous;
+        if (!current()) return false;
+        if (!replayed) {
+          await writeConfigJson(env, roleKey, { target_id, request_id, stop_revision, halted, updated_at,
+            observation_role: halted ? record.reason : "active", updated_by: record.actor });
+        }
+        const role = await readConfigJson(env, roleKey);
+        return current() && pilotRoleMatches(role, record, target_id);
+      } catch {
+        return false;
+      }
+    };
+    const pending = mirror();
+    this.pilotMirrors.set(roleKey, pending);
+    try {
+      return await pending;
+    } finally {
+      if (this.pilotMirrors.get(roleKey) === pending) this.pilotMirrors.delete(roleKey);
+    }
+  },
+
+  writePilotControl(command, identity) {
+    const { action, platform, key, target_id, request_id, actor, requested_at, expected_stop_revision } = command;
+    const resume = action === "runtime_control_pilot_resume";
+    const reason = resume ? "resume" : command.reason;
+    if (platform !== "ibkr" || target_id !== `${platform}/${identity.target_name}`
+        || identity.broker_environment !== "live") throw new HttpError("pilot_identity_conflict", 409);
+    if (typeof request_id !== "string" || !HK_STOP_REQUEST_ID.test(request_id) || typeof actor !== "string" || !actor
+        || !Number.isFinite(Date.parse(requested_at)) || (!resume && !["paused", "snapshot_only"].includes(reason))) {
+      throw new HttpError("pilot_request_invalid", 400);
+    }
+    if (resume && (command.reconciled !== true || command.incident_closed !== true
+        || !Number.isSafeInteger(expected_stop_revision) || expected_stop_revision < 1)) {
+      throw new HttpError("pilot_resume_confirmation_required", 409);
+    }
+    // Provision on a stop command only. Cold reads must never initialize pilot storage.
+    if (!resume) this.sql.exec(`CREATE TABLE IF NOT EXISTS runtime_pilot_stop (
+      platform TEXT NOT NULL, canonical_account_key TEXT NOT NULL, target_id TEXT NOT NULL,
+      identity_json TEXT NOT NULL, stop_revision INTEGER NOT NULL, halted INTEGER NOT NULL,
+      reason TEXT NOT NULL, request_id TEXT NOT NULL UNIQUE, actor TEXT NOT NULL,
+      requested_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      PRIMARY KEY (platform, canonical_account_key, stop_revision)
+    )`);
+    const current = latestPilotStop(this.sql, platform, key);
+    const identityJson = canonicalResearchTaskJson(identity);
+    const seen = this.sql.exec("SELECT stop_revision FROM runtime_pilot_stop WHERE request_id = ?", request_id).toArray()[0];
+    if (seen) {
+      if (current?.request_id !== request_id || current.reason !== reason || current.actor !== actor
+          || current.identity_json !== identityJson || (resume && expected_stop_revision !== current.stop_revision - 1)) {
+        throw new HttpError("pilot_request_conflict", 409);
+      }
+      return { ok: true, replayed: true, record: current };
+    }
+    if (resume && (!current?.halted || current.stop_revision !== expected_stop_revision
+        || current.identity_json !== identityJson)) throw new HttpError("pilot_revision_conflict", 409);
+    const revision = (current?.stop_revision ?? 0) + 1;
+    if (!Number.isSafeInteger(revision)) throw new HttpError("pilot_stop_invalid", 503);
+    // Each committed transition is also its audit record and replay key.
+    this.sql.exec(`INSERT INTO runtime_pilot_stop
+      (platform, canonical_account_key, target_id, identity_json, stop_revision, halted, reason,
+       request_id, actor, requested_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      platform, key, target_id, identityJson, revision, resume ? 0 : 1, reason,
+      request_id, actor, requested_at, new Date().toISOString());
+    return { ok: true, replayed: false, record: latestPilotStop(this.sql, platform, key) };
+  },
+
   runtimeControlCommand(command) {
     const platform = command?.platform;
     const key = command?.key;
@@ -13,6 +138,9 @@ export const runtime_controlMethods = {
     const found = this.existingAccountInstance(platform, key);
     const identity = found.identity;
     if (!runtimeControlIdentityIsComplete(identity)) throw new HttpError("runtime_control_identity_incomplete", 409);
+    if (command.action === "runtime_control_pilot_stop" || command.action === "runtime_control_pilot_resume") {
+      return this.writePilotControl(command, identity);
+    }
     const targetId = `${platform}/${identity.target_name}`;
     const latest = () => {
       const row = this.sql.exec("SELECT * FROM hk_stop_request WHERE target_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1", targetId).toArray()[0];

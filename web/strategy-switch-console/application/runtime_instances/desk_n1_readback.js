@@ -19,6 +19,7 @@ import { DeskReadbackStore } from "../desk/readback.js";
 import { promotionMaterialReviewBinding } from "../human_decisions/helpers.js";
 import { HttpError } from "../http_error.js";
 import { DESK_READ_DO_PATH, indexedKey } from "../../kv_directory.js";
+import { readPilotControl } from "./durable_object/runtime_control.js";
 import { runtimeInstanceAccountOptions } from "./command.js";
 import { researchPromotionApplicationFromRow } from "./promotion_application_row.js";
 
@@ -34,6 +35,7 @@ const ACCOUNT_FACTS_HISTORY_SOURCE_ACTIONS = Object.freeze([
   "account_executions_put",
 ]);
 const DESK_READ_ACTIONS = Object.freeze([
+  "runtime_control_pilot_read",
   "account_facts_list",
   "account_facts_history_read",
   "credential_maintenance_read",
@@ -444,6 +446,7 @@ export async function deskReadResponse(request, cap) {
         || !DESK_READ_ACTIONS.includes(command.action)) {
       return respond({ ok: false, error: "unsupported_desk_read_action" }, 400);
     }
+    if (command.action === "runtime_control_pilot_read") return respond(readPilotControl(cap.sql, readState(cap.sql), command));
     if (command.action === "account_facts_list") return respond(listAccountFactsObservations(cap.sql, command));
     if (command.action === "account_facts_history_read") return respond(readAccountFactsHistory(cap.sql, command, cap.externalFlowEnabled));
     if (command.action === "credential_maintenance_read") return respond(credentialMaintenanceCommand(cap.sql, command));

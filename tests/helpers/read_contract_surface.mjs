@@ -1562,6 +1562,13 @@ function extractDurable(ts, file, reviewed, ctx) {
     add("action:account_management_read", "management read path");
     // The fixed Desk N1 read path: one observation, no sections.
     add("action:desk_n1_read", "desk read path");
+    // The pilot observation has its own scope on the same SELECT-only transport.
+    const desk = file(`${CONSOLE}/application/runtime_instances/desk_n1_readback.js`);
+    const reader = topFunction(ts, desk, "deskReadResponse", ["request", "cap"], "desk read path");
+    const pilot = canonicalStatements(ts, 'if (command.action === "runtime_control_pilot_read") return respond(readPilotControl(cap.sql, readState(cap.sql), command));')[0];
+    if (reader.body.statements[0].tryBlock?.statements.some(statement => canonical(ts, statement) === pilot)) {
+      add("action:runtime_control_pilot_read", "desk read path");
+    }
   }
   const body = [dispatch];
   const level = templates("RuntimeInstances.fetch", reviewed.doFetch);
