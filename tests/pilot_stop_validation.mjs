@@ -110,6 +110,11 @@ try {
   assert.equal((await post(pause, null)).status, 401);
   assert.equal((await post(pause, "viewer")).status, 403);
   assert.equal((await post(pause, "operator", "https://elsewhere.invalid")).status, 403);
+  for (const request_id of [[pause.request_id], null, 42, true]) {
+    const invalid = await post({ ...pause, request_id });
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.error, "pilot_request_invalid");
+  }
   assert.equal((await post({ ...pause, target_id: "ibkr/other" })).ok, true);
   assert.equal((await ordinary("other")).control.observation_role, "paused");
   assert.equal(store.db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'runtime_pilot_stop'").get(), undefined);
@@ -291,6 +296,19 @@ try {
   store.db.prepare("UPDATE runtime_pilot_stop SET halted = 2 WHERE stop_revision = 11").run();
   await denied(read(), "pilot_control_unavailable");
   assert.equal((await overview()).pilot_stop, null);
+
+  const cold = createStore({ init: false, seed: false });
+  try {
+    const result = await read({}, { ...env, STRATEGY_SWITCH_RUNTIME_INSTANCES: {
+      idFromName: name => name,
+      get: () => ({ fetch: (url, init) => cold.object.fetch(new Request(url, init)) }),
+    } });
+    assert.equal(result.status, 503);
+    await denied(result, "pilot_control_unavailable");
+    assert.equal(cold.object.storageInitialized, false);
+  } finally {
+    cold.close();
+  }
 } finally {
   store.close();
 }

@@ -130,8 +130,8 @@ export function switchRole(row: N1BookRow) {
   const stop = row.pilot_stop;
   if (stop === undefined || row.observation_role === "archived") return row.observation_role;
   if (!stop) return null;
-  if (stop.reason === "resume") return row.observation_role === "active" ? "active" : null;
-  return stop.reason;
+  const expected = stop.reason === "resume" ? "active" : stop.reason;
+  return row.observation_role === expected ? row.observation_role : null;
 }
 
 export function isAccountPaused(row: N1BookRow): boolean {

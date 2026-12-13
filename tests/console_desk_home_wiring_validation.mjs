@@ -21,7 +21,7 @@ const plugin = { name: "home-wiring", setup(build) {
       useDeskLoad: `export function useDeskLoad(loader) {
         const endpoint = loader();
         const result = globalThis.__deskResults[endpoint];
-        return { load: { state: "ready", result }, reload() {} };
+        return { load: { state: "ready", result }, reload() { globalThis.__captured.reloaded = endpoint; } };
       }`,
       "react-shim": `
         export * from "react";
@@ -172,7 +172,8 @@ for (const [role, stop, selected, label] of [
   ["paused", null, false, "暂停未确认"],
   // Both the stale KV and transient read failure cases in pilot_stop_validation produce this row.
   ["paused", { halted: false, reason: "resume", stop_revision: 2 }, false, "持久化停止已解除 · 版本 2"],
-  ["active", { halted: true, reason: "paused", stop_revision: 3 }, true, "持久化停止已生效 · 版本 3"],
+  ["active", { halted: true, reason: "paused", stop_revision: 3 }, false, "暂停未确认 · 持久化停止已生效 · 版本 3"],
+  ["paused", { halted: true, reason: "snapshot_only", stop_revision: 4 }, false, "暂停未确认 · 持久化停止已生效 · 版本 4"],
   ["paused", { halted: true, reason: "paused", stop_revision: 3 }, true, "持久化停止已生效 · 版本 3"],
 ]) {
   const overview = structuredClone(base);
@@ -224,9 +225,34 @@ for (const [role, stop, selected, label] of [
   await settings().onToggleSwitch(target, "paused");
   await ui.render();
   assert.match(settings().switchError, /Stop unconfirmed.*emergency stop/);
+  globalThis.__captured.reloaded = null;
   await settings().onToggleSwitch(target, "snapshot_only");
   await ui.render();
   assert.match(settings().switchError, /Stop saved.*revision 7.*Verify/);
+  assert.equal(globalThis.__captured.reloaded, "overview", "a pilot receipt triggers a refresh even without a prior pilot row");
+}
+
+for (const pilot of [false, true]) {
+  const overview = structuredClone(base);
+  const row = overview.book.value[0];
+  if (pilot) row.pilot_stop = null;
+  const ui = session({ overview, post: async () => { throw new Error("network"); } });
+  await ui.render();
+  await globalThis.__captured.settings.onToggleSwitch(row.target_id, "snapshot_only");
+  await ui.render();
+  assert.match(globalThis.__captured.settings.switchError, pilot ? /Stop unconfirmed.*emergency stop/ : /^Failed to update switch/);
+}
+
+for (const stop_revision of [undefined, 0, -1, 1.5]) {
+  const ui = session({ overview: base, post: async () => {
+    throw new mod.exports.HttpError(503, { error: "pilot_role_write_unconfirmed", stop_revision, halted: true });
+  } });
+  await ui.render();
+  await globalThis.__captured.settings.onToggleSwitch(base.book.value[0].target_id, "paused");
+  await ui.render();
+  const message = globalThis.__captured.settings.switchError;
+  assert.match(message, /Role write unconfirmed.*emergency stop.*Verify/);
+  assert.doesNotMatch(message, /Stop saved|revision [\d-]/);
 }
 
 // ---- a save that went through but whose account cannot be re-read keeps its notice on the page after the drawer closes

@@ -225,16 +225,20 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
       const msg = error instanceof Error ? error.message : String(error);
       const receipt = error instanceof HttpError ? error.payload as { stop_revision?: number; halted?: boolean } : null;
       const version = receipt?.stop_revision;
-      if (msg !== "pilot_resume_required" && book.some(row => row.target_id === targetId && row.pilot_stop !== undefined)) {
-        overview.reload();
-      }
-      if (msg === "pilot_resume_required" && version && Number.isSafeInteger(version)) {
+      const validVersion = version !== undefined && Number.isSafeInteger(version) && version > 0;
+      const pilot = msg.startsWith("pilot_") || book.some(row => row.target_id === targetId && row.pilot_stop !== undefined);
+      if (pilot && msg !== "pilot_resume_required") overview.reload();
+      if (msg === "pilot_resume_required" && validVersion) {
         setResume({ targetId, revision: version });
-      } else if (msg === "pilot_role_write_unconfirmed" && version) {
+      } else if (msg === "pilot_role_write_unconfirmed" && !validVersion) {
+        setSwitchError(nextRole === "active"
+          ? (zh ? "角色写入未确认，停止版本无效。请核对后再继续。" : "Role write unconfirmed. Invalid stop revision. Verify before continuing.")
+          : (zh ? "角色写入未确认，停止版本无效。请执行紧急停止流程并核对账户状态。" : "Role write unconfirmed. Invalid stop revision. Follow the emergency stop procedure. Verify the account state."));
+      } else if (msg === "pilot_role_write_unconfirmed") {
         setSwitchError(receipt?.halted
           ? (zh ? `暂停已保存（版本 ${version}），角色写入未确认。请核对账户状态。` : `Stop saved (revision ${version}). Role write unconfirmed. Verify the account state.`)
           : (zh ? `恢复记录已保存（版本 ${version}），角色写入未确认。请核对后再继续。` : `Resume recorded (revision ${version}). Role write unconfirmed. Verify before continuing.`));
-      } else if (nextRole !== "active") {
+      } else if (nextRole === "paused" || (pilot && nextRole === "snapshot_only")) {
         setSwitchError(zh ? `暂停未确认，请执行紧急停止流程（${msg}）` : `Stop unconfirmed. Follow the emergency stop procedure (${msg}).`);
       } else {
         setSwitchError(zh ? `切换失败（${msg}）` : `Failed to update switch (${msg})`);

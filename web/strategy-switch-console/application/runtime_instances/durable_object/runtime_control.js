@@ -22,10 +22,11 @@ function latestPilotStop(sql, platform, key) {
 
 // This path has only SELECT capability. Never import legacy risk bindings on a permit read.
 export function readPilotControl(sql, state, command) {
+  if (!state.initialized) throw new HttpError("pilot_control_unavailable", 503);
   const { platform, key, target_id } = command;
   const matches = state.instances.filter(item => item.kind === "existing" && item.platform === platform && item.key === key);
   const item = matches[0];
-  if (platform !== "ibkr" || !state.initialized || matches.length !== 1 || item.config.key !== key
+  if (platform !== "ibkr" || matches.length !== 1 || item.config.key !== key
       || target_id !== `${platform}/${item.config.target_name}`) throw new HttpError("pilot_identity_conflict", 409);
   if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'runtime_pilot_stop'").toArray().length) {
     throw new HttpError("pilot_stop_missing", 409);
@@ -91,7 +92,7 @@ export const runtime_controlMethods = {
     const reason = resume ? "resume" : command.reason;
     if (platform !== "ibkr" || target_id !== `${platform}/${identity.target_name}`
         || identity.broker_environment !== "live") throw new HttpError("pilot_identity_conflict", 409);
-    if (!HK_STOP_REQUEST_ID.test(request_id) || typeof actor !== "string" || !actor
+    if (typeof request_id !== "string" || !HK_STOP_REQUEST_ID.test(request_id) || typeof actor !== "string" || !actor
         || !Number.isFinite(Date.parse(requested_at)) || (!resume && !["paused", "snapshot_only"].includes(reason))) {
       throw new HttpError("pilot_request_invalid", 400);
     }

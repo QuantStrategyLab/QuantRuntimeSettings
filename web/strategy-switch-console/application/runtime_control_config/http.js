@@ -346,7 +346,7 @@ async function savePilotRole(env, deps, entry, body, role, login) {
   const command = {
     ...identity, actor: login, requested_at: new Date(deps.now?.() ?? Date.now()).toISOString(),
     action: resume ? "runtime_control_pilot_resume" : "runtime_control_pilot_stop",
-    request_id: body.request_id ?? crypto.randomUUID(), reason: role,
+    request_id: body.request_id === undefined ? crypto.randomUUID() : body.request_id, reason: role,
     ...(resume ? { expected_stop_revision: body.expected_stop_revision,
       reconciled: body.reconciled, incident_closed: body.incident_closed } : {}),
   };
