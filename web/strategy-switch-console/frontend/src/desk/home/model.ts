@@ -125,9 +125,30 @@ export function isTrading(row: N1BookRow): boolean {
   return bookGroup(row) === "trading";
 }
 
+// A stale or fallback KV role cannot establish that a pilot is stopped.
+export function switchRole(row: N1BookRow) {
+  const stop = row.pilot_stop;
+  if (stop === undefined || row.observation_role === "archived") return row.observation_role;
+  if (!stop) return null;
+  const expected = stop.reason === "resume" ? "active" : stop.reason;
+  return row.observation_role === expected ? row.observation_role : null;
+}
+
 export function isAccountPaused(row: N1BookRow): boolean {
   return row.observation_role === "paused"
     || String(row.scheduler_state ?? "").toLowerCase() === "paused";
+}
+
+export function accountRunStateLabel(row: N1BookRow, zh: boolean): string {
+  const stop = row.pilot_stop;
+  if (stop === null) return zh ? "暂停未确认" : "Stop unconfirmed";
+  if (stop) {
+    const status = zh ? `持久化停止${stop.halted ? "已生效" : "已解除"} · 版本 ${stop.stop_revision}`
+      : `Durable stop ${stop.halted ? "active" : "cleared"} · revision ${stop.stop_revision}`;
+    return switchRole(row) ? status : `${zh ? "暂停未确认" : "Stop unconfirmed"} · ${status}`;
+  }
+  if (isTrading(row)) return zh ? "实盘运行" : "Live";
+  return isAccountPaused(row) ? (zh ? "已暂停" : "Paused") : (zh ? "只读快照" : "Snapshot only");
 }
 
 export type RangeId = "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";

@@ -11,7 +11,7 @@ import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./applicat
 import { readColdSafeFlowDiagnostics } from "./application/digest_portfolio_context/diagnostics.js";
 import { HttpError } from "./application/http_error.js";
 import { readAccountCashFlows } from "./application/runtime_control_config/http.js";
-import { runtimeInstanceDeskRead } from "./application/runtime_instances/command.js";
+import { runtimeInstanceCommand, runtimeInstanceDeskRead } from "./application/runtime_instances/command.js";
 import {
   cleanLifecycleStage,
   isDcaProfile,
@@ -42,7 +42,7 @@ import { DCA_SUPPORTED_PLATFORMS } from "./config.js";
 // N1 desk reads may call only these existing read-only RuntimeInstances commands
 // (they use the DO's POST transport). Writes, dispatch, scheduler, readback
 // creation and provider collection are not reachable through this wrapper.
-export const DESK_N1_READ_COMMANDS = Object.freeze(["account_facts_list", "account_facts_history_read", "credential_maintenance_read", "desk_readback_latest"]);
+export const DESK_N1_READ_COMMANDS = Object.freeze(["account_facts_list", "account_facts_history_read", "credential_maintenance_read", "desk_readback_latest", "runtime_control_pilot_read"]);
 
 export async function deskN1ReadCommand(env, command) {
   if (!DESK_N1_READ_COMMANDS.includes(command?.action)) throw new HttpError("desk_read_command_not_allowed", 500);
@@ -183,6 +183,8 @@ export function runtimeControlConfigDeps() {
   return {
     loadAccountOptions: (env) => loadAccountOptionsConfig(env),
     loadRiskBindings: (env) => loadRiskProfileBindings(env),
+    readPilotControl: runtimeInstanceDeskRead,
+    writePilotControl: runtimeInstanceCommand,
     requireSameOrigin,
     readSession,
     readConfigJson,

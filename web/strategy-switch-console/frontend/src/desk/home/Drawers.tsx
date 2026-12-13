@@ -8,7 +8,7 @@ import { deskText, deskTranslator } from "../i18n/index.ts";
 import { formatMoney, formatRatio, formatZonedHm, formatZonedTime, resolveTimeZone, zoneLabel } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
 import { platformLabel } from "../../../../platform_adapters.js";
-import { accountDisplayBadge, accountIdentifier, accountName, accountRoleBadge, credentialsUnknownLabel, isAccountPaused, isTrading, resolvedFleetMode, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type AccountAdvancedSettings, type RiskTierId } from "./model";
+import { accountDisplayBadge, accountIdentifier, accountName, accountRoleBadge, credentialsUnknownLabel, accountRunStateLabel, switchRole, resolvedFleetMode, sampleLabel, strategyDisplayName, RISK_TIERS, tierById, type AccountAdvancedSettings, type RiskTierId } from "./model";
 import { Drawer, ConfirmDialog } from "./Drawer";
 import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
@@ -110,7 +110,6 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
   }, [open]);
   if (!row) return null;
   const zone = resolveTimeZone(timeZone);
-  const paused = isAccountPaused(row);
   const credential = credentials.find(item => item.platform === row.platform) ?? null;
   const when = (iso: string | null | undefined) => formatZonedTime(iso, language, zone) ?? "—";
   const ratio = percentText(row.drawdown?.ratio ?? null);
@@ -146,9 +145,7 @@ export function AccountDrawer({ open, row, credentials, readAt, language, timeZo
     return { cls: "mrd-v5tag mrd-v5attn", text: zh ? "需要注意" : "Needs attention" };
   })();
   const badge = accountDisplayBadge(row, zh);
-  const runStateLabel = isTrading(row)
-    ? (zh ? "实盘运行" : "Live")
-    : (paused ? (zh ? "已暂停" : "Paused") : (zh ? "只读快照" : "Snapshot only"));
+  const runStateLabel = accountRunStateLabel(row, zh);
   return (
     <Drawer open={open} language={language} title={accountName(row, language)}
       subtitle={`${badge ? `${badge.label} · ` : ""}${runStateLabel} · ${zoneSubtitle(language, zone)}`}
@@ -528,29 +525,33 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertD
   const roleCounts = accounts.reduce(
     (acc, item) => {
       const kind = accountRoleBadge(item, zh).kind;
+      const role = switchRole(item);
       if (kind === "paper") {
         acc.paper += 1;
-      } else if (item.observation_role === "paused") {
+      } else if (item.pilot_stop !== undefined && !role) {
+        acc.unknown += 1;
+      } else if (role === "paused") {
         acc.paused += 1;
-      } else if (item.observation_role === "snapshot_only" || item.observation_role === "archived") {
+      } else if (role === "snapshot_only" || role === "archived") {
         acc.observe += 1;
       } else {
         acc[kind] += 1;
       }
       return acc;
     },
-    { managed: 0, paused: 0, observe: 0, paper: 0 },
+    { managed: 0, paused: 0, observe: 0, paper: 0, unknown: 0 },
   );
-  const liveCount = roleCounts.managed + roleCounts.paused + roleCounts.observe;
+  const liveCount = roleCounts.managed + roleCounts.paused + roleCounts.observe + roleCounts.unknown;
   const accountsSummary = roleCounts.paper > 0 && liveCount > 0
     ? (zh ? `${accounts.length}（${liveCount} 实盘 · ${roleCounts.paper} 模拟）` : `${accounts.length} (${liveCount} live · ${roleCounts.paper} paper)`)
     : String(accounts.length);
   const modeSummary = (() => {
-    if (accounts.length > 0 && (roleCounts.managed > 0 || roleCounts.paused > 0 || roleCounts.observe > 0 || roleCounts.paper > 0)) {
+    if (accounts.length > 0 && (roleCounts.managed > 0 || roleCounts.paused > 0 || roleCounts.observe > 0 || roleCounts.paper > 0 || roleCounts.unknown > 0)) {
       const parts: string[] = [];
       if (roleCounts.managed) parts.push(zh ? `${roleCounts.managed} 量化托管` : `${roleCounts.managed} managed`);
       if (roleCounts.paused) parts.push(zh ? `${roleCounts.paused} 已暂停` : `${roleCounts.paused} paused`);
       if (roleCounts.observe) parts.push(zh ? `${roleCounts.observe} 只读观测` : `${roleCounts.observe} observe-only`);
+      if (roleCounts.unknown) parts.push(zh ? `${roleCounts.unknown} 暂停未确认` : `${roleCounts.unknown} stop unconfirmed`);
       if (roleCounts.paper) parts.push(zh ? `${roleCounts.paper} 模拟` : `${roleCounts.paper} paper`);
       return parts.join(" · ");
     }
@@ -682,10 +683,12 @@ function summarizeLiveAdvancedRow(
     for (const row of scopeRows) {
       const mode = row.mode.status === "known" ? row.mode.value : null;
       const role = accountRoleBadge(row, zh).kind;
-      const obsRole = row.observation_role ?? null;
+      const obsRole = switchRole(row);
       const schedulerPaused = String(row.scheduler_state ?? "").toLowerCase() === "paused";
       if (role === "paper") {
         paperCount += 1;
+      } else if (row.pilot_stop !== undefined && !obsRole) {
+        unknownCount += 1;
       } else if (obsRole === "paused" || obsRole === "snapshot_only" || obsRole === "archived" || row.runtime_enabled === false || schedulerPaused || mode === "dry_run") {
         pausedOrReadOnly += 1;
       } else if (obsRole === "active" || mode === "live") {
@@ -851,12 +854,15 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
                   // Unconfigured live accounts fail closed to paused, matching the
                   // runtime read model; defaulting to active would swallow the
                   // operator's click to open the enable confirmation.
-                  const obsRole = acct.observation_role ?? "paused";
+                  const stop = acct.pilot_stop;
+                  const isPilot = stop !== undefined;
+                  const obsRole = switchRole(acct) ?? (isPilot ? null : "paused");
+                  const stopLabel = isPilot ? accountRunStateLabel(acct, zh) : null;
                   const isArchived = obsRole === "archived";
                   const isActive = obsRole === "active";
                   const isBusy = switchBusyTarget === acct.target_id;
                   const label = accountName(acct, language);
-                  const stateKind = isArchived ? "readonly" : obsRole === "snapshot_only" ? "snapshot" : isActive ? "active" : "paused";
+                  const stateKind = !obsRole ? "unknown" : isArchived ? "readonly" : obsRole === "snapshot_only" ? "snapshot" : isActive ? "active" : "paused";
                   // LongBridge HK/SG currently run on read-only OAuth2: the switch alone
                   // cannot place live orders until trading auth and the /run scheduler are wired.
                   const readOnlyOAuthHint = acct.platform === "longbridge"
@@ -870,13 +876,17 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
                           <i aria-hidden="true" />
                           {isArchived
                             ? (zh ? "已归档（只读）" : "Archived (read-only)")
-                            : obsRole === "snapshot_only"
+                            : !obsRole ? stopLabel : obsRole === "snapshot_only"
                               ? (zh ? "仅快照（只读）" : "Snapshot only")
                               : isActive
                                 ? (zh ? "托管开启" : "Managed live")
                                 : (zh ? "已暂停" : "Paused")}
                           {isBusy ? <span className="mrd-v5switch-busy" role="status">{zh ? " · 保存中…" : " · Saving…"}</span> : null}
                         </small>
+                        {stopLabel && obsRole ? <small className="mrd-v5switch-hint">{stopLabel}</small> : null}
+                        {!obsRole ? (
+                          <small className="mrd-v5switch-hint">{zh ? "请执行紧急停止流程" : "Follow the emergency stop procedure"}</small>
+                        ) : null}
                         {readOnlyOAuthHint ? (
                           <small className="mrd-v5switch-hint" data-testid="longbridge-readonly-hint">{readOnlyOAuthHint}</small>
                         ) : null}
@@ -895,7 +905,7 @@ export function SettingsDrawer({ open, language, theme, masked, onToggleMask, on
                                 aria-pressed={selected}
                                 disabled={Boolean(switchBusyTarget)}
                                 onClick={() => {
-                                  if (selected) return;
+                                  if (selected && (!isPilot || mode.role === "active")) return;
                                   if (mode.role === "active") {
                                     setConfirmEnable({ targetId: acct.target_id, label, platform: acct.platform });
                                   } else {

@@ -383,7 +383,7 @@ function equityCurve(performance) {
 
 export { projectFleetExecutionMode };
 
-export function overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members = [], historyEnd = null, runtimeLifecycle = undefined, ownerQueueSources = undefined, readbacks9a = null }) {
+export function overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members = [], historyEnd = null, runtimeLifecycle = undefined, ownerQueueSources = undefined, readbacks9a = null, pilot = null }) {
   if (!config.ok) {
     const failed = unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"]));
     return {
@@ -470,6 +470,7 @@ export function overviewProjection({ config, facts, credential, summary, busines
         : { state: "unknown", drift_count: unknown("not_supported", coverage("unavailable", 0, 1, ["not_supported"])), checked_at: null },
       last_run: lastRun(summary, summaryRowFor(summary, target), now),
       return_basis: rowReturnBasis,
+      ...(target.platform === "ibkr" && target.key === pilot?.key ? { pilot_stop: pilot.stop } : {}),
       ...(explicitObservationRole !== null ? { observation_role: explicitObservationRole } : {}),
       ...(brokerAccountType !== null ? { broker_account_type: brokerAccountType } : {}),
       ...(rt !== null ? {
@@ -550,11 +551,22 @@ export async function deskOverviewResponse(request, env, deps) {
         readbacks9a = rb.ok && rb.value && typeof rb.value === "object" ? rb.value : null;
       }
     }
+    // Read the durable stop independently of the compatibility role and its KV fallback.
+    const key = env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY;
+    const entry = key && config.ok && config.value.options.ibkr?.find(item => item.key === key);
+    let pilot = null;
+    if (entry) {
+      const result = await readOnce(() => deps.command(env, {
+        action: "runtime_control_pilot_read", platform: "ibkr", key, target_id: `ibkr/${entry.target_name}`, stop_only: true,
+      }));
+      const stop = result.ok && result.value?.ok ? result.value.stop : null;
+      pilot = { key, stop: stop ? { halted: stop.halted, stop_revision: stop.stop_revision, reason: stop.reason } : null };
+    }
     return n1Response("overview", {
       time_basis: timeBasis("UTC", [
         ["account_facts", "UTC"], ["account_facts_history", "Asia/Shanghai"], ["runtime_daily", RUNTIME_DAILY_TIMEZONE],
       ]),
-      ...overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members, historyEnd: end, runtimeLifecycle, ownerQueueSources, readbacks9a }),
+      ...overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members, historyEnd: end, runtimeLifecycle, ownerQueueSources, readbacks9a, pilot }),
     }, { now });
   });
 }

@@ -15,13 +15,13 @@ const plugin = { name: "home-wiring", setup(build) {
   build.onResolve({ filter: /useDeskLoad\.ts$/ }, () => ({ path: "useDeskLoad", namespace: "wire" }));
   build.onResolve({ filter: /^react$/ }, args => args.namespace === "wire" ? { path: "react", external: true } : { path: "react-shim", namespace: "wire" });
   build.onResolve({ filter: /^\.\.\/\.\.\/api\/(endpoints|client)$/ }, args => ({ path: `api-${args.path.split("/").pop()}`, namespace: "wire" }));
-  build.onResolve({ filter: /^\.\/(SideCards|Drawers|Hero)$/ }, args => args.importer.endsWith("HomePage.tsx") ? { path: args.path.slice(2), namespace: "wire" } : undefined);
+  build.onResolve({ filter: /^\.\/(SideCards|Drawer|Drawers|Hero)$/ }, args => args.importer.endsWith("HomePage.tsx") ? { path: args.path.slice(2), namespace: "wire" } : undefined);
   build.onLoad({ filter: /.*/, namespace: "wire" }, args => {
     const contents = {
       useDeskLoad: `export function useDeskLoad(loader) {
         const endpoint = loader();
         const result = globalThis.__deskResults[endpoint];
-        return { load: { state: "ready", result }, reload() {} };
+        return { load: { state: "ready", result }, reload() { globalThis.__captured.reloaded = endpoint; } };
       }`,
       "react-shim": `
         export * from "react";
@@ -43,7 +43,7 @@ const plugin = { name: "home-wiring", setup(build) {
         export const cancelCredentialRotation = (...args) => globalThis.__api.cancelCredentialRotation?.(...args);`,
       "api-client": `
         export class AccessError extends Error { constructor(status, code = null) { super("access"); this.status = status; this.code = code; } }
-        export class HttpError extends Error { constructor(status, payload) { super("http"); this.status = status; this.payload = payload; } }
+        export class HttpError extends Error { constructor(status, payload) { super(payload.error); this.status = status; this.payload = payload; } }
         export const postJson = (...args) => globalThis.__api.postJson(...args);`,
       SideCards: `import { RiskCard as Real } from ${JSON.stringify(homeDir + "SideCards.tsx")}; export * from ${JSON.stringify(homeDir + "SideCards.tsx")};
         import { createElement } from "react";
@@ -51,15 +51,22 @@ const plugin = { name: "home-wiring", setup(build) {
       Hero: `import { Hero as Real } from ${JSON.stringify(homeDir + "Hero.tsx")}; export * from ${JSON.stringify(homeDir + "Hero.tsx")};
         import { createElement } from "react";
         export function Hero(props) { globalThis.__captured.hero = props; return createElement(Real, props); }`,
-      Drawers: `import { RiskChangeDrawer as Real } from ${JSON.stringify(homeDir + "Drawers.tsx")}; export * from ${JSON.stringify(homeDir + "Drawers.tsx")};
+      Drawer: `export function ConfirmDialog(props) { globalThis.__captured.resume = props; return null; }`,
+      Drawers: `import { RiskChangeDrawer as Real, SettingsDrawer as Settings } from ${JSON.stringify(homeDir + "Drawers.tsx")}; export * from ${JSON.stringify(homeDir + "Drawers.tsx")};
         import { createElement } from "react";
+        export function SettingsDrawer(props) {
+          globalThis.__captured.settings = props;
+          const tree = Settings(props);
+          globalThis.__captured.settingsTree = tree;
+          return tree;
+        }
         export function RiskChangeDrawer(props) { globalThis.__captured.drawer = props; return createElement(Real, props); }`,
     }[args.path];
     return { contents, loader: "js", resolveDir: homeDir };
   });
 } };
 const compiled = (await feRequire("esbuild").build({
-  stdin: { resolveDir: homeDir, loader: "tsx", contents: `export { HomePage } from "./HomePage";` },
+  stdin: { resolveDir: homeDir, loader: "tsx", contents: `export { HomePage } from "./HomePage"; export { HttpError } from "../../api/client";` },
   bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent", loader: { ".css": "empty" },
   plugins: [plugin], external: ["react-dom", "react-dom/server", "react/jsx-runtime"], write: false,
 })).outputFiles[0].text;
@@ -150,6 +157,103 @@ globalThis.window = { location: { search: "?menu=1" } };
   assert.match(unknownHtml, /All accounts<span>—<\/span>/, "and so does the menu");
 }
 delete globalThis.window;
+
+// Find the actual row button, including its selected-state click guard, before HomePage posts.
+function findElement(node, matches) {
+  if (!node || typeof node !== "object") return null;
+  if (matches(node)) return node;
+  for (const child of Array.isArray(node) ? node : [node.props?.children]) {
+    const match = findElement(child, matches);
+    if (match) return match;
+  }
+  return null;
+}
+for (const [role, stop, selected, label] of [
+  ["paused", null, false, "暂停未确认"],
+  // Both the stale KV and transient read failure cases in pilot_stop_validation produce this row.
+  ["paused", { halted: false, reason: "resume", stop_revision: 2 }, false, "持久化停止已解除 · 版本 2"],
+  ["active", { halted: true, reason: "paused", stop_revision: 3 }, false, "暂停未确认 · 持久化停止已生效 · 版本 3"],
+  ["paused", { halted: true, reason: "snapshot_only", stop_revision: 4 }, false, "暂停未确认 · 持久化停止已生效 · 版本 4"],
+  ["paused", { halted: true, reason: "paused", stop_revision: 3 }, true, "持久化停止已生效 · 版本 3"],
+]) {
+  const overview = structuredClone(base);
+  const target = "ibkr/synthetic-target";
+  Object.assign(overview.book.value[0], { target_id: target, platform: "ibkr", observation_role: role, pilot_stop: stop });
+  const posts = [];
+  const ui = session({ overview, language: "zh", drawer: "pref", post: async (path, body) => posts.push({ path, body }) });
+  const html = plain(await ui.render());
+  assert.ok(html.split(label).length >= 3, `Account list and switch both show ${label}`);
+  if (!selected) assert.match(html, /暂停未确认.*紧急停止流程/);
+  const row = findElement(globalThis.__captured.settingsTree, el => el.props?.["data-switch-target"] === target);
+  const button = findElement(row, el => el.type === "button" && el.props.children === "暂停");
+  assert.equal(button.props["aria-pressed"], selected);
+  assert.equal(button.props.disabled, false);
+  button.props.onClick();
+  await settle();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].path, "/api/desk/observation-roles");
+  assert.equal(posts[0].body.target_id, target);
+  assert.equal(posts[0].body.target_kind, "desk");
+  assert.equal(posts[0].body.observation_role, "paused");
+}
+
+// Only explicit confirmation can send the challenged stop revision back.
+{
+  const posts = [];
+  const post = async (_, body) => {
+    posts.push(body);
+    if (body.action === "resume") return;
+    if (body.observation_role === "active") throw new mod.exports.HttpError(409, { error: "pilot_resume_required", stop_revision: 5 });
+    if (body.observation_role === "paused") throw new mod.exports.HttpError(503, { error: "pilot_stop_unconfirmed" });
+    throw new mod.exports.HttpError(503, { error: "pilot_role_write_unconfirmed", stop_revision: 7, halted: true });
+  };
+  const ui = session({ overview: base, post });
+  await ui.render();
+  const settings = () => globalThis.__captured.settings;
+  const target = base.book.value[0].target_id;
+  await settings().onToggleSwitch(target, "active");
+  await ui.render();
+  assert.equal(posts.length, 1);
+  const dialog = globalThis.__captured.resume;
+  assert.equal(dialog.open, true);
+  assert.match(dialog.body, /revision 5/);
+  dialog.onConfirm();
+  await ui.render();
+  assert.equal(posts[1].action, "resume");
+  assert.equal(posts[1].expected_stop_revision, 5);
+  assert.equal(posts[1].reconciled && posts[1].incident_closed, true);
+  await settings().onToggleSwitch(target, "paused");
+  await ui.render();
+  assert.match(settings().switchError, /Stop unconfirmed.*emergency stop/);
+  globalThis.__captured.reloaded = null;
+  await settings().onToggleSwitch(target, "snapshot_only");
+  await ui.render();
+  assert.match(settings().switchError, /Stop saved.*revision 7.*Verify/);
+  assert.equal(globalThis.__captured.reloaded, "overview", "a pilot receipt triggers a refresh even without a prior pilot row");
+}
+
+for (const pilot of [false, true]) {
+  const overview = structuredClone(base);
+  const row = overview.book.value[0];
+  if (pilot) row.pilot_stop = null;
+  const ui = session({ overview, post: async () => { throw new Error("network"); } });
+  await ui.render();
+  await globalThis.__captured.settings.onToggleSwitch(row.target_id, "snapshot_only");
+  await ui.render();
+  assert.match(globalThis.__captured.settings.switchError, pilot ? /Stop unconfirmed.*emergency stop/ : /^Failed to update switch/);
+}
+
+for (const stop_revision of [undefined, 0, -1, 1.5]) {
+  const ui = session({ overview: base, post: async () => {
+    throw new mod.exports.HttpError(503, { error: "pilot_role_write_unconfirmed", stop_revision, halted: true });
+  } });
+  await ui.render();
+  await globalThis.__captured.settings.onToggleSwitch(base.book.value[0].target_id, "paused");
+  await ui.render();
+  const message = globalThis.__captured.settings.switchError;
+  assert.match(message, /Role write unconfirmed.*emergency stop.*Verify/);
+  assert.doesNotMatch(message, /Stop saved|revision [\d-]/);
+}
 
 // ---- a save that went through but whose account cannot be re-read keeps its notice on the page after the drawer closes
 {
