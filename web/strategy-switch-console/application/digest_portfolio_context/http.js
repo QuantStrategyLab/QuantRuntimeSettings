@@ -67,6 +67,17 @@ function normalizedFx(fx) {
   return Object.keys(rates).length ? { base_currency: base, fx_to_base: rates } : null;
 }
 
+// The public context keeps the configured base. Live history math always uses USD.
+function usdRates(fx) {
+  const normalized = normalizedFx(fx);
+  if (!normalized) return {};
+  const { base_currency, fx_to_base } = normalized;
+  if (base_currency === "USD") return fx_to_base;
+  if (!fx_to_base.USD) return {};
+  return Object.fromEntries(Object.entries({ ...fx_to_base, [base_currency]: 1 })
+    .map(([code, rate]) => [code, rate / fx_to_base.USD]));
+}
+
 function expiryAttentionItems(entries) {
   if (!Array.isArray(entries)) return [];
   const days = entries
@@ -76,7 +87,7 @@ function expiryAttentionItems(entries) {
   return days.map((value) => ({ kind: "credential_expiry", days_remaining: value }));
 }
 
-export function buildPortfolioContext({ risk, performance, fx, equity, credentialExpiryDays } = {}) {
+export function buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, credentialExpiryDays } = {}) {
   const context = {};
   const riskSource = record(risk);
   const performanceSource = record(performance);
@@ -116,6 +127,12 @@ export function buildPortfolioContext({ risk, performance, fx, equity, credentia
   }
 
   const attention = expiryAttentionItems(credentialExpiryDays);
+  if (Number.isSafeInteger(missingFlowFx) && missingFlowFx > 0) {
+    attention.unshift({
+      zh: `${missingFlowFx} 笔出入金因缺少汇率未从收益中扣除，收益和回撤可能失真`,
+      en: `${missingFlowFx} cash flow(s) excluded due to a missing exchange rate. Returns and drawdown may be distorted.`,
+    });
+  }
   if (attention.length) context.attention_items = attention;
   return context;
 }
@@ -163,12 +180,13 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
     readOptional(deps.readCredentialExpiryDays, env, day),
   ]);
 
-  let equity;
+  const fxMap = usdRates(fx);
+  let equity, missingFlowFx;
   let performance = performanceDirect;
   if (typeof deps.readLiveSnapshot === "function") {
-    const fxMap = normalizedFx(fx)?.fx_to_base ?? {};
     const snapshot = await readOptional((e, d) => deps.readLiveSnapshot(e, d, fxMap), env, day);
     if (snapshot && typeof snapshot === "object") {
+      missingFlowFx = snapshot.missingFlowFx;
       if (snapshot.equity !== undefined) equity = snapshot.equity;
       if (performance === undefined && snapshot.performance !== undefined) performance = snapshot.performance;
     }
@@ -179,11 +197,10 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
     schema_version: DIGEST_PORTFOLIO_CONTEXT_SCHEMA,
     business_day: day,
     as_of: new Date(nowMs).toISOString(),
-    portfolio_context: buildPortfolioContext({ risk, performance, fx, equity, credentialExpiryDays }),
+    portfolio_context: buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, credentialExpiryDays }),
   };
   // Opt-in read-only diagnostics (dates, counts and percentages only; no balances or account numbers).
   if (url.searchParams.get("diagnostics") === "1") {
-    const fxMap = normalizedFx(fx)?.fx_to_base ?? {};
     const diagnostics = typeof deps.readFlowDiagnostics === "function"
       ? await readOptional((e, d) => deps.readFlowDiagnostics(e, d, fxMap), env, day)
       : undefined;
