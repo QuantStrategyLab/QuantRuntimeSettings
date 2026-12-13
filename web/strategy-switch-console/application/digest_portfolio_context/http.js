@@ -119,6 +119,11 @@ export function buildPortfolioContext({ risk, performance, fx, equity, missingFl
     const value = finiteNumber(performanceSource[field]);
     if (value !== undefined) context[field] = value;
   }
+  const return1dAsOf = performanceSource.return_1d_as_of;
+  if (context.return_1d_pct !== undefined && typeof return1dAsOf === "string"
+      && /^\d{4}-\d{2}-\d{2}$/.test(return1dAsOf)) {
+    context.return_1d_as_of = return1dAsOf;
+  }
 
   const normalized = normalizedFx(fx);
   if (normalized) {
