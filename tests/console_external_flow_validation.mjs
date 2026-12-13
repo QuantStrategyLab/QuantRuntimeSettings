@@ -138,6 +138,15 @@ assert.deepEqual(clipped.windows[0].records, [earlierRecord]);
 assert.equal(clipped.windows[0].period_end, daily.windows[1].period_start);
 assert.deepEqual(clipped.windows[1], daily.windows[1]);
 
+// A rolling probe can overlap a date report, but only the probe can be incomplete.
+const report = { ...replay.windows[0], period_start: "2026-01-01", records: [replay.windows[0].records[1]] };
+assert.throws(() => normalizeExternalFlow({ ...replay, windows: [{ ...report, coverage: "incomplete" }] }), /invalid_external_flow/);
+const priorMixed = normalizeExternalFlow({ ...replay, windows: [report, ...spanning.windows] });
+const lookback = normalizeExternalFlow({ ...daily, windows: [daily.windows[1]] });
+const merged = mergeExternalFlow(priorMixed, lookback);
+assert.deepEqual(merged.windows, [report, ...clipped.windows]);
+assert.deepEqual(mergeExternalFlow(merged, lookback), merged);
+
 const invalidStored = payload([preciseWindow("", ".200"), preciseWindow(".100", ".150"), preciseWindow(".300", ".400")]);
 let reads = 0;
 const sql = { exec(query) {

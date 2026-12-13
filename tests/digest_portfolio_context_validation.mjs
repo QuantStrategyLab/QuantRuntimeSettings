@@ -600,23 +600,27 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   assert.equal(context.attention_items[1].kind, "credential_expiry");
   assert.ok(!JSON.stringify(warning).includes("longbridge/hk"));
 
-  for (const fx of [{ SGD: 0.8 }, { base_currency: "HKD", fx_to_base: { SGD: 6.4 } }]) {
+  const nativeFlow = { date: DAY, type: "withdrawal", amount: 10, currency: "HKD" };
+  const allFlows = [...mixedFlows["longbridge/hk"], nativeFlow];
+  for (const [fx, flows, count] of [
+    [{ SGD: 0.8 }, [nativeFlow], 1],
+    [{ SGD: 0.8 }, allFlows, 3],
+    [{ base_currency: "HKD", fx_to_base: { SGD: 6.4 } }, allFlows, 3],
+  ]) {
     const missingAccount = await call({}, { deps: happyDeps({
       readPerformanceSummary: () => undefined,
       readFxToBase: () => fx,
       readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({
         ...cross, targets: [targets[1]], fxToBase, cashFlowsByTarget: {
-          "longbridge/hk": [...mixedFlows["longbridge/hk"],
-            { date: DAY, type: "withdrawal", amount: 10, currency: "HKD" },
-            { date: "2026-11-01", type: "deposit", amount: 5, currency: "USD" }],
+          "longbridge/hk": [...flows, { date: "2026-11-01", type: "deposit", amount: 5, currency: "HKD" }],
         },
       }),
     }) });
     const skipped = missingAccount.body.portfolio_context;
     assert.equal(skipped.total_equity, undefined);
     assert.equal(skipped.return_1d_pct, undefined);
-    assert.match(skipped.attention_items[0].zh, /2 笔.*汇率/);
-    assert.match(skipped.attention_items[0].en, /2 .*exchange rate/);
+    assert.match(skipped.attention_items[0].zh, new RegExp(`^${count} 笔.*汇率`));
+    assert.match(skipped.attention_items[0].en, new RegExp(`^${count} .*exchange rate`));
   }
 
   const rawMetrics = computePortfolioDigestMetrics({

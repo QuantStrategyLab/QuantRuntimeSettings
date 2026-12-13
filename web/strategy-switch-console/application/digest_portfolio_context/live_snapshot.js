@@ -48,7 +48,7 @@ export function usdRateFor(currency, fxToBase) {
 export function convertCashFlows(flows, currency, fxMap) {
   const converted = [];
   const unconverted = [];
-  const targetRate = usdRateFor(currency, fxMap);
+  const targetRate = currency === null ? null : usdRateFor(currency, fxMap);
   for (const item of flows) {
     if (!["deposit", "withdrawal"].includes(item?.type) || !Number.isFinite(Number(item.amount))) continue;
     const from = String(item.currency || "").trim().toUpperCase();
@@ -77,8 +77,8 @@ export function toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget }
     const rate = usdRateFor(currency, fxMap);
     const rawFlows = cashFlowsByTarget && Array.isArray(cashFlowsByTarget[member.target_id])
       ? cashFlowsByTarget[member.target_id] : [];
-    // Without account FX, even USD flows cannot be netted against this series.
-    const { converted, unconverted } = convertCashFlows(rawFlows, rate === null ? currency : "USD", fxMap);
+    // Without account FX there is no conversion target, even for native-currency flows.
+    const { converted, unconverted } = convertCashFlows(rawFlows, rate === null ? null : "USD", fxMap);
     if (unconverted.length) {
       const points = series.points.filter(p => Number.isFinite(p?.value) && p.value > 0 && typeof p.date === "string")
         .sort((a, b) => a.date.localeCompare(b.date));
