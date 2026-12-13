@@ -110,8 +110,10 @@ export function toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget }
  *   curve is raw NAV change.
  * - Observed portfolio 1-day return, 30-day return (only when a base point exists within 7d of -30d),
  *   and peak-to-latest drawdown over the same live non-paper cohort.
+ * - The 1-day return is emitted only when the last observation is at most RETURN_1D_MAX_GAP_DAYS
+ *   before `nowMs`, together with `return_1d_as_of` (that observation date).
  */
-export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase, cashFlowsByTarget } = {}) {
+export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase, cashFlowsByTarget, nowMs } = {}) {
   const targetList = Array.isArray(targets) ? targets : [];
   const fxMap = fxToBase && typeof fxToBase === "object" ? fxToBase : {};
 
@@ -164,8 +166,10 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
       const lastMs = Date.parse(`${lastDate}T00:00:00Z`);
       const prevMs = Date.parse(`${prevDate}T00:00:00Z`);
       if (Number.isFinite(lastMs) && Number.isFinite(prevMs)
-          && lastMs > prevMs && (lastMs - prevMs) <= RETURN_1D_MAX_GAP_DAYS * DAY_MS) {
+          && lastMs > prevMs && (lastMs - prevMs) <= RETURN_1D_MAX_GAP_DAYS * DAY_MS
+          && Number.isFinite(nowMs) && (nowMs - lastMs) <= RETURN_1D_MAX_GAP_DAYS * DAY_MS) {
         perf.return_1d_pct = Number((((last / prev) - 1) * 100).toFixed(4));
+        perf.return_1d_as_of = lastDate;
       }
 
       if (Number.isFinite(lastMs)) {
@@ -236,5 +240,6 @@ export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase } = {}
     members,
     fxToBase,
     cashFlowsByTarget,
+    nowMs: now,
   });
 }

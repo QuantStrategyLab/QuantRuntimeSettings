@@ -854,6 +854,9 @@ def _portfolio_return_line(portfolio_context, zh):
     r1d = _portfolio_pct(ctx.get('return_1d_pct'), unknown, signed=True)
     r30d = _portfolio_pct(ctx.get('return_30d_pct'), unknown, signed=True)
     dd = _portfolio_pct(ctx.get('drawdown_pct'), unknown, signed=False)
+    as_of = ctx.get('return_1d_as_of')
+    if r1d != unknown and isinstance(as_of, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', as_of):
+        r1d += f'（{as_of[5:]}）' if zh else f' ({as_of[5:]})'
     if zh:
         parts = [f'日 {r1d}', f'30日 {r30d}']
         if dd != unknown:

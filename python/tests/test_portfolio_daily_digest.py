@@ -776,5 +776,16 @@ class PortfolioReturnIconTest(unittest.TestCase):
                         .startswith('📉 收益率：日 -5.64% · 30日 未知 · 回撤 -35.15%'))
         self.assertTrue(digest._portfolio_return_line({}, False).startswith('📈 Return: 1D N/A · 30D N/A'))
 
+    def test_return_line_appends_short_as_of_date(self):
+        ctx = {'return_1d_pct': -1.42, 'return_1d_as_of': '2026-12-11'}
+        self.assertIn('日 -1.42%（12-11） · 30日 未知', digest._portfolio_return_line(ctx, True))
+        self.assertIn('1D -1.42% (12-11) · 30D N/A', digest._portfolio_return_line(ctx, False))
+
+    def test_return_line_ignores_missing_or_malformed_as_of(self):
+        for as_of in (None, '12/11', '2026-12-1', 20261211, '2026-12-11x'):
+            ctx = {'return_1d_pct': -1.42, 'return_1d_as_of': as_of}
+            self.assertIn('日 -1.42% · 30日', digest._portfolio_return_line(ctx, True))
+        self.assertIn('日 未知 · 30日', digest._portfolio_return_line({'return_1d_as_of': '2026-12-11'}, True))
+
 if __name__ == '__main__':
     unittest.main()

@@ -460,7 +460,8 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
     const curves = buildObservedCurves(members, cashFlowsByTarget);
     assert.deepEqual(curves.by_target[target.id].indexed.map(Number), series.map(() => 100));
     assert.equal(curves.by_target[target.id].day_change.amount, "0");
-    assert.deepEqual(computePortfolioDigestMetrics(data).performance, { return_1d_pct: 0, drawdown_pct: 0 });
+    assert.deepEqual(computePortfolioDigestMetrics({ ...data, nowMs: Date.parse(`${series.at(-1).date}T00:00:00Z`) }).performance,
+      { return_1d_pct: 0, return_1d_as_of: series.at(-1).date, drawdown_pct: 0 });
     const details = await buildFlowDiagnostics(data);
     assert.equal(details.accounts[0].flow_adjusted.drawdown_pct, 0);
     assert.equal(details.accounts[0].flows.in_history_range_count, 1);
@@ -525,14 +526,14 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
       ] }],
     },
   ];
-  const metrics = computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: { HKD: 0.125 } });
+  const metrics = computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: { HKD: 0.125 }, nowMs: NOW });
   assert.deepEqual(metrics.equity, { total_equity: 1100, currency: "USD", covered_accounts: 2, total_accounts: 2 });
   assert.equal(metrics.performance.return_1d_pct, Number((((1145 / 1200) - 1) * 100).toFixed(4)));
   assert.equal(metrics.performance.return_30d_pct, Number((((1145 / 1100) - 1) * 100).toFixed(4)));
   assert.equal(metrics.performance.drawdown_pct, Number((((1145 / 1200) - 1) * 100).toFixed(4)));
 
   // A recorded withdrawal must not read as a loss in return or drawdown.
-  const flowMetrics = computePortfolioDigestMetrics({
+  const flowMetrics = computePortfolioDigestMetrics({ nowMs: NOW,
     targets, factsModel, fxToBase: { HKD: 0.125 },
     members: [{
       target_id: "ibkr/a", platform: "ibkr", failure: null,
@@ -560,8 +561,8 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
     ] }] }],
     cashFlowsByTarget: mixedFlows,
   };
-  assert.deepEqual(computePortfolioDigestMetrics(cross).performance, {
-    return_1d_pct: 0, return_30d_pct: 0, drawdown_pct: 0,
+  assert.deepEqual(computePortfolioDigestMetrics({ ...cross, nowMs: NOW }).performance, {
+    return_1d_pct: 0, return_1d_as_of: DAY, return_30d_pct: 0, drawdown_pct: 0,
   });
   const diagnostics = await buildFlowDiagnostics(cross);
   const account = diagnostics.accounts.find(a => a.platform === "longbridge" && a.in_digest_cohort);
@@ -572,7 +573,7 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   const rebased = await call({}, { deps: happyDeps({
     readPerformanceSummary: () => undefined,
     readFxToBase: () => ({ base_currency: "HKD", fx_to_base: { USD: 8, SGD: 6.4 } }),
-    readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({ ...cross, fxToBase }),
+    readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({ ...cross, fxToBase, nowMs: NOW }),
   }) });
   assert.equal(rebased.body.portfolio_context.base_currency, "HKD");
   assert.equal(rebased.body.portfolio_context.return_1d_pct, 0);
@@ -585,7 +586,7 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   const missing = await call({}, { deps: happyDeps({
     readPerformanceSummary: () => undefined,
     readFxToBase: () => ({ HKD: 0.125, SGD: 0 }),
-    readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({
+    readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({ nowMs: NOW,
       ...cross, fxToBase, cashFlowsByTarget: {
         "longbridge/hk": [...mixedFlows["longbridge/hk"],
           { date: "2026-11-01", type: "deposit", amount: 5, currency: "EUR" }],
@@ -610,7 +611,7 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
     const missingAccount = await call({}, { deps: happyDeps({
       readPerformanceSummary: () => undefined,
       readFxToBase: () => fx,
-      readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({
+      readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({ nowMs: NOW,
         ...cross, targets: [targets[1]], fxToBase, cashFlowsByTarget: {
           "longbridge/hk": [...flows, { date: "2026-11-01", type: "deposit", amount: 5, currency: "HKD" }],
         },
@@ -623,7 +624,7 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
     assert.match(skipped.attention_items[0].en, new RegExp(`^${count} .*exchange rate`));
   }
 
-  const rawMetrics = computePortfolioDigestMetrics({
+  const rawMetrics = computePortfolioDigestMetrics({ nowMs: NOW,
     targets, factsModel, fxToBase: { HKD: 0.125 },
     members: [{
       target_id: "ibkr/a", platform: "ibkr", failure: null,
@@ -637,7 +638,7 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   assert.equal(rawMetrics.performance.drawdown_pct, -50);
 
   // Sparse history whose only point <= cutoff is > 7 days stale omits return_30d_pct instead of mislabeling.
-  const sparseMetrics = computePortfolioDigestMetrics({
+  const sparseMetrics = computePortfolioDigestMetrics({ nowMs: NOW,
     targets: [targets[0]],
     factsModel,
     members: [{
@@ -654,7 +655,7 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   assert.equal("return_30d_pct" in sparseMetrics.performance, false, "base point older than 7d tolerance omits return_30d_pct");
 
   // Stale multi-day gap (> 4 days) between the last two points omits return_1d_pct instead of mislabeling.
-  const gappedMetrics = computePortfolioDigestMetrics({
+  const gappedMetrics = computePortfolioDigestMetrics({ nowMs: NOW,
     targets: [targets[0]],
     factsModel,
     members: [{
@@ -669,8 +670,38 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   assert.equal("return_1d_pct" in gappedMetrics.performance, false, "gap > 4d between last two observations omits return_1d_pct");
   assert.equal(gappedMetrics.performance.drawdown_pct, 0);
 
+  // Last observation older than RETURN_1D_MAX_GAP_DAYS before now: no 1-day return or as-of date.
+  const staleMembers = [{
+    target_id: "ibkr/a", platform: "ibkr", failure: null,
+    series: [{ currency: "USD", points: [
+      { date: "2026-12-02", value: 1000 },
+      { date: "2026-12-03", value: 1050 },
+    ] }],
+  }];
+  const staleArgs = { targets: [targets[0]], factsModel, members: staleMembers, fxToBase: {} };
+  const staleMetrics = computePortfolioDigestMetrics({ ...staleArgs, nowMs: Date.parse("2026-12-08T00:00:00Z") });
+  assert.equal("return_1d_pct" in staleMetrics.performance, false, "last observation > 4d before now omits return_1d_pct");
+  assert.equal("return_1d_as_of" in staleMetrics.performance, false);
+  assert.equal(staleMetrics.performance.drawdown_pct, 0);
+  const freshMetrics = computePortfolioDigestMetrics({ ...staleArgs, nowMs: Date.parse("2026-12-07T00:00:00Z") });
+  assert.equal(freshMetrics.performance.return_1d_pct, 5);
+  assert.equal(freshMetrics.performance.return_1d_as_of, "2026-12-03");
+  assert.equal(computePortfolioDigestMetrics(staleArgs).performance.return_1d_pct, undefined, "missing nowMs fails closed");
+  const asOfRes = await call({}, {
+    deps: { ...happyDeps(), readPerformanceSummary: () => freshMetrics.performance },
+  });
+  assert.equal(asOfRes.body.portfolio_context.return_1d_as_of, "2026-12-03");
+  const badAsOf = await call({}, {
+    deps: { ...happyDeps(), readPerformanceSummary: () => ({ return_1d_pct: 1, return_1d_as_of: "12/03" }) },
+  });
+  assert.equal(badAsOf.body.portfolio_context.return_1d_as_of, undefined);
+  const orphanAsOf = await call({}, {
+    deps: { ...happyDeps(), readPerformanceSummary: () => ({ return_1d_as_of: "2026-12-03", drawdown_pct: -1 }) },
+  });
+  assert.equal(orphanAsOf.body.portfolio_context.return_1d_as_of, undefined);
+
   // Missing FX for foreign account fails closed on that account (covered 1/2, never treats HKD as USD).
-  const noFxMetrics = computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: {} });
+  const noFxMetrics = computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: {}, nowMs: NOW });
   assert.deepEqual(noFxMetrics.equity, { total_equity: 1000, currency: "USD", covered_accounts: 1, total_accounts: 2 });
 
   // Integration: digestFxToBase fallback uses overviewFxResponse (cached) and warns cleanly on upstream failure.
@@ -794,7 +825,7 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
       readRiskSummary: () => ({ risk_tier: "growth_compounding", risk_state: "normal" }),
       readPerformanceSummary: () => undefined,
       readFxToBase: () => ({ base_currency: "USD", fx_to_base: { HKD: 0.125 } }),
-      readLiveSnapshot: (_e, _d, fxMap) => computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: fxMap }),
+      readLiveSnapshot: (_e, _d, fxMap) => computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: fxMap, nowMs: NOW }),
       readCredentialExpiryDays: () => [],
     },
   });
