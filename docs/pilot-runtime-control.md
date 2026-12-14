@@ -16,8 +16,11 @@ or specify `"account_key"` address `ibkr/<account-key>`. Names and keys are
 matched only in the requested namespace. Ambiguous matches fail.
 
 A `paused` or `snapshot_only` change commits the next account stop revision
-and its audit record before updating the KV role. A plain `active` request returns a
-`pilot_resume_required` challenge with the current stop revision. Only after
+and its audit record before updating the KV role. A plain `active` request for a stopped account returns a
+`pilot_resume_required` challenge with the current stop revision. For an account
+that is not stopped it returns `pilot_not_halted`; when the stop state cannot be
+confirmed it returns `pilot_stop_unconfirmed`. Resume still requires a valid
+revision and explicit authorization. Only after
 reconciliation, incident closure and recovery approval, send `active` with
 `action="resume"`, that integer `expected_stop_revision`, `reconciled=true`
 and `incident_closed=true`. Resume increments the revision too.
@@ -48,6 +51,10 @@ Use a fresh GET to `/api/internal/runtime-control-config` with the existing
 Bearer read token and query parameters `pilot=1`, `platform=ibkr`, `account`
 (exact key) and `target_id` (exact Desk ID). Ordinary requests without the
 pilot parameter retain the compatibility resolver.
+
+The strict permit endpoint supports only the designated LIVE account. A Stage A
+PAPER path uses its own simulated identity and isolated permit, and until that
+wiring is complete a LIVE permit must not be substituted.
 
 This observation covers one account, its latest durable transition, its
 current instance and risk binding, and one per-account KV record. It uses

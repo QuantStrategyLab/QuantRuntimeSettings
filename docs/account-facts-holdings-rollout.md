@@ -11,6 +11,8 @@ owner approval.
 
 ## Release order
 
+The order below is the historical first-migration plan. The IBKR publisher now carries holdings: `execution-report-heartbeat.yml` enables them for the primary target and three additional targets. Actual per-target enablement and receiver state must be verified against current evidence. Other platforms are confirmed separately.
+
 1. **Receiver first.** Review and release the compatible receiver/frontend while
    both publishers keep stripping the two archive-only fields. Existing payloads
    remain valid; a missing pair displays “No holdings data yet”. Do not block this
@@ -21,9 +23,9 @@ owner approval.
    and a normally produced run report in restricted evidence storage. Require
    `broker_reported_positions` and `broker_reported_positions_scope` together,
    with IBKR `stocks_only` or Schwab `strategy_symbols_only`. Verify valid decimal
-   strings, unique uppercase symbols, the supported row fields and 1–64 rows.
+   strings, unique uppercase symbols, the supported row fields and 0–64 rows. An empty list means zero holdings within the declared scope only when `broker_reported_positions_complete=true`.
    A runtime release or synthetic test alone does not prove an actual report has
-   this contract. Missing, empty, invalid or unscoped data is not zero holdings.
+   this contract. Missing, invalid or unscoped data is not zero holdings. An empty list without `broker_reported_positions_complete=true` is not zero holdings either.
    Keep publisher stripping enabled while evidence is incomplete.
 3. **Publisher last, separately approved.** Only after both receiver adoption and
    runtime evidence are verified, review a separate change to IBKR
@@ -42,7 +44,7 @@ non-sensitive revision/check outcomes. These release gates are not live evidence
 - Holdings are part of the persisted latest **and daily** history payloads. The
   current history policy retains at most 366 UTC observation days; UI staleness
   only hides holdings and does not delete those stored payloads.
-- First restore publisher stripping (both fields together) if publication needs
+- First restore publisher stripping of the holdings, scope and completeness fields together if publication needs
   to roll back. A newer ordinary payload without positions replaces the latest
   holdings instead of carrying them forward. It does not erase older daily rows.
 - Do not simply redeploy the pre-holdings receiver after accepting extended
