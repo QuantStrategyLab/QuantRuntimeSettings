@@ -72,51 +72,51 @@ async function read() {
 
 try {
   saveOptions(options);
-  
+
   const failureBindings = [{ platform: "longbridge", target_key: RUNTIME_DAILY_TARGET.target_key, account_key: null, status: "read_failed" }];
-  
-  
-  
-  
-  
-  
-  
-  
-  
+
+
+
+
+
+
+
+
+
   for (const platform of ["binance", "ibkr", "firstrade", "schwab", "longbridge"]) {
-    
-    
+
+
     const notDue = runtimeFor(platform, "not_due");
     assert.equal(notDue.account_state.reason, "check_not_due");
-    
+
     notDue.observed_at = instant(-301);
-    
+
   }
   const missingPaperDaily = runtimeFor("longbridge", "not_due");
-  
-  
-  
-  
-  
-  
-  
+
+
+
+
+
+
+
   const disabled = runtimeFor("longbridge");
   disabled.target.target.configured_state = "disabled"; disabled.target.deployment.runtime_enabled = false;
   disabled.target.deployment.scheduler_state = "paused"; disabled.target.monitoring.execution_heartbeat = "not_applicable";
   disabled.target.disposition.code = "continue_disabled_validation";
   disabled.account_state = __test.projectRuntimeAccountState(disabled);
   assert.equal(disabled.account_state.health, "normal");
-  
+
   disabled.target.disposition.code = "parked"; disabled.account_state = __test.projectRuntimeAccountState(disabled);
   assert.equal(disabled.account_state.health, "abnormal");
-  
-  
+
+
   const ambiguous = { longbridge: [paper, { ...paper, key: "synthetic-duplicate", target_name: "synthetic-duplicate", account_selector: "PAPER2", deployment_selector: "synthetic-duplicate" }] };
   saveOptions(ambiguous);
-  
-  
-  
-  
+
+
+
+
   assert.equal((await post(projection())).status, 409);
   assert.equal((await read()).status, 409);
   saveOptions(options);
@@ -127,12 +127,12 @@ try {
   assert.equal(clean.record.runs[0].errors_present, false);
   assert.equal(clean.record.runs[0].evidence, undefined);
   assert.equal(JSON.stringify(clean).includes("gs://"), false);
-  
-  
-  
+
+
+
   const wrongTarget = structuredClone(clean); wrongTarget.record.strategy_profile = "other_strategy";
-  
-  
+
+
 
   for (const [name, mutate] of [
     ["failed activity", run => run.activity = "failed"],
@@ -163,13 +163,13 @@ try {
     ["unconfirmed public activity", run => run.activity = "submitted"],
   ]) {
     const conflicting = structuredClone(clean); mutate(conflicting.record.runs[0]);
-    
-    
-    
+
+
+
   }
   const mixedFaults = structuredClone(clean);
   mixedFaults.record.runs = [{ ...clean.record.runs[0], activity: "submitted" }, { ...clean.record.runs[0], activity: "failed" }];
-  
+
   for (const status of ["no_signal", "no_rebalance", "filled", "not_due", "market_closed", "outside_window", "within_grace"]) {
     store.delete(dailyKey());
     const conflict = projection(); conflict.records[0].status = status;
@@ -182,9 +182,9 @@ try {
   assert.equal((await post(failed)).status, 200, "honest abnormal evidence is still accepted");
   const failedRead = await (await read()).json();
   assert.equal(failedRead.record.runs[0].errors_present, true);
-  
-  
-  
+
+
+
 
   for (const [date, status] of [["2026-10-04T16:00:00Z", "market_closed"], ["2026-10-05T12:00:00Z", "not_due"]]) {
     now = Date.parse(date); store.delete(dailyKey());
@@ -194,15 +194,15 @@ try {
     assert.equal((await post(scheduled)).status, 200);
     const scheduledRead = await (await read()).json();
     assert.equal(scheduledRead.record.execution_lane, "insufficient", "producer's unobserved lane is preserved");
-    
+
     now += 60_000;
-    
+
     now -= 60_000; store.delete(dailyKey());
     record.schedule.next_due_at = null;
     assert.equal((await post(scheduled)).status, 200);
     const missingDueSnapshot = await (await read()).json();
-    
-    
+
+
   }
   console.log("runtime daily health integration: PASS (production projection, exact binding, synthetic Worker/KV/UI, conflicts, supplied schedule boundaries)");
 } finally {
@@ -258,10 +258,10 @@ try {
       monitoring: { runtime_guard: "pass", execution_heartbeat: "pass" }, disposition: { code: "continue_enabled_monitoring" },
       deployment: { observed_at: new Date(schwabNow - 1000).toISOString(), runtime_enabled: true, scheduler_state: "enabled" } },
   });
-  
+
   let assertions = 0;
   try {
-    
+
     // A fresh business date has no old fingerprint. The current protected source
     // changed from A to B, but the caller still attests A: reject before KV writes.
     localStore.delete(sourceKey);
@@ -281,12 +281,12 @@ try {
     localStore.delete(sourceKey);
     saveBinding();
 
-    
-    
-    
-    
-    
-    
+
+
+
+
+
+
     for (const item of fixture.cases) {
       localStore.delete(sourceKey);
       const response = await send(item.projection);
@@ -317,26 +317,26 @@ try {
       for (const forbidden of ["gs://", "receipt_id", "receipt_state", "broker_account_hash", "binding_fingerprint", "source_binding", "sourceBindingId", "a".repeat(64), "synthetic-broker-hash"]) {
         assert.equal(JSON.stringify(snapshot).includes(forbidden), false, `public read cannot expose ${forbidden}`);
       }
-      
-      
+
+
       if (!["due_no_signal", "not_due"].includes(item.name)) {
-        
+
       }
       if (item.name === "not_due") {
         const originalClock = schwabNow;
         schwabNow = Date.parse(snapshot.record.schedule.next_due_at) - 1;
-        
+
         schwabNow += 1;
-        
-        
+
+
         schwabNow = originalClock;
         const missingNext = structuredClone(item.projection); missingNext.records[0].schedule.next_due_at = null;
         const writes = localWrites.length;
         assert.equal((await send(missingNext)).status, 400, "before_schedule cannot borrow the closed-session null-next exception");
         assert.equal(localWrites.length, writes);
       }
-      
-      
+
+
       assert.equal((await send(item.projection)).status, 200, "same observation and exact content is idempotent");
       assertions++;
     }
@@ -432,9 +432,9 @@ try {
     assert.equal(localStore.get(sourceKey), retained);
     const clean = await (await readDaily()).json();
     const otherPlatform = structuredClone(clean); otherPlatform.platform = "longbridge";
-    
-    
-    
+
+
+
     for (const [name, mutate] of [
       ["caller account key", body => body.account_key = "forged"],
       ["array platform alias", body => body.platform = ["schwab"]],
@@ -491,8 +491,8 @@ try {
       localStore.delete(sourceKey); assert.equal((await send(body)).status, 200);
       const snapshot = await (await readDaily()).json();
       assert.equal(snapshot.record.runs[0].issue, issue, "safe public issue survives removal of private evidence");
-      
-      
+
+
     }
     // Exact merged-producer outputs include honest null-next-due closed sessions.
     // The local authenticated POST/read path supplies the public object used by UI.
@@ -510,11 +510,11 @@ try {
       assert.equal(snapshot.data_status, "fresh");
       assert.equal(snapshot.record.schedule.reason, body.records[0].schedule.reason, "safe explicit closed-session reason survives public projection");
       assert.equal(snapshot.record.schedule.next_due_at, null);
-      
-      
-      
-      
-      
+
+
+
+
+
       for (const [name, mutate] of [
         ["missing reason", value => delete value.record.schedule.reason],
         ["unknown reason", value => value.record.schedule.reason = "not_a_source_fact"],
@@ -529,8 +529,8 @@ try {
         ["future observation", value => value.record.observed_at = new Date(schwabNow + 1).toISOString()],
       ]) {
         const altered = structuredClone(snapshot); mutate(altered);
-        
-        
+
+
       }
       for (const [name, mutate, expected] of [
         ["failed lifecycle", value => value.account_state.health = "abnormal", "异常"],
@@ -540,13 +540,13 @@ try {
         ["paused scheduler", value => value.target.deployment.scheduler_state = "paused", "异常"],
       ]) {
         const runtime = schwabRuntime(); mutate(runtime);
-        
+
       }
       for (const [activity, errors] of [["submitted", false], ["failed", true], ["no_submission", true]]) {
         const conflict = structuredClone(snapshot);
         conflict.record.runs = [{ run_id: "synthetic", activity, errors_present: errors, execution_lane: "live", started_at: body.observed_at, finished_at: body.observed_at }];
-        
-        
+
+
       }
       for (const reason of [null, "unsafe-private-diagnostic"]) {
         const invalid = structuredClone(body); invalid.records[0].schedule.reason = reason;
@@ -555,16 +555,16 @@ try {
         assert.equal(localWrites.length, writes);
       }
       schwabNow += 301000;
-      
+
       schwabNow = Date.parse(item.next_ny_midnight) - 1;
-      
+
       schwabNow += 1;
-      
-      
+
+
       const historical = await (await readDaily("schwab", schwab.key, date)).json();
       assert.equal(historical.data_status, "historical", "receiver and UI agree on New York date rollover including DST");
-      
-      
+
+
       assertions++;
     }
     schwabNow = Date.parse(fixture.receiver_test_clock);
@@ -578,16 +578,16 @@ try {
         assert.equal(localWrites.length, writes);
         assert.equal(localStore.has(sourceKey), false);
         const unavailableSnapshot = await (await readDaily()).json();
-        
-        
+
+
         assertions++;
         continue;
       }
       const snapshot = await (await readDaily()).json();
       assert.equal(snapshot.record.schedule.reason, item.projection.records[0].schedule.reason);
-      
-      
-      
+
+
+
       assertions++;
     }
     console.log("Schwab closed-session health: PASS (6 closed + 6 negative producer outputs, null next due, privacy, source/lifecycle/error priority, NY midnight and DST)");
