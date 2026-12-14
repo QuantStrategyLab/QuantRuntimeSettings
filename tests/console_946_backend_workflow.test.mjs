@@ -7,8 +7,9 @@ const deploy=workflow.match(/^  deploy:\n([\s\S]*?)(?=^  rollback:)/m)?.[1];
 const rollback=workflow.match(/^  rollback:\n([\s\S]*)$/m)?.[1];
 const jobExpr=job?.match(/^    if: >-\n([\s\S]*?)(?=^    runs-on:)/m)?.[1].trim().replace(/^\$\{\{\s*/,'').replace(/\s*\}\}$/,'');
 const deployExpr=deploy?.match(/^    if: (.+)$/m)?.[1],rollbackExpr=rollback?.match(/^    if: (.+)$/m)?.[1];
-function evaluate(expr,inputs,event='workflow_dispatch',ref='refs/heads/main'){
+function evaluate(expr,inputs,event='workflow_dispatch',ref='refs/heads/main',approveResult='success',isCancelled=false){
   const source=expr.replaceAll('github.event_name',JSON.stringify(event)).replaceAll('github.ref',JSON.stringify(ref))
+    .replaceAll('needs.approve_deploy.result',JSON.stringify(approveResult)).replaceAll('cancelled()',String(isCancelled))
     .replace(/inputs\.(\w+)/g,(_m,key)=>JSON.stringify(inputs[key]??false));
   assert.match(source,/^[\w\s'"=!&|().\-/]+$/);
   return Function(`return (${source})`)();
