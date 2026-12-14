@@ -1062,8 +1062,8 @@ const INDIRECT_EDGES = [
     { file: RS_RUNTIME_DAILY, block: "export async function syncRuntimeDailyResponse(request, env) {", text: "runtimeDailyRegisteredBindings(env, options)" },
   ] },
   { exception: "I2", operations: ["route:/api/desk/ribbon#GET", "route:/api/desk/overview#GET"], description: "Desk N1 runtimeDay -> todaySummary with runtimeDailyPublicBindings", anchors: [
-    { file: `${CONSOLE}/worker.js`, block: "function deskN1Deps() {", text: "runtimeDailyPublicBindings(e, (await options(e)).options)" },
-    { file: `${CONSOLE}/worker.js`, block: "function deskN1Deps() {", text: "todaySummary(req, e, dailyDeps," },
+    { file: `${CONSOLE}/worker_deps.js`, block: "function buildDailyDeps(options, botSession) {", text: "runtimeDailyPublicBindings(e, (await options(e)).options)" },
+    { file: `${CONSOLE}/worker_deps.js`, block: "export function buildDeskN1Deps(botSession) {", text: "todaySummary(req, e, dailyDeps," },
     { file: `${CONSOLE}/application/desk/ribbon.js`, text: "deps.runtimeDay(request, env, accounts, businessDate" },
     { file: `${CONSOLE}/application/desk/overview.js`, text: "deps.runtimeDay(request, env, configuredAccounts(config.value), businessDate)" },
   ] },

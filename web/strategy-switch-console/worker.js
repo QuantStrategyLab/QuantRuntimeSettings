@@ -5,6 +5,7 @@ import { DeskReadbackStore, deskReadbackResponse, buildReadback, readbackTargets
 import { deskCredentialsResponse } from "./application/desk/credentials.js";
 import { deskSwitchTargetsResponse } from "./application/desk/switch_targets.js";
 import { deskAccountsResponse } from "./application/desk/accounts.js";
+import { telegramWebhookResponse } from "./application/telegram_bot/http.js";
 import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
@@ -207,9 +208,8 @@ import {
 
 import * as api from './application/worker/runtime_support.js';
 import { RuntimeInstances } from "./application/runtime_instances/durable_object.js";
-import { todaySummary } from "./application/console_api/operations.js";
 import {
-  buildDeskN1BaseDeps,
+  buildDeskN1Deps,
   DESK_N1_READ_COMMANDS,
   deskN1ReadCommand,
   deskStrategyEligibility,
@@ -401,6 +401,7 @@ export default {
       // Read-only inventory: dispatched before every ordinary console handler.
       if (url.pathname === INVENTORY_ROUTE) return await accountIdentityInventoryResponse(request, env, { readSession });
       if (url.pathname === MANAGEMENT_ROUTE) return await accountManagementReadResponse(request, env, { readSession });
+      if (url.pathname === "/telegram/webhook") return await telegramWebhookResponse(request, env, { desk: deskN1Deps, options: loadAccountOptionsConfig });
       if (url.pathname === "/") {
         if (request.method !== "GET" && request.method !== "HEAD") return json({ ok: false, error: "method_not_allowed" }, 405);
         const headers = responseHeaders({ "Content-Type": "text/html; charset=utf-8", "X-Console-Build": V2_BUILD_ID, "Cache-Control": "no-store" });
@@ -788,21 +789,8 @@ export default {
   },
 };
 
-function deskN1Deps() {
-  let cachedOptionsPromise = null;
-  const options = (e) => (cachedOptionsPromise ??= loadAccountOptionsConfig(e));
-  const dailyDeps = {
-    dailyBindings: async e => runtimeDailyReadModelEnabled(e) ? runtimeDailyPublicBindings(e, (await options(e)).options) : [],
-    daily: (req, e) => runtimeDailyResponse(req, e, new URL(req.url)),
-  };
-  return {
-    ...buildDeskN1BaseDeps(options),
-    // The shared management cohort of the totals (Q5).
-    managementReadback: fetchManagementReadback,
-    // One stored runtime-daily summary for a New York business date (16:00Z is inside it).
-    // `options.schedule` is the ribbon's explicit opt-in; the same single read is made.
-    runtimeDay: (req, e, accounts, date, options) => todaySummary(req, e, dailyDeps, accounts, Date.parse(`${date}T16:00:00Z`), options),
-  };
+function deskN1Deps(botSession) {
+  return buildDeskN1Deps(botSession);
 }
 
 // Reviewed forward targets stay local by contract; the builders live in worker_deps.js.
