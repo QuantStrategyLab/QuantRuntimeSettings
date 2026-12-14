@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildReport } from "./diagnose_repo_config.mjs";
+import { buildReport } from "./diagnose-repo-config.mjs";
 
 test("buildReport validates timezone and redacts URLs to shape metadata", () => {
   const consoleUrl = "https://console.example.test/status";

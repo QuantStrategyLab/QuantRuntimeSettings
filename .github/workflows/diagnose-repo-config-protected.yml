@@ -35,4 +35,4 @@ jobs:
           node-version: "22"
 
       - name: Emit redacted repository config summary
-        run: node scripts/diagnose_repo_config.mjs
+        run: node scripts/diagnose-repo-config.mjs
