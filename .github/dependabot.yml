@@ -6,11 +6,17 @@ updates:
     interval: weekly
   open-pull-requests-limit: 5
   commit-message:
-    prefix: "chore"
+    prefix: chore
   ignore:
   - dependency-name: '*'
     update-types:
     - version-update:semver-major
+  groups:
+    dev-dependencies:
+      dependency-type: development
+      update-types:
+      - minor
+      - patch
 - package-ecosystem: github-actions
   directory: /
   schedule:
@@ -18,10 +24,10 @@ updates:
   groups:
     actions:
       patterns:
-        - "*"
+      - '*'
   open-pull-requests-limit: 3
   commit-message:
-    prefix: "chore"
+    prefix: chore
   ignore:
   - dependency-name: '*'
     update-types:
@@ -32,11 +38,52 @@ updates:
     interval: weekly
   open-pull-requests-limit: 5
   commit-message:
-    prefix: "chore"
+    prefix: chore
+  groups:
+    dev-dependencies:
+      dependency-type: development
+      update-types:
+      - minor
+      - patch
+  ignore:
+  - dependency-name: ajv
+    update-types:
+    - version-update:semver-major
+  - dependency-name: ajv-formats
+    update-types:
+    - version-update:semver-major
+  - dependency-name: miniflare
+    update-types:
+    - version-update:semver-major
 - package-ecosystem: npm
   directory: /web/strategy-switch-console/frontend
   schedule:
     interval: weekly
   open-pull-requests-limit: 5
   commit-message:
-    prefix: "chore"
+    prefix: chore
+  groups:
+    dev-dependencies:
+      dependency-type: development
+      update-types:
+      - minor
+      - patch
+  ignore:
+  - dependency-name: '@types/react'
+    update-types:
+    - version-update:semver-major
+  - dependency-name: '@types/react-dom'
+    update-types:
+    - version-update:semver-major
+  - dependency-name: dependency-cruiser
+    update-types:
+    - version-update:semver-major
+  - dependency-name: knip
+    update-types:
+    - version-update:semver-major
+  - dependency-name: typescript
+    update-types:
+    - version-update:semver-major
+  - dependency-name: vite
+    update-types:
+    - version-update:semver-major
