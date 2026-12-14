@@ -14,7 +14,7 @@ import { createHmac } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const RAW_ACCOUNT_RE = /(?<![A-Za-z0-9])(?:DU?\d{5,}|\d{7,})(?![A-Za-z0-9])/gi;
+const RAW_ACCOUNT_RE = /(?<![A-Za-z0-9])(?:D?U\d{5,}|\d{7,})(?![A-Za-z0-9])/gi;
 
 function base64UrlEncode(input) {
   return Buffer.from(input).toString("base64url");
