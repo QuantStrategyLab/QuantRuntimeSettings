@@ -2,7 +2,7 @@
 """Send QuantSentinel daily digest via unified bot secret-name path.
 
 Token resolution (never logged):
-  TELEGRAM_TOKEN → TG_TOKEN → else gcloud Secret Manager via
+  TELEGRAM_TOKEN → TG_TOKEN → TELEGRAM_BOT_TOKEN → else gcloud Secret Manager via
   TELEGRAM_TOKEN_SECRET_NAME (default quant-sentinel-telegram-bot-token).
 
 Chat resolution (never logged):
@@ -41,7 +41,9 @@ import daily_digest_deadline as deadline
 DEFAULT_SECRET_NAME = "quant-sentinel-telegram-bot-token"
 
 # Resolution order contracts (names only; mirrors platform-config notifications).
-TOKEN_ENV_PRIORITY = ("TELEGRAM_TOKEN", "TG_TOKEN")
+# TELEGRAM_BOT_TOKEN is the canonical name going forward; it is consulted last so
+# that existing TELEGRAM_TOKEN / TG_TOKEN wiring keeps winning until it is renamed.
+TOKEN_ENV_PRIORITY = ("TELEGRAM_TOKEN", "TG_TOKEN", "TELEGRAM_BOT_TOKEN")
 CHAT_ENV_PRIORITY = (
     "QSL_GLOBAL_TELEGRAM_CHAT_ID",
     "GLOBAL_TELEGRAM_CHAT_ID",

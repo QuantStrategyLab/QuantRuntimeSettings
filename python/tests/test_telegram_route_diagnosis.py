@@ -29,6 +29,7 @@ def _clear_route_env(env: dict[str, str]) -> dict[str, str]:
     keys = (
         "TELEGRAM_TOKEN",
         "TG_TOKEN",
+        "TELEGRAM_BOT_TOKEN",
         "TELEGRAM_TOKEN_SECRET_NAME",
         "QSL_GLOBAL_TELEGRAM_CHAT_ID",
         "GLOBAL_TELEGRAM_CHAT_ID",
@@ -81,6 +82,19 @@ class TelegramRouteDiagnosisTests(unittest.TestCase):
         self.assertTrue(route["token_alias_used"])
         self.assertEqual(route["chat_source_kind"], "env:GLOBAL_TELEGRAM_CHAT_ID")
         self.assertTrue(route["chat_alias_used"])
+
+    def test_canonical_bot_token_name_resolves_and_never_shadows_legacy(self):
+        env = _clear_route_env(os.environ)
+        env["TELEGRAM_BOT_TOKEN"] = "tok-canonical"
+        env["QSL_GLOBAL_TELEGRAM_CHAT_ID"] = "chat-a"
+        with mock.patch.dict(os.environ, env, clear=True):
+            route = sender.diagnose_telegram_route()
+            self.assertEqual(sender.resolve_telegram_token(), "tok-canonical")
+        self.assertEqual(route["token_source_kind"], "env:TELEGRAM_BOT_TOKEN")
+        self.assertNotIn("tok-canonical", json.dumps(route))
+        env["TELEGRAM_TOKEN"] = "tok-legacy"
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(sender.resolve_telegram_token(), "tok-legacy")
 
     def test_chat_priority_qsl_global_shadows_legacy(self):
         env = _clear_route_env(os.environ)

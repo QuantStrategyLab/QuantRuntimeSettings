@@ -279,6 +279,8 @@ export const REVIEWED = {
     // Management apply and dormant policy provisioning: the session reader is the only dependency of the first, none for the second.
     ["accountManagementApplyResponse(request, env, { readSession })", 1],
     ["accountMappingPolicyResponse(request, env)", 1],
+    // Read-only Telegram bot webhook: GET-only in-process Desk projections bound to a fixed bot identity.
+    ["telegramWebhookResponse(request, env, { desk: deskN1Deps, options: loadAccountOptionsConfig })", 1],
     ...["credentialMaintenanceResponse", "runtimeReadbackResponse", "auditEventsResponse", "reconciliationRecoveryControllerReadResponse",
       "binanceDetailArchiveResponse", "binanceDigestSnapshotResponse", "binanceWalletHistoryResponse", "runtimeDailyResponse",
       "accountFactsHistoryResponse", "accountDiagnosisResponse", "accountDiagnosisInternalResponse", "researchPromotionApplicationResponse",
@@ -379,6 +381,7 @@ export const REVIEWED = {
     "import:./application/digest_portfolio_context/http.js": ["digestPortfolioContextResponse"],
     // Direct fetch() forwards only (checkForwardTargets rejects non-forward helpers like readAccountCashFlows wired in deskN1Deps()).
     "import:./application/runtime_control_config/http.js": ["runtimeControlConfigResponse", "saveAccountCashFlowResponse", "saveAccountObservationRoleResponse"],
+    "import:./application/telegram_bot/http.js": ["telegramWebhookResponse"],
     "import:./application/runtime_instances/command.js": ["runtimeInstanceCommand"],
     "import:./application/ux1/research.js": [
       "ux1DraftGet", "ux1DraftPost", "ux1IntentPost", "ux1JobClaimPost", "ux1JobResultPost", "ux1PreviewPost",
