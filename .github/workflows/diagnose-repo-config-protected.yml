@@ -1,0 +1,38 @@
+name: Diagnose Repository Config (protected execution)
+
+# Register URL variables as reusable workflow secrets so GitHub masks them in
+# runner step headers while emitting only shape/presence metadata.
+on:
+  workflow_call:
+    secrets:
+      STRATEGY_SWITCH_CONSOLE_URL:
+        required: false
+      MARKET_BENCHMARK_SYNC_URL:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: Inspect redacted repository config
+    if: github.repository == 'QuantStrategyLab/QuantRuntimeSettings' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      CONSOLE_TIME_ZONE: ${{ vars.CONSOLE_TIME_ZONE }}
+      STRATEGY_SWITCH_CONSOLE_URL: ${{ secrets.STRATEGY_SWITCH_CONSOLE_URL }}
+      MARKET_BENCHMARK_SYNC_URL: ${{ secrets.MARKET_BENCHMARK_SYNC_URL }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+
+      - name: Emit redacted repository config summary
+        run: node scripts/diagnose-repo-config.mjs
