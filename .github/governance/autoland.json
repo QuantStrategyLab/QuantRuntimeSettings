@@ -3,6 +3,10 @@
     "live-readonly-verify.yml",
     "digest-store-permission-check.yml",
     "runtime-settings-app-auth-check.yml",
-    "tail-strategy-health.yml"
+    "tail-strategy-health.yml",
+    "diagnose-account-facts-coverage.yml"
+  ],
+  "ops_toggle": [
+    "platform-health-monitor.yml"
   ]
 }
