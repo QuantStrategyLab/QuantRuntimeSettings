@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 
 
-TOKEN_KEYS = ("TELEGRAM_TOKEN", "TG_TOKEN", "TELEGRAM_BOT_TOKEN")
+TOKEN_KEYS = ("TELEGRAM_TOKEN", "TG_TOKEN")
 CHAT_KEYS = (
     "QSL_GLOBAL_TELEGRAM_CHAT_ID",
     "GLOBAL_TELEGRAM_CHAT_ID",
@@ -131,8 +131,8 @@ def diagnose(
         result["token"]["source_kind"] = "environment_primary"
         if tokens[1]:
             result["token"]["winner_equals_shadowed_alias_token"] = token == tokens[1]
-    elif tokens[1] or tokens[2]:
-        token = tokens[1] or tokens[2]
+    elif tokens[1]:
+        token = tokens[1]
         result["token"]["source_kind"] = "environment_alias"
     else:
         token = ""

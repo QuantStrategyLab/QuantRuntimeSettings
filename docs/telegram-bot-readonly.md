@@ -54,9 +54,9 @@ route answers every request with the silent empty 200.
 
 ## Token name unification
 
-`TELEGRAM_BOT_TOKEN` is the canonical bot token name. `send_daily_digest_telegram.py`
-and `diagnose_digest_route_identity.py` now also accept it, consulted after
-`TELEGRAM_TOKEN` and `TG_TOKEN`, so nothing changes until the wiring is renamed.
+`TELEGRAM_BOT_TOKEN` is the canonical bot token name. The digest scripts still
+read `TELEGRAM_TOKEN` and `TG_TOKEN`; unifying the name is a separate follow-up
+that changes the scripts and their workflows together.
 
 Do not retire the old names yet. The production sender
 `python/scripts/cloud_run_daily_digest.py` still reads only `TELEGRAM_TOKEN`
