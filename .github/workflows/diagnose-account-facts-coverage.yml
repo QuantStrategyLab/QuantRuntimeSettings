@@ -1,0 +1,35 @@
+name: Diagnose Account-Facts Snapshot Coverage (read-only)
+
+# Read-only: mints a short-lived __readonly_verify cookie against the deployed
+# console and prints a redacted table of each logical account's binding_status,
+# data_status, coverage_status, and exclusion reason (no balances, NAV, or IDs).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diagnose-account-facts-coverage
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    if: github.repository == 'QuantStrategyLab/QuantRuntimeSettings' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: runtime-strategy-switch
+    timeout-minutes: 5
+    env:
+      STRATEGY_SWITCH_CONSOLE_URL: ${{ vars.STRATEGY_SWITCH_CONSOLE_URL }}
+      VERIFY_SESSION_SECRET: ${{ secrets.VERIFY_SESSION_SECRET }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+
+      - name: Inspect redacted account-facts snapshot coverage
+        run: node scripts/diagnose_account_facts_coverage.mjs
