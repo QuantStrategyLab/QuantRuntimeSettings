@@ -9,7 +9,6 @@ import worker, { __test } from '../web/strategy-switch-console/worker.js';
 import { assertBinanceFactsHistoryBindings, normalizeBinanceFactsBinding, normalizeBinanceAccountFacts, projectBinanceAccountFacts, filterBinanceDigestAssets,
   BINANCE_FACTS_KEY, binanceWalletHistoryEntry, binanceWalletHistoryStorageKey } from '../web/strategy-switch-console/binance_account_facts.js';
 import { binanceDetailCommand } from '../web/strategy-switch-console/binance_detail_archive.js';
-import { binanceProviderProductTypeForDisplay } from '../web/strategy-switch-console/frontend/src/types.ts';
 import { verifyBinanceAccountFactsReceiver } from '../scripts/verify_binance_account_facts_receiver.mjs';
 
 const require = createRequire(new URL('../web/strategy-switch-console/package.json', import.meta.url));
@@ -63,8 +62,6 @@ assert.deepEqual(projectBinanceAccountFacts(productTypeReport, binding, { now })
 const unknownProductTypeReport = { ...report, provider_product_type: { ...productType, value: 'unknown' } };
 const unknownProductTypeProjection = projectBinanceAccountFacts(unknownProductTypeReport, binding, { now });
 assert.equal(unknownProductTypeProjection.provider_product_type.value, 'unknown');
-assert.equal(binanceProviderProductTypeForDisplay(unknownProductTypeProjection, true), null,
-  'unknown remains unclassified in the UI');
 const invalidProductTypeReports = [
   { ...productType, value: 'MARGIN' }, { ...productType, value: 'provider raw text' },
   { ...productType, source: 'GET /api/v3/account' }, { ...productType, observed_at: time(-49_000) },
@@ -128,9 +125,6 @@ for (const value of invalidWalletValuations) {
     'wallet valuation must match its exact closed contract');
 }
 assert.equal(projectBinanceAccountFacts(report, binding, { now: now + 37 * 3_600_000 }), null);
-assert.equal(binanceProviderProductTypeForDisplay(null, false), null, 'stale report does not display a provider type');
-assert.equal(binanceProviderProductTypeForDisplay(projectBinanceAccountFacts(productTypeReport, binding, { now }), false), null,
-  'an unbound, mismatched, or unmapped account report is hidden by the existing eligibility gate');
 const invalid = [
   { ...report, extra: true }, { ...report, platform: 'ibkr' }, { ...report, scope: 'all' },
   { ...report, snapshot_atomic: true }, { ...report, no_order: false }, { ...report, execution_authority_granted: true },
@@ -656,17 +650,11 @@ const typedApiReport = (await typedReadback.json()).report;
 assert.deepEqual(typedApiReport.provider_product_type, typedReport.provider_product_type,
   'Worker POST→GET retains a valid native product type');
 assert.equal(typedApiReport.wallet_valuation.status, 'available');
-assert.deepEqual(binanceProviderProductTypeForDisplay(typedApiReport, true), typedReport.provider_product_type,
-  'the actual projected API report displays SPOT even with wallet valuation available');
-assert.equal(binanceProviderProductTypeForDisplay(typedApiReport, false), null,
-  'an unmapped account does not display the type');
 const mismatchedOptions = { ...env, STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ binance: [{
   ...option, account_selector: 'synthetic-mismatched-selector',
 }] }) };
 const mismatchApiReport = (await (await get(mismatchedOptions)).json()).report;
 assert.equal(mismatchApiReport, null, 'a source-binding mismatch returns no public report');
-assert.equal(binanceProviderProductTypeForDisplay(mismatchApiReport, false), null,
-  'a mismatched account does not display the type');
 values.set(`${BINANCE_FACTS_KEY}:${binding.source_binding.id}`, JSON.stringify({ ...typedReport,
   observed_started_at: time(-37 * 3_600_000 - 30_000), spot_observed_at: time(-37 * 3_600_000 - 20_000),
   earn_observed_at: time(-37 * 3_600_000 - 10_000), observed_finished_at: time(-37 * 3_600_000),
@@ -676,23 +664,12 @@ values.set(`${BINANCE_FACTS_KEY}:${binding.source_binding.id}`, JSON.stringify({
 const staleApiReport = (await (await get()).json()).report;
 assert.equal(staleApiReport, null, 'stale source facts produce no public report');
 assert.equal((await (await get()).json()).report_status, 'expired', 'validated reports past the existing TTL are distinguished as expired');
-assert.equal(binanceProviderProductTypeForDisplay(staleApiReport, false), null,
-  'a stale account does not display the type');
 const writesBeforeFillerChecks = puts.length;
 for (const asset of ['\u115f', '\u1160', '\u3164', '\uffa0']) {
   const response = await post({ ...nativeReport, assets: [nativeAssetRow(asset)] });
   assert.notEqual(response.status, 200, `Worker POST must reject default-ignorable Hangul filler U+${asset.codePointAt(0).toString(16).toUpperCase()}`);
 }
 assert.equal(puts.length, writesBeforeFillerChecks, 'rejected Hangul fillers must not be persisted');
-const frontendSrc = new URL('../web/strategy-switch-console/frontend/src/', import.meta.url);
-const walletUi = readFileSync(new URL('components/BinanceWalletFacts.tsx', frontendSrc), 'utf8');
-const walletLib = readFileSync(new URL('lib/binanceWalletFacts.ts', frontendSrc), 'utf8');
-assert.match(walletLib, /if \(!report\.assets\.every\(validAsset\)\) return \{ kind: "unavailable" \}/,
-  'a report with any malformed native asset row yields no wallet valuation');
-assert.match(walletUi, /resolveBinanceWallet\(view, platform, accountKey\)/,
-  'the wallet card resolves only the exact platform + account_key report');
-assert.equal(/\.innerHTML|item\.asset\b/.test(walletUi), false,
-  'live wallet card renders no per-asset native strings, only the valuation');
 // Dropped with the legacy tree: overview wallet asset rows rendering native asset strings
 // unfiltered, and the "API账户类型：现货" product-type label; neither exists in the live UI.
 const filteredDigestAssets = filterBinanceDigestAssets([

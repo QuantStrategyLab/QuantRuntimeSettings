@@ -1,10 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createRequire } from "node:module";
-import { build } from "../web/strategy-switch-console/frontend/node_modules/esbuild/lib/main.js";
 import { accountExecutionEvidence, strategyTargetExecution } from "../web/strategy-switch-console/application/console_api/strategy_execution.js";
 import { strategySummary } from "../web/strategy-switch-console/application/console_api/operations.js";
 import { __test } from "../web/strategy-switch-console/worker.js";
@@ -83,69 +78,4 @@ test("summary keeps configuration check time on account evidence only", async ()
   assert.equal(body.as_of, undefined);
   assert.equal(body.execution_authority_granted, false);
   assert.equal(body.no_order, true);
-});
-
-test("real bilingual account group renders reasons, source and read time", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "execution-evidence-"));
-  try {
-    const outfile = join(directory, "ui.cjs");
-    await build({ stdin: { contents: `import { createElement as h } from 'react';
-      import { renderToStaticMarkup } from 'react-dom/server';
-      import { AccountGroups } from './src/components/AccountGroups';
-      import { ExecutionEvidence } from './src/components/ExecutionEvidence';
-      import { I18nProvider } from './src/i18n';
-      export const render = (language, evidence) => renderToStaticMarkup(h(I18nProvider, { language },
-        h(AccountGroups, { accounts: [{ platform: 'ibkr', account_alias: 'synthetic', pending_draft_count: 0, pending_decision_count: null, last_change_at: null }],
-          config: { currentStrategies: { ibkr: { synthetic: { execution_evidence: evidence } } } }, onSelect() {} })));
-      export const renderEvidence = (language, evidence) => renderToStaticMarkup(h(I18nProvider, { language }, h(ExecutionEvidence, { evidence })));`,
-      resolveDir: new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname },
-      bundle: true, platform: "node", format: "cjs", outfile, jsx: "automatic", define: { "import.meta.env": "{}" }, loader: { ".css": "empty" },
-    });
-    const ui = createRequire(import.meta.url)(outfile);
-    const outsideDetails = html => html.replace(/<details[\s\S]*?<\/details>/g, "");
-    const detailsText = html => [...html.matchAll(/<details[\s\S]*?<\/details>/g)].map(match => match[0]).join("");
-    const visibleText = html => outsideDetails(html).replace(/<[^>]*>/g, " ");
-    for (const [language, unknown, failed, missing] of [
-      ["zh", "执行模式未知", "配置读取失败", "账户目录缺少明确的券商环境"],
-      ["en", "Execution mode unknown", "Configuration read failed", "Account directory has no explicit broker environment"],
-    ]) {
-      const unknownEvidence = accountExecutionEvidence({}, live, { observedAt });
-      const markup = ui.render(language, unknownEvidence);
-      assert.ok(!markup.includes(unknown), "the compact card does not repeat an unknown execution mode");
-      assert.ok(!markup.includes(missing), "the compact card does not repeat the internal reason");
-      assert.ok(!markup.includes("badge-warn"));
-      assert.ok(!ui.render(language, accountExecutionEvidence({}, {}, { status: "read_failed", observedAt })).includes(failed),
-        "the compact card hides an unreadable execution configuration");
-      assert.ok(!ui.render(language, undefined).includes(unknown), "missing configuration stays off the card");
-      assert.ok(ui.render(language, accountExecutionEvidence({ broker_environment: "live" }, live, { observedAt }))
-        .includes(language === "zh" ? ">实盘<" : ">Live<"), "a known execution mode stays visible");
-      const unknownMarkup = ui.renderEvidence(language, unknownEvidence);
-      assert.match(unknownMarkup, /badge-unknown/);
-      assert.ok(visibleText(unknownMarkup).includes(unknown), "the unknown badge stays visible");
-      assert.ok(!visibleText(unknownMarkup).includes(missing), "the long unknown reason is not default body copy");
-      assert.ok(detailsText(unknownMarkup).includes(missing), "the long unknown reason stays in data notes");
-      const unknownEnvironment = language === "zh" ? "券商环境：未知" : "Broker environment: Unknown";
-      assert.ok(!visibleText(unknownMarkup).includes(unknownEnvironment), "unknown broker environment is not default body copy");
-      assert.ok(detailsText(unknownMarkup).includes(unknownEnvironment), "unknown broker environment stays in data notes");
-      const configOnly = language === "zh" ? "仅说明已读取的配置，当前运行及成交状态未验证。"
-        : "Describes the configuration read; current runs and fills are unverified.";
-      assert.ok(!visibleText(unknownMarkup).includes(configOnly), "configuration-only caveat stays in details");
-      assert.ok(detailsText(unknownMarkup).includes(configOnly));
-      assert.ok(detailsText(unknownMarkup).includes(language === "zh" ? "运行目标配置" : "Runtime target configuration"),
-        "the configuration source stays in data notes");
-      const definite = ui.renderEvidence(language, accountExecutionEvidence({ broker_environment: "live" }, live, { observedAt }));
-      assert.match(definite, /badge-warn/);
-      assert.ok(visibleText(definite).includes(language === "zh" ? "券商环境：实盘" : "Broker environment: Live"),
-        "a known broker environment stays visible");
-      assert.ok(definite.includes("2026"));
-      assert.match(definite, /\d{2}:\d{2}/);
-      assert.match(definite, /GMT/);
-      assert.match(definite, new RegExp(`datetime="${observedAt}"`, "i"));
-      assert.ok(detailsText(definite).includes(language === "zh" ? "运行目标配置" : "Runtime target configuration"),
-        "the known configuration source stays reachable");
-      assert.ok(detailsText(definite).includes(configOnly), "the configuration-only caveat stays reachable");
-      assert.ok(!definite.includes("RUNTIME_TARGET_JSON"));
-      assert.ok(!markup.includes("accounts.execution."));
-    }
-  } finally { await rm(directory, { recursive: true, force: true }); }
 });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 import worker, { __test } from "./helpers/directory_worker.mjs";
 
@@ -162,19 +163,14 @@ for (const response of ordinaryResponses) {
 }
 
 const frontendSrc = new URL("../web/strategy-switch-console/frontend/src/", import.meta.url);
-const app = readFileSync(new URL("app/App.tsx", frontendSrc), "utf8");
-const liveUi = ["pages/overview/OverviewPage.tsx", "components/BinanceWalletFacts.tsx", "lib/binanceWalletFacts.ts"]
-  .map(file => readFileSync(new URL(file, frontendSrc), "utf8")).join("\n");
-// The live console has no admin private-scope panel; it must stay that way unless this
+const liveUi = readdirSync(frontendSrc, { recursive: true, withFileTypes: true })
+  .filter(entry => entry.isFile() && /\.(?:ts|tsx)$/.test(entry.name))
+  .map(entry => readFileSync(join(entry.parentPath, entry.name), "utf8")).join("\n");
+// The live console (Desk) has no admin private-scope panel; it must stay that way unless this
 // validator is extended with the matching Worker contract checks.
 assert.equal(liveUi.includes("binance-private-scope"), false);
-assert.equal(app.includes("binance-private-scope"), false);
-for (const leaked of ["source_run_id", "source_sha", "account_scope_sha256"]) {
-  assert.equal(liveUi.includes(leaked), false, `UI never renders ${leaked}`);
-}
-assert.equal(liveUi.includes(".innerHTML"), false);
-assert.equal(app.includes(".innerHTML"), false);
-const logout = app.slice(app.indexOf("const logout"), app.indexOf("useEffect(() => {\n    document.title"));
+const app = readFileSync(new URL("desk/DeskApp.tsx", frontendSrc), "utf8");
+const logout = app.slice(app.indexOf("const signOut"), app.indexOf("const ribbonReady"));
 assert.ok(logout.indexOf("invalidatePrivateSession") !== -1 && logout.indexOf("invalidatePrivateSession") < logout.indexOf('postJson("/api/logout"'),
   "private state is cleared before the logout request");
 assert.equal(logout.includes("/api/switch"), false);

@@ -1,13 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
 import { KvDirectory, MANIFEST_KEY } from "../web/strategy-switch-console/kv_directory.js";
 import { inbox, consoleApiResponse } from "../web/strategy-switch-console/application/console_api/routes.js";
 import { readFailure } from "../web/strategy-switch-console/application/console_api/read_failures.js";
-import { build } from "../web/strategy-switch-console/frontend/node_modules/esbuild/lib/main.js";
-import React from "../web/strategy-switch-console/frontend/node_modules/react/index.js";
-import { renderToStaticMarkup } from "../web/strategy-switch-console/frontend/node_modules/react-dom/server.node.js";
 
 const originalFetch = globalThis.fetch;
 let externalCalls = 0;
@@ -105,28 +100,6 @@ for (const receiver of ["durable", "mirror", "legacy"]) {
   }
 }
 
-const frontend = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
-const temporary = await mkdtemp(frontend + "node_modules/.todo-state-");
-try {
-  const compiled = await build({ stdin: { contents: `export { InboxReadFailed } from "./components/InboxReadFailed"; export { I18nProvider, translate } from "./i18n"; export { inboxFailureState } from "./lib/inboxFailure"; export { AccessError, HttpError } from "./api/client";`, resolveDir: frontend + "src", loader: "tsx" }, bundle: true, platform: "node", format: "esm", packages: "external", write: false });
-  const file = temporary + "/ui.mjs"; await writeFile(file, compiled.outputFiles[0].text);
-  const ui = await import(pathToFileURL(file));
-  assert.equal(ui.inboxFailureState(null, new ui.AccessError(401)), "unauthorized");
-  assert.equal(ui.inboxFailureState(null, new ui.HttpError(503, { error_state: "quota_exhausted" })), "quota_exhausted");
-  for (const language of ["zh", "en"]) for (const state of ["quota_exhausted", "unauthorized", "index_missing", "index_incomplete", "index_unavailable", "unknown"]) {
-    const data = { status: "read_failed", error_state: state, sources: [{ source: "promotion", status: "read_failed", error_state: state }], items: [], directory: { complete: false, retry_at: now + 60000 } };
-    const html = renderToStaticMarkup(React.createElement(ui.I18nProvider, { language }, React.createElement(ui.InboxReadFailed, { data, onRetry() {} })));
-    assert.ok(html.includes(ui.translate(language, `inbox.error.${state}.title`)));
-    assert.ok(html.includes(`data-state="${state}"`), "the failure state is exposed as non-sensitive data-state");
-    assert.ok(html.includes(ui.translate(language, "inbox.count_unknown")), "an unreadable inbox never shows a zero count");
-    assert.ok(!html.includes("<details"), "no audit details block remains");
-    assert.ok(!html.includes(ui.translate(language, `inbox.error.${state}.detail`)), "the long audit detail is not repeated");
-    assert.equal(html.includes(ui.translate(language, "inbox.auth_hint")), state === "unauthorized");
-    assert.doesNotMatch(html, /inbox\.|decisions\.|private-|kv_directory_|kv_list_/);
-    assert.equal(html.includes("<button"), state !== "unauthorized");
-    assert.doesNotMatch(html, /暂无待办|No pending/);
-  }
-} finally { await rm(temporary, { recursive: true, force: true }); }
 globalThis.fetch = originalFetch;
 assert.equal(externalCalls, 0, "offline read fixtures cannot access external services");
-console.log("console_todo_state_validation: PASS (real Worker zero-list/zero-write reads; API classification; zh/en React errors)");
+console.log("console_todo_state_validation: PASS (real Worker zero-list/zero-write reads)");

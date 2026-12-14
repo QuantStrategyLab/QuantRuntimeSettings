@@ -17,11 +17,6 @@ market benchmarks use their own stored closing-price scales and are explicitly
 separate from qualified broker period returns. Missing observations remain gaps;
 missing benchmark points are not backfilled or replaced with synthetic prices.
 
-`console_chart_visibility_validation.mjs` runs synthetic native-shaped snapshots
-through the account receiver/read-model and benchmark HTTP loader, then renders
-the actual homepage. It checks visible asset history and all four benchmark SVGs,
-and that missing data and paper-only accounts do not invent a return curve.
-
 UI screenshots and request diagnostics should contain only redacted metadata.
 Never retain cookies, authorization headers, response bodies, account identifiers,
 or real market-price payloads in local reports or test fixtures.

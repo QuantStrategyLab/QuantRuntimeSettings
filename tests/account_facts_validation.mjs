@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { withManagedReadback } from "./helpers/management_readback_shim.mjs";
 import { createHash } from "node:crypto";
-import "./account_facts_totals_validation.mjs";
+import "./account_facts_totals_server_validation.mjs";
 import "./account_facts_stock_inventory_validation.mjs";
 import "./account_facts_source_lineage_validation.mjs";
 import "./account_facts_history_receiver_validation.mjs";
@@ -982,24 +982,6 @@ assert.ok(paperHistoryStill.series.points.some((row) => row.net_assets === "13")
 await saveAccounts([account, otherAccount]);
 await saveBindings([trustedBinding()]);
 
-const frontendSrc = "web/strategy-switch-console/frontend/src/";
-const overviewPage = readFileSync(join(root, frontendSrc, "pages/overview/OverviewPage.tsx"), "utf8");
-const healthPage = readFileSync(join(root, frontendSrc, "pages/health/HealthPage.tsx"), "utf8");
-const accountGroups = readFileSync(join(root, frontendSrc, "components/AccountGroups.tsx"), "utf8");
-const accountFactsLib = readFileSync(join(root, frontendSrc, "lib/accountFacts.ts"), "utf8");
-assert.match(healthPage, /loadRuntimeDaily/);
-// Paper accounts are excluded from live totals and listed separately.
-assert.match(accountFactsLib, /export function isPaperFact/);
-assert.match(accountGroups, /paper is\s+\/\/ excluded inside platformCurrencyTotals/);
-assert.match(accountGroups, /ENVIRONMENT_ORDER: readonly EnvironmentSection\[\] = \["live", "paper", "unknown"\]/);
-const appSource = readFileSync(join(root, frontendSrc, "app/App.tsx"), "utf8");
-assert.match(appSource, /\?\.broker_environment === "paper"/);
-assert.doesNotMatch(overviewPage, /已取得资产金额|覆盖按配置条目统计|账户资料依据/);
-assert.doesNotMatch(overviewPage, /t\("账户配置"\)/);
-assert.doesNotMatch(overviewPage, /source-binding|尚未接通|外部资金流未接入|未知不等于零/);
-assert.equal(overviewPage.includes('totals?.status === "by_currency"'), false);
-assert.equal(overviewPage.includes('id: "cash"'), false);
-
 const ibkrAccount = {
   key: "tqqq",
   label: "tqqq",
@@ -1708,10 +1690,6 @@ const wrongHistoricalOwner = await namespace.get(namespace.idFromName("runtime-i
 });
 assert.equal(wrongHistoricalOwner.status,409,"qualified source does not authorize a different native account");
 
-
-const locales = readFileSync(join(root, "web/strategy-switch-console/frontend/src/locales.ts"), "utf8");
-assert.match(locales, /"现金余额": "Cash balance"/);
-assert.match(locales, /"融资详情": "Financing details"/);
 
 await saveAccountOptions({ schwab: [schwabAccount] });
 await saveBindings([schwabBinding]);

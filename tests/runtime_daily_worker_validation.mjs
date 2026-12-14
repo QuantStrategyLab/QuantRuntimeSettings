@@ -668,5 +668,5 @@ assert.equal(staleSummary.record.observed_at, expiredAt);
 assert.equal(puts.length, writesBeforeSummaryReads, "daily GET summaries never write source records or settings");
 
 console.log("runtime_daily_worker_validation ok");
-await import("./runtime_daily_health_integration_validation.mjs");
+await import("./runtime_daily_receiver_validation.mjs");
 await import("./runtime_daily_multi_target_validation.mjs");

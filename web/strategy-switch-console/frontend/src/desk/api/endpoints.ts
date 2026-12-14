@@ -22,12 +22,13 @@ import { PERF_BENCH_API } from "../performance/benchmarks.ts";
 import { loadMock, type MockEndpoint, type MockScenario } from "./mock.ts";
 import type { DeskPage } from "../router.ts";
 
-export type DeskSource = "live" | "mock";
+export type DeskSource = "live" | "mock" | "not_connected";
 
 /** Session is live (server_time landed in #1051); credentials, switch targets and alert
     delivery are live. Ribbon, overview, accounts, switch strategies and performance are
     live N1 read projections (qsl.desk.*.v2, strict guard in ./n1.ts); their v1 fixtures
-    are normalised to N1 only under source=mock (`?mock=`). Alerts and logs stay fixtures. */
+    are normalised to N1 only under source=mock (`?mock=`). Alerts and logs have no backend
+    route yet: they are "not_connected" and never render fixtures unless `?mock=` forces a preview. */
 export const DESK_SOURCES: Record<MockEndpoint, DeskSource> = {
   session: "live",
   ribbon: "live",
@@ -38,11 +39,11 @@ export const DESK_SOURCES: Record<MockEndpoint, DeskSource> = {
   switchStrategies: "live",
   // The benchmark curves follow this source (see benchmarks()).
   performance: "live",
-  // Phase 8 pages (API-CONTRACT.md §3.17–§3.19). Alerts and logs have no backend route yet.
-  alerts: "mock",
+  // Phase 8 pages (API-CONTRACT.md §3.17–§3.19). Alerts and logs have no backend route yet (not connected).
+  alerts: "not_connected",
   // GET /api/desk/alerts/delivery (#1108): sender-log read projection; receiver ACK stays unknown.
   alertDelivery: "live",
-  logs: "mock",
+  logs: "not_connected",
 };
 
 /** Which endpoints each desk page actually renders. Fixture labelling follows
@@ -78,9 +79,18 @@ export function fixtureExposure(page: DeskPage, forcedScenario: MockScenario | n
 
 export interface DeskResult<T> {
   data: T;
-  source: DeskSource;
+  source: "live" | "mock";
   /** Which fixture produced the data; null for live data. */
   scenario: MockScenario | null;
+}
+
+/** The endpoint has no backend route yet; live mode shows a "not connected" state, never fixtures. */
+export class DeskNotConnectedError extends Error {
+  readonly endpoint: string;
+  constructor(endpoint: string) {
+    super(`desk_not_connected:${endpoint}`);
+    this.endpoint = endpoint;
+  }
 }
 
 export class DeskContractError extends Error {
@@ -125,6 +135,7 @@ export function createDeskApi(options: DeskApiOptions): DeskApi {
   const delayMs = options.delayMs ?? 250;
 
   async function read<T>(endpoint: MockEndpoint, path: string, guard: (value: unknown) => value is T): Promise<DeskResult<T>> {
+    if (!options.forcedScenario && sources[endpoint] === "not_connected") throw new DeskNotConnectedError(endpoint);
     const scenario = options.forcedScenario ?? (sources[endpoint] === "mock" ? "ok" : null);
     const payload = scenario ? await loadMock(endpoint, scenario, delayMs) : await fetchJson(path);
     if (!guard(payload)) throw new DeskContractError(endpoint);

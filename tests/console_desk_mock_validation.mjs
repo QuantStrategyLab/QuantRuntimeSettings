@@ -195,7 +195,7 @@ assert.equal(resolveMockScenario("?mock=<script>", null), null);
 assert.deepEqual(DESK_SOURCES, {
   session: "live", ribbon: "live", overview: "live", accounts: "live", credentials: "live",
   switchTargets: "live", switchStrategies: "live", performance: "live",
-  alerts: "mock", alertDelivery: "live", logs: "mock",
+  alerts: "not_connected", alertDelivery: "live", logs: "not_connected",
 });
 const n1Golden = name => JSON.parse(readFileSync(new URL(`./fixtures/desk/n1-${name}.ok.json`, import.meta.url), "utf8"));
 const calls = [];
@@ -286,8 +286,8 @@ for (const [page, endpoints] of Object.entries(DESK_PAGE_ENDPOINTS)) {
 for (const page of ["overview", "accounts", "switch", "performance"]) {
   assert.equal(fixtureExposure(page, null), "none", `${page} reads live projections only`);
 }
-assert.equal(fixtureExposure("alerts", null), "partial", "fixture alerts + live delivery");
-assert.equal(fixtureExposure("logs", null), "partial", "fixture logs + live ribbon tape");
+assert.equal(fixtureExposure("alerts", null), "none", "alerts are not connected: no fixture is shown");
+assert.equal(fixtureExposure("logs", null), "none", "logs are not connected: no fixture is shown");
 for (const scenario of ["ok", "degraded", "fail"]) {
   assert.equal(fixtureExposure("accounts", scenario), "all", "?mock= forces every endpoint");
 }
@@ -298,7 +298,7 @@ const originalSources = { ...DESK_SOURCES };
 DESK_SOURCES.ribbon = "mock";
 assert.equal(fixtureExposure("accounts", null), "partial", "a fixture ribbon in the shell keeps the chip");
 assert.equal(fixtureExposure("performance", null), "partial", "single-endpoint page with a fixture shell");
-assert.equal(fixtureExposure("logs", null), "all", "fixture logs and a fixture ribbon");
+assert.equal(fixtureExposure("logs", null), "partial", "a fixture ribbon is the only fixture next to a not-connected logs source");
 // Flipping a source back to live retires the chip for that page.
 DESK_SOURCES.ribbon = "live";
 assert.equal(fixtureExposure("accounts", null), "none");

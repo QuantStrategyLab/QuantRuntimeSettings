@@ -55,9 +55,9 @@ for (const endpoint of ["ribbon", "overview", "accounts", "switchStrategies", "p
   assert.equal(DESK_SOURCES[endpoint], "live", `${endpoint} reads its N1 projection`);
 }
 for (const endpoint of ["alerts", "logs"]) {
-  assert.equal(DESK_SOURCES[endpoint], "mock", `${endpoint} stays a labelled mock`);
+  assert.equal(DESK_SOURCES[endpoint], "not_connected", `${endpoint} is not connected`);
 }
-assert.equal(fixtureExposure("alerts", null), "partial", "the alerts page keeps its fixture label next to live delivery");
+assert.equal(fixtureExposure("alerts", null), "none", "the alerts page shows no fixture in live mode");
 
 deps = withSource({ read_status: "partial", as_of: "2030-01-07T12:00:00Z", read_reason_codes: ["receipt_missing"], items: [
   { source_run_id: 11, source_run_attempt: 1, status: "delivered", delivered: true, dry_run: false, test_message: false, business_day: "2030-01-06" },
@@ -237,7 +237,7 @@ assert.equal(fixtureDegraded.source.read_error_code, "unknown", "the fixture's p
 assert.deepEqual(deliverySourceView(fixtureDegraded.source).rows.map(row => row.readErrorCode), [null, "public_receipt_missing", null],
   "fixture row diagnostics stay separate from the source diagnostic");
 assert.equal(deliverySourceView(undefined), null, "a body without source renders the absent note");
-assert.equal(fixtureExposure("alerts", null), "partial");
+assert.equal(fixtureExposure("alerts", null), "none");
 assert.equal(fixtureExposure("alerts", "ok"), "all");
 assert.equal(alertsFixtureLabel(["mock", "live"]), "partial", "fixture alerts beside a live delivery read");
 assert.equal(alertsFixtureLabel(["mock", null]), "all", "delivery still loading or failed: everything shown is a fixture");
