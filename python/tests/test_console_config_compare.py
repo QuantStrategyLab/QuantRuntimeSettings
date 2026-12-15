@@ -23,6 +23,7 @@ def fixture():
         'name': 'demo-console', 'account_id': 'a' * 32, 'main': 'worker.js',
         'compatibility_date': '2026-06-08', 'workers_dev': True, 'preview_urls': True,
         'vars': {'FEATURE': 'true'},
+        'services': [{'binding': 'AI_GATEWAY', 'service': 'demo-service', 'entrypoint': 'DemoEntry'}],
         'kv_namespaces': [{'binding': 'CACHE', 'id': 'b' * 32}],
         'durable_objects': {'bindings': [{'name': 'STATE', 'class_name': 'State'}]},
         'migrations': [{'tag': 'v1', 'new_sqlite_classes': ['State']}],
@@ -33,6 +34,7 @@ def fixture():
         {'name': 'CACHE', 'type': 'kv_namespace', 'namespace_id': 'b' * 32},
         {'name': 'STATE', 'type': 'durable_object_namespace', 'class_name': 'State', 'namespace_id': 'c' * 32},
         {'name': 'PRIVATE_NAME_SENTINEL', 'type': 'secret_text'},
+        {'name': 'AI_GATEWAY', 'type': 'service', 'service': 'demo-service', 'entrypoint': 'DemoEntry', 'environment': 'production'},
     ]
     live = {
         'settings': {'bindings': bindings, 'compatibility_date': '2026-06-08',
@@ -52,8 +54,7 @@ class ComparisonTests(unittest.TestCase):
     def setUp(self):
         self.config, self.live = fixture()
         self.env = patch.dict(os.environ, {'CLOUDFLARE_ACCOUNT_ID': 'a' * 32})
-        self.env.start()
-        self.addCleanup(self.env.stop)
+        self.enterContext(self.env)
 
     def rows(self):
         return compare.compare(self.config, self.live)
@@ -73,9 +74,8 @@ class ComparisonTests(unittest.TestCase):
     def test_all_match_and_no_private_output(self):
         rows = self.rows()
         self.assertTrue(all(row['status'] == 'match' for row in rows), rows)
-        output = json.dumps(rows)
-        for private in ['PRIVATE_NAME_SENTINEL', 'a' * 32, 'b' * 32, 'c' * 32, 'demo-console']:
-            self.assertNotIn(private, output)
+        for private in ['PRIVATE_NAME_SENTINEL', 'a' * 32, 'b' * 32, 'c' * 32, 'demo-console', 'demo-service']:
+            self.assertNotIn(private, json.dumps(rows))
 
     def test_empty_flags_match_omitted_null_or_empty_api_flags(self):
         for rendered in (compare.MISSING, []):
@@ -312,7 +312,7 @@ class ComparisonTests(unittest.TestCase):
                 self.assertNotIn('PRIVATE_', out.getvalue())
 
     def test_each_binding_value_change_or_removal_blocks(self):
-        for index, field in [(0, 'text'), (1, 'namespace_id'), (2, 'class_name'), (3, 'name')]:
+        for index, field in [(0, 'text'), (1, 'namespace_id'), (2, 'class_name'), (3, 'name'), (4, 'service'), (4, 'entrypoint'), (4, 'environment')]:
             with self.subTest(index=index):
                 _, self.live = fixture()
                 self.mutate_bindings(lambda bindings: bindings[index].__setitem__(field, 'PRIVATE_VALUE_SENTINEL'))

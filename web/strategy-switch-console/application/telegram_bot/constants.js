@@ -28,7 +28,7 @@ export const AUDIT_EVENT = "telegram_webhook";
 export const NOT_READ = "not_read";
 
 // Phase 2: natural-language read-only assistant. Fixed limits; the Owner-tunable
-// budgets (daily question cap, monthly cost cap, models, prices) live in budget.js defaults
+// budgets (daily question cap, monthly cost cap, prices) live in budget.js defaults
 // and optional Worker vars.
 export const AUDIT_ASSISTANT_EVENT = "telegram_assistant";
 export const ASSISTANT_MAX_QUESTION_CHARS = 600;

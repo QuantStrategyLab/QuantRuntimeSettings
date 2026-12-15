@@ -1,6 +1,5 @@
 // QSL Telegram bot, phase 2: the natural-language read-only assistant.
-// Mocked gateway, mocked GitHub and Telegram, fake storage. No real network: global fetch is replaced
-// by a router that fails on any host that is not one of the three fixed ones.
+// A mock service binding handles model calls. Global fetch only handles GitHub and Telegram.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { telegramWebhookResponse } from "../web/strategy-switch-console/application/telegram_bot/http.js";
@@ -17,12 +16,12 @@ import {
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/desk/${name}.json`, import.meta.url), "utf8"));
 const NOW = Date.parse("2030-01-08T15:00:00Z");
 const SECRET = "synthetic-webhook-secret-value";
-const GATEWAY_TOKEN = "synthetic-gateway-secret-value";
+const PRIVATE_DETAIL = "synthetic-private-error-detail";
 const BOT_TOKEN = "123456:synthetic_bot_token_value_000000";
 const GITHUB_TOKEN = "synthetic-github-read-secret-value";
 const ENV = {
   TELEGRAM_WEBHOOK_SECRET: SECRET, OWNER_TELEGRAM_USER_ID: "1001", QSL_GLOBAL_TELEGRAM_CHAT_ID: "2002", OWNER_DISPLAY_TIME_ZONE: "America/New_York",
-  AI_GATEWAY_URL: "https://gateway.example.invalid/v1/chat/completions", AI_GATEWAY_TOKEN: GATEWAY_TOKEN, TELEGRAM_BOT_TOKEN: BOT_TOKEN,
+  TELEGRAM_BOT_TOKEN: BOT_TOKEN,
 };
 
 // ---- Desk fixtures: amounts present, an identifier-looking label and a raw id in the data.
@@ -100,7 +99,7 @@ const baseInput = (extra) => ({ question: "how are my accounts today?", config, 
   assert.ok(!/12345678(?!\.)/.test(toolText.replace("123456.78", "")));
   // Tool definitions go out on every call; no tool takes an argument.
   assert.ok(gateway.requests.every((r) => r.maxOutput === ASSISTANT_MAX_OUTPUT));
-  assert.equal(gateway.requests[0].model, config.smallModel);
+  assert.equal(gateway.requests[0].model, "cheap_text");
 }
 
 // 2. Answer without tools says so in the footer; ids in model text are masked.
@@ -204,9 +203,9 @@ const baseInput = (extra) => ({ question: "how are my accounts today?", config, 
   const gateway = scripted([{ calls: [TOOL_ESCALATE] }, { calls: [TOOL_ESCALATE, "get_overview"] }, { text: "Deeper answer." }]);
   const result = await answerQuestion(baseInput({ callModel: gateway.callModel }));
   assert.equal(result.escalated, true);
-  assert.equal(gateway.requests[0].model, config.smallModel);
-  assert.equal(gateway.requests[1].model, config.largeModel);
-  assert.equal(gateway.requests[2].model, config.largeModel);
+  assert.equal(gateway.requests[0].model, "cheap_text");
+  assert.equal(gateway.requests[1].model, "quality_text");
+  assert.equal(gateway.requests[2].model, "quality_text");
   assert.ok(gateway.requests[0].tools.some((t) => t.function.name === TOOL_ESCALATE));
   assert.ok(gateway.requests[1].tools.every((t) => t.function.name !== TOOL_ESCALATE), "the larger model cannot escalate again");
   assert.ok(gateway.requests[2].messages.some((m) => m.role === "tool" && m.content.includes("escalation_not_available")));
@@ -245,7 +244,7 @@ const baseInput = (extra) => ({ question: "how are my accounts today?", config, 
   assert.equal(result.asOf, "not_read", "a tool that read nothing leaves the footer at not read");
 }
 
-// ---- Transport: one mocked fetch router for the three fixed hosts.
+// ---- Transport: the service binding and a separate global fetch router.
 const logs = [];
 const realLog = console.log;
 const realFetch = globalThis.fetch;
@@ -260,25 +259,31 @@ globalThis.fetch = async (input, init = {}) => {
   return route(url, init);
 };
 try {
-  // Gateway.
-  routes = { "gateway.example.invalid": async () => json({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "get_overview", arguments: "{}" } }] } }], usage: { prompt_tokens: 321, completion_tokens: 12 } }) };
-  const ok = await callGateway(ENV, { model: "m", messages: [{ role: "user", content: "hi" }], tools: toolSpecs(true), maxOutput: 700 });
+  // The gateway receives a Request through its binding, with no caller credentials.
+  const modelRequest = { model: "cheap_text", messages: [{ role: "user", content: "hi" }], tools: toolSpecs(true), maxOutput: 700 };
+  let boundRequest;
+  const binding = { async fetch(request) {
+    boundRequest = request;
+    const tool_calls = [{ id: "c1", type: "function", function: { name: "get_overview", arguments: "{}" } }];
+    return json({ choices: [{ message: { role: "assistant", content: null, tool_calls } }], usage: { prompt_tokens: 321, completion_tokens: 12 } });
+  } };
+  const ok = await callGateway({ ...ENV, AI_GATEWAY: binding }, modelRequest);
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.calls.map((c) => c.name), ["get_overview"]);
   assert.deepEqual(ok.usage, { input: 321, output: 12 });
-  const sentBody = JSON.parse(fetchCalls.at(-1).body);
-  assert.equal(sentBody.max_tokens, 700);
-  assert.equal(sentBody.model, "m");
-  assert.equal(fetchCalls.at(-1).headers.Authorization, `Bearer ${GATEWAY_TOKEN}`);
-  assert.ok(!fetchCalls.at(-1).body.includes(GATEWAY_TOKEN) && !fetchCalls.at(-1).url.includes(GATEWAY_TOKEN));
-  const before = fetchCalls.length;
-  assert.deepEqual(await callGateway({ ...ENV, AI_GATEWAY_URL: "http://gateway.example.invalid/x" }, { model: "m", messages: [], tools: [], maxOutput: 1 }), { ok: false });
-  assert.deepEqual(await callGateway({ ...ENV, AI_GATEWAY_TOKEN: "" }, { model: "m", messages: [], tools: [], maxOutput: 1 }), { ok: false });
-  assert.equal(fetchCalls.length, before, "a non-https or token-less gateway makes no request");
-  routes = { "gateway.example.invalid": async () => { throw new Error(`boom ${GATEWAY_TOKEN}`); } };
-  assert.deepEqual(await callGateway(ENV, { model: "m", messages: [], tools: [], maxOutput: 1 }), { ok: false });
-  routes = { "gateway.example.invalid": async () => new Response("nope", { status: 500 }) };
-  assert.deepEqual(await callGateway(ENV, { model: "m", messages: [], tools: [], maxOutput: 1 }), { ok: false });
+  assert.ok(boundRequest instanceof Request);
+  assert.equal(boundRequest.method, "POST");
+  assert.equal(boundRequest.url, "https://gateway.invalid/v1/chat/completions");
+  assert.deepEqual(Object.fromEntries(boundRequest.headers), { "content-type": "application/json" });
+  assert.deepEqual(await boundRequest.json(), {
+    model: "cheap_text", messages: modelRequest.messages, tools: modelRequest.tools, tool_choice: "auto", max_tokens: 700, temperature: 0,
+  });
+  for (const AI_GATEWAY of [
+    undefined, {}, { fetch: async () => { throw new Error(PRIVATE_DETAIL); } },
+    { fetch: async () => new Response("nope", { status: 500 }) },
+    { fetch: async () => Response.json({ error: { type: "busy" } }, { status: 429 }) },
+  ]) assert.deepEqual(await callGateway({ ...ENV, AI_GATEWAY }, modelRequest), { ok: false });
+  assert.equal(fetchCalls.length, 0, "no gateway call or fallback may use global fetch");
 
   // GitHub: no token, no request.
   const none = fetchCalls.length;
@@ -304,7 +309,7 @@ try {
   assert.equal(await sendTelegramMessage({ ...ENV, TELEGRAM_BOT_TOKEN: "" }, "2002", "x"), false);
   routes = { "api.telegram.org": async () => { throw new Error(`failed ${BOT_TOKEN}`); } };
   assert.equal(await sendTelegramMessage(ENV, "2002", "x"), false);
-  for (const secretValue of [GATEWAY_TOKEN, BOT_TOKEN, GITHUB_TOKEN]) assert.ok(!logs.join("\n").includes(secretValue), "a secret reached the logs");
+  for (const secretValue of [PRIVATE_DETAIL, BOT_TOKEN, GITHUB_TOKEN]) assert.ok(!logs.join("\n").includes(secretValue), "a secret reached the logs");
 
   // ---- Budget store: fake KV, fixed prefix, fail closed.
   const kv = new Map();
@@ -336,37 +341,44 @@ try {
   // ---- Webhook: free text goes to the assistant after the response; commands are unchanged.
   const pending = [];
   const sent = [];
-  let gatewayRequests = [];
-  let script = [{ calls: ["get_overview"] }, { text: "Your total NAV is 2000 USD." }];
-  const io = (extra = {}) => ({
-    callGateway: async (e, request) => { gatewayRequests.push(request); const g = scripted(script); return g.callModel(request).then((r) => r); },
-    searchOpenPullRequests: async () => ({ status: "not_configured", items: [] }),
-    sendTelegramMessage: async (e, chat, text) => { sent.push({ chat, text }); return true; },
-    ...extra,
-  });
-  // The scripted gateway needs state across calls, so build it once per scenario.
-  const scenario = (steps, extra = {}) => {
+  const gatewayRequests = [];
+  const mockBinding = (steps) => {
     const gateway = scripted(steps);
-    gatewayRequests = gateway.requests;
-    return io({ callGateway: async (e, request) => gateway.callModel(request), ...extra });
+    return { async fetch(request) {
+      const body = await request.json();
+      gatewayRequests.push(body);
+      if (steps[gatewayRequests.length - 1]?.quota) {
+        return Response.json({ error: { type: "quota_exhausted", message: PRIVATE_DETAIL } }, { status: 429 });
+      }
+      const result = await gateway.callModel(body);
+      if (!result.ok) return new Response(PRIVATE_DETAIL, { status: 502 });
+      return json({ choices: [{ message: result.message }], usage: { prompt_tokens: result.usage.input, completion_tokens: result.usage.output } });
+    } };
   };
-  const deps = (extra = {}) => ({
+  const deps = ({ io, ...extra } = {}) => ({
     desk: () => ({}), options: async () => ({ options: {} }), handlers, now: () => NOW, limiter: () => true,
-    ctx: { waitUntil: (promise) => { pending.push(promise); } }, io: extra.io ?? scenario(script), ...extra,
+    ctx: { waitUntil: (promise) => { pending.push(promise); } },
+    io: {
+      searchOpenPullRequests: async () => ({ status: "not_configured", items: [] }),
+      sendTelegramMessage: async (e, chat, text) => { sent.push({ chat, text }); return true; },
+      ...io,
+    },
+    ...extra,
   });
   const update = (text, { user = 1001, chat = 2002 } = {}) => ({ update_id: 1, message: { message_id: 1, from: { id: user, is_bot: false }, chat: { id: chat, type: "private" }, text } });
   const post = (body) => new Request(`https://console.example.invalid${TELEGRAM_WEBHOOK_PATH}`, {
     method: "POST", headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": SECRET }, body: JSON.stringify(body),
   });
-  const run = async (text, { env: e = { ...ENV, STRATEGY_SWITCH_CONFIG: store }, extra, ...opts } = {}) => {
-    pending.length = 0; sent.length = 0; reads.length = 0;
+  const run = async (text, { steps = [{ text: "must not run" }], env: overrides, extra, ...opts } = {}) => {
+    pending.length = 0; sent.length = 0; reads.length = 0; gatewayRequests.length = 0;
+    const e = { ...env, AI_GATEWAY: mockBinding(steps), ...overrides };
     const response = await telegramWebhookResponse(post(update(text, opts)), e, deps(extra));
     await Promise.all(pending);
     return response;
   };
 
   // Happy path: silent 200 to Telegram, one sendMessage to the configured chat, footer last, budget counted.
-  let response = await run("How are my accounts today?", { extra: { io: scenario([{ calls: ["get_overview"] }, { text: "Two accounts, total NAV 2000 USD." }]) } });
+  let response = await run("How are my accounts today?", { steps: [{ calls: ["get_overview"] }, { text: "Two accounts, total NAV 2000 USD." }] });
   assert.equal(response.status, 200);
   assert.equal(await response.text(), "", "the webhook response body is empty; the answer is sent with sendMessage");
   assert.equal(sent.length, 1);
@@ -384,38 +396,56 @@ try {
 
   // Daily cap: the fixed message, no model call.
   kv.set(`${BUDGET_KEY_PREFIX}day:2030-01-08`, JSON.stringify({ n: config.dailyCap }));
-  response = await run("hello", { extra: { io: scenario([{ text: "must not run" }]) } });
+  response = await run("hello");
   assert.equal(gatewayRequests.length, 0);
   assert.ok(sent[0].text.includes("daily question limit") && /\nData as of: not read by this bot$/.test(sent[0].text));
   assert.equal(JSON.parse(kv.get(`${BUDGET_KEY_PREFIX}day:2030-01-08`)).n, config.dailyCap, "a refused question is not counted");
   // Monthly cap.
   kv.set(`${BUDGET_KEY_PREFIX}day:2030-01-08`, JSON.stringify({ n: 0 }));
   kv.set(`${BUDGET_KEY_PREFIX}month:2030-01`, JSON.stringify({ micros: config.monthlyCapMicros }));
-  await run("hello", { extra: { io: scenario([{ text: "must not run" }]) } });
+  await run("hello");
   assert.equal(gatewayRequests.length, 0);
   assert.ok(sent[0].text.includes("monthly assistant budget"));
   kv.clear();
   // Corrupt budget storage fails closed: a fixed message, no model call.
   kv.set(`${BUDGET_KEY_PREFIX}day:2030-01-08`, "garbage");
-  await run("hello", { extra: { io: scenario([{ text: "must not run" }]) } });
+  await run("hello");
   assert.equal(gatewayRequests.length, 0);
   assert.ok(sent[0].text.includes("not configured"));
   kv.clear();
+  // Quota exhaustion is silent, including after a paid call and one escalation.
+  for (const escalated of [false, true]) {
+    kv.clear();
+    const steps = escalated ? [{ calls: [TOOL_ESCALATE] }, { quota: true }] : [{ quota: true }];
+    response = await run("hello", { steps });
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "");
+    assert.equal(sent.length, 0);
+    assert.deepEqual(gatewayRequests.map((r) => r.model), escalated ? ["cheap_text", "quality_text"] : ["cheap_text"]);
+    const budget = await loadBudget(env, NOW, "America/New_York");
+    assert.equal(budget.count, 1);
+    assert.equal(budget.micros, escalated ? costMicros(config.prices.small, 1000, 100) : 0);
+    const quotaAudit = JSON.parse(logs.at(-1));
+    assert.equal(quotaAudit.outcome, "quota_exhausted");
+    assert.equal(quotaAudit.sent, false);
+    assert.equal(quotaAudit.model_calls, steps.length);
+  }
+  kv.clear();
   // Gateway failure: fixed message, no error text, still exactly one message.
-  await run("hello", { extra: { io: scenario([{ fail: true }]) } });
+  await run("hello", { steps: [{ fail: true }] });
   assert.equal(sent.length, 1);
   assert.ok(sent[0].text.includes("temporarily unavailable"));
   // A throwing transport still ends in one fixed message.
-  await run("hello", { extra: { io: scenario([{ text: "x" }], { callGateway: async () => { throw new Error(`leak ${GATEWAY_TOKEN}`); } }) } });
+  await run("hello", { extra: { io: { callGateway: async () => { throw new Error(PRIVATE_DETAIL); } } } });
   assert.equal(sent.length, 1);
-  assert.ok(!sent[0].text.includes(GATEWAY_TOKEN) && !logs.join("\n").includes(GATEWAY_TOKEN));
+  assert.ok(!sent[0].text.includes(PRIVATE_DETAIL) && !logs.join("\n").includes(PRIVATE_DETAIL));
   // Write request: the model refuses; nothing but the refusal is sent and nothing is read.
-  await run("Switch the strategy to X and approve it", { extra: { io: scenario([{ text: "I cannot do that: I am read-only. Use the console." }]) } });
+  await run("Switch the strategy to X and approve it", { steps: [{ text: "I cannot do that: I am read-only. Use the console." }] });
   assert.ok(sent[0].text.includes("read-only") && reads.length === 0);
 
   // Gates still come first: wrong user and wrong chat never reach the assistant.
   for (const opts of [{ user: 999 }, { chat: 999 }]) {
-    const rejected = await run("hello", { ...opts, extra: { io: scenario([{ text: "must not run" }]) } });
+    const rejected = await run("hello", opts);
     assert.equal(await rejected.text(), "");
     assert.equal(gatewayRequests.length, 0);
     assert.equal(sent.length, 0);
@@ -430,10 +460,10 @@ try {
   assert.equal(sent.length, 0);
   // Not configured (no gateway, no bot token, no storage, or no execution context): the phase-1 hint.
   for (const [name, e, extra] of [
-    ["no gateway", { ...ENV, AI_GATEWAY_URL: "", STRATEGY_SWITCH_CONFIG: store }, {}],
-    ["no bot token", { ...ENV, TELEGRAM_BOT_TOKEN: "", STRATEGY_SWITCH_CONFIG: store }, {}],
-    ["no storage", ENV, {}],
-    ["no context", { ...ENV, STRATEGY_SWITCH_CONFIG: store }, { ctx: undefined }],
+    ["no gateway", { AI_GATEWAY: undefined }, {}],
+    ["no bot token", { TELEGRAM_BOT_TOKEN: "" }, {}],
+    ["no storage", { STRATEGY_SWITCH_CONFIG: undefined }, {}],
+    ["no context", {}, { ctx: undefined }],
   ]) {
     response = await run("hello", { env: e, extra });
     assert.equal((await response.json()).text, "Unrecognized input. Send /help for the available commands.\nData as of: not read by this bot", name);
@@ -442,7 +472,7 @@ try {
 
   // Audit lines never carry the question, the answer or any secret.
   const everything = logs.join("\n");
-  for (const forbidden of ["How are my accounts today", "total NAV", "hello", SECRET, GATEWAY_TOKEN, BOT_TOKEN, GITHUB_TOKEN, "123456.78"]) assert.ok(!everything.includes(forbidden), `log leaked ${forbidden}`);
+  for (const forbidden of ["How are my accounts today", "total NAV", "hello", SECRET, PRIVATE_DETAIL, BOT_TOKEN, GITHUB_TOKEN, "123456.78"]) assert.ok(!everything.includes(forbidden), `log leaked ${forbidden}`);
 
   // ---- Cost estimate with the default prices (printed for the docs, bounded here).
   const typical = costMicros(config.prices.small, 7000, 500);
