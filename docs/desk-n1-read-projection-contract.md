@@ -42,10 +42,11 @@ definition and existing `/api/...` route keeps its behaviour.
 `included`/`total` count evidenced sources or identities; an unknown total is
 `null`, never a guessed account count.
 
-Reasons: the v1 `ReadReason` set (`never_read`, `read_failed`,
+Reasons: the v1 `ReadReason` set (`never_read`, `read_failed`, `kv_daily_limit`,
 `source_unavailable`, `identity_unverified`, `not_supported`) plus the local
 `insufficient_history`, `coverage_incomplete`, `mixed_currency`,
-`time_basis_unavailable`. Other interfaces keep their enums.
+`time_basis_unavailable`. Where a failed read below is described as
+`read_failed`, exhausted KV get or list quotas use `kv_daily_limit` instead.
 
 Verified empty: only when every required source was read successfully, the
 identity/filter scope is explicit and zero rows were confirmed. A failed,

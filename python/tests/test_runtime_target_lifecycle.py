@@ -127,3 +127,23 @@ class DeploymentObservationTest(unittest.TestCase):
         for change in [{'runtime_enabled': 'false'}, {'project': 'not-publishable'}, {'scheduler_state': 'success'}]:
             with self.assertRaises(lifecycle.RuntimeTargetLifecycleError):
                 _snapshot(deployment={**base, **change})
+
+    def test_extended_observation_is_optional_and_closed(self):
+        deployment = dict(
+            runtime_enabled=False, scheduler_state="paused", strategy_profile=None, execution_mode="live",
+            effective_runtime_enabled=False, effective_dry_run_only=True, gate_sources="qsl_prefixed",
+            execution_jobs=[{"role": "main", "state": "paused"}],
+            read_only_jobs=[{"role": "probe", "state": "enabled"}], observed_at="2026-08-30T00:00:00Z",
+            coverage=dict(serving_revision_confirmed=True, identity_verified=True, jobs_complete=True,
+                          required_execution_roles=["main"]),
+        )
+        self.assertEqual(_snapshot(deployment=deployment)["targets"][0]["deployment"], deployment)
+        for change in [
+            {"effective_runtime_enabled": 0}, {"effective_dry_run_only": "true"}, {"gate_sources": "both"},
+            {"execution_jobs": [{"role": "main", "state": "ok"}]}, {"read_only_jobs": [{}]},
+            {"execution_jobs": [{"role": "main", "state": "paused", "uri": "hidden"}]},
+            {"coverage": {"jobs_complete": 1}}, {"coverage": {"required_execution_roles": ["bad role"]}},
+            {"observed_at": None}, {"observed_at": "invalid"},
+        ]:
+            with self.subTest(change=change), self.assertRaises(lifecycle.RuntimeTargetLifecycleError):
+                _snapshot(deployment={**deployment, **change})

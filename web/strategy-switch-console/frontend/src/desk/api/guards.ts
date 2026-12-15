@@ -25,7 +25,7 @@ const isCount = (value: unknown): value is number => Number.isInteger(value) && 
 const oneOf = <T extends string>(...values: T[]) => (value: unknown): value is T => values.includes(value as T);
 const nullable = <T,>(guard: Guard<T>) => (value: unknown): value is T | null => value === null || guard(value);
 
-const READ_REASONS = oneOf("never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported");
+const READ_REASONS = oneOf("never_read", "read_failed", "kv_daily_limit", "source_unavailable", "identity_unverified", "not_supported");
 
 /** §1.4: known/stale carry a value and observed_at; unknown carries a reason and no value. */
 export function isRead<T>(value: unknown, valueGuard: Guard<T> = (_v): _v is T => true): value is Read<T> {

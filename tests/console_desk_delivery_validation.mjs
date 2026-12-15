@@ -7,7 +7,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import worker from "../web/strategy-switch-console/worker.js";
 import { V2_ASSETS, V2_PAGE_HTML } from "../web/strategy-switch-console/v2_asset_map.js";
-import { deskTranslator } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 import { createDeskApi } from "../web/strategy-switch-console/frontend/src/desk/api/endpoints.ts";
 
 const origin = "https://console.invalid";
@@ -89,29 +89,23 @@ const drawerBundle = (await require("esbuild").build({
 const approvalsModule = { exports: {} };
 new Function("require", "module", "exports", drawerBundle)(name => require(name), approvalsModule, approvalsModule.exports);
 const { ApprovalsDrawer } = approvalsModule.exports;
-const approvals = (needs, language) => renderToStaticMarkup(React.createElement(ApprovalsDrawer, { open: true, needs, language, onClose() {}, onOpenCred() {} }));
+const approvals = needs => renderToStaticMarkup(React.createElement(ApprovalsDrawer, { open: true, needs, onClose() {}, onOpenCred() {} }));
 
-for (const [scenario, titles] of [
-  ["ok", ["平台回读与保存配置不一致", "Schwab 交易授权将在 1 天内到期", "回撤接近限制"]],
-  ["degraded", ["平台回读与保存配置不一致", "账户事实已过期 39 小时"]],
+for (const [scenario] of [
+  ["ok"],
+  ["degraded"],
 ]) {
-  test(`${scenario}: Needs-you titles and details render in both languages`, () => {
+  test(`${scenario}: Needs-you titles and details render in English`, () => {
     const items = overviewFixtures[scenario].needs_you;
-    for (const language of ["zh", "en"]) {
-      for (const [i, item] of items.entries()) {
-        const html = approvals([item], language);
-        if (language === "zh") {
-          assert.ok(html.includes(titles[i]), "localized title");
-          assert.match(html.match(/<article[^>]*>[\s\S]*?<p[^>]*>(.*?)<\/p>/)?.[1] ?? "", /[\u4e00-\u9fff]/, "localized detail");
-        } else {
-          assert.match(html, /differs from saved config|expires within 1 day|Drawdown near limit|39 hours old/);
-          assert.doesNotMatch(html, /needs_you\./, "no locale keys leak into English");
-        }
-        if (item.kind === "config_drift") assert.match(html, /enabled.*reserved_cash_ratio/, "field codes remain exact");
-      }
+    for (const item of items) {
+      const html = approvals([item]);
+      assert.match(html, /differs from saved config|expires within 1 day|Drawdown near limit|39 hours old/);
+      assert.doesNotMatch(html, /needs_you\./, "no locale keys leak into the UI");
+      assert.doesNotMatch(html, /[\u4e00-\u9fff]/, "no Chinese copy");
+      if (item.kind === "config_drift") assert.match(html, /enabled.*reserved_cash_ratio/, "field codes remain exact");
     }
     const unknown = { ...items[0], id: "fake_future_item", title: "Future backend title", detail: "Future detail", action: { label: "Future action", route: "/accounts" } };
-    const html = approvals([unknown], "zh");
+    const html = approvals([unknown]);
     for (const value of [unknown.title, unknown.detail]) assert.ok(html.includes(value), "unknown backend copy survives");
   });
 }

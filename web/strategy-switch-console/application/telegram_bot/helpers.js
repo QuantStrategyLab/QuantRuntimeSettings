@@ -2,7 +2,7 @@
 // Replies are built only from fixed strings and projection fields. User input is
 // never echoed, amounts are never printed and account identifiers are never shown.
 import {
-  COMMANDS, DEFAULT_TIME_ZONE, LIST_LIMIT, MAX_COMMAND_CHARS, NOT_READ, REPLY_MAX_CHARS,
+  COMMANDS, DEFAULT_TIME_ZONE, LIST_LIMIT, MAX_COMMAND_CHARS, NOT_READ, REPLY_MAX_CHARS, timeZoneLabel,
 } from "./constants.js";
 
 const OK = new Set(["known", "stale", "partial"]);
@@ -97,6 +97,13 @@ export function oldestInstant(candidates) {
   return times.length ? Math.min(...times) : null;
 }
 
+const validZone = (zone) => { try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; } };
+/** Owner display zone: the configured value when it is a valid IANA name, else America/New_York. */
+export function resolveDisplayTimeZone(configured) {
+  const raw = typeof configured === "string" ? configured.trim() : "";
+  return raw && raw.length <= 64 && validZone(raw) ? raw : DEFAULT_TIME_ZONE;
+}
+
 export function formatAsOf(ms, timeZone = DEFAULT_TIME_ZONE) {
   if (!Number.isFinite(ms)) return "Data as of: unknown";
   let zone = timeZone;
@@ -104,7 +111,7 @@ export function formatAsOf(ms, timeZone = DEFAULT_TIME_ZONE) {
   const text = new Intl.DateTimeFormat("sv-SE", {
     timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
   }).format(new Date(ms));
-  return `Data as of: ${text} (${zone})`;
+  return `Data as of: ${text} (${timeZoneLabel(zone)})`;
 }
 
 /** The one reply formatter: the data-as-of line is always last and its length is reserved. */
@@ -141,9 +148,23 @@ function drawdownNow(overview) {
   return num(Array.isArray(series) ? series.at(-1) : null);
 }
 
+function quotaNotice(lines, overview, ribbon, performance) {
+  const sources = [overview?.totals, overview?.totals?.runs_today, overview?.book, overview?.equity_curve,
+    overview?.fleet_mode_summary, ribbon?.tape, ribbon?.next_run, ribbon?.fleet_mode_summary, performance?.equity];
+  for (const row of overview?.book?.value || []) sources.push(row.nav);
+  for (const read of sources) {
+    if (read?.reason === "kv_daily_limit" || read?.coverage?.reasons?.includes("kv_daily_limit")
+        || read?.reasons?.includes("kv_daily_limit")) {
+      lines.push("Daily KV read limit reached. Some data is unavailable.");
+      return;
+    }
+  }
+}
+
 export function renderStatus(overview, ribbon) {
   const totals = overview?.totals || {};
   const lines = ["[Status]"];
+  quotaNotice(lines, overview, ribbon);
   const fresh = overview?.freshness?.data_status;
   lines.push(`Data status: ${{ ready: "ok", stale: "stale", unavailable: "unavailable" }[fresh] || "unknown"}`);
   lines.push(`Accounts covered: ${totals.coverage?.included ?? "?"}/${totals.coverage?.total ?? "?"}`);
@@ -163,6 +184,7 @@ export function renderPositions(overview, targets) {
   const rows = readValue(overview?.book) || [];
   const labels = platformOrdinals(rows);
   const lines = ["[Accounts] (no amounts or account ids)"];
+  quotaNotice(lines, overview);
   rows.slice(0, LIST_LIMIT).forEach((row, index) => {
     const mode = readValue(row.mode);
     const strategy = readValue(row.strategy);
@@ -173,7 +195,7 @@ export function renderPositions(overview, targets) {
       `day ${percent(row.day_change?.ratio)}`,
       `last run ${OUTCOME[outcome] || "unknown"}`,
     ];
-    lines.push(`${labels[index]}: ${parts.join("，")}`);
+    lines.push(`${labels[index]}: ${parts.join(", ")}`);
   });
   if (rows.length > LIST_LIMIT) lines.push(`${rows.length - LIST_LIMIT} more accounts not listed`);
   if (!rows.length) lines.push("No readable accounts.");
@@ -185,6 +207,7 @@ export function renderPositions(overview, targets) {
 export function renderPerformance(performance) {
   const risk = performance?.risk || {};
   const lines = [`[Performance] range ${/^[A-Za-z0-9]{1,4}$/.test(performance?.range || "") ? performance.range : "unknown"}`];
+  quotaNotice(lines, null, null, performance);
   const items = [["Range return", "return_ratio"], ["Max drawdown", "max_drawdown_ratio"],
     ["Best day", "best_day_ratio"], ["Worst day", "worst_day_ratio"]];
   for (const [label, key] of items) lines.push(`${label}: ${percent(readValue(risk[key]))}`);
@@ -203,6 +226,7 @@ export function renderApprovals(consoleUrl) {
 
 export function renderAlerts(ribbon, overview) {
   const lines = ["[Alerts]"];
+  quotaNotice(lines, overview, ribbon);
   const needs = readValue(overview?.needs_you);
   const badge = ribbon?.alert_badge;
   lines.push(badge?.status === "unknown" ? "Alert count: not supported" : `Alert count: ${readValue(badge) ?? "unknown"}`);

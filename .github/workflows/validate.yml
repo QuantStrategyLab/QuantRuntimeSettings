@@ -167,6 +167,7 @@ jobs:
           node tests/read_contract_boundaries_validation.mjs
           node --test tests/readonly_verify_session_validation.mjs
           node tests/console_source_quota_validation.mjs
+          node --experimental-strip-types tests/console-kv-reads-validation.mjs
           node tests/console_current_strategies_kv_dedup_validation.mjs
           node tests/console_inbox_requests_validation.mjs
           node tests/console_account_state_validation.mjs
@@ -212,8 +213,10 @@ jobs:
           node tests/ibkr_daily_transport_validation.mjs
           node tests/strategy_profiles_consumer_freeze_validation.mjs
           node tests/console_synthetic_development_validation.mjs
+          node --experimental-strip-types tests/console_desk_synthetic_contract_validation.mjs
           node --experimental-strip-types tests/market_benchmark_validation.mjs
           node tests/market_benchmark_revision_policy_validation.mjs
+          node tests/market_data_freshness_validation.mjs
           node tests/market_benchmark_revision_apply_validation.mjs
           node tests/account_facts_readonly_extract_validation.mjs
           node tests/account_facts_sync_extract_validation.mjs

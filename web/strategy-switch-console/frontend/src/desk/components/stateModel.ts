@@ -2,7 +2,6 @@
  * Pure state helpers shared by the desk's loading / empty / error / freshness blocks.
  * Kept out of the React file so the timeout and freshness rules are testable without a DOM.
  */
-import type { Language } from "../../lib/prefs";
 import { formatAge } from "../format.ts";
 import type { DeskKey } from "../i18n/index.ts";
 import type { N1Ribbon } from "../contract/n1";
@@ -22,10 +21,10 @@ export interface FreshnessView {
  * The top-bar freshness chip never prints a number when the age is unknown, and a
  * stale or unavailable read never borrows the "fresh" wording.
  */
-export function freshnessView(state: FreshnessChipState, language: Language): FreshnessView {
+export function freshnessView(state: FreshnessChipState): FreshnessView {
   if (state.kind === "loading") return { key: "states.freshness.loading", tone: "muted", age: null };
   if (state.kind === "failed") return { key: "states.freshness.failed", tone: "unknown", age: null };
-  const age = formatAge(state.age_seconds, language);
+  const age = formatAge(state.age_seconds);
   if (state.data_status === "unavailable") return { key: "states.freshness.unavailable", tone: "unknown", age: null };
   if (state.data_status === "stale") {
     return { key: age ? "states.freshness.stale" : "states.freshness.stale_no_age", tone: "unknown", age };
@@ -56,14 +55,25 @@ export function isReadExpired(expiredGeneration: string | null, generation: stri
   return expiredGeneration !== null && expiredGeneration === generation;
 }
 
-/** Age above this is stale in the top-bar chip; the backend remains the source of truth. */
-export const FRESHNESS_STALE_SECONDS = 900;
+const FRESHNESS_RANK = { ready: 0, stale: 2, unavailable: 3 } as const;
 
-export function freshnessFromAge(ageSeconds: number | null): FreshnessChipState {
-  if (ageSeconds === null || !Number.isFinite(ageSeconds) || ageSeconds < 0) {
-    return { kind: "read", data_status: "unavailable", age_seconds: null };
+/**
+ * The status dot and its label follow the worst of every freshness read on the page (ribbon,
+ * overview, accounts). A read still loading or failed is unknown (rank 1), never fresh, so the
+ * dot is never green next to a block that says its data is not current. Among equally bad
+ * stale reads the oldest wins, so the label names the longest gap. Staleness itself is decided
+ * by the server (session-aware); the browser does not apply an age threshold of its own.
+ */
+export function worstFreshness(states: readonly FreshnessChipState[]): FreshnessChipState {
+  const rank = (state: FreshnessChipState) => (state.kind === "read" ? FRESHNESS_RANK[state.data_status] : 1);
+  const age = (state: FreshnessChipState) => (state.kind === "read" ? state.age_seconds ?? -1 : -1);
+  let worst: FreshnessChipState = { kind: "read", data_status: "ready", age_seconds: null };
+  let first = true;
+  for (const state of states) {
+    if (first || rank(state) > rank(worst) || (rank(state) === rank(worst) && age(state) > age(worst))) worst = state;
+    first = false;
   }
-  return { kind: "read", data_status: ageSeconds > FRESHNESS_STALE_SECONDS ? "stale" : "ready", age_seconds: ageSeconds };
+  return worst;
 }
 
 /** Old console routes in mock items are mapped onto the desk hash routes. */

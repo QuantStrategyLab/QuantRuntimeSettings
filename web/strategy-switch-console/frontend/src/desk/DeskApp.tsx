@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invalidatePrivateSession, postJson } from "../api/client";
-import { loadPreferences, resolveTheme, savePreferences, type Language, type ThemePreference } from "../lib/prefs";
+import { loadPreferences, resolveTheme, savePreferences, type ThemePreference } from "../lib/prefs";
 import { createDeskApi, fixtureExposure, type DeskResult } from "./api/endpoints.ts";
-import { MOCK_STORAGE_KEY, resolveMockScenario } from "./api/mock.ts";
+import { resolveMockScenario } from "./api/mock.ts";
 import type { DeskSession } from "./contract/types";
 import type { N1Ribbon } from "./contract/n1";
 import { clockOffsetMs, resolveTimeZone, serverNowIso } from "./format.ts";
-import { deskTranslator, resolveDeskLanguage } from "./i18n/index.ts";
+import { deskTranslate, type DeskTranslate } from "./i18n/index.ts";
 import { closedDrawerLocation, parseDeskHash, searchDrawer, urlOverrides, type HomeDrawer } from "./router.ts";
 import { classifySessionFailure, deskAccess, type SessionFailure } from "./shell/access.ts";
 import { AccessCard, DeskShell } from "./shell/DeskShell";
 import { CommandPalette, type CommandItem } from "./shell/CommandPalette";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
-import type { FreshnessChipState } from "./components/stateModel.ts";
+import { worstFreshness, type FreshnessChipState } from "./components/stateModel.ts";
+import { needsRefreshPrompt, shouldRefreshOnVisible } from "./home/freshnessModel.ts";
+import { liveHref } from "./shell/liveHref.ts";
 import { HomePage } from "./home/HomePage";
 import { resolvedFleetMode } from "./home/model";
 import "./styles/desk.css";
@@ -21,29 +23,15 @@ import "./home/home.css";
 
 type Loadable<T> = { state: "loading" } | { state: "ready"; result: T } | { state: "failed"; failure?: SessionFailure };
 
-const LANGUAGE_KEY = "qsl-switch-lang";
 const RIBBON_POLL_MS = 60_000;
 const CLOCK_TICK_MS = 15_000;
 
-function stored(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function browserLanguages(): readonly string[] {
-  return navigator.languages?.length ? navigator.languages : [navigator.language];
-}
-
 export default function DeskApp() {
   const overrides = useMemo(() => urlOverrides(window.location.search), []);
-  const scenario = useMemo(() => resolveMockScenario(window.location.search, stored(MOCK_STORAGE_KEY)), []);
+  const scenario = useMemo(() => resolveMockScenario(window.location.search), []);
   const api = useMemo(() => createDeskApi({ forcedScenario: scenario }), [scenario]);
 
   const [masked, setMasked] = useState(false);
-  const [language, setLanguageState] = useState<Language>(() => overrides.language ?? resolveDeskLanguage(stored(LANGUAGE_KEY), browserLanguages()));
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => overrides.theme ?? loadPreferences().theme);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
   const theme = resolveTheme(themePreference, systemDark);
@@ -62,20 +50,25 @@ export default function DeskApp() {
   const [clientNow, setClientNow] = useState(() => Date.now());
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [approvals, setApprovals] = useState<number | null>(null);
+  // The page's own freshness reads (overview, accounts) until it reports them: unknown, never fresh.
+  const [pageFreshness, setPageFreshness] = useState<readonly FreshnessChipState[]>([{ kind: "loading" }]);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const lastLoadedAt = useRef(Date.now());
   const [commandOpen, setCommandOpen] = useState(false);
-  const t = useMemo(() => deskTranslator(language), [language]);
+  const t: DeskTranslate = deskTranslate;
   const access = deskAccess(session);
   const lock: ShellLock | null = access === "login" ? { crumb: "access.title", chip: "access.chip.login" }
     : access === "denied" ? { crumb: "access.denied_title", chip: "access.chip.denied" }
+    : access === "contract" ? { crumb: "access.contract_title", chip: "access.chip.contract" }
     : access === "error" ? { crumb: "access.error_title", chip: "access.chip.error" }
     : null;
 
   useEffect(() => {
     const html = document.documentElement;
     html.dataset.theme = theme;
-    html.lang = language === "zh" ? "zh-CN" : "en";
+    html.lang = "en";
     document.title = `${t("home.title")} · ${t("shell.brand")}`;
-  }, [theme, language, t]);
+  }, [theme, t]);
 
   useEffect(() => {
     const query = window.matchMedia?.("(prefers-color-scheme: dark)");
@@ -124,7 +117,7 @@ export default function DeskApp() {
     let alive = true;
     const load = () => api.ribbon().then(
       result => alive && setRibbon({ state: "ready", result }),
-      () => alive && setRibbon({ state: "failed" }),
+      error => alive && setRibbon({ state: "failed", failure: classifySessionFailure(error) }),
     );
     load();
     const poll = window.setInterval(load, RIBBON_POLL_MS);
@@ -134,12 +127,22 @@ export default function DeskApp() {
       window.clearInterval(poll);
       window.clearInterval(tick);
     };
-  }, [api, access]);
+  }, [api, access, refreshToken]);
 
-  const setLanguage = useCallback((next: Language) => {
-    setLanguageState(next);
-    if (!overrides.language) savePreferences({ ...loadPreferences(), language: next });
-  }, [overrides.language]);
+  const refreshAll = useCallback(() => {
+    lastLoadedAt.current = Date.now();
+    setRefreshToken(value => value + 1);
+  }, []);
+
+  // Coming back to the tab reloads every read, so a console left open overnight does not show yesterday as now.
+  useEffect(() => {
+    if (access !== "open") return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && shouldRefreshOnVisible(lastLoadedAt.current, Date.now())) refreshAll();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [access, refreshAll]);
 
   const setTheme = useCallback((next: "light" | "dark") => {
     setThemePreference(next);
@@ -177,15 +180,14 @@ export default function DeskApp() {
   }, [access]);
 
   const commandItems = useMemo<readonly CommandItem[]>(() => [
-    { id: "appr", label: t("cmd.open_approvals"), keywords: "approvals 审批 appr", run: () => openDrawer("appr") },
-    { id: "run", label: t("cmd.open_runs"), keywords: "runs status 运行 状态 run", run: () => openDrawer("run") },
-    { id: "risk", label: t("cmd.open_risk"), keywords: "risk tier 风险 等级", run: () => openDrawer("risk") },
-    { id: "cred", label: t("cmd.open_credentials"), keywords: "credentials token 登录 令牌 cred", run: () => openDrawer("cred") },
-    { id: "pref", label: t("cmd.open_settings"), keywords: "settings preferences 设置 偏好 pref", run: () => openDrawer("pref") },
-    { id: "mask", label: t("cmd.toggle_mask"), keywords: "privacy mask hide 隐私 遮罩 金额", run: toggleMask },
-    { id: "theme", label: t("cmd.switch_theme"), keywords: "theme light dark 主题 浅色 深色", run: () => setTheme(theme === "dark" ? "light" : "dark") },
-    { id: "lang", label: t("cmd.switch_language"), keywords: "language english chinese 语言 中文", run: () => setLanguage(language === "zh" ? "en" : "zh") },
-  ], [t, openDrawer, toggleMask, setTheme, theme, setLanguage, language]);
+    { id: "appr", label: t("cmd.open_approvals"), keywords: "approvals appr", run: () => openDrawer("appr") },
+    { id: "run", label: t("cmd.open_runs"), keywords: "runs status run", run: () => openDrawer("run") },
+    { id: "risk", label: t("cmd.open_risk"), keywords: "risk tier", run: () => openDrawer("risk") },
+    { id: "cred", label: t("cmd.open_credentials"), keywords: "credentials token cred", run: () => openDrawer("cred") },
+    { id: "pref", label: t("cmd.open_settings"), keywords: "settings preferences pref", run: () => openDrawer("pref") },
+    { id: "mask", label: t("cmd.toggle_mask"), keywords: "privacy mask hide", run: toggleMask },
+    { id: "theme", label: t("cmd.switch_theme"), keywords: "theme light dark", run: () => setTheme(theme === "dark" ? "light" : "dark") },
+  ], [t, openDrawer, toggleMask, setTheme, theme]);
 
   const retry = () => setSessionEpoch(value => value + 1);
   const signOut = useCallback(async () => {
@@ -199,6 +201,10 @@ export default function DeskApp() {
   }, []);
 
   const ribbonReady = ribbon.state === "ready" ? ribbon.result.data : null;
+  const quotaReached = (session.state === "failed" && session.failure === "kv_daily_limit")
+    || (ribbon.state === "failed" && ribbon.failure === "kv_daily_limit")
+    || ribbonReady?.tape.coverage.reasons.includes("kv_daily_limit")
+    || ribbonReady?.fleet_mode_summary?.reasons.includes("kv_daily_limit");
   const gateway: GatewayChip = ribbonReady ? { kind: "read", read: ribbonReady.console_state.gateways }
     : { kind: ribbon.state === "failed" ? "failed" : "loading" };
   const modeRead = resolvedFleetMode(ribbonReady);
@@ -209,14 +215,15 @@ export default function DeskApp() {
   const serverClock = session.state === "ready" && offsetMs !== null;
   const nowIso = serverNowIso(serverClock ? offsetMs : null, clientNow);
   const timeZone = session.state === "ready" ? resolveTimeZone(session.result.data.time_zone) : resolveTimeZone(null);
-  const freshness: FreshnessChipState = ribbon.state === "loading" ? { kind: "loading" }
+  const ribbonFreshness: FreshnessChipState = ribbon.state === "loading" ? { kind: "loading" }
     : ribbon.state === "failed" ? { kind: "failed" }
     : { kind: "read", ...ribbon.result.data.freshness };
+  // One dot for the whole page: the worst of the ribbon, the overview and the accounts.
+  const freshness = worstFreshness([ribbonFreshness, ...pageFreshness]);
 
   return (
     <DeskShell
       t={t}
-      language={language}
       gateway={gateway}
       mode={modeRead}
       nextRun={lock ? null : nextRun}
@@ -225,6 +232,8 @@ export default function DeskApp() {
       mock={mock}
       mockPartial={mockPartial}
       freshness={lock ? null : freshness}
+      mockExitHref={scenario ? liveHref(window.location.search, window.location.pathname, window.location.hash) : null}
+      onRefresh={access === "open" && needsRefreshPrompt(freshness) ? refreshAll : null}
       lock={lock}
       masked={masked}
       approvals={access === "open" ? approvals : null}
@@ -234,10 +243,11 @@ export default function DeskApp() {
       onOpenSettings={() => openDrawer("pref")}
       onSignOut={access === "open" ? signOut : undefined}
     >
+      {quotaReached && <p role="alert">{t("read.reason.kv_daily_limit")}</p>}
       {access === "open" ? (
         <>
-          <HomePage api={api} t={t} language={language} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme}
-            onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={() => { setDrawerDecision(null); closeDrawer(); }} onTheme={setTheme} onLanguage={setLanguage} onApprovals={onApprovals} />
+          <HomePage api={api} t={t} quotaShown={quotaReached} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme} refreshToken={refreshToken} onFreshness={setPageFreshness} onSignOut={signOut}
+            onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={() => { setDrawerDecision(null); closeDrawer(); }} onTheme={setTheme} onApprovals={onApprovals} />
           <CommandPalette open={commandOpen} t={t} items={commandItems} onClose={() => setCommandOpen(false)} />
         </>
       ) : access === "loading" ? (

@@ -1,11 +1,14 @@
+import { requestKvReads } from "../config_kv.js";
 // N1 local read/time/version helpers for the five Desk read projections
 // (docs/desk-n1-read-projection-contract.md). These helpers are local to the
 // v2 responses: the global v1 Read/Mode definitions and deskResponse() stay
 // untouched, and nothing here reads a source, writes state or calls a provider.
+import { kvReadReason, KV_DAILY_LIMIT } from "../kv-read-error.js";
 import { DeskError, deskJson, deskErrorResponse } from "./http.js";
+import { sessionDataDeadlineMs } from "../market_sessions/data_freshness.js";
 
 export const N1_REASONS = Object.freeze([
-  "never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported",
+  "never_read", "read_failed", "kv_daily_limit", "source_unavailable", "identity_unverified", "not_supported",
   "insufficient_history", "coverage_incomplete", "mixed_currency", "time_basis_unavailable",
 ]);
 const reasonSet = new Set(N1_REASONS);
@@ -95,14 +98,20 @@ export function timeBasis(viewTimezone, domains) {
   return { view_timezone: viewTimezone, source_domains: [...seen].sort(([a], [b]) => a.localeCompare(b)).map(([source_key, timezone]) => ({ source_key, timezone })) };
 }
 
-/** Freshness from the oldest displayed source observation, never generated_at. */
-export function freshness(observedTimes, { now, ttlSeconds, staleKnown = false }) {
+/**
+ * Freshness from the oldest displayed source observation, never generated_at. With `sessionAware`
+ * the observation is current until the next expected XNYS session close plus a grace period, so a
+ * weekend does not turn Friday's data stale; where the calendar has no answer, `ttlSeconds` applies.
+ */
+export function freshness(observedTimes, { now, ttlSeconds, staleKnown = false, sessionAware = false }) {
   const times = observedTimes.map(utcInstant);
   if (!times.length || times.some(time => time === null)) return { data_status: "unavailable", age_seconds: null };
   const oldest = Math.min(...times.map(time => Date.parse(time)));
   if (oldest > Number(now) + 300_000) return { data_status: "unavailable", age_seconds: null };
   const age = Math.max(0, Math.floor((Number(now) - oldest) / 1000));
-  return { data_status: staleKnown || age > ttlSeconds ? "stale" : "ready", age_seconds: age };
+  const deadline = sessionAware ? sessionDataDeadlineMs(oldest) : null;
+  const expired = deadline === null ? age > ttlSeconds : Number(now) > deadline;
+  return { data_status: staleKnown || expired ? "stale" : "ready", age_seconds: age };
 }
 
 export function canonicalJson(value) {
@@ -123,12 +132,22 @@ export function n1Response(name, payload, { now }) {
   return deskJson({ ok: true, schema_version: `qsl.desk.${name}.v2`, generated_at: utcInstant(new Date(Number(now))), ...payload });
 }
 
+// The Worker creates one dependency object per fetch. Telegram reuses it for
+// several projections within an update. Keep the read scope private to Desk.
+const scopes = new WeakMap();
+export function bindDeskReads(deps) {
+  let scope;
+  scopes.set(deps, env => scope ??= requestKvReads(env));
+  return deps;
+}
+
 /** Shared GET-only route frame: method gate, existing desk auth, safe errors. */
 export async function n1Route(request, env, deps, handler) {
   try {
     if (request.method !== "GET") throw new DeskError("not_found", 404);
-    const session = await deps.auth(request, env);
-    return await handler(new URL(request.url), session);
+    const scope = scopes.get(deps)?.(env) ?? env;
+    const session = await deps.auth(request, scope);
+    return await handler(new URL(request.url), session, scope);
   } catch (error) {
     return deskErrorResponse(error);
   }
@@ -137,5 +156,22 @@ export async function n1Route(request, env, deps, handler) {
 /** Run one source read; any exception becomes a fixed failure marker. */
 export async function readOnce(source) {
   try { return { ok: true, value: await source() }; }
-  catch { return { ok: false }; }
+  catch (error) { return { ok: false, reason: kvReadReason(error) }; }
+}
+
+export function failedRead(reason = "read_failed", total = null) {
+  return unknown(reason, coverage("unavailable", 0, total, [reason]));
+}
+
+export function runFailure(row, previous = null) {
+  if (row?.status !== "read_failed" || previous === KV_DAILY_LIMIT) return previous;
+  return kvReadReason(row.unavailable_reason);
+}
+
+export function daySummary(read, accounts) {
+  if (read.ok && Array.isArray(read.value?.accounts)) return read.value;
+  if (read.reason !== KV_DAILY_LIMIT) return null;
+  return { accounts: accounts.map(({ platform, key }) => ({
+    platform, account_alias: key, status: "read_failed", unavailable_reason: KV_DAILY_LIMIT,
+  })) };
 }

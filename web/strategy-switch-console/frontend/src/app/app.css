@@ -197,7 +197,6 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 }
 .more-sheet .nav-item { font-size: 15px; min-height: 48px; }
 
-.lang-label-short { display: none; }
 
 /* ---------- Buttons ---------- */
 
@@ -881,7 +880,7 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 @media (max-width: 768px) {
   .stat-strip, .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .topnav, .topbar-updated, .brand-copy, .topbar .spacer, .lang-label-full, .topbar .theme-toggle-label { display: none; }
+  .topnav, .topbar-updated, .brand-copy, .topbar .spacer, .topbar .theme-toggle-label { display: none; }
   .bottom-tabs, .health-grid-hint, .table-scroll-hint { display: block; }
   /* The document is the scroll container: reserve the fixed tab bar plus the
      safe area, with a gap, so the last row of every page clears the nav. */
@@ -907,7 +906,6 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
   .topbar .brand img, .state-icon { width: 24px; height: 24px; }
   .topbar .scope-switcher { flex: 1 1 auto; min-width: 44px; }
   .scope-switcher > button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lang-label-short { display: inline; }
   .topbar .appearance-toggle,
   .topbar .icon-button,
   .topbar .user-menu > summary { min-width: 44px; min-height: 44px; }

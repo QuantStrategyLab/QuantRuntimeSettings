@@ -49,11 +49,11 @@ function closed(value: unknown, required: Record<string, Check>, optional: Recor
 }
 
 export const N1_REASONS: readonly N1Reason[] = [
-  "never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported",
+  "never_read", "read_failed", "kv_daily_limit", "source_unavailable", "identity_unverified", "not_supported",
   "insufficient_history", "coverage_incomplete", "mixed_currency", "time_basis_unavailable",
 ];
 const isReason = oneOf(...N1_REASONS);
-const V1_REASONS = oneOf("never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported");
+const V1_REASONS = oneOf("never_read", "read_failed", "kv_daily_limit", "source_unavailable", "identity_unverified", "not_supported");
 
 function isCoverage(value: unknown, states: string[]): value is N1Coverage {
   if (!closed(value, { state: oneOf(...states), included: isCount, total: nullable(isCount), reasons: arrayOf(isReason) })) return false;
@@ -160,6 +160,9 @@ const isReadback9ASummary = (value: unknown) => closed(value, {
 });
 /** 8A per-book runtime observation fields (n1-overview book row). */
 const BOOK_RUNTIME_FIELDS: Record<string, Check> = {
+  desired_state: nullable(oneOf("dormant")),
+  observed_state: oneOf("unknown", "drift", "dormant", "no_runtime", "dry_run", "paper", "live"),
+  observed_reason: nullable(isString),
   execution_mode: nullable(MODE),
   runtime_enabled: nullable(isBool),
   scheduler_state: nullable(isString),
@@ -404,11 +407,24 @@ function fromV1<T>(value: Read<T>): N1Read<T> {
 const notSupported = <T,>(): N1Read<T> => ({ status: "unknown", reason: "not_supported", observed_at: null, coverage: { ...unknownCover, reasons: ["not_supported"] } });
 const MOCK_BASIS = { view_timezone: "UTC", source_domains: [{ source_key: "fixture", timezone: "UTC" }] };
 
+/**
+ * The mock ribbon's own freshness. A fixture whose gateway read failed or whose runs are missing or unknown is
+ * degraded: it is stale, aged from its oldest listed run, so the status dot cannot be green next to it. A fully
+ * observed fixture is ready, aged from its newest run.
+ */
+export function mockRibbonFreshness(v1: Ribbon): { data_status: "ready" | "stale"; age_seconds: number | null } {
+  const degraded = v1.console_state.gateways.status !== "known" || v1.tape.some(entry => entry.state === "unknown" || entry.state === "missed");
+  const at = v1.tape.filter(entry => entry.state !== "scheduled").map(entry => Date.parse(entry.at)).filter(Number.isFinite);
+  const base = at.length ? (degraded ? Math.min(...at) : Math.max(...at)) : NaN;
+  const age = Number.isFinite(base) ? Math.max(0, Math.floor((Date.parse(v1.generated_at) - base) / 1000)) : null;
+  return { data_status: degraded ? "stale" : "ready", age_seconds: age };
+}
+
 export function ribbonFromMock(v1: Ribbon): N1Ribbon {
   const at = v1.generated_at;
   return {
     ok: true, schema_version: "qsl.desk.ribbon.v2", generated_at: at, time_basis: MOCK_BASIS,
-    date: v1.date, date_basis: "utc_day", freshness: { data_status: "ready", age_seconds: 0 },
+    date: v1.date, date_basis: "utc_day", freshness: mockRibbonFreshness(v1),
     console_state: { mode: mockKnown(v1.console_state.mode, at), gateways: v1.console_state.gateways },
     alert_badge: mockKnown({ ...v1.alert_badge }, at),
     sessions: v1.sessions,

@@ -1,6 +1,5 @@
 import { accountName as configuredAccountName } from "../../lib/displayNames";
 /** Pure helpers for the single-page desk: names, ranges, curve slicing and tier mapping. */
-import type { Language } from "../../lib/prefs";
 import type { N1BookRow, N1EquitySeries, N1Overview } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { displayName } from "../../../../display_names.js";
@@ -16,15 +15,13 @@ export type RiskTierId = "CAPITAL_PRESERVATION" | "BALANCED_COMPOUNDING" | "GROW
 
 export const RISK_TIERS: readonly {
   id: RiskTierId;
-  zh: string;
   en: string;
   budget: string;
-  descZh: string;
   descEn: string;
 }[] = [
-  { id: "CAPITAL_PRESERVATION", zh: "保守", en: "Conservative", budget: "15%", descZh: "大部分放短债", descEn: "Mostly short Treasuries" },
-  { id: "BALANCED_COMPOUNDING", zh: "平衡", en: "Balanced", budget: "30%", descZh: "默认档", descEn: "The default" },
-  { id: "GROWTH_COMPOUNDING", zh: "进取", en: "Growth", budget: "50%", descZh: "全部投入组合", descEn: "Fully invested" },
+  { id: "CAPITAL_PRESERVATION", en: "Conservative", budget: "15%", descEn: "Mostly short Treasuries" },
+  { id: "BALANCED_COMPOUNDING", en: "Balanced", budget: "30%", descEn: "The default" },
+  { id: "GROWTH_COMPOUNDING", en: "Growth", budget: "50%", descEn: "Fully invested" },
 ];
 
 export function tierById(id: string | null | undefined) {
@@ -53,7 +50,6 @@ const EXPLICIT_LIVE_SCOPES = new Set(["live", "main", "default", "spot"]);
  */
 export function accountIdentifier(
   row: Pick<N1BookRow, "platform" | "target_id" | "account_suffix" | "account_ref">,
-  language: Language = "en",
 ): string {
   const descriptor = getPlatformDescriptor(row.platform);
   const ref = String(row.account_ref ?? "").trim();
@@ -63,7 +59,7 @@ export function accountIdentifier(
   if (descriptor?.identityStyle === "account_id") {
     if (/^(?:DU|U)\d+$/i.test(ref)) return ref.toUpperCase();
     if (/^paper$/i.test(ref)) return "Paper";
-    if (ref.includes("不可用") || ref.toLowerCase().includes("unavailable")) return ref;
+    if (ref.toLowerCase().includes("unavailable")) return ref;
     if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
     return "";
   }
@@ -84,7 +80,7 @@ export function accountIdentifier(
     return "";
   }
 
-  const configured = alias ? configuredAccountName(alias, row.platform, language === "zh" ? "zh-CN" : "en", "") : "";
+  const configured = alias ? configuredAccountName(alias, row.platform, "") : "";
   if (configured) return configured;
   if (ref && !ref.includes("•")) return ref;
   return "";
@@ -98,22 +94,21 @@ export function accountIdentifier(
  */
 export function accountName(
   row: Pick<N1BookRow, "platform" | "target_id" | "platform_label" | "account_suffix" | "account_ref">,
-  language: Language = "en",
 ): string {
   const descriptor = getPlatformDescriptor(row.platform);
   const label = descriptor ? descriptor.label : (String(row.platform_label ?? "").trim() || canonicalPlatformLabel(row.platform));
-  const id = accountIdentifier(row, language);
+  const id = accountIdentifier(row);
   if (!id) return label;
   if (id.toLowerCase().startsWith(label.toLowerCase())) return id;
-  if (id.includes("不可用") || id.toLowerCase().includes("unavailable")) return `${label} (${id})`;
+  if (id.toLowerCase().includes("unavailable")) return `${label} (${id})`;
   return `${label} ${id}`;
 }
 
 /** Strategy name in the UI language; the display-name map wins when it has an entry. */
-export function strategyDisplayName(profile: string | null | undefined, fallback: string, language: Language): string {
+export function strategyDisplayName(profile: string | null | undefined, fallback: string): string {
   const key = String(profile ?? "").trim();
   if (!key) return fallback;
-  const mapped = displayName("strategies", key, language === "zh" ? "zh" : "en", "", "");
+  const mapped = displayName("strategies", key, "en", "", "");
   return mapped && mapped !== key ? mapped : fallback;
 }
 
@@ -139,30 +134,29 @@ export function isAccountPaused(row: N1BookRow): boolean {
     || String(row.scheduler_state ?? "").toLowerCase() === "paused";
 }
 
-export function accountRunStateLabel(row: N1BookRow, zh: boolean): string {
+export function accountRunStateLabel(row: N1BookRow): string {
   const stop = row.pilot_stop;
-  if (stop === null) return zh ? "暂停未确认" : "Stop unconfirmed";
+  if (stop === null) return "Stop unconfirmed";
   if (stop) {
-    const status = zh ? `持久化停止${stop.halted ? "已生效" : "已解除"} · 版本 ${stop.stop_revision}`
-      : `Durable stop ${stop.halted ? "active" : "cleared"} · revision ${stop.stop_revision}`;
-    return switchRole(row) ? status : `${zh ? "暂停未确认" : "Stop unconfirmed"} · ${status}`;
+    const status = `Durable stop ${stop.halted ? "active" : "cleared"} · revision ${stop.stop_revision}`;
+    return switchRole(row) ? status : `Stop unconfirmed · ${status}`;
   }
-  if (isTrading(row)) return zh ? "实盘运行" : "Live";
-  return isAccountPaused(row) ? (zh ? "已暂停" : "Paused") : (zh ? "只读快照" : "Snapshot only");
+  if (isTrading(row)) return "Live";
+  return isAccountPaused(row) ? "Paused" : "Snapshot only";
 }
 
 export type RangeId = "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
 
-export const RANGES: readonly { id: RangeId; zh: string; en: string }[] = [
-  { id: "1W", zh: "1 周", en: "1W" },
-  { id: "1M", zh: "1 月", en: "1M" },
-  { id: "3M", zh: "3 月", en: "3M" },
-  { id: "6M", zh: "半年", en: "6M" },
-  { id: "1Y", zh: "1 年", en: "1Y" },
-  { id: "3Y", zh: "3 年", en: "3Y" },
-  { id: "5Y", zh: "5 年", en: "5Y" },
-  { id: "10Y", zh: "10 年", en: "10Y" },
-  { id: "ALL", zh: "全部", en: "All" },
+export const RANGES: readonly { id: RangeId; en: string }[] = [
+  { id: "1W", en: "1W" },
+  { id: "1M", en: "1M" },
+  { id: "3M", en: "3M" },
+  { id: "6M", en: "6M" },
+  { id: "1Y", en: "1Y" },
+  { id: "3Y", en: "3Y" },
+  { id: "5Y", en: "5Y" },
+  { id: "10Y", en: "10Y" },
+  { id: "ALL", en: "All" },
 ];
 
 /** The performance read supports every range the client shows; 1W uses 1M then clips; 3Y/5Y/10Y use ALL then clip. */
@@ -204,10 +198,8 @@ export function observedDrawdownPercent(indexedValues: readonly (string | number
 }
 
 /** Shared reference-FX tooltip copy for accounts converted into USD. */
-export function fxConversionTitle(nativeText: string, zh: boolean): string {
-  return zh
-    ? `按实时参考汇率折算为美元 · 原币种 ${nativeText}`
-    : `Converted to USD at reference FX · Native ${nativeText}`;
+export function fxConversionTitle(nativeText: string): string {
+  return `Converted to USD at reference FX · Native ${nativeText}`;
 }
 
 function isPaperAccountIdentity(row: N1BookRow): boolean {
@@ -220,23 +212,23 @@ function isPaperAccountIdentity(row: N1BookRow): boolean {
 export type AccountRoleKind = "managed" | "paper" | "observe";
 
 /** Account classification used for fleet summaries (RunDrawer role counts). */
-export function accountRoleBadge(row: N1BookRow, zh: boolean): { kind: AccountRoleKind; label: string } {
-  if (isPaperAccountIdentity(row)) return { kind: "paper", label: zh ? "模拟账户" : "Paper" };
-  if (isTrading(row)) return { kind: "managed", label: zh ? "量化托管" : "Managed" };
-  return { kind: "observe", label: zh ? "只读观测" : "Observe-only" };
+export function accountRoleBadge(row: N1BookRow): { kind: AccountRoleKind; label: string } {
+  if (isPaperAccountIdentity(row)) return { kind: "paper", label: "Paper" };
+  if (isTrading(row)) return { kind: "managed", label: "Managed" };
+  return { kind: "observe", label: "Observe-only" };
 }
 
 export type AccountDisplayBadgeKind = "paper" | "cash" | "margin";
 
 /**
  * Concise row badge for AccountsList / AccountDrawer:
- * - Highlights paper accounts (`模拟账户`), and otherwise displays only
- *   broker API-verified cash/margin account types (`现金` / `保证金`) when reported.
+ * - Highlights paper accounts (`Paper account`), and otherwise displays only
+ *   broker API-verified cash/margin account types (`Cash` / `Margin`) when reported.
  */
-export function accountDisplayBadge(row: N1BookRow, zh: boolean): { kind: AccountDisplayBadgeKind; label: string } | null {
-  if (isPaperAccountIdentity(row)) return { kind: "paper", label: zh ? "模拟账户" : "Paper" };
-  if (row.broker_account_type === "cash") return { kind: "cash", label: zh ? "现金" : "Cash" };
-  if (row.broker_account_type === "margin") return { kind: "margin", label: zh ? "保证金" : "Margin" };
+export function accountDisplayBadge(row: N1BookRow): { kind: AccountDisplayBadgeKind; label: string } | null {
+  if (isPaperAccountIdentity(row)) return { kind: "paper", label: "Paper" };
+  if (row.broker_account_type === "cash") return { kind: "cash", label: "Cash" };
+  if (row.broker_account_type === "margin") return { kind: "margin", label: "Margin" };
   return null;
 }
 
@@ -307,13 +299,11 @@ export function windowCurve(series: Pick<N1EquitySeries, "dates" | "portfolio_in
   };
 }
 
-/** "数据从 2026 年 5 月开始" from the first observation. */
-export function historyStartText(iso: string, zh: boolean): string {
+/** "May 2026" from the first observation. */
+export function historyStartText(iso: string): string {
   const date = new Date(`${iso}T00:00:00Z`);
   if (!Number.isFinite(date.getTime())) return iso;
-  return zh
-    ? `${date.getUTCFullYear()} 年 ${date.getUTCMonth() + 1} 月开始`
-    : `${date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} ${date.getUTCFullYear()}`;
+  return `${date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} ${date.getUTCFullYear()}`;
 }
 
 /** Credentials the home card lists: only those that need attention now. */
@@ -367,13 +357,13 @@ export function resolvedFleetMode(
 }
 
 /** The one sample-data marker text, shared by every surface that shows fixture-sourced data. */
-export function sampleLabel(zh: boolean): string {
-  return zh ? "示例数据 / Sample data" : "Sample data";
+export function sampleLabel(): string {
+  return "Sample data";
 }
 
 /** Shown wherever the credentials read failed or is not back yet: unknown is never "none" or zero. */
-export function credentialsUnknownLabel(zh: boolean): string {
-  return zh ? "凭据状态未知" : "Credential status unknown";
+export function credentialsUnknownLabel(): string {
+  return "Credential status unknown";
 }
 
 export type KnownSetting<T> = { status: "known"; value: T } | { status: "unknown" };

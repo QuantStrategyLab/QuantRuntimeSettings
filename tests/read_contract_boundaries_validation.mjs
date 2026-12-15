@@ -1062,10 +1062,10 @@ const INDIRECT_EDGES = [
     { file: RS_RUNTIME_DAILY, block: "export async function syncRuntimeDailyResponse(request, env) {", text: "runtimeDailyRegisteredBindings(env, options)" },
   ] },
   { exception: "I2", operations: ["route:/api/desk/ribbon#GET", "route:/api/desk/overview#GET"], description: "Desk N1 runtimeDay -> todaySummary with runtimeDailyPublicBindings", anchors: [
-    { file: `${CONSOLE}/worker_deps.js`, block: "function buildDailyDeps(options, botSession) {", text: "runtimeDailyPublicBindings(e, (await options(e)).options)" },
+    { file: `${CONSOLE}/worker_deps.js`, block: "function buildDailyDeps(options, botSession) {", text: "runtimeDailyPublicBindings(e, config.options, () => readRegistered(e))" },
     { file: `${CONSOLE}/worker_deps.js`, block: "export function buildDeskN1Deps(botSession) {", text: "todaySummary(req, e, dailyDeps," },
     { file: `${CONSOLE}/application/desk/ribbon.js`, text: "deps.runtimeDay(request, env, accounts, businessDate" },
-    { file: `${CONSOLE}/application/desk/overview.js`, text: "deps.runtimeDay(request, env, configuredAccounts(config.value), businessDate)" },
+    { file: `${CONSOLE}/application/desk/overview.js`, text: "deps.runtimeDay(request, env, accounts, businessDate)" },
   ] },
 ];
 
@@ -2173,7 +2173,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     ["application/worker/runtime_support/account_settings.js", "loadRiskProfileBindings(env);\n  const runtimeInstances", /^edge B1 route:\/api\/admin\/config#GET: anchor gone/],
     ["worker.js", "runControls: consoleRunControls", /^edge B[13] route:console api group#GET: anchor gone/],
     ["application/worker/runtime_support/account_settings.js", "? () => readPlatformRuntimeControl(env, account.platform, account.target_name)", /^edge B3 .*anchor gone/],
-    ["application/desk/overview.js", "deps.runtimeDay(request, env, configuredAccounts(config.value), businessDate)", /^edge I2 .*overview.*anchor gone/],
+    ["application/desk/overview.js", "deps.runtimeDay(request, env, accounts, businessDate)", /^edge I2 .*overview.*anchor gone/],
   ]) {
     const probedSources = edit(file, from, `probeRemoved${from.length}`);
     const probedSurface = file === "worker.js" ? extracted(probedSources) : surface;

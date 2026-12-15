@@ -1,0 +1,49 @@
+/**
+ * Freshness of the page's own reads (overview, accounts), as chip states, plus the refresh policy.
+ * Pure, so the rules are testable without a DOM; the server decides what is stale (session-aware).
+ */
+import type { N1Accounts, N1Overview } from "../contract/n1";
+import type { Freshness } from "../contract/types";
+import type { FreshnessChipState } from "../components/stateModel.ts";
+import { worstFreshness } from "../components/stateModel.ts";
+import type { DeskResult } from "../api/endpoints.ts";
+import type { Loadable } from "../components/useDeskLoad.ts";
+
+const read = (freshness: Freshness): FreshnessChipState => ({ kind: "read", ...freshness });
+
+function loadState<T>(load: Loadable<DeskResult<T>>, pick: (data: T) => FreshnessChipState): FreshnessChipState {
+  if (load.state === "loading") return { kind: "loading" };
+  if (load.state === "failed") return { kind: "failed" };
+  return pick(load.result.data);
+}
+
+export function overviewFreshness(load: Loadable<DeskResult<N1Overview>>): FreshnessChipState {
+  return loadState(load, data => read(data.freshness));
+}
+
+/** The worst broker: one stale or unavailable broker makes the accounts block not current. */
+export function brokersFreshness(data: N1Accounts): FreshnessChipState {
+  if (data.brokers.status === "unknown") return { kind: "failed" };
+  return worstFreshness(data.brokers.value.map(broker => read(broker.data_freshness)));
+}
+
+export function accountsFreshness(load: Loadable<DeskResult<N1Accounts>>): FreshnessChipState {
+  return loadState(load, brokersFreshness);
+}
+
+/** The freshness a block shows as "data as of": null while loading, failed, or unknown-by-source. */
+export function readFreshness(state: FreshnessChipState): Freshness | null {
+  return state.kind === "read" ? { data_status: state.data_status, age_seconds: state.age_seconds } : null;
+}
+
+/** The tab became visible again: reload unless the data was loaded moments ago. */
+export const VISIBLE_REFRESH_MIN_GAP_MS = 30_000;
+export function shouldRefreshOnVisible(lastLoadedMs: number, nowMs: number, minGapMs = VISIBLE_REFRESH_MIN_GAP_MS): boolean {
+  if (!Number.isFinite(lastLoadedMs) || !Number.isFinite(nowMs)) return true;
+  return nowMs - lastLoadedMs >= minGapMs;
+}
+
+/** Prompt to refresh while any freshness read says the data is not current. Unknown reads are not a prompt. */
+export function needsRefreshPrompt(state: FreshnessChipState): boolean {
+  return state.kind === "read" && state.data_status !== "ready";
+}

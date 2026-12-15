@@ -1,4 +1,5 @@
 /** Read-only page projections. Missing observations never imply a successful run. */
+import { kvReadReason } from "../kv-read-error.js";
 import { RUNTIME_DAILY_TIMEZONE, runtimeDailyBusinessDate } from "../../runtime_daily_contract.js";
 import { projectSessionClosureLabel, resolveSession } from "../market_sessions/xnys_calendar.js";
 import { canonicalStrategyProfile, sameStrategyProfile } from "../../strategy_identity.js";
@@ -98,16 +99,16 @@ export async function todaySummary(request, env, deps, accounts, now = Date.now(
   const date = runtimeDailyBusinessDate(now);
   const weekend = nonTradingWeekend(date);
   const withSchedule = options?.schedule === true;
-  let bindings;
+  let bindings, bindingError;
   try { bindings = await deps.dailyBindings(env); }
-  catch { bindings = null; }
+  catch (error) { bindingError = error; }
   const rows = await Promise.all(accounts.map(async (account) => {
     const base = { account_alias: account.key, platform: account.platform,
       status: "not_connected", unavailable_reason: "runtime_daily_not_connected",
       as_of: null, activity: null, completeness: null, run_count: null, runs: [],
       ...(withSchedule ? { schedule: null } : {}) };
     if (!bindings || bindings.some(b => b.platform === account.platform && b.status === "read_failed"))
-      return { ...base, status: "read_failed", unavailable_reason: "stored_records_unreadable" };
+      return { ...base, status: "read_failed", unavailable_reason: kvReadReason(bindingError, "stored_records_unreadable") };
     if (bindings.some(b => b.platform === account.platform && b.account_key === account.key && b.status === "conflict"))
       return { ...base, status: "partial", unavailable_reason: "runtime_daily_binding_conflict" };
     const matches = bindings.filter(b => b.platform === account.platform && b.account_key === account.key && b.status === "bound");
@@ -121,8 +122,8 @@ export async function todaySummary(request, env, deps, accounts, now = Date.now(
     try {
       const response = await deps.daily(new Request(url, { headers: request.headers }), env);
       if (response.status === 404) return base;
-      if (!response.ok) throw Error("daily_read_failed");
       const body = await response.json();
+      if (!response.ok) return { ...base, status: "read_failed", unavailable_reason: kvReadReason(body?.error, "stored_records_unreadable") };
       if (body.account_key !== account.key || body.platform !== account.platform || body.date !== date)
         throw Error("daily_binding_mismatch");
       if (!body.record) {
@@ -163,8 +164,8 @@ export async function todaySummary(request, env, deps, accounts, now = Date.now(
           execution_lane: run.execution_lane, errors_present: run.errors_present, ...(run.issue ? { issue: run.issue } : {}) })),
         ...(withSchedule ? { schedule: scheduleFields(record.schedule) } : {}),
       };
-    } catch {
-      return { ...base, status: "read_failed", unavailable_reason: "stored_records_unreadable" };
+    } catch (error) {
+      return { ...base, status: "read_failed", unavailable_reason: kvReadReason(error, "stored_records_unreadable") };
     }
   }));
   for (const row of rows) {

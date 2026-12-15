@@ -1,4 +1,4 @@
-import type { Language } from "../../lib/prefs";
+import { RuntimeObservation } from "../RuntimeObservation";
 import type { N1BookRow } from "../contract/n1";
 import { coverageText, n1ReasonKey, readValue } from "../api/n1.ts";
 import { formatAge } from "../format.ts";
@@ -76,14 +76,13 @@ export function stateUnknown(row: N1BookRow): boolean {
   return scheduler === "unknown" || scheduler === "mixed" || row.runtime.status === "unknown";
 }
 
-export function BookCard({ row, displayCurrency, usdRates, hideAmounts, selected, t, language, onOpenDetail }: {
+export function BookCard({ row, displayCurrency, usdRates, hideAmounts, selected, t, onOpenDetail }: {
   row: N1BookRow;
   displayCurrency: DisplayCurrency;
   usdRates: Readonly<Record<string, string>>;
   hideAmounts: boolean;
   selected: boolean;
   t: DeskTranslate;
-  language: Language;
   onOpenDetail: (row: N1BookRow) => void;
 }) {
   const group = bookGroup(row);
@@ -97,12 +96,12 @@ export function BookCard({ row, displayCurrency, usdRates, hideAmounts, selected
     ? null
     : hideAmounts
       ? "••••••"
-      : formatDisplayMoney(converted.value, displayCurrency, language, 0);
+      : formatDisplayMoney(converted.value, displayCurrency, 0);
   const nativeFallback = cardFxUnavailable && navKnown
     ? t("overview.drawer.native", { amount: hideAmounts ? "••••••" : `${navKnown.currency} ${navKnown.amount}` })
     : null;
   const navStale = row.nav.status === "stale"
-    ? t("overview.book.nav_stale", { age: formatAge(row.nav.age_seconds, language) ?? "\u2014" }) : null;
+    ? t("overview.book.nav_stale", { age: formatAge(row.nav.age_seconds) ?? "\u2014" }) : null;
   const day = row.day_change ? formatSignedPercent(row.day_change.ratio) : null;
   const drawdown = formatSignedPercent(row.drawdown.ratio);
   const limit = formatSignedPercent(row.drawdown.limit_ratio, 0);
@@ -124,7 +123,7 @@ export function BookCard({ row, displayCurrency, usdRates, hideAmounts, selected
     run = lastRun
       ? t("overview.book.last_run", { time: lastRun.at.slice(11, 16), state: t(tapeStateKey({ state: "done", outcome: lastRun.outcome }) as DeskKey) })
       : t("overview.book.no_run");
-    if (runRead.status === "stale") run = `${t("read.stale", { age: formatAge(runRead.age_seconds, language) ?? "\u2014" })} · ${run}`;
+    if (runRead.status === "stale") run = `${t("read.stale", { age: formatAge(runRead.age_seconds) ?? "\u2014" })} · ${run}`;
   }
   const labels = accountLabels(row);
   const paused = String(row.scheduler_state ?? "").toLowerCase() === "paused";
@@ -156,6 +155,7 @@ export function BookCard({ row, displayCurrency, usdRates, hideAmounts, selected
           {t("overview.book.open_detail")}
         </button>
       </header>
+      <RuntimeObservation row={row} />
       {tag ? <span className="mrd-ov-book-tag" data-tone={group === "observe" ? "observe" : "unknown"}>{tag}</span> : null}
       <div className="mrd-ov-book-figures">
         <span className="mrd-ov-book-nav" data-read={row.nav.status}>{nav ?? UNKNOWN}</span>
@@ -182,14 +182,13 @@ export function BookCard({ row, displayCurrency, usdRates, hideAmounts, selected
   );
 }
 
-export function BookGrid({ book, displayCurrency, usdRates, hideAmounts, selectedTargetId, t, language, onOpenDetail }: {
+export function BookGrid({ book, displayCurrency, usdRates, hideAmounts, selectedTargetId, t, onOpenDetail }: {
   book: readonly N1BookRow[];
   displayCurrency: DisplayCurrency;
   usdRates: Readonly<Record<string, string>>;
   hideAmounts: boolean;
   selectedTargetId: string | null;
   t: DeskTranslate;
-  language: Language;
   onOpenDetail: (row: N1BookRow) => void;
 }) {
   const trading = book.filter(row => bookGroup(row) === "trading");
@@ -200,7 +199,7 @@ export function BookGrid({ book, displayCurrency, usdRates, hideAmounts, selecte
       <div className="mrd-ov-book-grid">
         {rows.map(row => (
           <BookCard key={row.target_id} row={row} displayCurrency={displayCurrency} usdRates={usdRates}
-            hideAmounts={hideAmounts} selected={selectedTargetId === row.target_id} t={t} language={language} onOpenDetail={onOpenDetail} />
+            hideAmounts={hideAmounts} selected={selectedTargetId === row.target_id} t={t} onOpenDetail={onOpenDetail} />
         ))}
       </div>
     </section>

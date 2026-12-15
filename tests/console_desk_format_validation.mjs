@@ -1,11 +1,12 @@
-// Desk (Meridian) formatters and zh-CN/en copy tables. Synthetic values only.
+// Desk (Meridian) formatters and the English copy table. Synthetic values only.
 import assert from "node:assert/strict";
 import {
   formatMoney, moneyParts, formatDecimal, formatRatio, limitUsedPercent, formatAge, formatAgo,
   formatUtcHm, formatUtcHms, formatUtcDayLabel, clockOffsetMs, serverNowIso, secondsBetween,
 } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
 import { formatZonedDay, formatZonedHm, formatZonedTime } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
-import { DESK_MESSAGES, deskTranslate, resolveDeskLanguage, readReasonKey } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { en } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
+import { deskTranslate, readReasonKey } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 // Money: exact decimal strings, grouped, no float drift, missing input is null (never "$0.00").
 assert.equal(formatMoney("1189800", "USD"), "$1,189,800.00");
@@ -43,28 +44,21 @@ assert.equal(limitUsedPercent("0", "-0.15"), 0);
 assert.equal(limitUsedPercent("-0.1", "0"), null, "no limit, no ring");
 assert.equal(limitUsedPercent(null, "-0.15"), null);
 
-// Ages in both languages; negative ages mean a bad clock and are rejected.
-assert.equal(formatAge(45, "zh"), "45 秒");
-assert.equal(formatAge(45, "en"), "45 s");
-assert.equal(formatAge(367, "zh"), "6 分钟");
-assert.equal(formatAge(367, "en"), "6 min");
-assert.equal(formatAge(11040, "zh"), "3 小时 04 分");
-assert.equal(formatAge(11040, "en"), "3 h 04 m");
-assert.equal(formatAge(183780, "zh"), "2 天 03 小时");
-assert.equal(formatAge(183780, "en"), "2 d 03 h");
-assert.equal(formatAgo(367, "zh"), "6 分钟前");
-assert.equal(formatAgo(367, "en"), "6 min ago");
-for (const bad of [-1, Number.NaN, Infinity, null, "60"]) assert.equal(formatAge(bad, "en"), null, String(bad));
-assert.equal(formatAgo(null, "zh"), null);
+// Ages; negative ages mean a bad clock and are rejected.
+assert.equal(formatAge(45), "45 s");
+assert.equal(formatAge(367), "6 min");
+assert.equal(formatAge(11040), "3 h 04 m");
+assert.equal(formatAge(183780), "2 d 03 h");
+assert.equal(formatAgo(367), "6 min ago");
+for (const bad of [-1, Number.NaN, Infinity, null, "60"]) assert.equal(formatAge(bad), null, String(bad));
 
 // UTC clock and dates; non-UTC or malformed instants are rejected.
 assert.equal(formatUtcHm("2026-11-02T14:26:00Z"), "14:26");
 assert.equal(formatUtcHms("2026-11-02T14:32:07Z"), "14:32:07");
 assert.equal(formatUtcHm("2026-11-02T14:26:00+08:00"), null);
 assert.equal(formatUtcHm("yesterday"), null);
-assert.equal(formatUtcDayLabel("2026-11-02T14:32:07Z", "zh"), "11月2日 周一");
-assert.equal(formatUtcDayLabel("2026-11-02T14:32:07Z", "en"), "Mon 2 Nov");
-assert.equal(formatUtcDayLabel(null, "en"), null);
+assert.equal(formatUtcDayLabel("2026-11-02T14:32:07Z"), "Mon 2 Nov");
+assert.equal(formatUtcDayLabel(null), null);
 const client = Date.parse("2026-11-02T14:30:07Z");
 assert.equal(clockOffsetMs("2026-11-02T14:32:07Z", client), 120000);
 assert.equal(clockOffsetMs("bad", client), null);
@@ -73,49 +67,32 @@ assert.equal(serverNowIso(null, client), "2026-11-02T14:30:07Z");
 assert.equal(secondsBetween("2026-11-02T14:26:00Z", "2026-11-02T14:32:07Z"), 367);
 assert.equal(secondsBetween("2026-11-02T14:26:00Z", null), null);
 
-// Language: a stored choice wins; the unconfigured default is en.
-assert.equal(resolveDeskLanguage(null, []), "en");
-assert.equal(resolveDeskLanguage(null, ["fr-FR", "de"]), "en");
-assert.equal(resolveDeskLanguage(null, ["en-US"]), "en");
-assert.equal(resolveDeskLanguage("en", ["zh-CN"]), "en");
-assert.equal(resolveDeskLanguage("zh-CN", ["en-US"]), "zh");
 assert.equal(readReasonKey("read_failed"), "read.reason.read_failed");
 assert.equal(readReasonKey("brand_new_reason"), "read.reason.other", "new codes never show raw");
-assert.equal(deskTranslate("zh", "config.drift", { count: 2 }), "偏离 · 2 项");
-assert.equal(deskTranslate("en", "freshness.ready", { age: "6 min" }), "All feeds fresh · 6 min ago");
+assert.equal(deskTranslate("config.drift", { count: 2 }), "Drift · 2");
+assert.equal(deskTranslate("freshness.ready", { age: "6 min" }), "All feeds fresh · 6 min ago");
 
-// Copy tables: same keys, same placeholders, en has no CJK, zh is actually Chinese.
-const { zh, en } = DESK_MESSAGES;
-assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort());
-const placeholders = text => [...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
-// Log levels are protocol tokens and stay verbatim in both languages.
+// Copy table: no CJK, no forbidden wording.
 const LANGUAGE_NEUTRAL = new Set([
   "read.unknown_mark", "clock.utc", "shell.brand",
   "logs.level.error", "logs.level.warn", "logs.level.info", "logs.level.debug",
 ]);
-for (const key of Object.keys(zh)) {
-  assert.deepEqual(placeholders(en[key]), placeholders(zh[key]), `placeholders ${key}`);
+for (const key of Object.keys(en)) {
   assert.doesNotMatch(en[key], /[㐀-鿿]/, `en ${key}`);
-  if (!LANGUAGE_NEUTRAL.has(key) && !/^(age|date)\./.test(key)) assert.match(zh[key], /[㐀-鿿]/, `zh ${key}`);
-  for (const value of [zh[key], en[key]]) assert.doesNotMatch(value, /审计|核对|证据|门禁|\baudit\b|\bevidence\b|\bgates?\b/i, `wording ${key}`);
+  assert.ok(en[key].trim() || LANGUAGE_NEUTRAL.has(key), `empty ${key}`);
+  assert.doesNotMatch(en[key], /audit|evidence|gates?/i, `wording ${key}`);
 }
 // "Unknown" copy must never read as stopped/zero.
-for (const language of ["zh", "en"]) {
-  assert.notEqual(DESK_MESSAGES[language]["runtime.unknown"], DESK_MESSAGES[language]["runtime.stopped"]);
-  assert.doesNotMatch(DESK_MESSAGES[language]["read.unknown"], /0|停止|stopped/i);
+{
+  assert.notEqual(en["runtime.unknown"], en["runtime.stopped"]);
+  assert.doesNotMatch(en["read.unknown"], /0|stopped/i);
 }
-// Zoned absolute times: zh uses a numeric month ("11月2日", never "11月月2日"), en a short month name.
+// Zoned absolute times use a short month name.
 {
   const iso = "2026-11-02T19:26:00Z"; // 14:26 in New York (EST)
-  assert.equal(formatZonedTime(iso, "zh", "America/New_York"), "11月2日 14:26");
-  assert.equal(formatZonedTime(iso, "en", "America/New_York"), "Nov 2, 14:26");
-  assert.equal(formatZonedTime(iso, "zh", "America/New_York", true), "2026年11月2日 14:26");
-  assert.equal(formatZonedTime(iso, "en", "America/New_York", true), "Nov 2, 2026, 14:26");
-  assert.equal(formatZonedDay(iso, "zh", "America/New_York"), "11月2日");
-  assert.equal(formatZonedDay(iso, "en", "America/New_York"), "Nov 2");
+  assert.equal(formatZonedTime(iso, "America/New_York"), "Nov 2, 14:26");
+  assert.equal(formatZonedTime(iso, "America/New_York", true), "Nov 2, 2026, 14:26");
+  assert.equal(formatZonedDay(iso, "America/New_York"), "Nov 2");
   assert.equal(formatZonedHm(iso, "America/New_York"), "14:26");
-  assert.equal(formatZonedTime("2026-12-31T23:30:00Z", "zh", "Asia/Shanghai"), "1月1日 07:30", "the zone moves the date");
-  assert.equal(formatZonedTime("not-a-time", "zh", "UTC"), null);
-  for (const language of ["zh", "en"]) assert.doesNotMatch(formatZonedTime(iso, language, "UTC"), /月月/);
 }
-console.log(`console_desk_format_validation: PASS (${Object.keys(zh).length} zh/en keys; synthetic only)`);
+console.log(`console_desk_format_validation: PASS (${Object.keys(en).length} keys; synthetic only)`);

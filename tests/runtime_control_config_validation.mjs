@@ -180,7 +180,7 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
   });
   assert.equal(snapRes.trading_enabled, false);
   assert.equal(snapRes.observation_role, "snapshot_only");
-  assert.equal(snapRes.execution_mode, "snapshot_only");
+  assert.equal(snapRes.execution_mode, "paused");
 
   // Paused wins over a snapshot_only default strategy: read-only and paused never collapse.
   const pausedSnapshotRes = resolveRuntimeControlConfig({
@@ -665,7 +665,7 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
 
 // 9. Platform-default live execution_mode fallback + paper guard + auto external-flow KV mirroring & dedup
 {
-  // When a live account option omits default_execution_mode/broker_environment, active role inherits platform default ("live")
+  // Dormant intent overrides the live platform default even without a lifecycle binding.
   const ftActive = resolveRuntimeControlConfig({
     platform: "firstrade",
     account: "live",
@@ -674,8 +674,8 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
     },
   });
   assert.equal(ftActive.found, true);
-  assert.equal(ftActive.execution_mode, "live");
-  assert.equal(ftActive.trading_enabled, true);
+  assert.equal(ftActive.execution_mode, "paused");
+  assert.equal(ftActive.trading_enabled, false);
 
   // Paper / sim / DU accounts NEVER inherit live execution_mode even if role=active
   for (const [plat, acct, opt] of [
@@ -690,7 +690,7 @@ function makeRequest(query = "?platform=ibkr&account=example-ibkr-1", { method =
       account: acct,
       accountOptions: { [plat]: [opt] },
     });
-    assert.equal(res.execution_mode, "paper", `${plat}/${acct} must stay paper`);
+    assert.equal(res.execution_mode, plat === "ibkr" ? "paper" : "paused", `${plat}/${acct}`);
     assert.equal(res.trading_enabled, false, `${plat}/${acct} must never enable live trading`);
   }
 

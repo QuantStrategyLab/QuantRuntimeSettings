@@ -1865,7 +1865,7 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
   assert.equal(overlaid.longbridge[3].observation_role, "archived", "archived target ignores the KV override");
   assert.equal(overlaid.ibkr[0].observation_role, undefined, "invalid role is ignored");
 
-  // Only the per-account persisted override may clear snapshot_only and switch the target on.
+  // The per-account override can change the stored role while the dormant gate stays paused.
   const perAccount = (await loadAccountOptionsConfig(envWithKv(rolesJson, {}, {
     "account_observation_role:longbridge/snap": JSON.stringify({ observation_role: "active" }),
   }))).options;
@@ -1877,8 +1877,8 @@ assert.equal(switchStrategiesTargetId("/api/desk/switch/targets"), null);
     platform: "longbridge", account: "snap", accountOptions: perAccount,
   });
   assert.equal(promotedControl.observation_role, "active");
-  assert.equal(promotedControl.trading_enabled, true,
-    "the per-account override is the only path that enables trading on a snapshot-only target");
+  assert.equal(promotedControl.execution_mode, "paused");
+  assert.equal(promotedControl.trading_enabled, false, "the active override cannot enable dormant trading");
 
   // Durable Object path also applies the read-only KV overlay without mutating DO state.
   const doEnv = envWithKv(rolesJson, {

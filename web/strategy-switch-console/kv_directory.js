@@ -1,3 +1,4 @@
+import { kvReadReason, KV_DAILY_LIMIT, throwIfKvLimit } from "./application/kv-read-error.js";
 // One existing Durable Object owns the discovery manifest. KV remains the
 // record store; the manifest contains names only and grants no authority.
 export const DIRECTORY_PATH = "/kv-directory";
@@ -57,7 +58,9 @@ function bounded(value, fallback, min, max) {
 }
 
 async function sharedManifest(store) {
-  const text = await store.get(MANIFEST_KEY);
+  let text;
+  try { text = await store.get(MANIFEST_KEY); }
+  catch (error) { throwIfKvLimit(error); throw error; }
   if (!text) return null;
   let state;
   try { state = JSON.parse(text); } catch { throw Error("kv_directory_unavailable"); }
@@ -209,7 +212,7 @@ export class KvDirectory {
         // error and refuses reads until the retry window opens.
         state.complete = false;
         state.failures += 1;
-        const quota = error.message === "KV list() limit exceeded for the day.";
+        const quota = kvReadReason(error) === KV_DAILY_LIMIT;
         const budget = error.message === "kv_directory_list_budget_exceeded";
         state.error = quota ? "kv_list_daily_limit_exceeded" : budget ? error.message : "kv_directory_migration_failed";
         state.last_error = { code: state.error, at: this.now() };
@@ -257,7 +260,8 @@ export async function directoryCommand(env, command, { path = DIRECTORY_PATH } =
   const result = await response.json();
   if (response.status === 400 && result.error === "runtime_instance_actor_required") throw Error("kv_directory_legacy_receiver");
   if (!response.ok || !result.ok) {
-    const error = new Error(/^(kv_directory_|kv_list_daily_limit_exceeded)/.test(result.error || "") ? result.error : "kv_directory_unavailable");
+    const error = new Error(result.error === KV_DAILY_LIMIT || /^(kv_directory_|kv_list_daily_limit_exceeded)/.test(result.error || "")
+      ? result.error : "kv_directory_unavailable");
     error.retry_after = result.retry_after || 300;
     throw error;
   }

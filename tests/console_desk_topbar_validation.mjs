@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { DESK_MESSAGES, deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { en as DESK_EN } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 import { formatAge, formatUtcDayLabel } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
 
 const at = "2030-01-08T15:00:00Z";
@@ -33,12 +34,12 @@ new Function("require", "module", "exports", barCompiled)(barBundle, barMod, bar
 const { TopBar, utcWhen, DeskShell } = barMod.exports;
 const nextRead = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ status, value: { target_id: "firstrade/target1", kind: "scheduled_run", due_at },
   observed_at: at, coverage: status === "partial" ? cover("partial", 1, 2, ["coverage_incomplete"]) : cover("complete", 2, 2), ...extra });
-for (const language of ["zh", "en"]) {
-  const t = (key, params) => deskTranslate(language, key, params);
-  const dayOf = iso => formatUtcDayLabel(iso, language);
+{
+  const t = (key, params) => deskTranslate(key, params);
+  const dayOf = iso => formatUtcDayLabel(iso);
   const target = "firstrade/target1";
   for (const theme of ["light", "dark"]) {
-    const bar = { t, language, theme, gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } },
+    const bar = { t, theme, gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } },
       nowIso: at, serverClock: true, mock: null, freshness: { kind: "read", data_status: "ready", age_seconds: 60 }, mode: { status: "known", value: "paper" } };
     const chip = read => barRender(barH(TopBar, { ...bar, nextRun: read }));
     const known = chip(nextRead("known"));
@@ -54,7 +55,7 @@ for (const language of ["zh", "en"]) {
     const unknownChip = chip({ status: "unknown", reason: "source_unavailable", observed_at: null, coverage: cover("unavailable", 0, null, ["source_unavailable"]) });
     assert.ok(unknownChip.includes(t("next_run.unknown")), "unknown is '?', never 'no run'");
     // When gateway & next_run are unsupported/unavailable but freshness is ready and mode is known,
-    // the top-bar status pill must stay healthy ("ok") rather than raising a permanent "部分未知" false alarm.
+    // the top-bar status pill must stay healthy ("ok") rather than raising a permanent "Partly unknown" false alarm.
     assert.ok(unknownChip.includes('data-tone="ok"'), "unsupported gateway/next_run does not force unknown status pill");
     assert.equal(unknownChip.includes(t("topbar.pill.unknown")), false, "no permanent partial-unknown pill on ready desk");
     assert.ok(chip({ ...nextRead("known"), value: null }).includes(t("next_run.unknown")), "a null value never proves no future run");
@@ -64,24 +65,24 @@ for (const language of ["zh", "en"]) {
     assert.equal(shell({ crumb: "access.title", chip: "access.chip.login" }).includes("data-next-run"), false, "no next run behind the lock");
   }
   // A next run on another UTC day than the viewer's carries its UTC date; coverage and stale age stay.
-  const bar = { t, language, theme: "light", gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, serverClock: true, mock: null };
+  const bar = { t, theme: "light", gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, serverClock: true, mock: null };
   const chipAt = (read, nowIso) => barRender(barH(TopBar, { ...bar, nowIso, nextRun: read }));
   assert.ok(chipAt(nextRead("known", "2030-01-09T00:30:00Z"), "2030-01-08T23:00:00Z").includes(t("next_run.known", { time: `${dayOf("2030-01-09T00:30:00Z")} 00:30`, zone: "UTC", target })), "a next UTC day run is dated");
   assert.ok(chipAt(nextRead("known", "2030-01-09T00:00:00Z"), "2030-01-08T23:59:59Z").includes(t("next_run.known", { time: `${dayOf("2030-01-09T00:00:00Z")} 00:00`, zone: "UTC", target })),
     "one second before UTC midnight, a midnight run is tomorrow's");
   assert.ok(chipAt(nextRead("known", "2030-01-09T00:00:01Z"), "2030-01-09T00:00:00Z").includes(t("next_run.known", { time: "00:00", zone: "UTC", target })), "at UTC midnight it is today's");
   assert.ok(chipAt(nextRead("partial", "2030-01-09T00:30:00Z"), "2030-01-08T23:00:00Z").includes(t("next_run.partial", { time: `${dayOf("2030-01-09T00:30:00Z")} 00:30`, zone: "UTC", target, coverage: "1/2" })), "partial keeps its coverage");
-  assert.ok(chipAt(nextRead("stale", "2030-01-09T00:30:00Z", { age_seconds: 7200 }), "2030-01-08T23:00:00Z").includes(t("next_run.stale", { time: `${dayOf("2030-01-09T00:30:00Z")} 00:30`, zone: "UTC", target, age: formatAge(7200, language) })), "stale keeps its age");
+  assert.ok(chipAt(nextRead("stale", "2030-01-09T00:30:00Z", { age_seconds: 7200 }), "2030-01-08T23:00:00Z").includes(t("next_run.stale", { time: `${dayOf("2030-01-09T00:30:00Z")} 00:30`, zone: "UTC", target, age: formatAge(7200) })), "stale keeps its age");
   assert.ok(chipAt(nextRead("known", "2030-03-10T07:30:00Z"), "2030-03-10T06:59:00Z").includes(t("next_run.known", { time: "07:30", zone: "UTC", target })));
-  assert.deepEqual(utcWhen("2030-01-09T00:30:00Z", "2030-01-08T23:00:00Z", language), `${dayOf("2030-01-09T00:30:00Z")} 00:30`);
-  assert.equal(utcWhen("2030-01-09T00:30", "2030-01-08T23:00:00Z", language), null, "a malformed instant is not formatted");
+  assert.deepEqual(utcWhen("2030-01-09T00:30:00Z", "2030-01-08T23:00:00Z"), `${dayOf("2030-01-09T00:30:00Z")} 00:30`);
+  assert.equal(utcWhen("2030-01-09T00:30", "2030-01-08T23:00:00Z"), null, "a malformed instant is not formatted");
   // The absolute time follows the console zone when one is passed (CONSOLE_TIME_ZONE), not the device or UTC.
   const zoned = barRender(barH(TopBar, { ...bar, nowIso: at, timeZone: "America/New_York", nextRun: nextRead("known") }));
-  assert.ok(zoned.includes(t("next_run.known", { time: "14:30", zone: language === "zh" ? "纽约时间" : "ET", target })), "next run is shown in the console zone");
+  assert.ok(zoned.includes(t("next_run.known", { time: "14:30", zone: "ET", target })), "next run is shown in the console zone");
   assert.equal(zoned.includes("19:30"), false, "no UTC clock when a zone is given");
 
   // Unknown mode is named; a known mode never shows the unknown chip; stale freshness without an age has no placeholder.
-  const modeBar = { t, language, theme: "light", gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, nowIso: at, serverClock: true, mock: null };
+  const modeBar = { t, theme: "light", gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, nowIso: at, serverClock: true, mock: null };
   // The screen-reader clock follows the console time zone, not raw UTC.
   {
     const clockOf = extra => barRender(barH(TopBar, { ...modeBar, nowIso: "2030-01-08T15:00:00Z", ...extra })).match(/<span class="mrd-v5sr mrd-clock">(.*?)<\/span>/)?.[1] ?? null;
@@ -107,10 +108,10 @@ for (const language of ["zh", "en"]) {
   assert.equal(lockedBar.includes(t("mode.unknown_chip")), false, "no mode chip behind the lock");
   for (const key of ["overview.signals.loading", "overview.book.nav_stale", "perf.meta.window", "perf.meta.window_all", "perf.meta.first_date",
     "perf.meta.basis", "perf.meta.basis_target", "perf.bench.contained", "next_run.known", "next_run.stale", "next_run.partial", "next_run.unknown", "next_run.title"]) {
-    assert.ok(DESK_MESSAGES[language][key], `missing ${language} ${key}`);
+    assert.ok(DESK_EN[key], `missing ${key}`);
   }
-  const copy = DESK_MESSAGES[language]["logs.runs.next"];
-  assert.match(copy, language === "en" ? /^Earliest observed scheduled run / : /^已观测到的最早计划运行 /, `${language}: Logs next-run copy is qualified`);
+  const copy = DESK_EN["logs.runs.next"];
+  assert.match(copy, /^Earliest observed scheduled run /, "Logs next-run copy is qualified");
 }
 
 

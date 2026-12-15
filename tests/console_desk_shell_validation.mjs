@@ -1,5 +1,5 @@
 // Desk (Meridian) shell: hash routes, hotkeys, review overrides, the fail-closed access gate,
-// zh-CN/en copy parity and token-only styling. Synthetic inputs only.
+// English copy and token-only styling. Synthetic inputs only.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -9,7 +9,8 @@ import { build } from "../web/strategy-switch-console/frontend/node_modules/esbu
 import { readFileSync } from "node:fs";
 import { DESK_PAGES, bootsLegacyConsole, closedDrawerLocation, deskHash, hotkeyPage, isDeskHash, parseDeskHash, searchDrawer, urlOverrides } from "../web/strategy-switch-console/frontend/src/desk/router.ts";
 import { deskAccess } from "../web/strategy-switch-console/frontend/src/desk/shell/access.ts";
-import { DESK_MESSAGES, deskTranslate, resolveDeskLanguage } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { en } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const src = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/${path}`, import.meta.url), "utf8");
 
@@ -55,8 +56,8 @@ assert.doesNotMatch(src("main.tsx"), /from "\.\/app\/App"/, "main.tsx no longer 
 assert.doesNotMatch(src("main.tsx"), /startsInDesk/);
 // The static shell title is the Desk's, not the old overview's.
 const indexHtml = readFileSync(new URL("../web/strategy-switch-console/frontend/index.html", import.meta.url), "utf8");
-assert.match(indexHtml, /<title>工作台 · QuantStrategyLab<\/title>/);
-assert.doesNotMatch(indexHtml, /<title>总览/);
+assert.match(indexHtml, /<title>Workbench · QuantStrategyLab<\/title>/);
+assert.match(indexHtml, /<html lang="en"/);
 
 // 2. Hotkeys 1-6 follow dock order; ignored with modifiers or while typing.
 const key = (k, extra = {}) => ({ key: k, altKey: false, ctrlKey: false, metaKey: false, target: { tagName: "BODY" }, ...extra });
@@ -64,9 +65,9 @@ for (const k of ["1", "2", "3", "4", "5", "6", "0", "7", "a", "1.5", " 1", "Ente
 assert.equal(hotkeyPage(key("2", { target: null })), null, "a single page has no number hotkeys");
 
 // 3. Review overrides accept only known values.
-assert.deepEqual(urlOverrides("?theme=dark&lang=en"), { theme: "dark", language: "en" });
-assert.deepEqual(urlOverrides("?theme=light&lang=zh-CN"), { theme: "light", language: "zh" });
-assert.deepEqual(urlOverrides("?theme=sepia&lang=fr"), { theme: null, language: null });
+assert.deepEqual(urlOverrides("?theme=dark&lang=en"), { theme: "dark" });
+assert.deepEqual(urlOverrides("?theme=light&lang=zh-CN"), { theme: "light" });
+assert.deepEqual(urlOverrides("?theme=sepia&lang=fr"), { theme: null });
 
 // 4. Access gate fails closed: only a read, authenticated, allowed session opens the desk.
 const ready = data => ({ state: "ready", result: { data } });
@@ -84,7 +85,7 @@ const app = src("desk/DeskApp.tsx");
 assert.match(app, /access === "open" \? \(/, "page content renders only when the gate is open");
 assert.match(app, /<HomePage api=\{api\}/, "the home page is the only page");
 // A failed ribbon refresh must not keep an old gateway/alert read on screen.
-assert.match(app, /\(\) => alive && setRibbon\(\{ state: "failed" \}\)/, "failed ribbon refresh drops the stale read");
+assert.match(app, /error => alive && setRibbon\(\{ state: "failed", failure: classifySessionFailure\(error\) \}\)/, "failed ribbon refresh drops the stale read");
 assert.doesNotMatch(app, /previous\.state === "ready" \? previous/, "no keep-last-good fallback for the ribbon");
 
 // 4b. Desk locks cleanly on runtime session invalidation and drops the ribbon; api/client.ts dispatches it on window.
@@ -95,40 +96,28 @@ assert.match(app, /setSession\(\{\s*state:\s*"failed",\s*failure:\s*status === 4
 assert.match(app, /const signOut = useCallback/, "DeskApp defines signOut handler");
 assert.match(src("api/client.ts"), /new CustomEvent\("qsl-private-session-invalid",\s*\{\s*detail:\s*\{\s*status\s*\}\s*\}\)/, "shared API client dispatches status-tagged session-invalid event");
 assert.match(src("desk/api/endpoints.ts"), /from "\.\.\/\.\.\/api\/client\.ts"/, "Desk endpoints read through shared API client");
-assert.ok(Boolean(DESK_MESSAGES.zh["access.signout"]) && Boolean(DESK_MESSAGES.en["access.signout"]), "access.signout copy exists in both locales");
+assert.ok(Boolean(en["access.signout"]), "access.signout copy exists");
 
 // 4c. Production Desk copy never leaks internal design/PR placeholders.
-for (const [lang, table] of Object.entries(DESK_MESSAGES)) {
-  for (const [key, value] of Object.entries(table)) {
-    assert.doesNotMatch(value, /open question Q\d+|待决问题 Q\d+|decision needed \(Q\d+\)|需要负责人决策（Q\d+）|#1044/, `leaked internal note in ${lang}:${key}`);
-  }
+for (const [key, value] of Object.entries(en)) {
+  assert.doesNotMatch(value, /open question Q\d+|decision needed \(Q\d+\)|#1044/, `leaked internal note in ${key}`);
+  assert.doesNotMatch(value, /[\u3400-\u9fff]/, `Chinese copy in ${key}`);
 }
 
 // 4d. The old dock is gone, and no orphaned dock counter rule survives.
 assert.doesNotMatch(src("desk/styles/desk.css"), /\.mrd-dock\b/, "the deleted dock leaves no CSS");
 assert.doesNotMatch(src("desk/styles/desk.css"), /(?:^|\n)\.mrd-badge\s*\{[^}]*position:\s*absolute;/, "base .mrd-badge must not be absolute-positioned");
 
-// 5. Copy: zh-CN primary, en complete, same keys and placeholders, nothing empty.
-const zh = DESK_MESSAGES.zh, en = DESK_MESSAGES.en;
-assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort());
-const holes = s => [...s.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join(",");
-for (const k of Object.keys(zh)) {
-  assert.ok(zh[k].trim() && en[k].trim(), `empty copy: ${k}`);
-  assert.equal(holes(en[k]), holes(zh[k]), `placeholder mismatch: ${k}`);
-}
+// 5. Copy: nothing empty.
+for (const k of Object.keys(en)) assert.ok(en[k].trim(), `empty copy: ${k}`);
 for (const page of DESK_PAGES) {
   for (const part of ["nav", "page.%.headline", "page.%.body", "page.%.parts"]) {
     const k = part === "nav" ? `nav.${page}` : part.replace("%", page);
-    assert.ok(k in zh, `missing ${k}`);
+    assert.ok(k in en, `missing ${k}`);
   }
 }
-assert.match(deskTranslate("zh", "nav.overview"), /[一-鿿]/);
-assert.equal(deskTranslate("en", "nav.accounts"), "Accounts");
-assert.equal(deskTranslate("en", "stub.eyebrow", {}), en["stub.eyebrow"], "unknown placeholder stays visible");
-assert.equal(resolveDeskLanguage(null, ["fr-FR"]), "en");
-assert.equal(resolveDeskLanguage(null, ["en-GB", "zh-CN"]), "en");
-assert.equal(resolveDeskLanguage("en", ["zh-CN"]), "en");
-assert.equal(resolveDeskLanguage("garbage", []), "en");
+assert.equal(deskTranslate("nav.accounts"), "Accounts");
+assert.equal(deskTranslate("stub.eyebrow", {}), en["stub.eyebrow"], "unknown placeholder stays visible");
 
 // 6. desk.css uses tokens only, and every --mrd-* it reads is defined for light and dark.
 const css = src("desk/styles/desk.css");
@@ -155,8 +144,8 @@ try {
     import { renderToStaticMarkup } from 'react-dom/server';
     import { TopBar } from './src/desk/shell/TopBar';
     import { deskTranslate } from './src/desk/i18n';
-    export const render = (language, gateway) => renderToStaticMarkup(h(TopBar, {
-      page: 'overview', language, gateway, t: (key, params) => deskTranslate(language, key, params),
+    export const render = (gateway) => renderToStaticMarkup(h(TopBar, {
+      page: 'overview', gateway, t: (key, params) => deskTranslate(key, params),
       theme: 'light', nowIso: '2026-11-03T00:00:00Z', serverClock: true, mock: null,
       freshness: { kind: 'read', data_status: 'ready', age_seconds: 60 },
       mode: { status: 'known', value: 'dry_run' },
@@ -165,20 +154,20 @@ try {
   ` }, bundle: true, platform: "node", format: "cjs", outfile, jsx: "automatic", logLevel: "silent" });
   const { render } = createRequire(import.meta.url)(outfile);
   const statusText = html => html.match(/role="status">([\s\S]*?)<\/span>/)[1].replace(/<[^>]*>/g, "");
-  for (const language of ["zh", "en"]) {
+  {
     for (const value of ["all_reachable", "degraded", "down"]) {
       const read = { status: "stale", value, observed_at: "2026-11-02T00:00:00Z", age_seconds: 86400 };
-      const text = statusText(render(language, { kind: "read", read }));
-      assert.match(text, language === "zh" ? /已过期/ : /stale/i, "status must name stale evidence");
+      const text = statusText(render({ kind: "read", read }));
+      assert.match(text, /stale/i, "status must name stale evidence");
       assert.match(text, /1/, "status includes observation age");
-      assert.ok(!text.includes(deskTranslate(language, `gateway.${value}`)), "old values never assert current health");
+      assert.ok(!text.includes(deskTranslate(`gateway.${value}`)), "old values never assert current health");
     }
-    const current = statusText(render(language, { kind: "read", read: { status: "known", value: "all_reachable", observed_at: "2026-11-03T00:00:00Z" } }));
-    assert.ok(current.startsWith(deskTranslate(language, "status.all_good")), "the dot uses the short all-good label");
-    assert.ok(current.includes(deskTranslate(language, "gateway.all_reachable")), "the readable detail keeps the gateway fact");
+    const current = statusText(render({ kind: "read", read: { status: "known", value: "all_reachable", observed_at: "2026-11-03T00:00:00Z" } }));
+    assert.ok(current.startsWith(deskTranslate("status.all_good")), "the dot uses the short all-good label");
+    assert.ok(current.includes(deskTranslate("gateway.all_reachable")), "the readable detail keeps the gateway fact");
     for (const gateway of [{ kind: "failed" }, { kind: "loading" }, { kind: "read", read: { status: "unknown", reason: "read_failed", observed_at: null } }]) {
-      const text = statusText(render(language, gateway));
-      assert.ok(!text.includes(deskTranslate(language, "gateway.all_reachable")));
+      const text = statusText(render(gateway));
+      assert.ok(!text.includes(deskTranslate("gateway.all_reachable")));
     }
   }
 } finally { await rm(directory, { recursive: true, force: true }); }
@@ -202,9 +191,9 @@ const compiled = buildSync({
 }).outputFiles[0].text;
 const component = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, component, component.exports);
-const gatewayStatus = (gateway, language) => {
+const gatewayStatus = (gateway) => {
   const html = renderToStaticMarkup(React.createElement(component.exports.TopBar, {
-    page: "overview", t: (key, values) => deskTranslate(language, key, values), language,
+    page: "overview", t: (key, values) => deskTranslate(key, values),
     theme: "light", gateway, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
     mock: null,
     freshness: { kind: "read", data_status: "ready", age_seconds: 60 },
@@ -213,61 +202,61 @@ const gatewayStatus = (gateway, language) => {
   }));
   return html.match(/role="status"[^>]*>([\s\S]*?)<\/span>/)?.[1].replace(/<[^>]*>/g, "");
 };
-for (const language of ["en", "zh"]) {
+{
   for (const value of ["all_reachable", "degraded", "down"]) {
     const stale = gatewayStatus({ kind: "read", read: { status: "stale", value,
-      observed_at: "2026-11-01T14:00:00Z", age_seconds: 86400 } }, language);
-    assert.match(stale, language === "en" ? /stale|unknown/i : /过期|未知/);
-    assert.doesNotMatch(stale, /Gateways reachable|网关可达/);
+      observed_at: "2026-11-01T14:00:00Z", age_seconds: 86400 } });
+    assert.match(stale, /stale|unknown/i);
+    assert.doesNotMatch(stale, /Gateways reachable/);
   }
   const currentStatus = gatewayStatus({ kind: "read", read: { status: "known", value: "all_reachable",
-    observed_at: "2026-11-02T14:00:00Z" } }, language);
-  assert.ok(currentStatus.startsWith(deskTranslate(language, "status.all_good")));
-  assert.ok(currentStatus.includes(deskTranslate(language, "gateway.all_reachable")));
+    observed_at: "2026-11-02T14:00:00Z" } });
+  assert.ok(currentStatus.startsWith(deskTranslate("status.all_good")));
+  assert.ok(currentStatus.includes(deskTranslate("gateway.all_reachable")));
   for (const gateway of [{ kind: "failed" }, { kind: "loading" }, { kind: "read", read: { status: "unknown", reason: "read_failed" } }]) {
-    assert.doesNotMatch(gatewayStatus(gateway, language), /Gateways reachable|网关可达/);
+    assert.doesNotMatch(gatewayStatus(gateway), /Gateways reachable/);
   }
 }
 // 8. A page mixing live reads and fixtures shows a partial-mock chip; a fully
 //    live page shows none. Both the badge and its explanation are localized.
-const mockChip = (language, mock, mockPartial) => renderToStaticMarkup(React.createElement(component.exports.TopBar, {
-  page: "overview", t: (key, values) => deskTranslate(language, key, values), language,
+const mockChip = (mock, mockPartial) => renderToStaticMarkup(React.createElement(component.exports.TopBar, {
+  page: "overview", t: (key, values) => deskTranslate(key, values),
   theme: "light", gateway: { kind: "loading" }, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
   freshness: { kind: "read", data_status: "ready", age_seconds: 60 },
   mode: { status: "known", value: "dry_run" },
-  mock, mockPartial, onLanguage() {}, onTheme() {},
+  mock, mockPartial, onTheme() {},
 }));
-for (const language of ["en", "zh"]) {
-  assert.doesNotMatch(mockChip(language, null, false), /mrd-chip-mock/, `${language} has no old fixture chip in the top bar`);
-  assert.doesNotMatch(mockChip(language, "ok", true), /mrd-chip-mock/, `${language} has no fixture chip in the top bar even with fixtures shown`);
+{
+  assert.doesNotMatch(mockChip(null, false), /mrd-chip-mock/, `has no old fixture chip in the top bar`);
+  assert.doesNotMatch(mockChip("ok", true), /mrd-chip-mock/, `has no fixture chip in the top bar even with fixtures shown`);
 }
 // The sample-data indicator lives in the bar (one badge, partial wording when only some reads are fixtures);
 // the page no longer repeats it as a banner of its own.
-for (const language of ["en", "zh"]) {
-  const t = (key, values) => deskTranslate(language, key, values);
-  const full = mockChip(language, "ok", false);
-  assert.ok(full.includes('class="mrd-v5pill mrd-v5mockbadge"') && full.includes(t("mock.badge")) && !full.includes(t("mock.badge_partial")), `${language}: the bar shows the sample-data badge`);
-  const partial = mockChip(language, "ok", true);
-  assert.ok(partial.includes(t("mock.badge_partial")) && partial.includes('data-mock="partial"'), `${language}: the bar shows the partial wording`);
-  assert.equal(mockChip(language, null, false).includes("mrd-v5mockbadge"), false, `${language}: no badge when nothing is fixture data`);
+{
+  const t = (key, values) => deskTranslate(key, values);
+  const full = mockChip("ok", false);
+  assert.ok(full.includes('class="mrd-v5pill mrd-v5mockbadge"') && full.includes(t("mock.badge")) && !full.includes(t("mock.badge_partial")), `the bar shows the sample-data badge`);
+  const partial = mockChip("ok", true);
+  assert.ok(partial.includes(t("mock.badge_partial")) && partial.includes('data-mock="partial"'), `the bar shows the partial wording`);
+  assert.equal(mockChip(null, false).includes("mrd-v5mockbadge"), false, `no badge when nothing is fixture data`);
 }
 assert.doesNotMatch(src("desk/home/HomePage.tsx"), /mrd-v5sample/, "the page does not repeat the bar's sample-data badge");
 // 9. DeskShell forwards userLogin & onSignOut to TopBar when unlocked, and hides both when locked.
 const unlockedShell = renderToStaticMarkup(React.createElement(component.exports.DeskShell, {
-  page: "overview", t: (key, values) => deskTranslate("zh", key, values), language: "zh",
+  page: "overview", t: (key, values) => deskTranslate(key, values),
   theme: "light", gateway: { kind: "loading" }, alertCount: null, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
-  mock: null, lock: null, userLogin: "synthetic-operator", onSignOut() {}, onNavigate() {}, onLanguage() {}, onTheme() {},
+  mock: null, lock: null, userLogin: "synthetic-operator", onSignOut() {}, onNavigate() {}, onTheme() {},
 }, React.createElement("div", null, "body")));
 assert.ok(unlockedShell.match(/class="mrd-shell-bar/), "unlocked DeskShell renders sticky top-nav wrapper");
 assert.ok(unlockedShell.match(/class="mrd-tools-primary/), "unlocked DeskShell renders primary top-nav controls");
 assert.ok(unlockedShell.match(/class="mrd-tools-meta/), "unlocked DeskShell renders quiet secondary status strip");
 assert.ok(unlockedShell.includes('href="/?page=decisions"'), "unlocked DeskShell links to governance");
 assert.ok(unlockedShell.includes("synthetic-operator"), "unlocked DeskShell forwards userLogin to TopBar");
-assert.ok(unlockedShell.includes(deskTranslate("zh", "access.signout")), "unlocked DeskShell renders localized sign-out label");
+assert.ok(unlockedShell.includes(deskTranslate("access.signout")), "unlocked DeskShell renders the sign-out label");
 const lockedShell = renderToStaticMarkup(React.createElement(component.exports.DeskShell, {
-  page: "overview", t: (key, values) => deskTranslate("zh", key, values), language: "zh",
+  page: "overview", t: (key, values) => deskTranslate(key, values),
   theme: "light", gateway: { kind: "loading" }, alertCount: null, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
-  mock: null, lock: { crumb: "access.title", chip: "access.chip.login" }, userLogin: "synthetic-operator", onSignOut() {}, onNavigate() {}, onLanguage() {}, onTheme() {},
+  mock: null, lock: { crumb: "access.title", chip: "access.chip.login" }, userLogin: "synthetic-operator", onSignOut() {}, onNavigate() {}, onTheme() {},
 }, React.createElement("div", null, "body")));
 assert.ok(lockedShell.match(/class="mrd-shell-bar/), "locked DeskShell keeps sticky top-nav wrapper");
 assert.ok(lockedShell.match(/class="mrd-tools-primary/), "locked DeskShell keeps primary controls wrapper");

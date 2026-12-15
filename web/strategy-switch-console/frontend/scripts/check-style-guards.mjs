@@ -1,5 +1,5 @@
 // Advisory token check for the console CSS: flags hardcoded colour values outside tokens.css and
-// colour tokens that lack a light or dark value. The only hard design requirements are zh-CN/en and light/dark;
+// colour tokens that lack a light or dark value. The only hard design requirements are English UI and light/dark;
 // everything else is free. Never blocking.
 // Warn-only by default: prints violations and exits 0. Pass --strict to exit 1 on any violation.
 // Other flags: --markdown (grouped report for a PR body), --json.

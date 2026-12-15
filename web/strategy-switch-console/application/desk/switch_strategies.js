@@ -8,7 +8,7 @@
 import { DeskError } from "./http.js";
 import { readbackTargets } from "./readback.js";
 import {
-  canonicalJson, coverage, known, n1Response, n1Route, partial, readOnce, sha256Hex, timeBasis, unknown,
+  canonicalJson, coverage, failedRead, known, n1Response, n1Route, partial, readOnce, sha256Hex, timeBasis, unknown,
 } from "./n1.js";
 
 const MODES = ["dry_run", "paper", "live"];
@@ -50,7 +50,7 @@ export async function catalogFingerprint({ targetId, platform, supportedDomains,
   return { kind: "projection_fingerprint", algorithm: "sha256", value: await sha256Hex(canonicalJson(material)) };
 }
 
-export async function switchStrategiesProjection({ targetId, config, profiles, domainsFor, eligibilityFor, readAt }) {
+export async function switchStrategiesProjection({ targetId, config, profiles, profileError, domainsFor, eligibilityFor, readAt }) {
   const target = readbackTargets(config).find(item => item.id === targetId);
   if (!target) throw new DeskError("not_found", 404);
   const option = target.config || {};
@@ -66,8 +66,8 @@ export async function switchStrategiesProjection({ targetId, config, profiles, d
   if (!Array.isArray(profiles)) {
     return {
       target_id: target.id, domain, switchable: { allowed: false, reason_code: "switch_not_connected" },
-      catalog_revision: unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"])),
-      strategies: unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"])),
+      catalog_revision: failedRead(profileError),
+      strategies: failedRead(profileError),
     };
   }
   let unknownRows = 0;
@@ -111,17 +111,17 @@ export async function switchStrategiesProjection({ targetId, config, profiles, d
 }
 
 export async function deskSwitchStrategiesResponse(request, env, deps) {
-  return n1Route(request, env, deps, async (url) => {
+  return n1Route(request, env, deps, async (url, _session, env) => {
     const targetId = switchStrategiesTargetId(url.pathname);
     if (!targetId) throw new DeskError("not_found", 404);
     if ([...url.searchParams.keys()].length) throw new DeskError("invalid_query", 400);
     const now = deps.now();
     const config = await readOnce(() => deps.options(env));
     // The target list itself is configuration; without it no target can be proven.
-    if (!config.ok || !config.value?.options || typeof config.value.options !== "object") throw new DeskError("read_failed", 502);
+    if (!config.ok || !config.value?.options || typeof config.value.options !== "object") throw new DeskError(config.reason || "read_failed", 502);
     const profiles = await readOnce(() => deps.profiles(env));
     const body = await switchStrategiesProjection({
-      targetId, config: config.value, profiles: profiles.ok ? profiles.value : null,
+      targetId, config: config.value, profiles: profiles.ok ? profiles.value : null, profileError: profiles.reason,
       domainsFor: deps.domains, eligibilityFor: deps.eligibility, readAt: now,
     });
     return n1Response("switch_strategies", {

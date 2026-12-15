@@ -29,6 +29,14 @@ Set these non-secret repository variables before running the affected workflows.
 | `QSL_CONFIG_OVERLAY_JSON` | Inline non-secret JSON overlay merged onto `platform-config.json` | Optional | none |
 
 
+### Runtime intent and readback
+
+`platform-config.json` maps lifecycle IDs in `targets` to `desired_state: dormant`. An absent intent preserves existing behavior, including the separate IBKR pilot controls. All accounts on a covered platform are dormant. The Python writers reject enabling them or turning off dry-run protection, including through aliases and service inventories. The [Owner artifact schema](schemas/owner-runtime-authorization.json) binds removal to a target, transition, commit and single-use nonce. Until an authenticated nonce consumer exists, builds reject removal even with a self-supplied artifact.
+
+Lifecycle v1 accepts optional deployment fields. The effective switches are nullable booleans. `gate_sources` reports `plain`, `qsl_prefixed` or `both_conflicting`. Execution and read-only jobs carry a role and an `enabled`, `paused` or `unknown` state. Coverage reports `identity_verified`, `serving_revision_confirmed`, `jobs_complete` and `required_execution_roles`. The shared GCP reader can identify execution at `/run` but cannot certify complete platform coverage.
+
+Desk joins through a unique protected `runtime_status_target_id`. Both source and deployment timestamps must be within two hours. Old snapshots still load. Missing evidence yields UNKNOWN unless trusted fresh evidence already proves DRIFT. A missing required job proves drift only after complete enumeration. Inventory-only targets show No runtime. Even matching gates leave a stop unconfirmed pending independent checks of triggers, in-flight work and open orders.
+
 ### US equity session configuration
 
 `platform-config.json.domains.us_equity` defines configurable trading sessions. All times use `market_timezone` (`America/New_York`), including daylight saving time changes.

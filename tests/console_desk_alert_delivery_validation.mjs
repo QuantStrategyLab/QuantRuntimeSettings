@@ -14,7 +14,6 @@ import {
 } from "../web/strategy-switch-console/frontend/src/desk/api/guards.ts";
 import { alertsFixtureLabel, deliverySourceView } from "../web/strategy-switch-console/frontend/src/desk/alerts/model.ts";
 import { ok as fixtureOk, degraded as fixtureDegraded } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/alertDelivery.ts";
-import { zh } from "../web/strategy-switch-console/frontend/src/desk/i18n/zh-CN.ts";
 import { en } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
 
 const require = createRequire(new URL("../web/strategy-switch-console/package.json", import.meta.url));
@@ -254,7 +253,6 @@ const keys = [
   "alerts.note.sender", "mock.badge_partial", "mock.title_partial", "alerts.delivery.read_error", "alerts.delivery.unknown",
 ];
 for (const key of keys) {
-  assert.ok(typeof zh[key] === "string" && zh[key].length > 0, `zh-CN ${key}`);
   assert.ok(typeof en[key] === "string" && en[key].length > 0, `en ${key}`);
 }
 assert.doesNotMatch(en["alerts.delivery.sender.delivered"], /receiv|deliver(?:ed)? to/i, "sender copy never claims receipt");

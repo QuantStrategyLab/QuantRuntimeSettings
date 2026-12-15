@@ -53,13 +53,20 @@ localization system; examples keep the contract's display vocabulary.
 
 ## Compatibility notes for contract review
 
+The v1 and N1 reason enums include `kv_daily_limit` for exhausted KV read
+or list quotas. Clients with closed enums must accept this value in unknown
+reads and coverage reasons. Runtime daily rows retain the `read_failed`
+status and distinguish quota exhaustion in `unavailable_reason`. A request
+that cannot authenticate or load configuration returns HTTP 503 with
+`error` set to the same code. No provider message is exposed.
+
 - Prose takes precedence over abbreviated examples: every desk success gets
   `ok`, `generated_at` and `schema_version`; known/stale Reads require
   `observed_at`. Actions include `no_order:true`. New write acknowledgements
   allow the documented idempotent `reused` field.
 - Previews require `preflight[].required` and `confirm.allowed`. The example's
   unavailable open-orders read contributes one blocker rather than zero.
-- `ReadReason` stays exactly the five values in §1.4. `MetricRead` adds
+- `ReadReason` extends §1.4 with `kv_daily_limit`. `MetricRead` adds
   `insufficient_history` only for performance metrics required by §3.15.
 - NAV and holdings keep the flat example shapes with known/stale/unknown
   variants: stale carries age, unknown a reason without fabricated amounts or
@@ -232,8 +239,7 @@ Five additional responses implement the N1 read-only projection delta in
 `n1-ribbon`, `n1-overview`, `n1-accounts`, `n1-switch-strategies` and
 `n1-performance` (`qsl.desk.*.v2`). `n1-common.json` holds their shared `$defs`
 (`N1Read`, `N1Coverage`, reasons, time basis) and is a helper, not a response.
-The v1 schemas, fixtures and the global `Read`/`Mode` definitions above are
-unchanged. Each N1 response has four golden fixtures
+Each N1 response has four golden fixtures
 (`ok`, `degraded`, `partial`, `empty`); the same payloads are checked by Ajv, the
 frontend TypeScript guard and the page render in
 `tests/console_desk_n1_validation.mjs`, and against the route handlers in

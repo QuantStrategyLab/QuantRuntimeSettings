@@ -5,7 +5,7 @@ import { mountDesk } from "./desk/DeskApp";
 
 const preferences = loadPreferences();
 document.documentElement.dataset.theme = resolveTheme(preferences.theme, window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
-document.documentElement.lang = preferences.language === "zh" ? "zh-CN" : "en";
+document.documentElement.lang = "en";
 
 const root = document.getElementById("root");
 // The single-page Meridian desk is the sole entry: legacy ?page= deep links are mapped

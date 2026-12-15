@@ -1,3 +1,4 @@
+import { kvReadReason } from "../kv-read-error.js";
 import { canonicalItem } from "./presentation.js";
 import { riskTierPolicyCatalog } from "./risk_tiers.js";
 import { directoryStatus } from "../../kv_directory.js";
@@ -430,12 +431,13 @@ async function readQueueFamilyHttpSource(request, env, reader, {
   }
   try {
     const response = await reader(request, env);
-    if (!response || !response.ok) {
-      return { status: "read_failed", observed_at: null, cap: null, truncated: false, corrupt_omitted_count: 0, errors: [readErrorCode], items: [] };
-    }
     const body = await response.json();
+    if (!response.ok) {
+      return { status: "read_failed", observed_at: null, cap: null, truncated: false, corrupt_omitted_count: 0,
+        errors: [kvReadReason(body?.error, readErrorCode)], items: [] };
+    }
     const observedAt = normalizeIsoOrNull(body?.computed_at) || normalizeIsoOrNull(body?.generated_at);
-    const errors = Array.isArray(body?.errors) ? body.errors.filter(e => typeof e === "string" && e) : [];
+    const errors = Array.isArray(body?.errors) ? body.errors.filter(e => typeof e === "string" && e).map(code => kvReadReason(code, code)) : [];
     const cap = Number.isSafeInteger(body?.cap) && body.cap >= 0 ? body.cap : defaultCap;
     const corruptOmitted = Number.isSafeInteger(body?.corrupt_omitted_count) && body.corrupt_omitted_count >= 0
       ? body.corrupt_omitted_count
@@ -458,8 +460,9 @@ async function readQueueFamilyHttpSource(request, env, reader, {
       errors,
       items: extractRows(body, observedAt),
     };
-  } catch {
-    return { status: "read_failed", observed_at: null, cap: null, truncated: false, corrupt_omitted_count: 0, errors: [readErrorCode], items: [] };
+  } catch (error) {
+    return { status: "read_failed", observed_at: null, cap: null, truncated: false, corrupt_omitted_count: 0,
+      errors: [kvReadReason(error, readErrorCode)], items: [] };
   }
 }
 

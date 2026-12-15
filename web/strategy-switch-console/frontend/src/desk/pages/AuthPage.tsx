@@ -1,13 +1,13 @@
 import type { CSSProperties } from "react";
 import type { DeskTranslate } from "../i18n/index.ts";
 
-export type AuthKind = "unauthorized" | "forbidden" | "error";
+export type AuthKind = "unauthorized" | "forbidden" | "contract" | "error";
 
 const page: CSSProperties = { maxWidth: 560, padding: "30px 32px", display: "flex", flexDirection: "column", gap: 12 };
 const note: CSSProperties = { margin: 0, color: "var(--mrd-ink-3)", fontSize: 12.5 };
 
 /**
- * Full-page 401 / 403 / read-failure. The 403 copy talks about the current sign-in,
+ * Full-page 401 / 403 / contract mismatch / read failure. The 403 copy talks about the current sign-in,
  * never a broker account: the two are different concepts on the desk.
  */
 export function AuthPage({ kind, t, onRetry, onSignOut }: {
@@ -16,9 +16,9 @@ export function AuthPage({ kind, t, onRetry, onSignOut }: {
   onRetry?: () => void;
   onSignOut?: () => void;
 }) {
-  const title = kind === "unauthorized" ? t("access.title") : kind === "forbidden" ? t("access.denied_title") : t("access.error_title");
-  const body = kind === "unauthorized" ? t("access.body") : kind === "forbidden" ? t("access.denied") : t("access.error");
-  const bullets = (kind === "unauthorized" ? t("access.login.list") : kind === "forbidden" ? t("access.forbidden.list") : "").split("|").filter(Boolean);
+  const title = { unauthorized: t("access.title"), forbidden: t("access.denied_title"), contract: t("access.contract_title"), error: t("access.error_title") }[kind];
+  const body = { unauthorized: t("access.body"), forbidden: t("access.denied"), contract: t("access.contract"), error: t("access.error") }[kind];
+  const bullets = ({ unauthorized: t("access.login.list"), forbidden: t("access.forbidden.list"), contract: t("access.contract.list"), error: "" }[kind]).split("|").filter(Boolean);
   return (
     <section className="mrd-card mrd-access" style={page} role="alert" data-auth={kind}>
       <span className="mrd-label">{t("access.eyebrow")}</span>
@@ -33,7 +33,7 @@ export function AuthPage({ kind, t, onRetry, onSignOut }: {
       {kind === "forbidden" && onSignOut ? (
         <button type="button" className="mrd-button" onClick={onSignOut} data-action="sign-out">{t("access.signout")}</button>
       ) : null}
-      {kind === "error" && onRetry ? (
+      {(kind === "error" || kind === "contract") && onRetry ? (
         <button type="button" className="mrd-button" onClick={onRetry}>{t("access.retry")}</button>
       ) : null}
     </section>

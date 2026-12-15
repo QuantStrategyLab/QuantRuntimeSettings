@@ -1,7 +1,7 @@
 {
-  "name": "QuantStrategyLab Console / 控制台",
+  "name": "QuantStrategyLab Console",
   "short_name": "QSL Console",
-  "description": "QuantStrategyLab 策略控制台",
+  "description": "QuantStrategyLab strategy console",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "/v2/",

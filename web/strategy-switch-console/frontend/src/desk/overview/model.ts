@@ -18,12 +18,8 @@ export function toNumber(value: Decimal | number | null | undefined): number | n
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-export function localeOf(language: "zh" | "en"): string {
-  return language === "zh" ? "zh-CN" : "en-US";
-}
-
-function grouped(value: number, language: "zh" | "en", decimals: number): string {
-  return value.toLocaleString(localeOf(language), { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+function grouped(value: number, decimals: number): string {
+  return value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
 /** "+0.59%" / "−6.80%"; null stays null so the caller can print the unknown mark. */
@@ -42,19 +38,19 @@ export function formatMultiple(ratio: Decimal | null, digits = 2): string | null
   return `${value.toFixed(digits)}×`;
 }
 
-export function formatMoney(amount: Decimal | number | null, currency: string, language: "zh" | "en", decimals = 0): string | null {
+export function formatMoney(amount: Decimal | number | null, currency: string, decimals = 0): string | null {
   const value = toNumber(amount);
   if (value === null) return null;
   const code = String(currency || "").toUpperCase();
   const digits = Number.isInteger(value) ? decimals : Math.max(decimals, 2);
-  const text = grouped(value, language, digits);
+  const text = grouped(value, digits);
   return code === "USD" || code === "" ? `$${text}` : `${text} ${code}`;
 }
 
-export function formatSignedMoney(amount: Decimal | null, currency: string, language: "zh" | "en", decimals = 0): string | null {
+export function formatSignedMoney(amount: Decimal | null, currency: string, decimals = 0): string | null {
   const value = toNumber(amount);
   if (value === null) return null;
-  const text = formatMoney(Math.abs(value), currency, language, decimals);
+  const text = formatMoney(Math.abs(value), currency, decimals);
   if (text === null) return null;
   if (value === 0) return text;
   return `${value > 0 ? "+" : MINUS}${text}`;

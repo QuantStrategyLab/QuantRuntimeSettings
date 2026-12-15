@@ -5,6 +5,7 @@
  * or worker.js.
  */
 
+import { kvReadReason } from "./kv-read-error.js";
 import { HttpError } from "./http_error.js";
 
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
@@ -470,8 +471,8 @@ export async function readIndexedSnapshotSources(
   let listing;
   try {
     listing = await directoryList(env, prefix, maxSources);
-  } catch {
-    return [emptySource(listUnavailableCode)];
+  } catch (error) {
+    return [emptySource(kvReadReason(error, listUnavailableCode))];
   }
   const keys = Array.isArray(listing?.keys) ? listing.keys : [];
   const sources = [];
@@ -482,8 +483,8 @@ export async function readIndexedSnapshotSources(
       const stored = await readConfigJson(env, key);
       if (!stored) throw new Error("indexed_record_unavailable");
       sources.push(await normalizeSource(stored, key));
-    } catch {
-      sources.push(emptySource(invalidSourceCode));
+    } catch (error) {
+      sources.push(emptySource(kvReadReason(error, invalidSourceCode)));
     }
   }
   return sources;

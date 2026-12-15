@@ -1,9 +1,7 @@
-import type { Language } from "../../lib/prefs";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
-export function Drawer({ open, title, subtitle, onClose, children, footer, language }: {
+export function Drawer({ open, title, subtitle, onClose, children, footer }: {
   open: boolean;
-  language: Language;
   title: string;
   subtitle?: string;
   onClose: () => void;
@@ -14,7 +12,7 @@ export function Drawer({ open, title, subtitle, onClose, children, footer, langu
   const openRef = useRef(open);
   openRef.current = open;
   const titleId = useId();
-  const closeLabel = language === "zh" ? "关闭" : "Close";
+  const closeLabel = "Close";
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -52,7 +50,7 @@ export function Drawer({ open, title, subtitle, onClose, children, footer, langu
   );
 }
 
-export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, onConfirm, onCancel, confirmDisabled = false }: {
+export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, onConfirm, onCancel, confirmDisabled = false, confirmClass = "mrd-v5solid" }: {
   open: boolean;
   title: string;
   body: string;
@@ -61,6 +59,8 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, on
   onConfirm: () => void;
   onCancel: () => void;
   confirmDisabled?: boolean;
+  /** Colour class of the confirm button: stop, resume and tier changes each have their own. */
+  confirmClass?: "mrd-v5solid" | "mrd-v5act-stop" | "mrd-v5act-resume" | "mrd-v5act-tier";
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -76,7 +76,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, on
       <p>{body}</p>
       <div className="mrd-v5final-actions">
         <button type="button" className="mrd-v5pill" onClick={onCancel}>{cancelLabel}</button>
-        <button type="button" className="mrd-v5pill mrd-v5solid" disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</button>
+        <button type="button" className={`mrd-v5pill ${confirmClass}`} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</button>
       </div>
     </dialog>
   );

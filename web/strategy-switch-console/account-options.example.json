@@ -122,6 +122,7 @@
       "key": "industry_etf_dry_run",
       "label": "industry_etf_dry_run",
       "target_name": "industry_etf_dry_run",
+      "runtime_status_target_id": "qmt.industry_etf_dry_run",
       "variable_scope": "repository",
       "deployment_selector": "qmt",
       "account_selector": "qmt",

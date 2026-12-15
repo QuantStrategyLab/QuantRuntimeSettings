@@ -4,13 +4,15 @@
  * and mock sessions are judged by the same rule.
  *
  * A failed read keeps its cause: 401 is a sign-in problem, 403 is a permission problem
- * for the current sign-in, and every other failure (network, 5xx, malformed body) is a
- * read failure. The three are deliberately not collapsed into one state.
+ * for the current sign-in, a body the console cannot parse (DeskContractError) is a version
+ * mismatch, and every other failure (network, 5xx) is a read failure. The four are
+ * deliberately not collapsed into one state.
  */
-import { AccessError } from "../../api/client.ts";
+import { AccessError, HttpError } from "../../api/client.ts";
+import { DeskContractError } from "../api/endpoints.ts";
 
-export type AccessState = "loading" | "open" | "login" | "denied" | "error";
-export type SessionFailure = "unauthorized" | "forbidden" | "network";
+export type AccessState = "loading" | "open" | "login" | "denied" | "contract" | "error";
+export type SessionFailure = "unauthorized" | "forbidden" | "contract" | "network" | "kv_daily_limit";
 
 export type SessionLoad =
   | { state: "loading" }
@@ -23,6 +25,7 @@ export function deskAccess(session: SessionLoad): AccessState {
     if (session.state === "failed") {
       if (session.failure === "unauthorized") return "login";
       if (session.failure === "forbidden") return "denied";
+      if (session.failure === "contract") return "contract";
     }
     return "error";
   }
@@ -32,13 +35,15 @@ export function deskAccess(session: SessionLoad): AccessState {
   return data.authenticated === true ? "denied" : "login";
 }
 
-/** 401 -> sign in, 403 -> this sign-in lacks permission, anything else -> read failed. */
+/** 401 -> sign in, 403 -> this sign-in lacks permission, contract mismatch -> version problem, anything else -> read failed. */
 export function classifySessionFailure(error: unknown): SessionFailure {
   const status = error instanceof AccessError
     ? error.status
     : (error as { status?: unknown } | null)?.status;
   if (status === 401) return "unauthorized";
   if (status === 403) return "forbidden";
+  if (error instanceof HttpError && error.message === "kv_daily_limit") return "kv_daily_limit";
+  if (error instanceof DeskContractError) return "contract";
   return "network";
 }
 

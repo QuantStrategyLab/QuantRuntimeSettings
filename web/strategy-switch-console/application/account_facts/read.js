@@ -19,6 +19,7 @@ import {
   projectAccountFactsHistoryCurrencies,
   projectAccountFactsHistoryPositions,
 } from "../../account_facts.js";
+import { kvReadReason } from "../kv-read-error.js";
 import { managementCohort } from "../account_mapping/management_cohort.js";
 import { evaluateHistoryContinuity } from "../sizing_unit/history_continuity.js";
 import { externalFlowContinuityIntervals, externalFlowEnabled, instant } from "./external_flow.js";
@@ -128,14 +129,14 @@ export async function accountFactsResponse(request, env, deps) {
   let accountConfig;
   try {
     accountConfig = await loadAccountOptionsConfig(env);
-  } catch {
-    return json({ ok: false, error: "account_options_unreadable" }, 503);
+  } catch (error) {
+    return json({ ok: false, error: kvReadReason(error, "account_options_unreadable") }, 503);
   }
   let bindings = null;
   try {
     bindings = await loadAccountFactsBindings(env);
-  } catch {
-    return json({ ok: false, error: "account_facts_bindings_unreadable" }, 503);
+  } catch (error) {
+    return json({ ok: false, error: kvReadReason(error, "account_facts_bindings_unreadable") }, 503);
   }
   let storedByAccount;
   try {
@@ -260,8 +261,8 @@ export async function accountFactsHistoryResponse(request, env, url, deps) {
   let accountConfig;
   try {
     accountConfig = await loadAccountOptionsConfig(env);
-  } catch {
-    return json({ ok: false, error: "account_facts_history_unavailable" }, 503);
+  } catch (error) {
+    return json({ ok: false, error: kvReadReason(error, "account_facts_history_unavailable") }, 503);
   }
   const options = Array.isArray(accountConfig?.options?.[platform]) ? accountConfig.options[platform] : [];
   const matches = options.filter((item) => item?.key === accountKey);
@@ -269,8 +270,8 @@ export async function accountFactsHistoryResponse(request, env, url, deps) {
   let bindings = null;
   try {
     bindings = await loadAccountFactsBindings(env);
-  } catch {
-    return json({ ok: false, error: "account_facts_history_unavailable" }, 503);
+  } catch (error) {
+    return json({ ok: false, error: kvReadReason(error, "account_facts_history_unavailable") }, 503);
   }
   const binding = bindings?.bindings?.find(
     (item) => item.platform === platform && item.account_key === accountKey,

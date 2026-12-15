@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Language } from "../../lib/prefs";
 import { loadAccountSettings } from "../../api/endpoints";
 import { HttpError, postJson } from "../../api/client";
 import { ConfirmDialog } from "./Drawer";
 import type { DeskApi, DeskResult } from "../api/endpoints.ts";
-import type { N1BookRow, N1Overview, N1Performance, N1Ribbon } from "../contract/n1";
+import type { N1Accounts, N1BookRow, N1Overview, N1Performance, N1Ribbon } from "../contract/n1";
 import { readValue } from "../api/n1.ts";
 import type { AlertDelivery, Credentials } from "../contract/types";
 import { deskText, type DeskTranslate } from "../i18n/index.ts";
@@ -20,14 +19,19 @@ import { accountName, adjustTotalsForRetiredUnobserved, observedDrawdownPercent,
 import { isPlatformRetired } from "../../../../platform_adapters.js";
 import type { ChartSeries } from "./Chart";
 import type { HomeDrawer } from "../router";
+import { accountsFreshness, overviewFreshness, readFreshness } from "./freshnessModel.ts";
+import { asOfFrom } from "./asOf.ts";
+import type { DrawdownBasis } from "./drawdownBasis.ts";
+import { useHomeSync } from "./useHomeSync.ts";
+import type { FreshnessChipState } from "../components/stateModel.ts";
 import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTierSafely, type RiskState } from "./risk";
 
 const DEFAULT_BENCHMARKS = ["spx", "ndx"];
 
-export function HomePage({ api, t, language, masked, theme, drawer, drawerAccount, drawerDecision = null, timeZone, nowIso, onToggleMask, onDrawer, onCloseDrawer, onTheme, onLanguage, onApprovals }: {
+export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAccount, drawerDecision = null, timeZone, nowIso, refreshToken = 0, onToggleMask, onDrawer, onCloseDrawer, onTheme, onApprovals, onFreshness, onSignOut }: {
   api: DeskApi;
+  quotaShown?: boolean;
   t: DeskTranslate;
-  language: Language;
   masked: boolean;
   theme: "light" | "dark";
   drawer: HomeDrawer;
@@ -35,22 +39,32 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   drawerDecision?: string | null;
   timeZone?: string;
   nowIso?: string;
+  /** Changes when the shell asks for a reload of every read on the page. */
+  refreshToken?: number;
   onToggleMask?: () => void;
   onDrawer: (drawer: HomeDrawer, account?: string | null) => void;
   onCloseDrawer: () => void;
   onTheme: (theme: "light" | "dark") => void;
-  onLanguage: (language: Language) => void;
   onApprovals: (count: number | null) => void;
+  /** The freshness of this page's own reads, for the shell's status dot. */
+  onFreshness?: (reads: readonly FreshnessChipState[]) => void;
+  onSignOut?: () => void;
 }) {
-  const zh = language === "zh";
   const overview = useDeskLoad<DeskResult<N1Overview>>(() => api.overview(), [api]);
   const credentials = useDeskLoad<DeskResult<Credentials>>(() => api.credentials(), [api]);
   const performance = useDeskLoad<DeskResult<N1Performance>>(() => api.performance(), [api]);
   const ribbon = useDeskLoad<DeskResult<N1Ribbon>>(() => api.ribbon(), [api]);
+  const accounts = useDeskLoad<DeskResult<N1Accounts>>(() => api.accounts(), [api]);
   const alertDelivery = useDeskLoad<DeskResult<AlertDelivery>>(() => api.alertDelivery(), [api]);
   // Foreign -> USD rates for the observed live total; a failed or missing read is empty (fails closed).
   const fx = useDeskLoad<Readonly<Record<string, string>>>(() => api.overviewFx ? api.overviewFx() : Promise.resolve({}), [api]);
   const usdRates = fx.load.state === "ready" && fx.load.result ? fx.load.result : {};
+  const overviewRead = overviewFreshness(overview.load);
+  const accountsRead = accountsFreshness(accounts.load);
+  useHomeSync({
+    reloads: [overview.reload, accounts.reload, credentials.reload, performance.reload, ribbon.reload, alertDelivery.reload, fx.reload],
+    refreshToken, reads: [overviewRead, accountsRead], onFreshness,
+  });
 
   const [selected, setSelected] = useState<string | null>(null);
   const [range, setRange] = useState<RangeId>("1Y");
@@ -74,7 +88,6 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [resume, setResume] = useState<{ targetId: string; revision: number } | null>(null);
   const [dismissedNeeds, setDismissedNeeds] = useState<ReadonlySet<string>>(new Set());
-  // Language changes are owned by DeskApp; the settings drawer only calls back.
 
   const overviewData = overview.load.state === "ready" ? overview.load.result.data : null;
   const credentialsData = credentials.load.state === "ready" ? credentials.load.result.data : null;
@@ -102,14 +115,14 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const displaySeries = useMemo(() => {
     if (selected) {
       return observedSelected && observedSelected.dates.length >= 2
-        ? { dates: observedSelected.dates, portfolio_indexed: observedSelected.indexed, unadjusted: observedSelected.basis !== "cash_flow_adjusted" }
+        ? { dates: observedSelected.dates, portfolio_indexed: observedSelected.indexed, unadjusted: observedSelected.basis !== "cash_flow_adjusted", source: "observed" as const }
         : null;
     }
     if (equity && equity.dates.length >= 2) {
-      return { dates: equity.dates, portfolio_indexed: equity.portfolio_indexed, unadjusted: false };
+      return { dates: equity.dates, portfolio_indexed: equity.portfolio_indexed, unadjusted: false, source: "equity" as const };
     }
     if (observedPortfolio && observedPortfolio.dates.length >= 2) {
-      return { dates: observedPortfolio.dates, portfolio_indexed: observedPortfolio.indexed, unadjusted: observedPortfolio.basis !== "cash_flow_adjusted" };
+      return { dates: observedPortfolio.dates, portfolio_indexed: observedPortfolio.indexed, unadjusted: observedPortfolio.basis !== "cash_flow_adjusted", source: "observed" as const };
     }
     return null;
   }, [selected, observedSelected, equity, observedPortfolio]);
@@ -136,6 +149,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
 
   const curve = displaySeries ? windowCurve(displaySeries, range) : null;
   const observedDrawdownPct = useMemo(() => observedDrawdownPercent(displaySeries?.portfolio_indexed), [displaySeries]);
+  const drawdownBasis: DrawdownBasis | null = displaySeries ? { source: displaySeries.source, scope: selected ? "account" : "portfolio", unadjusted: displaySeries.unadjusted } : null;
   const displayTotals = useMemo(
     () => (overviewData ? adjustTotalsForRetiredUnobserved(overviewData.totals, rawBook, isPlatformRetired) : null),
     [overviewData, rawBook],
@@ -153,7 +167,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   const lines = useMemo<ChartSeries[]>(() => {
     if (!curve) return [];
     const activeRow = selected ? book.find(item => item.target_id === selected) ?? null : null;
-    const primaryLabel = activeRow ? accountName(activeRow, language) : (zh ? "我的组合" : "Portfolio");
+    const primaryLabel = activeRow ? accountName(activeRow) : "Portfolio";
     const out: ChartSeries[] = [{ id: "me", label: primaryLabel, color: PORTFOLIO_COLOR, points: curve.dates.map((date, index) => ({ date, value: curve.values[index] })) }];
     if (benchmarkModel) {
       for (const option of BENCHMARKS) {
@@ -163,23 +177,34 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         if (visible.length < 2) continue;
         const base = 1 + visible[0].value;
         out.push({
-          id: option.id, label: zh ? option.zh : option.en, color: option.color, dash: option.id === "ndx" ? "7 4" : option.id === "rut" ? "2 4" : undefined,
+          id: option.id, label: option.en, color: option.color, dash: option.id === "ndx" ? "7 4" : option.id === "rut" ? "2 4" : undefined,
           points: visible.map(point => ({ date: point.date, value: ((1 + point.value) / base) * 100 })),
         });
       }
     }
     return out;
-  }, [curve, benchmarkModel, benchmarks, zh, selected, book, language]);
+  }, [curve, benchmarkModel, benchmarks, selected, book]);
 
-  if (overview.load.state === "loading") return <CaseLoading t={t} label={zh ? "总览" : "Overview"} onRetry={overview.reload} />;
-  if (overview.load.state === "failed" || !overviewData) return <CaseLoading t={t} label={zh ? "总览" : "Overview"} failed onRetry={overview.reload} />;
+  if (overview.load.state === "loading") return <CaseLoading t={t} label="Overview" onRetry={overview.reload} />;
+  const quotaReached = !quotaShown && (
+    [overview, accounts, credentials, performance, ribbon, alertDelivery].some(({ load }) => load.state === "failed" && load.kind === "kv_daily_limit")
+    || [overviewData?.totals, overviewData?.totals.runs_today, overviewData?.book, performanceData?.equity, ribbonData?.tape]
+      .some(read => read?.coverage.reasons.includes("kv_daily_limit"))
+    || overviewData?.owner_queue_12a?.errors.includes("kv_daily_limit")
+    || overviewData?.fleet_mode_summary?.reasons.includes("kv_daily_limit")
+    || rawBook.some(row => row.nav.status === "unknown" && row.nav.reason === "kv_daily_limit")
+  );
+  const notice = quotaReached && <p role="alert">{t("read.reason.kv_daily_limit")}</p>;
+  if (overview.load.state === "failed" || !overviewData) return <>{notice}
+    <CaseLoading t={t} label="Overview" failed contract={overview.load.state === "failed" && overview.load.kind === "contract"} onRetry={overview.reload} />
+  </>;
 
   const selectedRow = selected ? book.find(row => row.target_id === selected) ?? null : null;
   const drawerName = drawerAccount ? book.find(row => row.target_id === drawerAccount) ?? selectedRow
     : selectedRow ?? (drawer === "acct" ? book[0] ?? null : null);
   const approvalNeeds = readValue(overviewData.needs_you) ?? [];
   const visibleNeeds = approvalNeeds.filter(item => !dismissedNeeds.has(item.id));
-  const blockedReason = riskBlockedReason({ mock, target: selected, allowed: risk.allowed, loading: risk.loading, zh });
+  const blockedReason = riskBlockedReason({ mock, target: selected, allowed: risk.allowed, loading: risk.loading });
   // A pending change keeps its own target, including an explicit null (all accounts), which the save refuses.
   const drawerTarget = pending ? pending.target : (drawerAccount ?? selected);
   const commonTier = (() => {
@@ -198,7 +223,7 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
     setSaving(true);
     try {
       // Save exactly the account the drawer names; with none selected the save refuses instead of widening.
-      const result = await saveRiskTierSafely({ target: drawerTarget, tier: pending.tier, risk, mock, zh, post: postJson, loadSettings: loadAccountSettings });
+      const result = await saveRiskTierSafely({ target: drawerTarget, tier: pending.tier, risk, mock, post: postJson, loadSettings: loadAccountSettings });
       setRisk(result.risk);
       if (result.ok) {
         setPending(null);
@@ -232,16 +257,16 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         setResume({ targetId, revision: version });
       } else if (msg === "pilot_role_write_unconfirmed" && !validVersion) {
         setSwitchError(nextRole === "active"
-          ? (zh ? "角色写入未确认，停止版本无效。请核对后再继续。" : "Role write unconfirmed. Invalid stop revision. Verify before continuing.")
-          : (zh ? "角色写入未确认，停止版本无效。请执行紧急停止流程并核对账户状态。" : "Role write unconfirmed. Invalid stop revision. Follow the emergency stop procedure. Verify the account state."));
+          ? "Role write unconfirmed. Invalid stop revision. Verify before continuing."
+          : "Role write unconfirmed. Invalid stop revision. Follow the emergency stop procedure. Verify the account state.");
       } else if (msg === "pilot_role_write_unconfirmed") {
         setSwitchError(receipt?.halted
-          ? (zh ? `暂停已保存（版本 ${version}），角色写入未确认。请核对账户状态。` : `Stop saved (revision ${version}). Role write unconfirmed. Verify the account state.`)
-          : (zh ? `恢复记录已保存（版本 ${version}），角色写入未确认。请核对后再继续。` : `Resume recorded (revision ${version}). Role write unconfirmed. Verify before continuing.`));
+          ? `Stop saved (revision ${version}). Role write unconfirmed. Verify the account state.`
+          : `Resume recorded (revision ${version}). Role write unconfirmed. Verify before continuing.`);
       } else if (nextRole === "paused" || (pilot && nextRole === "snapshot_only")) {
-        setSwitchError(zh ? `暂停未确认，请执行紧急停止流程（${msg}）` : `Stop unconfirmed. Follow the emergency stop procedure (${msg}).`);
+        setSwitchError(`Stop unconfirmed. Follow the emergency stop procedure (${msg}).`);
       } else {
-        setSwitchError(zh ? `切换失败（${msg}）` : `Failed to update switch (${msg})`);
+        setSwitchError(`Failed to update switch (${msg})`);
       }
     } finally {
       setSwitchBusyTarget(null);
@@ -256,21 +281,26 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
   };
 
   const readAt = credentialsData?.generated_at ?? "";
+  const overviewAsOf = asOfFrom(overviewData.freshness, nowIso);
+  const accountsFresh = readFreshness(accountsRead);
+  const accountsAsOf = accountsFresh ? asOfFrom(accountsFresh, nowIso) : null;
 
   return (
     <div className="mrd-v5page">
+      {notice}
+      <h1 className="mrd-sr-only">{t("home.title")}</h1>
       {visibleNeeds.length > 0 ? (
         <section className="mrd-v5approvals" aria-labelledby="mrd-home-approvals">
-          <h3 id="mrd-home-approvals">{zh ? `${visibleNeeds.length} 件事等你决定` : `${visibleNeeds.length} things need your decision`}</h3>
+          <h3 id="mrd-home-approvals">{`${visibleNeeds.length} things need your decision`}</h3>
           {visibleNeeds.map(item => (
             <div key={item.id} className="mrd-v5ap">
               <div className="mrd-v5ap-copy">
-                <b>{deskText(language, item.title)}</b>
-                <p>{deskText(language, item.detail)}</p>
+                <b>{deskText(item.title)}</b>
+                <p>{deskText(item.detail)}</p>
               </div>
               <div className="mrd-v5ap-acts">
-                <button type="button" className="mrd-v5pill" onClick={() => setDismissedNeeds(prev => new Set(prev).add(item.id))}>{zh ? "暂缓" : "Defer"}</button>
-                <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => { if (item.action.route.includes("credential")) onDrawer("cred"); else onDrawer("appr"); }}>{zh ? "确认" : "Confirm"}</button>
+                <button type="button" className="mrd-v5pill" onClick={() => setDismissedNeeds(prev => new Set(prev).add(item.id))}>Defer</button>
+                <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => { if (item.action.route.includes("credential")) onDrawer("cred"); else onDrawer("appr"); }}>Review</button>
               </div>
             </div>
           ))}
@@ -279,30 +309,29 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
       <Hero
         book={book} selected={selected} onSelect={setSelected}
         totals={displayTotals ?? overviewData.totals} reportingCurrency={overviewData.reporting_currency}
-        freshness={overviewData.freshness} range={range} onRange={setRange}
+        asOf={overviewAsOf} timeZone={timeZone} freshness={overviewData.freshness} range={range} onRange={setRange}
         selectedBenchmarks={benchmarks}
         onToggleBenchmark={id => setBenchmarks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])}
         lines={lines} yearPct={yearPct}
         unadjustedCurve={Boolean(displaySeries?.unadjusted)}
         unadjustedDay={selectedRow ? Boolean((observedSelected?.day_change && observedSelected.basis !== "cash_flow_adjusted") || (!observedSelected && selectedRow.return_basis === "nav_change_unadjusted")) : Boolean(displaySeries?.unadjusted)}
-        hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} language={language} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
+        hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />
       <div className="mrd-v5cols">
-        <AccountsList book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} usdRates={usdRates} language={language} onOpen={target => onDrawer("acct", target)} />
+        <AccountsList asOf={accountsAsOf} timeZone={timeZone} book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} usdRates={usdRates} onOpen={target => onDrawer("acct", target)} />
         <div className="mrd-v5side">
-          <h2 className="mrd-v5sec mrd-v5side-sec">{zh ? "风险与设置" : "Risk and settings"}</h2>
+          <h2 className="mrd-v5sec mrd-v5side-sec">Risk and settings</h2>
           <RiskCard book={book} selected={selected} tiers={risk.saved} gateOpen={Object.values(risk.allowed).some(Boolean) && !risk.loading && !mock} blockedReason={blockedReason} notice={selected ? risk.notices[selected] ?? null : null}
-            totals={overviewData.totals} observedDrawdownPct={observedDrawdownPct} language={language} onPick={pickTier} />
-          <TokensCard items={items} readAt={readAt} language={language} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onOpen={() => onDrawer("cred")} />
+            totals={overviewData.totals} observedDrawdownPct={observedDrawdownPct} drawdownBasis={drawdownBasis} asOf={overviewAsOf} timeZone={timeZone} onPick={pickTier} />
+          <TokensCard items={items} readAt={readAt} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onOpen={() => onDrawer("cred")} />
         </div>
       </div>
 
-      <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} language={language} timeZone={timeZone} hideAmounts={masked} usdRates={usdRates}
+      <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} timeZone={timeZone} hideAmounts={masked} usdRates={usdRates}
         onRecordCashFlow={mock ? undefined : recordCashFlow}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
-      <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} language={language} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onRotated={credentials.reload} onClose={onCloseDrawer} />
-      <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} highlightedDecisionId={drawerDecision} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} language={language}
-        onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
+      <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onRotated={credentials.reload} onClose={onCloseDrawer} />
+      <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} highlightedDecisionId={drawerDecision} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <RunDrawer open={drawer === "run"} ribbon={ribbonData} totals={overviewData.totals} accounts={book}
         alerts={null}
         logs={null}
@@ -310,26 +339,24 @@ export function HomePage({ api, t, language, masked, theme, drawer, drawerAccoun
         alertDeliveryMock={alertDelivery.load.state === "ready" && alertDelivery.load.result.source === "mock"}
         ribbonMock={ribbonMock}
         nowIso={nowIso}
-        language={language} timeZone={timeZone} onClose={onCloseDrawer} />
-      <SettingsDrawer open={drawer === "pref"} language={language} theme={theme}
+        timeZone={timeZone} onClose={onCloseDrawer} />
+      <SettingsDrawer open={drawer === "pref"} theme={theme}
         masked={masked} onToggleMask={onToggleMask} onOpenRun={() => onDrawer("run")} onOpenApprovals={() => onDrawer("appr")} onOpenCred={() => onDrawer("cred")} approvals={approvalCount}
         liveSettings={mock ? null : { selectedTarget: selected, book, settingsByTarget: risk.settings }}
         onToggleSwitch={mock ? undefined : toggleSwitch} switchBusyTarget={switchBusyTarget} switchError={switchError}
-        onLanguage={onLanguage} onTheme={onTheme} onClose={onCloseDrawer} />
+        onTheme={onTheme} onSignOut={onSignOut} onClose={onCloseDrawer} />
       <ConfirmDialog open={resume !== null}
-        title={zh ? "确认恢复试点账户？" : "Resume the pilot account?"}
-        body={zh ? `暂停版本 ${resume?.revision}。确认已完成对账、事故已关闭且已获恢复批准。`
-          : `Stop revision ${resume?.revision}. Confirm reconciliation is complete, the incident is closed and recovery is approved.`}
-        confirmLabel={zh ? "确认恢复" : "Confirm resume"} cancelLabel={zh ? "取消" : "Cancel"}
+        title="Resume the pilot account?"
+        body={`Stop revision ${resume?.revision}. Confirm reconciliation is complete, the incident is closed and recovery is approved.`}
+        confirmLabel="Confirm resume" confirmClass="mrd-v5act-resume" cancelLabel="Cancel"
         onCancel={() => setResume(null)} onConfirm={() => {
           if (resume) void toggleSwitch(resume.targetId, "active", resume.revision);
           setResume(null);
         }} />
-      <RiskChangeDrawer open={drawer === "risk"} targetName={drawerTarget ? (() => { const target = book.find(row => row.target_id === drawerTarget); return target ? accountName(target, language) : drawerTarget; })() : (zh ? "全部账户" : "All accounts")}
-        from={drawerTarget ? risk.saved[drawerTarget] ?? null : commonTier} to={pending?.tier ?? null} language={language}
-        busy={saving} error={risk.error}
-        blockedReason={riskBlockedReason({ mock, target: drawerTarget, allowed: risk.allowed, loading: risk.loading, zh })} onClose={() => { setPending(null); onCloseDrawer(); }} onConfirm={saveTier} />
-      {risk.loading ? <p className="mrd-v5sr" role="status">{zh ? "正在读取风险等级" : "Reading risk levels"}</p> : null}
+      <RiskChangeDrawer open={drawer === "risk"} targetName={drawerTarget ? (() => { const target = book.find(row => row.target_id === drawerTarget); return target ? accountName(target) : drawerTarget; })() : "All accounts"}
+        from={drawerTarget ? risk.saved[drawerTarget] ?? null : commonTier} to={pending?.tier ?? null} busy={saving} error={risk.error}
+        blockedReason={riskBlockedReason({ mock, target: drawerTarget, allowed: risk.allowed, loading: risk.loading })} onClose={() => { setPending(null); onCloseDrawer(); }} onConfirm={saveTier} />
+      {risk.loading ? <p className="mrd-v5sr" role="status">Reading risk levels</p> : null}
     </div>
   );
 }

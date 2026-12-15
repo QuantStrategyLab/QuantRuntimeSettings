@@ -16,9 +16,9 @@
 html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
 .mrd *::before, .mrd *::after { box-sizing: border-box; }
 .mrd :focus-visible { outline: 2px solid var(--mrd-violet); outline-offset: 2px; }
+.mrd-shell-bar :focus-visible { outline-color: var(--mrd-night-ink); }
 .mrd code { font: 11.5px var(--font-mono); color: var(--mrd-ink-2); }
 .mrd-serif { font-family: var(--mrd-font-serif); font-weight: 400; letter-spacing: -0.02em; }
-.mrd:lang(zh) .mrd-serif { letter-spacing: 0; font-weight: 500; }
 .mrd-label { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--mrd-ink-3); }
 
 .mrd-main { box-sizing: border-box; width: 100%; max-width: 1180px; margin: 0 auto; padding: 22px 24px 48px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }

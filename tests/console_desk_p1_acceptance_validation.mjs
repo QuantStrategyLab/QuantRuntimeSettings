@@ -10,7 +10,8 @@ import {
   credentialAction, credentialSummary, flexCredential, sortCredentials, urgencyKey,
 } from "../web/strategy-switch-console/frontend/src/desk/credentials/table.ts";
 import { flexPanelRead, maintenancePhase } from "../web/strategy-switch-console/frontend/src/desk/credentials/rotation.ts";
-import { DESK_MESSAGES, deskTranslate, deskTranslator } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { en as DESK_EN } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const src = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${path}`, import.meta.url), "utf8");
 const copy = (language, key, params) => deskTranslate(language, key, params);
@@ -145,19 +146,19 @@ const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
 const { TopBar, AuthPage } = desk.exports;
 const render = element => renderToStaticMarkup(element);
-const t = deskTranslator("en");
+const t = deskTranslate;
 
 // ------------------------------------------------------------------ aggregate status + locked shell
 const gateway = { kind: "read", read: { status: "known", value: "all_reachable", observed_at: "2026-11-03T12:00:00Z" } };
 const base = {
-  t: t, language: "en", gateway,
+  t: t, gateway,
   nowIso: "2026-11-03T12:00:00Z", mock: "ok",
   freshness: { kind: "read", data_status: "ready", age_seconds: 60 },
   mode: { status: "known", value: "dry_run" },
   onLanguage: () => {}, onTheme: () => {},
 };
 const allGood = render(h(TopBar, base));
-assert.ok(allGood.includes(copy("en", "status.all_good")), "all four reads known: all good");
+assert.ok(allGood.includes(copy("status.all_good")), "all four reads known: all good");
 for (const [name, over] of [
   ["freshness missing", { freshness: null }],
   ["freshness loading", { freshness: { kind: "loading" } }],
@@ -165,8 +166,8 @@ for (const [name, over] of [
   ["gateway unknown", { gateway: { kind: "read", read: { status: "unknown", reason: "read_failed" } } }],
 ]) {
   const html = render(h(TopBar, { ...base, ...over }));
-  assert.ok(html.includes(copy("en", "status.partly_unknown")), `${name}: partly unknown`);
-  assert.equal(html.includes(copy("en", "status.all_good")), false, `${name}: never all good`);
+  assert.ok(html.includes(copy("status.partly_unknown")), `${name}: partly unknown`);
+  assert.equal(html.includes(copy("status.all_good")), false, `${name}: never all good`);
   assert.match(html, /mrd-status-dot" data-tone="unknown"/, `${name}: neutral tone`);
 }
 // A mode read alone drives both the pill and the dot; no second prop can drift.
@@ -181,9 +182,9 @@ for (const [kind, lock] of [
 ]) {
   const locked = render(h(TopBar, { ...base, lock }));
   assert.match(locked, new RegExp(`data-locked="${lock.chip}"`));
-  assert.ok(locked.includes(copy("en", lock.chip)));
-  assert.ok(locked.includes(copy("en", lock.crumb)), `${kind}: the crumb names the state`);
-  assert.equal(locked.includes(copy("en", "gateway.all_reachable")), false, `${kind}: no gateway claim`);
+  assert.ok(locked.includes(copy(lock.chip)));
+  assert.ok(locked.includes(copy(lock.crumb)), `${kind}: the crumb names the state`);
+  assert.equal(locked.includes(copy("gateway.all_reachable")), false, `${kind}: no gateway claim`);
   assert.equal(locked.includes("data-freshness"), false, `${kind}: no freshness claim`);
   assert.equal(locked.includes("mrd-clock"), false, `${kind}: no clock data`);
   assert.equal(locked.includes("mrd-chip-mock"), false, `${kind}: no mock badge`);
@@ -192,14 +193,6 @@ for (const [kind, lock] of [
   assert.equal(locked.match(/role="status"/g).length, 1, `${kind}: exactly one status`);
 }
 
-// The locked bar in zh-CN.
-{
-  const zhT = deskTranslator("zh");
-  const lockedZh = render(h(TopBar, { ...base, t: zhT, language: "zh", lock: { crumb: "access.title", chip: "access.chip.login" } }));
-  assert.ok(lockedZh.includes(copy("zh", "access.chip.login")) && lockedZh.includes(copy("zh", "access.title")), "zh: the locked bar names the state");
-  assert.equal(lockedZh.includes("mrd-clock") || lockedZh.includes("data-freshness") || lockedZh.includes("mrd-v5count"), false, "zh: no data claims behind the lock");
-  assert.equal(lockedZh.match(/role="status"/g).length, 1, "zh: exactly one status");
-}
 
 const denied = render(h(AuthPage, { kind: "forbidden", t: t, onRetry: () => {}, onSignOut: () => {} }));
 assert.match(denied, /<button type="button" class="mrd-button" data-action="sign-out"/);
@@ -222,7 +215,7 @@ assert.doesNotMatch(src("styles/desk.css"), /\.mrd-split\s*\{/, "the old split-c
 for (const key of ["credentials.calendar.no_action", "credentials.calendar.expiry_unavailable", "credentials.calendar.not_read",
   "credentials.renewal.failed", "status.all_good", "status.partly_unknown",
   "access.chip.denied", "access.chip.error", "access.signout", "access.login.list", "access.forbidden.list"]) {
-  for (const language of ["zh", "en"]) assert.ok(DESK_MESSAGES[language][key], `missing ${language} ${key}`);
+  assert.ok(DESK_EN[key], `missing ${key}`);
 }
 
 console.log("console_desk_p1_acceptance_validation: PASS (ordering/rotation models, aggregate status, locked shell; synthetic only)");
