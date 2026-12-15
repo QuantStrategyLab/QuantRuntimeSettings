@@ -53,7 +53,6 @@ class DailyCallerPresentationTests(unittest.TestCase):
         item = with_facts({**ROW, "order_count": 1, "fill_count": 3, "source_run_id": "https://example.invalid/private"},
                           orders=[order], fills=[*fills, fills[0]], snapshots=[snapshot()])
         for locale, header, order_count, fill_count, holding in (
-            ("zh", "📊 昨日账户日报｜", "提交订单 1笔", "成交回报 3笔", "TQQQ 300股"),
             ("en", "📊 Daily account report | ", "Orders submitted: 1", "Fill reports: 3", "TQQQ 300 shares"),
         ):
             with self.subTest(locale=locale):
@@ -72,11 +71,11 @@ class DailyCallerPresentationTests(unittest.TestCase):
 
     def test_pending_partial_cancel_reject_and_expiry_follow_evidence(self):
         for status, filled, expected in (
-            ("open", None, "已提交，成交待确认"),
-            ("partially_filled", 1, "部分成交"),
-            ("cancelled", 1, "已取消"),
-            ("rejected", 0, "已拒绝"),
-            ("expired", 0, "已过期"),
+            ("open", None, "Submitted, fills unconfirmed"),
+            ("partially_filled", 1, "partially filled"),
+            ("cancelled", 1, "cancelled"),
+            ("rejected", 0, "rejected"),
+            ("expired", 0, "expired"),
         ):
             with self.subTest(status=status):
                 order = record("order", status=status, filled_quantity=filled,
@@ -86,33 +85,33 @@ class DailyCallerPresentationTests(unittest.TestCase):
                                   orders=[order], fills=fill)
                 text, _ = self.report([item], ["present"])
                 self.assertIn(expected, text)
-                self.assertNotIn("😴 无交易", text)
+                self.assertNotIn("😴 No trades", text)
                 if filled is None:
-                    self.assertIn("成交回报 未知", text)
+                    self.assertIn("Fill reports: unknown", text)
                 if filled:
-                    self.assertIn("剩余 2股", text)
+                    self.assertIn("remaining 2 shares", text)
                     self.assertIn("USD 61.00", text)
                 if status in {"cancelled", "rejected", "expired"}:
-                    self.assertNotIn("成交待确认", text)
+                    self.assertNotIn("fills unconfirmed", text)
 
     def test_unconfirmed_execution_does_not_imply_an_order(self):
         item = with_facts({**ROW, "status": "alert", "execution_status": "execution_unknown",
                            "order_count": None, "fill_count": None})
         text, _ = self.report([item], ["present"])
-        self.assertIn("未能确认策略执行结果", text)
-        self.assertNotIn("订单最终状态待确认", text)
+        self.assertIn("Strategy execution unconfirmed", text)
+        self.assertNotIn("final order status unconfirmed", text)
 
         submitted = {**item, "execution_status": "order_submitted", "order_count": 1}
         text, _ = self.report([submitted], ["present"])
-        self.assertIn("订单最终状态待确认", text)
+        self.assertIn("final order status unconfirmed", text)
 
     def test_recorded_fill_does_not_hide_an_unconfirmed_execution(self):
         filled = with_facts({**ROW, "order_count": 1, "fill_count": 1}, fills=[record("actual-fill")])
         unknown = with_facts({**ROW, "source_run_id": "unconfirmed-run", "status": "alert",
                               "execution_status": "execution_unknown", "order_count": None, "fill_count": None})
         text, _ = self.report([filled, unknown], ["present"])
-        self.assertIn("有交易", text)
-        self.assertIn("有策略轮次执行结果未确认", text)
+        self.assertIn("Trades recorded", text)
+        self.assertIn("Some strategy runs remain unconfirmed", text)
 
     def test_binance_account_label_collision_uses_distinct_headings(self):
         first = {**EXPECTED[0], "platform_id": "binance", "account_label": "Binance"}
@@ -128,10 +127,10 @@ class DailyCallerPresentationTests(unittest.TestCase):
         item = with_facts({**ROW, "status": "alert", "execution_status": "strategy_risk_rejected",
                            "block_reason": reason, "approved_gate_reasons": [reason]})
         text, _ = self.report([item], ["present"])
-        self.assertIn("连亏熔断", text)
-        self.assertIn("本轮未下单", text)
-        self.assertNotIn("执行异常", text)
-        self.assertNotIn("无交易", text)
+        self.assertIn("Consecutive-loss gate", text)
+        self.assertIn("No order this run", text)
+        self.assertNotIn("Execution issue", text)
+        self.assertNotIn("No trades", text)
 
     def test_longbridge_short_and_long_strikes_use_contracts(self):
         binding = {**EXPECTED[0], "platform_id": "longbridge"}
@@ -142,32 +141,32 @@ class DailyCallerPresentationTests(unittest.TestCase):
             {"symbol": "SYN.US", "quantity": 2, "asset_type": "stock"},
         ])]}}
         text = render_account_daily(DailyDigestInput(DAY, runs=(entry,)), [binding], ["not_run"], facts=facts)
-        self.assertIn("SYN261231P3000.US -1张", text)
-        self.assertIn("SYN270115C11880.US -1张", text)
-        self.assertIn("SYN.US 2股", text)
+        self.assertIn("SYN261231P3000.US -1 contracts", text)
+        self.assertIn("SYN270115C11880.US -1 contracts", text)
+        self.assertIn("SYN.US 2 shares", text)
 
     def test_multiple_runs_keep_verified_count_as_a_minimum(self):
         first = with_facts({**ROW, "order_count": 3, "fill_count": 2})
         second = with_facts({**ROW, "source_run_id": "other-run", "order_count": 2, "fill_count": 1})
         text, _ = self.report([first, second], ["present"])
-        self.assertIn("提交订单 已见 3 笔，总数未知", text)
-        self.assertIn("成交回报 已见 2 笔，总数未知", text)
+        self.assertIn("Orders submitted: 3 observed, total unknown", text)
+        self.assertIn("Fill reports: 2 observed, total unknown", text)
 
     def test_newer_partial_snapshot_preserves_other_verified_field_and_its_time(self):
         before = snapshot(as_of="2026-10-16T04:00:00+08:00", holdings=None)
         after = snapshot(equity=None, equity_currency=None)
         text, _ = self.report([with_facts(ROW, snapshots=[after, before])], ["present"])
-        self.assertIn("总资产：USD 50,000.00 · 快照 2026-10-16 04:00", text)
-        self.assertIn("持仓：TQQQ 300股 · 快照 2026-10-16 05:10", text)
+        self.assertIn("Total assets: USD 50,000.00 · Snapshot 2026-10-16 04:00", text)
+        self.assertIn("Holdings: TQQQ 300 shares · Snapshot 2026-10-16 05:10", text)
 
     def test_no_trade_keeps_assets_and_explicit_empty_positions(self):
         item = with_facts(ROW, snapshots=[snapshot(holdings=[])])
         text, coverage = self.report([item], ["present"])
         self.assertEqual(coverage, "complete")
-        for part in ("😴 无交易（已核验策略范围）", "提交订单 0笔", "成交回报 0笔",
-                     "💰 总资产：USD 50,000.00", "📦 持仓：空仓"):
+        for part in ("😴 No trades (verified strategy scope)", "Orders submitted: 0", "Fill reports: 0",
+                     "💰 Total assets: USD 50,000.00", "📦 Holdings: No holdings"):
             self.assertIn(part, text)
-        self.assertNotIn("全部已核验账户无交易", text)
+        self.assertNotIn("No trades in all verified accounts", text)
 
     def test_mixed_case_terminal_status_agrees_with_order_details(self):
         for status, detail in (("Cancelled", "cancelled"), ("REJECTED", "rejected"), ("Expired", "expired")):
@@ -191,9 +190,9 @@ class DailyCallerPresentationTests(unittest.TestCase):
         item = with_facts({**ROW, "execution_mode": "dry_run", "fill_count": 1},
                           fills=[record("simulated-fill", price=99)], snapshots=[snapshot()])
         text, _ = self.report([item], ["present"])
-        self.assertIn("实盘交易未确认（模拟记录已排除）", text)
-        self.assertIn("成交回报 未知", text)
-        self.assertNotIn("✅ 有交易", text)
+        self.assertIn("Live activity unconfirmed (simulated runs excluded)", text)
+        self.assertIn("Fill reports: unknown", text)
+        self.assertNotIn("✅ Trades recorded", text)
         self.assertNotIn("USD 99.00", text)
 
     def test_all_accounts_no_trade_headline_requires_account_window_coverage(self):
@@ -202,11 +201,11 @@ class DailyCallerPresentationTests(unittest.TestCase):
         key = (binding["platform_id"], binding["opaque_account_uid"])
         facts = {key: {"orders_complete": True, "fills_complete": True}}
         text = render_account_daily(DailyDigestInput(DAY, runs=(row,)), [binding], ["present"], facts=facts)
-        self.assertIn("全部已核验账户无交易", text)
+        self.assertIn("No trades in all verified accounts", text)
         self.assertIn("🏦 ", text)
 
     def test_account_daily_golden_output_in_both_languages(self):
-        for locale in ("zh", "en"):
+        for locale in ("en",):
             with self.subTest(locale=locale):
                 text, _ = self.report([ROW], ["present"], locale=locale)
                 fixture = Path(__file__).parent / "fixtures" / f"daily-caller-{locale}.txt"
@@ -215,20 +214,20 @@ class DailyCallerPresentationTests(unittest.TestCase):
     def test_nonrun_missing_and_stale_have_separate_status_and_keep_known_snapshot(self):
         idle = with_facts({**ROW, "actually_ran": False}, snapshots=[snapshot()])
         text, _ = self.report([idle], ["not_run"])
-        self.assertIn("策略未运行，账户交易未知", text)
-        self.assertNotIn("无交易", text)
+        self.assertIn("Strategy did not run; account trades unknown", text)
+        self.assertNotIn("No trades", text)
         self.assertIn("USD 50,000.00", text)
         stale = with_facts({**ROW, "business_day": "2026-10-14"},
                            fills=[record("old", price=777, occurred_at="2026-10-15T05:10:00+08:00")],
                            snapshots=[snapshot(as_of="2026-10-14T05:10:00+08:00")])
         text, _ = self.report([], ["stale"], stale=[stale])
-        self.assertIn("报告过期", text)
-        self.assertIn("快照 2026-10-14 05:10 UTC+8（距截止 48 小时，早于统计区间）", text)
+        self.assertIn("Report stale", text)
+        self.assertIn("Snapshot 2026-10-14 05:10 UTC+8 (48 hours before the cutoff, earlier than the reporting window)", text)
         self.assertNotIn("777", text)
         text, _ = self.report([], ["missing"])
-        for part in ("报告缺失（原因未明）", "提交订单 未知", "成交回报 未知", "总资产：未取得", "持仓：未取得"):
+        for part in ("Report missing (cause unknown)", "Orders submitted: unknown", "Fill reports: unknown", "Total assets: not obtained", "Holdings: not obtained"):
             self.assertIn(part, text)
-        self.assertNotIn("空仓", text)
+        self.assertNotIn("No holdings", text)
 
     def test_two_accounts_and_multiple_strategies_preserve_one_snapshot_per_account(self):
         second = {**EXPECTED[0], "target_id": "other-strategy", "strategy_profile": "tqqq_growth_income",
@@ -245,7 +244,7 @@ class DailyCallerPresentationTests(unittest.TestCase):
         self.assertEqual(text.count("🏦 "), 2)
         self.assertEqual(text.count("USD 50,000.00"), 1)
         self.assertEqual(text.count("@ USD 63.00"), 1)
-        self.assertIn("策略未知", text)
+        self.assertIn("strategy unknown", text)
         self.assertIn("Second Desk", text)
 
     def test_same_configured_label_keeps_accounts_distinguishable(self):
@@ -316,8 +315,8 @@ class DailyCallerPresentationTests(unittest.TestCase):
         self.assertLessEqual(len(text.encode("utf-16-le")) // 2, 380)
         shown = sum(line.startswith("TEST") for line in text.splitlines())
         self.assertGreater(shown, 0)
-        self.assertIn(f"持仓展示 {shown} 项、省略 {len(hold) - shown} 项", text)
-        self.assertIn("张", text)
+        self.assertIn(f"holdings: {shown} shown, {len(hold) - shown} omitted", text)
+        self.assertIn(" contracts", text)
         self.assertIn("USD 50,000.00", text)
 
     def test_budget_counts_inline_singleton_holdings_in_shown_and_omitted(self):
@@ -326,7 +325,7 @@ class DailyCallerPresentationTests(unittest.TestCase):
         first = {**EXPECTED[0], "account_label": "Single"}
         second = {**first, "account_label": "Multi", "opaque_account_uid": "multi-account", "target_id": "multi-target"}
         total = len(single) + len(multi)
-        for max_units in (700, 900, 1100):
+        for max_units in (700, 900, 2600):
             for order in ((first, second), (second, first)):
                 with self.subTest(max_units=max_units, singleton_first=order[0] is first):
                     holdings = {first["opaque_account_uid"]: single, second["opaque_account_uid"]: multi}
@@ -337,12 +336,12 @@ class DailyCallerPresentationTests(unittest.TestCase):
                     self.assertLessEqual(len(text.encode("utf-16-le")) // 2, max_units)
                     shown = sum(line.startswith("TEST") for line in text.splitlines())
                     shown += sum("SOLO" in line for line in text.splitlines())
-                    if max_units < 1100:
-                        self.assertIn(f"持仓展示 {shown} 项、省略 {total - shown} 项", text)
+                    if max_units < 2600:
+                        self.assertIn(f"holdings: {shown} shown, {total - shown} omitted", text)
                         self.assertGreater(total, shown)
                     else:
                         self.assertEqual(shown, total)
-                        self.assertNotIn("项省略", text)
+                        self.assertNotIn("items omitted", text)
 
     def test_budget_counts_inline_singleton_of_fully_omitted_account(self):
         multi = [{"symbol": f"TEST{i}", "quantity": i + 1, "asset_type": "option"} for i in range(70)]
@@ -360,8 +359,8 @@ class DailyCallerPresentationTests(unittest.TestCase):
                                             facts=facts, max_units=max_units)
                 lines = text.splitlines()
                 shown = sum(line.startswith("TEST") for line in lines) + sum("SOLO" in line for line in lines)
-                if "项省略" in text:
-                    self.assertIn(f"持仓展示 {shown} 项、省略 {71 - shown} 项", text)
+                if "items omitted" in text:
+                    self.assertIn(f"holdings: {shown} shown, {71 - shown} omitted", text)
                     account_omitted = account_omitted or "Single" not in text
         self.assertTrue(account_omitted, "no limit omitted the singleton account entirely")
 
@@ -370,8 +369,8 @@ class DailyCallerPresentationTests(unittest.TestCase):
         self.run_request(configuration=self.enable())
         self.run_request(configuration=self.enable())
         self.assertEqual(len(self.sent), 1)
-        self.assertIn("昨日账户日报", self.sent[0])
-        self.assertIn("交易、资产和持仓无法确认", self.sent[0])
+        self.assertIn("Daily account report", self.sent[0])
+        self.assertIn("Trades, assets and holdings could not be confirmed", self.sent[0])
         for token in NO_REPORT_TECH:
             self.assertNotIn(token, self.sent[0])
 
@@ -381,10 +380,10 @@ class DailyCallerPresentationTests(unittest.TestCase):
         row = with_facts({**ROW, "order_count": 1, "fill_count": 1}, orders=[order],
                          fills_window_unknown=True)
         text, _ = self.report([row], ["present"])
-        for part in ("已取消", "成交均价 USD 61.00", "成交回报 未知", "发生时段未核实"):
+        for part in ("cancelled", "average fill price USD 61.00", "Fill reports: unknown", "reporting window unverified"):
             self.assertIn(part, text)
-        self.assertNotIn("✅ 有交易", text)
-        self.assertNotIn("✅ 部分成交", text)
+        self.assertNotIn("✅ Trades recorded", text)
+        self.assertNotIn("✅ Partially filled", text)
 
     def test_cross_window_settlement_keeps_only_actual_in_window_fills(self):
         current = record("before-boundary", price=61, occurred_at="2026-10-16T05:59:59+08:00")
@@ -392,13 +391,13 @@ class DailyCallerPresentationTests(unittest.TestCase):
         row = with_facts({**ROW, "order_count": 1, "fill_count": 2}, orders=[record("order", status="filled")],
                          fills=[current, later], fills_window_mixed=True)
         text, _ = self.report([row], ["present"])
-        self.assertIn("✅ 有交易", text)
-        self.assertIn("成交回报 已见 1 笔，总数未知", text)
+        self.assertIn("✅ Trades recorded", text)
+        self.assertIn("Fill reports: 1 observed, total unknown", text)
         self.assertIn("USD 61.00", text)
         self.assertNotIn("USD 62.00", text)
-        self.assertNotIn("成交回报 2笔", text)
-        self.assertIn("跨统计窗口", text)
-        self.assertNotIn("发生时段未核实", text)
+        self.assertNotIn("Fill reports: 2", text)
+        self.assertIn("span reporting windows", text)
+        self.assertNotIn("reporting window unverified", text)
 
     def test_dated_fill_on_already_read_older_run_does_not_count_its_submission(self):
         row = with_facts({**ROW, "business_day": "2026-10-14", "order_count": 1, "fill_count": 1},
@@ -408,12 +407,12 @@ class DailyCallerPresentationTests(unittest.TestCase):
         _, result = self.run_request(configuration=self.enable())
         self.assertEqual(result["coverage"], "unavailable")
         text = self.sent[0]
-        for part in ("报告过期", "提交订单 未知", "成交回报 已见 1 笔，总数未知", "USD 64.00"):
+        for part in ("Report stale", "Orders submitted: unknown", "Fill reports: 1 observed, total unknown", "USD 64.00"):
             self.assertIn(part, text)
-        self.assertNotIn("提交订单 1笔", text)
+        self.assertNotIn("Orders submitted: 1", text)
 
     def test_paused_outcome_renders_bilingual_paused_text(self):
         zh = render_account_daily(DailyDigestInput(DAY, locale="zh"), [EXPECTED[0]], ["paused"])
         en = render_account_daily(DailyDigestInput(DAY, locale="en"), [EXPECTED[0]], ["paused"])
-        self.assertIn("已暂停，未运行", zh)
+        self.assertIn("Paused; not running", zh)
         self.assertIn("Paused; not running", en)

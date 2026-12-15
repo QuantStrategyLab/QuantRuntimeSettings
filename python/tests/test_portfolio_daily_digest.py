@@ -197,12 +197,12 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         }
         for locale, expected_lines in (
             ('zh', [
-                '📊 每日日报 · 2026-12-04（UTC+8）',
+                '📊 Daily Report · 2026-12-04 (UTC+8)',
                 '',
-                '🛡️ 风险等级：平衡档（有效暴露 65% · 正常）',
-                '💰 总资产：USD 50,180.00',
-                '📈 收益率：日 +0.48% · 30日 +3.18% · 回撤 -1.20%',
-                '🔁 今日交易：无交易',
+                '🛡️ Risk tier: Balanced (Exposure 65% · Normal)',
+                '💰 Equity: USD 50,180.00',
+                '📈 Return: 1D +0.48% · 30D +3.18% · Drawdown -1.20%',
+                '🔁 Trading: No trades',
             ]),
             ('en', [
                 '📊 Daily Report · 2026-12-04 (UTC+8)',
@@ -225,7 +225,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             self.assertNotIn('U00000001', rendered)
             self.assertNotIn('SCHD', rendered)
             self.assertNotIn('IBKR', rendered)
-            self.assertNotIn('需要关注', rendered)
+            self.assertNotIn('Attention', rendered)
             self.assertNotIn('⚠️ Attention', rendered)
 
     def test_fills_and_attention_items_render_cleanly_in_both_languages(self):
@@ -263,12 +263,12 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             ],
         )
         zh_text = digest.render_portfolio_daily(zh_payload, expected, outcomes, facts=facts, portfolio_context=ctx)
-        self.assertIn('风险等级：保守档（有效暴露 35% · 降险）', zh_text)
-        self.assertIn('总资产：USD 50,180.00（覆盖 1/2）', zh_text)
-        self.assertIn('今日交易：有交易（2 笔）', zh_text)
-        self.assertIn('⚠️ 需要关注', zh_text)
-        self.assertIn('• 1 项资产快照未更新', zh_text)
-        self.assertIn('• 1 项凭据剩余 10 天到期', zh_text)
+        self.assertIn('Risk tier: Conservative (Exposure 35% · De-risking)', zh_text)
+        self.assertIn('Equity: USD 50,180.00 (1/2 covered)', zh_text)
+        self.assertIn('Trading: Trades recorded (2 fills)', zh_text)
+        self.assertIn('⚠️ Attention', zh_text)
+        self.assertIn('• 1 account snapshot(s) missing', zh_text)
+        self.assertIn('• 1 credential expires in 10 days', zh_text)
         self.assertNotIn('acct-1', zh_text)
         self.assertNotIn('acct-2', zh_text)
 
@@ -293,23 +293,23 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         }
         payload = SimpleNamespace(business_day='2026-12-04', locale='zh', runs=[])
         no_fx = digest.render_portfolio_daily(payload, expected, outcomes, facts=facts, portfolio_context={})
-        self.assertIn('风险等级：未启用', no_fx)
-        self.assertIn('总资产：未知', no_fx)
-        self.assertIn('收益率：日 未知 · 30日 未知', no_fx)
-        self.assertIn('今日交易：无交易', no_fx)
+        self.assertIn('Risk tier: Inactive', no_fx)
+        self.assertIn('Equity: Unavailable', no_fx)
+        self.assertIn('Return: 1D N/A · 30D N/A', no_fx)
+        self.assertIn('Trading: No trades', no_fx)
 
         with_fx = digest.render_portfolio_daily(
             payload, expected, outcomes, facts=facts,
             portfolio_context={'base_currency': 'USD', 'fx_to_base': {'HKD': 0.128205}},
         )
-        self.assertIn('总资产：≈ USD 200.00', with_fx)
+        self.assertIn('Equity: ≈ USD 200.00', with_fx)
 
     def test_attention_truncates_cleanly_within_max_units(self):
         expected = [_binding('ibkr', 'acct-1', 't-1', 'core', snapshot_only=True)]
         payload = SimpleNamespace(business_day='2026-12-04', locale='en', runs=[])
         ctx = {
             'risk_tier': 'balanced',
-            'attention_items': [{'en': f'Notice number {i} requires check', 'zh': f'提醒 {i}'} for i in range(40)],
+            'attention_items': [{'en': f'Notice number {i} requires check'} for i in range(40)],
         }
         rendered = digest.render_portfolio_daily(
             payload, expected, ['snapshot_only'], facts={}, portfolio_context=ctx, max_units=420
@@ -344,11 +344,11 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertEqual(cfg.template_version, 'portfolio')
         text, coverage = app._report(cfg, [], ['snapshot_only'], '2026-12-04', None)
         self.assertEqual(coverage, 'complete')
-        self.assertIn('每日日报 · 2026-12-04（UTC+8）', text)
-        self.assertIn('风险等级：平衡档（有效暴露 65% · 正常）', text)
-        self.assertIn('总资产：USD 50,000.00', text)
-        self.assertIn('收益率：日 0.00% · 30日 +2.50%', text)
-        self.assertIn('今日交易：无交易', text)
+        self.assertIn('Daily Report · 2026-12-04 (UTC+8)', text)
+        self.assertIn('Risk tier: Balanced (Exposure 65% · Normal)', text)
+        self.assertIn('Equity: USD 50,000.00', text)
+        self.assertIn('Return: 1D 0.00% · 30D +2.50%', text)
+        self.assertIn('Trading: No trades', text)
         self.assertNotIn('synthetic-acct', text)
 
         with patch.dict(os.environ, {**env, 'DIGEST_TEMPLATE_VERSION': 'unknown'}, clear=True):
@@ -373,10 +373,10 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             ('schwab', 'acct-u'): {'snapshots': [{'equity': 2000.0, 'equity_currency': 'USD'}]},
         }
         rendered = digest.render_portfolio_daily(payload, expected, ['present', 'present'], facts=facts)
-        self.assertIn('总资产：USD 3,000.00', rendered)
-        self.assertIn('今日交易：交易状态待核实', rendered)
-        self.assertIn('• 1 项策略触发风控拦截', rendered)
-        self.assertIn('• 1 项执行状态未确认', rendered)
+        self.assertIn('Equity: USD 3,000.00', rendered)
+        self.assertIn('Trading: Trading status unconfirmed', rendered)
+        self.assertIn('• 1 run(s) blocked by risk controls', rendered)
+        self.assertIn('• 1 execution status(es) unconfirmed', rendered)
         self.assertNotIn('acct-b', rendered)
         self.assertNotIn('acct-u', rendered)
 
@@ -460,11 +460,11 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         }).encode()
         cases = (
             ('zh', [
-                '风险等级：平衡档（有效暴露 65% · 正常）',
-                '总资产：≈ USD 200.00',
-                '收益率：日 +0.48% · 30日 +3.18% · 回撤 -1.20%',
-                '• 1 项凭据剩余 10 天到期',
-            ], '保守档'),
+                'Risk tier: Balanced (Exposure 65% · Normal)',
+                'Equity: ≈ USD 200.00',
+                'Return: 1D +0.48% · 30D +3.18% · Drawdown -1.20%',
+                '• 1 credential expires in 10 days',
+            ], 'Conservative'),
             ('en', [
                 'Risk tier: Balanced (Exposure 65% · Normal)',
                 'Equity: ≈ USD 200.00',
@@ -546,9 +546,9 @@ class PortfolioDailyDigestTests(unittest.TestCase):
                     [entry for entry in record['source_evidence'] if entry['source'] == 'portfolio_context'],
                     [{'source': 'portfolio_context', 'status': expected_status}])
                 text, = self.sent
-                self.assertIn('风险等级：未启用', text)
-                self.assertIn('总资产：未知', text)
-                self.assertNotIn('保守档', text)
+                self.assertIn('Risk tier: Inactive', text)
+                self.assertIn('Equity: Unavailable', text)
+                self.assertNotIn('Conservative', text)
                 self.assertNotIn('999,999', text)
                 serialized = json.dumps({'record': record, 'result': result, 'text': text})
                 self.assertNotIn(TOKEN, serialized)
@@ -566,7 +566,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertEqual(
             [entry for entry in record['source_evidence'] if entry['source'] == 'portfolio_context'],
             [{'source': 'portfolio_context', 'status': 'read_failed'}])
-        self.assertIn('风险等级：未启用', self.sent[0])
+        self.assertIn('Risk tier: Inactive', self.sent[0])
 
     def test_static_portfolio_context_remains_when_endpoint_is_empty(self):
         self.store = MemoryStore()
@@ -576,9 +576,9 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertEqual((status, result['delivery']), (200, 'accepted'))
         self.assertEqual(opener.calls, [])
         text, = self.sent
-        self.assertIn('风险等级：保守档（有效暴露 10% · 熔断停机）', text)
-        self.assertIn('总资产：USD 999,999.00', text)
-        self.assertIn('收益率：日 -9.99% · 30日 -99.00%', text)
+        self.assertIn('Risk tier: Conservative (Exposure 10% · Halted)', text)
+        self.assertIn('Equity: USD 999,999.00', text)
+        self.assertIn('Return: 1D -9.99% · 30D -99.00%', text)
         record = self.store.records[f'synthetic/{REPORT_DATE}.json']
         self.assertFalse([entry for entry in record['source_evidence']
                           if entry['source'] == 'portfolio_context'])
@@ -618,8 +618,8 @@ class PortfolioDailyDigestTests(unittest.TestCase):
     def test_unavailable_fallback_is_bilingual(self):
         zh = digest.render_portfolio_daily_unavailable('2026-12-04', 'zh')
         en = digest.render_portfolio_daily_unavailable('2026-12-04', 'en')
-        self.assertIn('每日日报 · 2026-12-04（UTC+8）', zh)
-        self.assertIn('即时告警', zh)
+        self.assertIn('Daily Report · 2026-12-04 (UTC+8)', zh)
+        self.assertIn('real-time alerts', zh)
         self.assertIn('Daily Report · 2026-12-04 (UTC+8)', en)
         self.assertIn('real-time alerts', en)
 
@@ -632,9 +632,9 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             SimpleNamespace(business_day='2026-12-06', locale='zh', runs=[]), expected, ['not_run'], facts=facts,
             portfolio_context={'total_equity': 1000.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
         )
-        self.assertIn('今日交易：休市无交易', weekend_zh)
-        self.assertNotIn('⚠️ 需要关注', weekend_zh)
-        self.assertNotIn('交易状态待核实', weekend_zh)
+        self.assertIn('Trading: Market closed; no trades', weekend_zh)
+        self.assertNotIn('⚠️ Attention', weekend_zh)
+        self.assertNotIn('Trading status unconfirmed', weekend_zh)
 
         weekend_en = digest.render_portfolio_daily(
             SimpleNamespace(business_day='2026-12-06', locale='en', runs=[]), expected, ['not_run'], facts=facts,
@@ -648,8 +648,8 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             SimpleNamespace(business_day='2026-12-07', locale='zh', runs=[]), expected, ['not_run'], facts=facts,
             portfolio_context={'total_equity': 1000.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
         )
-        self.assertIn('交易状态待核实', weekday_zh)
-        self.assertIn('⚠️ 需要关注', weekday_zh)
+        self.assertIn('Trading status unconfirmed', weekday_zh)
+        self.assertIn('⚠️ Attention', weekday_zh)
 
     def test_weekday_control_plane_paused_standby_clears_unconfirmed_and_rejects_alert_status(self):
         expected = [
@@ -670,9 +670,9 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             facts=facts,
             portfolio_context=ctx,
         )
-        self.assertIn('今日交易：无交易', rendered_zh)
-        self.assertNotIn('交易状态待核实', rendered_zh)
-        self.assertNotIn('⚠️ 需要关注', rendered_zh)
+        self.assertIn('Trading: No trades', rendered_zh)
+        self.assertNotIn('Trading status unconfirmed', rendered_zh)
+        self.assertNotIn('⚠️ Attention', rendered_zh)
 
         rendered_en = digest.render_portfolio_daily(
             SimpleNamespace(business_day='2026-12-08', locale='en', runs=[]),
@@ -731,9 +731,9 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             no_action_payload, expected, ['present'], facts=facts,
             portfolio_context={'total_equity': 1500.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
         )
-        self.assertIn('今日交易：无交易', rendered)
-        self.assertNotIn('交易状态待核实', rendered)
-        self.assertNotIn('⚠️ 需要关注', rendered)
+        self.assertIn('Trading: No trades', rendered)
+        self.assertNotIn('Trading status unconfirmed', rendered)
+        self.assertNotIn('⚠️ Attention', rendered)
 
         # Known non-zero order_count, unknown order_count, fill read failure/contradiction,
         # degraded/unconfirmed, or non-ok status still fail closed.
@@ -763,29 +763,103 @@ class PortfolioDailyDigestTests(unittest.TestCase):
                     expected, ['present'], facts=facts,
                     portfolio_context={'total_equity': 1500.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 1},
                 )
-                self.assertIn('• 1 项执行状态未确认', fail_closed)
+                self.assertIn('• 1 execution status(es) unconfirmed', fail_closed)
                 if label != 'nonzero_orders':
-                    self.assertIn('今日交易：交易状态待核实', fail_closed)
+                    self.assertIn('Trading: Trading status unconfirmed', fail_closed)
                 else:
-                    self.assertIn('今日交易：委托待确认', fail_closed)
+                    self.assertIn('Trading: Orders pending confirmation', fail_closed)
 
 
 class PortfolioReturnIconTest(unittest.TestCase):
     def test_negative_daily_return_uses_down_icon(self):
-        self.assertTrue(digest._portfolio_return_line({'return_1d_pct': -5.64, 'drawdown_pct': -35.15}, True)
-                        .startswith('📉 收益率：日 -5.64% · 30日 未知 · 回撤 -35.15%'))
-        self.assertTrue(digest._portfolio_return_line({}, False).startswith('📈 Return: 1D N/A · 30D N/A'))
+        self.assertTrue(digest._portfolio_return_line({'return_1d_pct': -5.64, 'drawdown_pct': -35.15})
+                        .startswith('📉 Return: 1D -5.64% · 30D N/A · Drawdown -35.15%'))
+        self.assertTrue(digest._portfolio_return_line({}).startswith('📈 Return: 1D N/A · 30D N/A'))
 
     def test_return_line_appends_short_as_of_date(self):
         ctx = {'return_1d_pct': -1.42, 'return_1d_as_of': '2026-12-11'}
-        self.assertIn('日 -1.42%（12-11） · 30日 未知', digest._portfolio_return_line(ctx, True))
-        self.assertIn('1D -1.42% (12-11) · 30D N/A', digest._portfolio_return_line(ctx, False))
+        self.assertIn('1D -1.42% (12-11) · 30D N/A', digest._portfolio_return_line(ctx))
 
     def test_return_line_ignores_missing_or_malformed_as_of(self):
         for as_of in (None, '12/11', '2026-12-1', 20261211, '2026-12-11x'):
             ctx = {'return_1d_pct': -1.42, 'return_1d_as_of': as_of}
-            self.assertIn('日 -1.42% · 30日', digest._portfolio_return_line(ctx, True))
-        self.assertIn('日 未知 · 30日', digest._portfolio_return_line({'return_1d_as_of': '2026-12-11'}, True))
+            self.assertIn('1D -1.42% · 30D', digest._portfolio_return_line(ctx))
+        self.assertIn('1D N/A · 30D', digest._portfolio_return_line({'return_1d_as_of': '2026-12-11'}))
+
+
+class PortfolioDigestTruthfulnessTests(unittest.TestCase):
+    """Synthetic contexts only: staleness, FX loss, non-trading days, short history and drawdown caveat."""
+
+    def _render(self, ctx, business_day='2026-12-14', accounts=3):
+        expected = [_binding('ibkr', f'acct-{i}', f't-{i}', 'tqqq_growth_income') for i in range(accounts)]
+        return digest.render_portfolio_daily(
+            SimpleNamespace(business_day=business_day, locale='en', runs=[]),
+            expected, ['scheduled_idle'] * accounts, facts={}, portfolio_context=ctx,
+        )
+
+    def test_missing_fx_is_not_reported_as_stale_snapshot(self):
+        ctx = {'total_equity': 900.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 3,
+               'fx_missing_accounts': 2}
+        text = self._render(ctx)
+        self.assertIn('2 non-USD account(s) excluded: FX rate unavailable', text)
+        self.assertNotIn('snapshot(s) missing', text)
+
+    def test_missing_fx_and_missing_snapshot_are_reported_separately(self):
+        ctx = {'total_equity': 900.0, 'currency': 'USD', 'covered_accounts': 1, 'total_accounts': 3,
+               'fx_missing_accounts': 1}
+        text = self._render(ctx)
+        self.assertIn('1 non-USD account(s) excluded: FX rate unavailable', text)
+        self.assertIn('1 account snapshot(s) missing', text)
+        plain = self._render({k: v for k, v in ctx.items() if k != 'fx_missing_accounts'})
+        self.assertIn('2 account snapshot(s) missing', plain)
+
+    def test_coverage_shows_stale_accounts(self):
+        ctx = {'total_equity': 900.0, 'currency': 'USD', 'covered_accounts': 3, 'total_accounts': 3,
+               'stale_accounts': 2}
+        self.assertIn('(3/3 covered, 2 of them not updated for over 36 h)', self._render(ctx))
+        partial = dict(ctx, covered_accounts=2, stale_accounts=1)
+        self.assertIn('(2/3 covered, 1 of them not updated for over 36 h)', self._render(partial))
+        clean = dict(ctx, stale_accounts=0)
+        self.assertNotIn('covered', self._render(clean))
+        self.assertIn('(2/3 covered)', self._render(dict(clean, covered_accounts=2)))
+
+    def test_non_trading_day_shows_last_session_return(self):
+        ctx = {'return_1d_pct': -1.42, 'return_1d_as_of': '2026-12-11'}
+        self.assertIn('1D Market closed (last session 12-11: -1.42%)', digest._portfolio_return_line(ctx, '2026-12-12'))
+        self.assertIn('1D -1.42% (12-11)', digest._portfolio_return_line(ctx, '2026-12-11'))
+        self.assertIn('1D -1.42% (12-11)', digest._portfolio_return_line(ctx))
+        self.assertIn('Market closed (last session 12-11', self._render(ctx, business_day='2026-12-13'))
+
+    def test_multi_session_return_is_labelled_with_its_start(self):
+        ctx = {'return_1d_pct': -0.63, 'return_1d_as_of': '2026-12-14', 'return_1d_from': '2026-12-11'}
+        self.assertIn('1D -0.63% (12-14, since 12-11)', digest._portfolio_return_line(ctx, '2026-12-14'))
+
+    def test_short_history_names_its_start(self):
+        ctx = {'history_start': '2026-12-01', 'drawdown_pct': -2.0}
+        self.assertIn('30D History under 30 days (since 12-01)', digest._portfolio_return_line(ctx))
+        both = dict(ctx, return_30d_pct=3.0)
+        self.assertIn('30D +3.00%', digest._portfolio_return_line(both))
+        self.assertIn('30D N/A', digest._portfolio_return_line({'history_start': 'bad'}))
+
+    def test_drawdown_caveat_only_when_flagged(self):
+        ctx = {'drawdown_pct': -13.0, 'drawdown_flow_incomplete': True}
+        self.assertIn('Drawdown -13.00% (cash flows not fully adjusted; for reference only)',
+                      digest._portfolio_return_line(ctx))
+        self.assertNotIn('for reference only', digest._portfolio_return_line({'drawdown_pct': -13.0}))
+        self.assertNotIn('for reference only', digest._portfolio_return_line({'drawdown_flow_incomplete': True}))
+
+    def test_weekend_replay_with_synthetic_context(self):
+        ctx = {'total_equity': 100.0, 'currency': 'USD', 'covered_accounts': 6, 'total_accounts': 8,
+               'fx_missing_accounts': 2, 'stale_accounts': 2, 'return_1d_pct': -1.42,
+               'return_1d_as_of': '2026-12-11', 'history_start': '2026-12-03', 'drawdown_pct': -13.0,
+               'drawdown_flow_incomplete': True}
+        text = self._render(ctx, business_day='2026-12-13', accounts=8)
+        for needle in ('6/8 covered, 2 of them not updated for over 36 h', '2 non-USD account(s) excluded: FX rate unavailable',
+                       'Market closed (last session 12-11: -1.42%)', 'History under 30 days (since 12-03)',
+                       'for reference only'):
+            self.assertIn(needle, text)
+        self.assertNotIn('snapshot(s) missing', text)
+
 
 if __name__ == '__main__':
     unittest.main()

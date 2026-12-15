@@ -515,10 +515,7 @@ def _classify_send_error(error: Exception) -> str:
 
 def _maybe_send_deadline_alert(report_date, day, schedule_record, configuration, store, send, *, now=utc_now):
     """Send at most one short operator alert when 07:30 SGT deadline check sees no confirmed receipt."""
-    zh = configuration.locale == 'zh'
     text = (
-        f'⚠️ 昨日账户日报未按时确认｜{day}\n07:30 UTC+8 截止检查未发现有效发送回执，请检查日报任务状态。'
-        if zh else
         f'⚠️ Daily account report unconfirmed | {day}\nNo valid delivery receipt was found at the 07:30 UTC+8 deadline check.'
     )
     key = f'{configuration.recipient_scope}/deadline-alerts/{report_date.isoformat()}.json'
