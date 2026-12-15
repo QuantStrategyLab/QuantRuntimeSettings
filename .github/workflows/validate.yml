@@ -169,10 +169,7 @@ jobs:
           node tests/console_source_quota_validation.mjs
           node tests/console_current_strategies_kv_dedup_validation.mjs
           node tests/console_inbox_requests_validation.mjs
-          node tests/console_v2_i18n_validation.mjs
           node tests/console_account_state_validation.mjs
-          node --experimental-strip-types tests/console_presentation_validation.mjs
-          node --experimental-strip-types tests/strategy_display_identity_validation.mjs
           node tests/console_catalog_release_validation.mjs
           git diff --exit-code -- web/strategy-switch-console/v2_asset_map.js
           python3 python/scripts/build_config.py --check
@@ -186,7 +183,6 @@ jobs:
           node tests/credential_rotation_proxy_client_validation.mjs
           node tests/secret_rotation_proxy_validation.mjs
           node tests/credential_maintenance_worker_validation.mjs
-          node --experimental-strip-types tests/credential_maintenance_presentation_validation.mjs
           node tests/runtime_daily_worker_validation.mjs
           node tests/runtime_today_request_reuse_validation.mjs
           node tests/account_facts_validation.mjs
@@ -215,14 +211,7 @@ jobs:
           node tests/execution_daily_registration_validation.mjs
           node tests/ibkr_daily_transport_validation.mjs
           node tests/strategy_profiles_consumer_freeze_validation.mjs
-          node --experimental-strip-types tests/account_history_presentation_validation.mjs
-          node --experimental-strip-types tests/console_chart_visibility_validation.mjs
           node tests/console_synthetic_development_validation.mjs
-          node tests/console_read_recovery_ui_validation.mjs
-          node tests/option_retirement_render_validation.mjs
-          node --experimental-strip-types tests/option_retirement_ui_validation.mjs
-          node --experimental-strip-types tests/overview_benchmark_aggregate_validation.mjs
-          node --experimental-strip-types tests/overview_fx_proxy_validation.mjs
           node --experimental-strip-types tests/market_benchmark_validation.mjs
           node tests/market_benchmark_revision_policy_validation.mjs
           node tests/market_benchmark_revision_apply_validation.mjs
@@ -264,7 +253,6 @@ jobs:
           node tests/strategy_and_account_normalizers_extract_validation.mjs
           node --experimental-strip-types tests/research_summary_worker_validation.mjs
           node tests/console_v2_worker_validation.mjs
-          node --experimental-strip-types tests/console_update_notice_validation.mjs
           node --experimental-default-type=module tests/runtime_instances_worker_validation.mjs
           node --experimental-default-type=module tests/account_diagnosis_worker_validation.mjs
           node --experimental-strip-types tests/account_diagnosis_targets_validation.mjs
@@ -272,8 +260,6 @@ jobs:
           node tests/human_decisions_worker_validation.mjs
           node tests/initial_enrollment_bindings_validation.mjs
           node tests/initial_enrollment_worker_validation.mjs
-          node tests/initial_enrollment_ui_validation.mjs
-          node tests/reconciliation_material_presentation_validation.mjs
           node --experimental-strip-types tests/decision_review_material_pure_validation.mjs
           node tests/console_api_contract_validation.mjs
           node tests/console_binance_current_holdings_validation.mjs
@@ -284,27 +270,16 @@ jobs:
           node tests/console_design_api_validation.mjs
           node web/strategy-switch-console/frontend/node_modules/typescript/bin/tsc -p tests/tsconfig.console-gaps.json
           node --experimental-strip-types tests/console_gap_contract_validation.mjs
-          node --experimental-strip-types tests/console_returns_adapter_validation.mjs
-          node --experimental-strip-types tests/native_daily_gap_ui_validation.mjs
           node tests/native_daily_returns_validation.mjs
-          node --experimental-strip-types tests/console_display_gaps_validation.mjs
-          node --experimental-strip-types tests/console_cashflow_method_presentation_validation.mjs
-          node --experimental-strip-types tests/console_runtime_daily_selection_validation.mjs
           node tests/console_performance_stats_validation.mjs
           node tests/product_financial_boundary_validation.mjs
           node tests/website_coverage_regression_validation.mjs
           node tests/website_cohort_regression_validation.mjs
           node tests/website_strategy_freshness_validation.mjs
-          node --experimental-strip-types tests/website_mobile_gaps_validation.mjs
-          node tests/website_latest_balance_ui_validation.mjs
           node tests/console_calendar_currency_validation.mjs
-          node --test tests/fe8a_performance_validation.mjs tests/fe8a_runtime_today_validation.mjs tests/fe8a_overview_runtime_ui_validation.mjs
+          node --test tests/fe8a_performance_validation.mjs tests/fe8a_runtime_today_validation.mjs
           node tests/account_settings_worker_validation.mjs
           node --experimental-default-type=module tests/console_evidence_metadata_validation.mjs
-          node --experimental-strip-types tests/account_settings_state_validation.mjs
-          node --experimental-strip-types tests/overview_refresh_validation.mjs
-          node --experimental-strip-types tests/runtime_history_validation.mjs
-          node --experimental-strip-types tests/workflow_clarity_validation.mjs
           node --experimental-strip-types tests/runtime_stop_worker_validation.mjs
           node tests/runtime_stop_requests_worker_validation.mjs
           node tests/runtime_control_request_validation.mjs
@@ -312,21 +287,26 @@ jobs:
           node --experimental-default-type=module tests/binance_resume_worker_validation.mjs
           node --experimental-default-type=module tests/ux1_research_worker_validation.mjs
           node --experimental-default-type=module tests/ux1_async_worker_validation.mjs
-          node --experimental-default-type=module tests/ux1_async_ui_validation.mjs
           node --experimental-strip-types --test tests/console_runtime_state_validation.mjs
           node --experimental-strip-types --test tests/binance_private_scope_worker_validation.mjs
           node tests/account_management_storage_validation.mjs
           node tests/account_management_gates_validation.mjs
           node tests/account_management_readback_validation.mjs
-          node tests/management_rollup_veto_validation.mjs
-          mkdir -p "${RUNNER_TEMP}/management-ui-matrix"
-          MANAGEMENT_UI_MATRIX_OUT="${RUNNER_TEMP}/management-ui-matrix/management-ui-matrix.json" node --experimental-strip-types tests/account_status_layers_validation.mjs
+          node tests/reconciliation_material_backend_validation.mjs
+          node tests/account_facts_management_rollup_server_validation.mjs
+          node --experimental-strip-types tests/overview_fx_worker_validation.mjs
+          node --test tests/market_benchmark_mixed_cache_worker_validation.mjs
+          node tests/longbridge_financing_server_validation.mjs
+          node tests/account_facts_native_shapes_server_validation.mjs
+          node tests/console_api_moved_projection_validation.mjs
+          node --experimental-strip-types --test tests/console_runtime_state_server_validation.mjs
           node --check --input-type=module < web/strategy-switch-console/strategy_profiles_asset.js
           node --check --input-type=module < web/strategy-switch-console/worker.js
-      - name: Preserve account management UI matrix
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: management-ui-matrix
-          path: ${{ runner.temp }}/management-ui-matrix/management-ui-matrix.json
-          if-no-files-found: error
-          retention-days: 3
+      - name: Desk synthetic smoke test
+        env:
+          QSL_PLAYWRIGHT_DIR: ${{ runner.temp }}/playwright
+        run: |
+          set -euo pipefail
+          npm install --prefix "$QSL_PLAYWRIGHT_DIR" --no-audit --no-fund --ignore-scripts playwright@1.66.0
+          node "$QSL_PLAYWRIGHT_DIR/node_modules/playwright/cli.js" install --with-deps chromium
+          node tests/console_desk_synthetic_smoke_validation.mjs

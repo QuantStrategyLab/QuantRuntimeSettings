@@ -12,11 +12,27 @@ does not load `.env` files or the Worker, and serves invented accounts and
 proposals. It does not fetch market data, use credentials, or forward requests.
 All API writes return 405; unknown API reads return 503. Sign-in is unavailable.
 
-Use `qa=reader`, `anonymous`, `session-error`, `config-error`, `source-error`,
-`source-stale`, `no-accounts`, or `many-decisions` to inspect access screens,
-failures, empty states, and a long queue. Set `workspace=accounts` or
-`workspace=research` to open a page directly. A scenario stays active until
-the next navigation with a `qa` parameter; use one scenario at a time.
+The page is the Meridian Desk. `/api/session` carries `server_time` and
+`time_zone`, and `/api/desk/*` (ribbon, overview, accounts, performance,
+credentials, switch targets and their strategies, alert delivery) serves the
+Desk's own fixtures through the same normalisers the runtime guards expect, so
+the home view renders without a Worker. `/api/market-benchmark/performance`,
+`/api/overview-fx` and read-only `/api/account-settings` are served for the same
+view. `/api/desk/alerts` and `/api/desk/logs` have no route and return 503; the
+Desk shows them as not connected and never renders fixtures for them.
+
+Scenarios, one at a time (a scenario stays active until the next navigation
+with a `qa` parameter):
+
+- `ready`: signed in, all Desk reads fresh.
+- `reader`: signed in without admin rights. `anonymous`: signed out, so the
+  Desk shows its sign-in card. `session-error`: the session read fails and the
+  Desk shows "Cannot confirm access".
+- `source-stale`, `api-stale` or `degraded`: every `/api/desk/*` read returns
+  its degraded fixture (stale and unknown reads).
+- `source-error` or `desk-fail`: every `/api/desk/*` read returns 503.
+- `config-error`, `no-accounts`, `many-decisions` and the `performance*`
+  scenarios only affect the legacy `/api/*` fixtures used by the Worker tests.
 
 Check navigation, browser Back/Forward, English/Chinese, light/dark themes,
 keyboard focus and 320/375px mobile widths. Review the dev request log at

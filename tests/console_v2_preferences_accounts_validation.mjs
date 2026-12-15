@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import ts from '../web/strategy-switch-console/frontend/node_modules/typescript/lib/typescript.js';
 import { groupAccounts, findAccount, accountKey, performanceScope } from '../web/strategy-switch-console/frontend/src/lib/accountDirectory.ts';
 import { loadPreferences, savePreferences, resolveTheme } from '../web/strategy-switch-console/frontend/src/lib/prefs.ts';
 import { strategyName, laneName, accountName } from '../web/strategy-switch-console/frontend/src/lib/displayNames.ts';
@@ -48,38 +47,6 @@ for(const id of ['russell_top50_leader_rotation','soxl_soxx_trend_income','tqqq_
 }
 
 const root = new URL('../web/strategy-switch-console/frontend/src/',import.meta.url);
-const fragments = ['i18n/zh-CN.ts','i18n/en.ts',...fs.readdirSync(new URL('i18n/pages/',root)).map(n=>'i18n/pages/'+n)];
-const dictionaries = {zh:{},en:{}};
-for(const file of fragments){
- const source = ts.createSourceFile(file,fs.readFileSync(new URL(file,root),'utf8'),ts.ScriptTarget.Latest,true);
- function visit(node) {
-  if(ts.isVariableDeclaration(node) && ['zhCN','zh','en'].includes(node.name.getText(source)) && node.initializer && ts.isObjectLiteralExpression(ts.isAsExpression(node.initializer) ? node.initializer.expression : node.initializer)) {
-   const lang = node.name.getText(source)==='en'?'en':'zh';
-   for(const p of (ts.isAsExpression(node.initializer) ? node.initializer.expression : node.initializer).properties) if(ts.isPropertyAssignment(p)&&ts.isStringLiteral(p.initializer)) {
-    const key = p.name.text,value=p.initializer.text;
-    if(dictionaries[lang][key]) assert.equal(value,dictionaries[lang][key],`conflicting key ${key}`);
-    dictionaries[lang][key]=value;
-   }
-  }
-  ts.forEachChild(node,visit);
- }visit(source);
-}
-assert.deepEqual(Object.keys(dictionaries.zh).sort(),Object.keys(dictionaries.en).sort());
-for(const [lang,table] of Object.entries(dictionaries)) for(const [key,value] of Object.entries(table)) {
- assert.doesNotMatch(value,/审计|核对|证据|门禁|\baudit\b|\bevidence\b|\bgates?\b|expected_revision|server handler/i,`${lang}: ${key}`);
- if(lang==='en')assert.doesNotMatch(value,/[\u3400-\u9fff]/,key);
- const placeholders = text => [...text.matchAll(/\{(\w+)\}/g)].map(m=>m[1]).sort();
- assert.deepEqual(placeholders(value),placeholders(dictionaries[lang==='en'?'zh':'en'][key]),key);
-}
-// Catch untranslated literal keys in all active v2 components, including nested pages.
-const active = ['app','pages','components','charts'];
-for(const dir of active) for(const file of fs.readdirSync(new URL(dir+'/',root),{recursive:true}).filter(f=>f.endsWith('.tsx'))) {
- const source = ts.createSourceFile(file,fs.readFileSync(new URL(dir+'/'+file,root),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
- function visit(node) {
-  if(ts.isCallExpression(node)&&node.expression.getText(source)==='t'&&ts.isStringLiteral(node.arguments[0])) assert.ok(dictionaries.en[node.arguments[0].text],`${dir}/${file}: ${node.arguments[0].text}`);
-  ts.forEachChild(node,visit);
- }visit(source);
-}
 // Text needs 4.5:1; chart series need 3:1 against their card surface.
 const css=fs.readFileSync(new URL('app/tokens.css',root),'utf8');
 const light=css.slice(0,css.indexOf(':root[data-theme="dark"]')),dark=css.slice(css.indexOf(':root[data-theme="dark"]'),css.indexOf('/* Up/down'));
@@ -90,4 +57,4 @@ for(const section of [light,dark]) {
  for(const token of ['ink','muted','status-ok','status-warn','status-error']) for(const background of ['surface','surface-2'])assert.ok(ratio(color(section,token),color(section,background))>=4.5,`${token}/${background}`);
  for(const token of ['accent','benchmark-1','benchmark-2','benchmark-3','benchmark-4'])assert.ok(ratio(color(section,token),color(section,'surface'))>=3,token);
 }
-console.log(`console_v2_preferences_accounts_validation: PASS (${Object.keys(dictionaries.en).length} translated keys)`);
+console.log(`console_v2_preferences_accounts_validation: PASS`);

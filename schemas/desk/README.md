@@ -31,8 +31,6 @@ npm ci --prefix web/strategy-switch-console
 npm run test:contracts --prefix web/strategy-switch-console
 ```
 
-Existing `test:operations` also runs the harness through
-`tests/console_v2_operations_validation.mjs`. Frontend files are unchanged.
 Ajv and ajv-formats are development dependencies only, providing complete
 2020-12 reference/composition support and calendar-aware format validation.
 

@@ -66,7 +66,6 @@ npm run build --prefix web/strategy-switch-console/frontend
 npm run sync:v2-assets --prefix web/strategy-switch-console/frontend
 git diff --exit-code -- web/strategy-switch-console/v2_asset_map.js
 CLOUDFLARE_CF_FETCH_ENABLED=false node tests/account_facts_validation.mjs
-node --experimental-strip-types tests/account_history_presentation_validation.mjs
 git diff --check
 ```
 
