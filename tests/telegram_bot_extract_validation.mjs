@@ -4,7 +4,7 @@
 // tools.js, budget.js) may import only constants, helpers and each other: no Desk handler, no
 // session reader, no network, no storage, no broker. Only reads.js imports the five read-only Desk
 // projection handlers (named imports only); only transport.js may call fetch (three fixed calls,
-// three fixed hosts); only budget_store.js may write storage (two counters under one key prefix).
+// one service binding and two fixed hosts); only budget_store.js may write storage (two counters under one key prefix).
 // The files may call
 // only the listed functions and methods, may touch `deps` and `env` only through
 // the listed members, and may name no session reader. The bot dependency object
@@ -29,7 +29,8 @@ const DESK_IMPORTS = new Map([
   ["../desk/performance.js", ["deskPerformanceResponse"]], ["../desk/ribbon.js", ["deskRibbonResponse"]],
   ["../desk/switch_targets.js", ["deskSwitchTargetsResponse"]],
 ]);
-const AI_VARS = ["AI_MODEL_SMALL", "AI_MODEL_LARGE", "AI_PRICE_SMALL", "AI_PRICE_LARGE", "AI_DAILY_QUESTION_CAP", "AI_MONTHLY_COST_CAP_USD"];
+const GATEWAY_PATH = "https://gateway.invalid/v1/chat/completions";
+const AI_VARS = ["AI_PRICE_SMALL", "AI_PRICE_LARGE", "AI_DAILY_QUESTION_CAP", "AI_MONTHLY_COST_CAP_USD"];
 const HTTP_ENV = ["TELEGRAM_WEBHOOK_SECRET", "OWNER_TELEGRAM_USER_ID", "QSL_GLOBAL_TELEGRAM_CHAT_ID", "OWNER_DISPLAY_TIME_ZONE"];
 const PROFILES = {
   "constants.js": { imports: new Map(), env: [] },
@@ -41,8 +42,8 @@ const PROFILES = {
   "budget_store.js": { imports: new Map([["./constants.js", "*"], ["./budget.js", "*"]]), env: ["STRATEGY_SWITCH_CONFIG"], methods: ["put", "get"] },
   "transport.js": {
     imports: new Map([["./constants.js", "*"]]), allowFetch: true, httpMethods: ["GET", "POST"],
-    env: ["AI_GATEWAY_URL", "AI_GATEWAY_TOKEN", "ASSISTANT_GITHUB_READ_TOKEN", "TELEGRAM_BOT_TOKEN"],
-    urls: ["https://api.github.com/search/issues", "https://api.telegram.org/bot"],
+    env: ["AI_GATEWAY", "ASSISTANT_GITHUB_READ_TOKEN", "TELEGRAM_BOT_TOKEN"],
+    urls: [GATEWAY_PATH, "https://api.github.com/search/issues", "https://api.telegram.org/bot"],
   },
   "http.js": {
     imports: new Map([["./constants.js", "*"], ["./helpers.js", "*"], ["./assistant.js", "*"], ["./budget.js", "*"], ["./budget_store.js", "*"],
@@ -114,7 +115,11 @@ export function violations(source, fileName) {
       } else if (ts.isPropertyAccessExpression(callee)) {
         const root = rootOf(callee);
         const isGlobalRoot = ts.isIdentifier(root) && GLOBAL_CALLS.has(root.text);
-        if (!ALLOWED_METHODS.has(callee.name.text) && !extraMethods.has(callee.name.text) && !isGlobalRoot) out.push(`method ${callee.name.text}`);
+        if (profile.allowFetch && callee.name.text === "fetch") {
+          const request = n.arguments?.[0];
+          if (callee.getText() !== "env.AI_GATEWAY.fetch" || n.arguments.length !== 1 || !ts.isNewExpression(request)
+            || request.expression.getText() !== "Request" || request.arguments?.[0]?.text !== GATEWAY_PATH) out.push("invalid gateway fetch");
+        } else if (!ALLOWED_METHODS.has(callee.name.text) && !extraMethods.has(callee.name.text) && !isGlobalRoot) out.push(`method ${callee.name.text}`);
       } else if (ts.isParenthesizedExpression(callee)) {
         const leaves = [];
         (function gather(x) { if (ts.isBinaryExpression(x)) { gather(x.left); gather(x.right); } else if (ts.isParenthesizedExpression(x)) gather(x.expression); else leaves.push(x.getText()); })(callee.expression);
@@ -179,6 +184,7 @@ assert.deepEqual([...closure].sort(), ["assistant.js", "budget.js", "constants.j
 for (const name of ["transport.js", "budget_store.js", "reads.js", "http.js"]) assert.ok(!closure.has(name), `assistant can import ${name}`);
 // Only transport.js touches the network (three fixed calls); only budget_store.js writes (two counters).
 for (const name of files) assert.equal((sources[name].match(/\bfetch\(/g) ?? []).length, name === "transport.js" ? 3 : 0, `${name}: fetch count`);
+assert.equal((sources["transport.js"].match(/env\.AI_GATEWAY\.fetch\(/g) ?? []).length, 1);
 for (const name of files) assert.equal((sources[name].match(/\.put\(/g) ?? []).length, name === "budget_store.js" ? 2 : 0, `${name}: storage write count`);
 assert.ok(!/\.delete\(|\.list\(/.test(sources["budget_store.js"]));
 
@@ -206,7 +212,7 @@ const canaries = {
   "computed path": `${base}\nconst q = \`/api/\${"switch"}\`;`,
   "post read": `${base}\nconst r = new Request("https://x.invalid/api/desk/ribbon", { method: "POST" });`,
   "token env": `${base}\nconst t = env.RUNTIME_SETTINGS_DISPATCH_TOKEN;`,
-  "gateway token in the webhook module": `${base}\nconst t = env.AI_GATEWAY_TOKEN;`,
+  "gateway binding in the webhook module": `${base}\nconst t = env.AI_GATEWAY;`,
   "env destructuring": `${base}\nfunction leak7(env) { const { SESSION_SECRET } = env; return SESSION_SECRET; }`,
   "desk write module": `import { deskReadbackResponse } from "../desk/readback.js";\n${base}`,
   "desk handler in the webhook module": `import { deskRibbonResponse } from "../desk/ribbon.js";\n${base}`,
@@ -229,10 +235,12 @@ const assistantCanaries = {
   "tools imports transport": ["tools.js", `import { searchOpenPullRequests } from "./transport.js";\n${sources["tools.js"]}`],
   "tools imports a Desk handler": ["tools.js", `import { deskOverviewResponse } from "../desk/overview.js";\n${sources["tools.js"]}`],
   "tools fetches": ["tools.js", `${sources["tools.js"]}\nawait fetch("https://api.github.com/search/issues");`],
-  "tools reads a token": ["tools.js", `${sources["tools.js"]}\nfunction leak(env) { return env.AI_GATEWAY_TOKEN; }`],
+  "tools reads the binding": ["tools.js", `${sources["tools.js"]}\nfunction leak(env) { return env.AI_GATEWAY; }`],
   "tools reaches a session reader": ["tools.js", `${sources["tools.js"]}\nfunction leak(ctx) { return ctx.readSession(); }`],
   "tools calls a broker": ["tools.js", `${sources["tools.js"]}\nfunction leak(ctx) { return ctx.placeOrder({}); }`],
   "budget math writes storage": ["budget.js", `${sources["budget.js"]}\nfunction leak(store) { return store.put("k", "v"); }`],
+  "transport fetches through another receiver": ["transport.js", sources["transport.js"].replace("env.AI_GATEWAY.fetch", "other.fetch")],
+  "transport forwards a request": ["transport.js", `${sources["transport.js"]}\nawait env.AI_GATEWAY.fetch(request);`],
   "transport calls another host": ["transport.js", `${sources["transport.js"]}\nawait fetch("https://example.invalid/x");`],
   "transport template host": ["transport.js", `${sources["transport.js"]}\nconst u = \`https://evil.invalid/\${1}\`;`],
   "transport DELETE": ["transport.js", `${sources["transport.js"]}\nconst o = { method: "DELETE" };`],

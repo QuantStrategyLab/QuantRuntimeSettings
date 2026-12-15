@@ -42,7 +42,12 @@ const canonical = value => JSON.stringify(value, function (_key, item) {
     const names = new Set();
     for (const binding of value.bindings) {
       if (!binding || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(binding.name ?? '') || names.has(binding.name)
-        || !['plain_text', 'json', 'secret_text', 'kv_namespace', 'durable_object_namespace'].includes(binding.type)) fail();
+        || !['plain_text', 'json', 'secret_text', 'kv_namespace', 'durable_object_namespace', 'service'].includes(binding.type)) fail();
+      // Frontend releases can inherit the reviewed service binding only.
+      if (binding.type === 'service' && (
+        binding.name !== 'AI_GATEWAY' || binding.service !== 'cgl-ai-gateway' || binding.entrypoint !== 'QslTelegramAssistant'
+        || (binding.environment !== undefined && binding.environment !== 'production')
+        || Object.keys(binding).some(key => !['name', 'type', 'service', 'entrypoint', 'environment'].includes(key)))) fail();
       if (binding.type === 'kv_namespace' && !/^[0-9a-f]{32}$/i.test(typeof binding.namespace_id === 'string' ? binding.namespace_id : '')) fail();
       if (binding.type === 'durable_object_namespace' && (
         !/^[0-9a-f]{32}$/i.test(typeof binding.namespace_id === 'string' ? binding.namespace_id : '')
@@ -71,7 +76,7 @@ const canonical = value => JSON.stringify(value, function (_key, item) {
   };
   const configHash = value => createHash('sha256').update(canonical(comparable(value))).digest('hex');
 
-const types = ['plain_text', 'json', 'secret_text', 'kv_namespace', 'durable_object_namespace'];
+const types = ['plain_text', 'json', 'secret_text', 'kv_namespace', 'durable_object_namespace', 'service'];
 const runtimeKeys = ['compatibility_date', 'compatibility_flags', 'usage_model', 'limits', 'migration_tag', 'exports'];
 const groups = ['bindings', 'binding_types', 'script_runtime', 'handlers', 'named_handlers', 'placement_mode'];
 const categories = ['FULL_COMPARISON', 'DERIVED_COMPARISON', 'CANDIDATE_ONLY_PARTIAL', 'STOPPED', 'configuration', 'budget', 'transport', 'http_error', 'response_invalid', 'oversize', 'unavailable', 'baseline_unavailable', 'identity_mismatch', 'unknown_field', 'schema_unknown', 'migration_tag_mismatch', 'drift_observed'];
@@ -157,7 +162,7 @@ function validateVersion(version, id) {
   keysOnly(version.resources.script, ['etag', 'handlers', 'named_handlers', 'last_deployed_from', 'placement_mode']);
   const value = resources(version, id);
   for (const binding of value.bindings) {
-    const allowed = {plain_text:['text'],json:['json'],secret_text:[],kv_namespace:['namespace_id'],durable_object_namespace:['namespace_id','class_name','script_name','environment','dispatch_namespace']}[binding.type];
+    const allowed = {plain_text:['text'],json:['json'],secret_text:[],service:['service','entrypoint','environment'],kv_namespace:['namespace_id'],durable_object_namespace:['namespace_id','class_name','script_name','environment','dispatch_namespace']}[binding.type];
     keysOnly(binding, ['name','type', ...allowed]);
   }
   return value;

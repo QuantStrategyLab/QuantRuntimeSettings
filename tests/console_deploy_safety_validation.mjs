@@ -1247,8 +1247,7 @@ overlayCase(ibkrOverlay,false,Buffer.concat([reviewedMap,Buffer.from("\n// corru
 const currentMap = readFileSync(new URL("../" + assetPath, import.meta.url));
 if (!currentMap.equals(reviewedMap)) overlayCase({}, false, currentMap);
 
-// Run the actual config renderer with only synthetic configuration. In frontend
-// mode no local vars may overwrite remote flags; all other TOML stays the same.
+// Render both modes with synthetic inputs. Only [vars] may differ.
 const prepareStep = steps.find(step => step.startsWith("Prepare Wrangler config\n"));
 const preparePython = prepareStep.match(/python3 - <<'PY'\n([\s\S]*?)\n          PY/)[1].split("\n").map(line => line.slice(10)).join("\n");
 const exampleConfig = readFileSync(new URL("../web/strategy-switch-console/wrangler.toml.example", import.meta.url), "utf8");
@@ -1266,14 +1265,13 @@ for (const frontendMode of ["false", "true"]) {
     const parsed = spawnSync("python3", ["-c", "import json,sys,tomllib;print(json.dumps(tomllib.loads(sys.stdin.read())))"], { input: text, encoding: "utf8" });
     assert.equal(parsed.status, 0, parsed.stderr);
     const rendered = JSON.parse(parsed.stdout);
+    assert.deepEqual(rendered.services, [{ binding: "AI_GATEWAY", service: "cgl-ai-gateway", entrypoint: "QslTelegramAssistant" }]);
     renderedConfigs.push(rendered);
     if (frontendMode === "true") {
       assert.match(text, /\[vars\]\n\n\[triggers\]/);
       assert.doesNotMatch(text, /ACCOUNT_FACTS_READ_MODEL_ENABLED =/);
     } else {
       assert.match(text, /ACCOUNT_FACTS_READ_MODEL_ENABLED = "true"/);
-      // A normal wrangler deploy uploads only what wrangler.toml declares, so the
-      // external-flow switch has to be in the rendered config to survive one.
       assert.equal(rendered.vars.CONSOLE_EXTERNAL_FLOW_ENABLED, "false", "an ordinary deploy must carry the external-flow switch");
     }
     assert.ok(!result.stdout.includes("SYNTHETIC_CONFIG_SENTINEL") && !result.stderr.includes("SYNTHETIC_CONFIG_SENTINEL"));
@@ -1314,7 +1312,8 @@ function multipartScript(body=syntheticBundle, mutate=()=>{}) {
 const newVersion="00000000-0000-4000-8000-000000000002", newDeployment="00000000-0000-4000-8000-000000000003", privateRelease="PRIVATE_RELEASE_SENTINEL";
 const remoteBindings=[{name:"STRATEGY_SWITCH_CONFIG",type:"kv_namespace",namespace_id:"b".repeat(32)},
  {name:"STRATEGY_SWITCH_RUNTIME_INSTANCES",type:"durable_object_namespace",namespace_id:"c".repeat(32),class_name:"RuntimeInstances"},
- {name:"FLAG",type:"plain_text",text:privateRelease},{name:"DATA",type:"json",json:{private:privateRelease}},{name:"SECRET",type:"secret_text"}];
+ {name:"FLAG",type:"plain_text",text:privateRelease},{name:"DATA",type:"json",json:{private:privateRelease}},{name:"SECRET",type:"secret_text"},
+ {name:"AI_GATEWAY",type:"service",service:renderedConfigs[0].services[0].service,entrypoint:"QslTelegramAssistant",environment:"production"}];
 const runtime={compatibility_date:"2026-06-08",compatibility_flags:[],usage_model:"standard",limits:{},migration_tag:"runtime-instances-v1",exports:{RuntimeInstances:{type:"durable-object",storage:"sqlite"}}};
 const resource=etag=>({bindings:structuredClone(remoteBindings),script_runtime:structuredClone(runtime),script:{etag,handlers:["fetch","scheduled"],named_handlers:[{name:"RuntimeInstances",handlers:[]}],last_deployed_from:"api"}});
 const wrap=result=>({success:true,errors:[],result}), dep=(id,v)=>({id,strategy:"percentage",versions:[{version_id:v,percentage:100}]});
@@ -1754,6 +1753,7 @@ for(const [at,change] of [
  [1,x=>{x.result.resources.bindings[0].namespace_id={private:privateRelease};}],
  [1,x=>{delete x.result.resources.bindings[2].text;}],[1,x=>{delete x.result.resources.bindings[3].json;}],
  [1,x=>{x.result.resources.bindings[4].text=privateRelease;}],
+ [1,x=>{x.result.resources.bindings[5].entrypoint="Other";}],[1,x=>{x.result.resources.bindings[5].service="other";}],
  [1,x=>{x.result.resources.script.named_handlers={};}],
  [1,x=>{delete x.result.resources.script.named_handlers[0].name;}],
  [1,x=>{x.result.resources.script.named_handlers[0].handlers="PRIVATE_RELEASE_SENTINEL";}],

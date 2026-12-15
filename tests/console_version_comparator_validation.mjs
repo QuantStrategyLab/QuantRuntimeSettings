@@ -26,6 +26,12 @@ async function run({change, envDelta={}, stop, expectedGets, expectedCode=1}={})
 }
 assert.equal((await run({expectedCode:0,expectedGets:6})).normalized_config_equal,true);
 assert.equal((await run({expectedCode:0})).etag_equal,true);
+const service = readFileSync(new URL('../web/strategy-switch-console/wrangler.toml.example',import.meta.url),'utf8').match(/^service = "([^"]+)"$/m)[1];
+const gateway = {name:'AI_GATEWAY',type:'service',service,entrypoint:'QslTelegramAssistant'};
+const withGateway = await run({change:b=>{for (const i of [2,3,4]) b[i].resources.bindings.push(gateway);},expectedCode:0,expectedGets:6});
+assert.equal(withGateway.group_equal.binding_types.service,true);
+assert.ok(!safeOutput(withGateway).includes(service));
+await run({change:b=>b[2].resources.bindings.push({...gateway,entrypoint:'Other'}),expectedGets:3});
 assert.equal((await run({envDelta:{BASELINE_MODE:'derived',BASELINE_COMMITMENT:''},expectedCode:0})).category,'DERIVED_COMPARISON');
 assert.equal((await run({envDelta:{BASELINE_MODE:'none',BASELINE_COMMITMENT:''},change:b=>b.splice(3,1),expectedCode:0,expectedGets:5})).category,'CANDIDATE_ONLY_PARTIAL');
 await run({envDelta:{RO_COMPARATOR_EXECUTOR_SHA:'b'.repeat(40)},expectedGets:0});
