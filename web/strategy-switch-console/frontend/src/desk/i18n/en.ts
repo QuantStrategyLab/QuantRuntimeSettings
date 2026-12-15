@@ -666,7 +666,7 @@ export const en = {
   // Unified V2 Overview: multi-currency hero, return strip, scope switcher, drawer, and risk comfort.
   "overview.currency.label": "Display currency",
   "overview.currency.fx_tip_label": "FX conversion note",
-  "overview.currency.fx_tip": "HKD and SGD use reference FX rates; USDT uses a 1:1 USD reference. If live FX is unavailable, no estimate is shown.",
+  "overview.currency.fx_tip": "HKD, SGD and CNY use reference FX rates; USDT uses a 1:1 USD reference. If live FX is unavailable, no estimate is shown.",
   "overview.currency.unavailable": "Live {currency} FX rate unavailable",
   "overview.privacy.hide": "Hide amounts",
   "overview.privacy.show": "Show amounts",

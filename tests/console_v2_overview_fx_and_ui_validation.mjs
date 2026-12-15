@@ -26,7 +26,7 @@ const golden = (name, scenario) =>
   JSON.parse(readFileSync(new URL(`./fixtures/desk/n1-${name}.${scenario}.json`, import.meta.url), "utf8"));
 
 // 1. Dynamic FX conversion (USD / USDT / HKD / SGD), fail-closed on missing rates.
-assert.deepEqual([...DISPLAY_CURRENCIES], ["USD", "USDT", "HKD", "SGD"]);
+assert.deepEqual([...DISPLAY_CURRENCIES], ["USD", "USDT", "HKD", "SGD", "CNY"]);
 const rates = { HKD: "0.128205", SGD: "0.746268" }; // foreign -> USD multipliers
 
 const usd = convertOverviewAmount("100000.00", "USD", "100000.00", "USD", rates);
@@ -46,7 +46,7 @@ assert.match(formatDisplayMoney(hkd.value, "HKD"), /^HK\$7,800/);
 const sgd = convertOverviewAmount("1000.00", "USD", "1000.00", "SGD", rates);
 assert.equal(sgd.status, "converted");
 assert.ok(Number(sgd.value) > 1335 && Number(sgd.value) < 1345, `expected ~1340 SGD, got ${sgd.value}`);
-assert.match(formatDisplayMoney(sgd.value, "SGD"), /^S\$1,340/);
+assert.match(formatDisplayMoney(sgd.value, "SGD"), /^S\$1,340/); const cny = convertOverviewAmount("1000.00", "USD", "1000.00", "CNY", { ...rates, CNY: "0.137931" }); assert.equal(cny.status, "converted"); assert.match(formatDisplayMoney(cny.value, "CNY"), /^CN¥7,250/);
 
 // Fail closed when live FX map is empty, zero, negative, or non-numeric.
 assert.deepEqual(
