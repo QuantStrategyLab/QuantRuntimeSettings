@@ -1,4 +1,4 @@
-# QSL Telegram bot, phase 1 (read-only)
+# QSL Telegram bot (read-only)
 
 The existing QSL digest and alert bot answers six read-only commands through a
 webhook on the console Worker. It never writes, never calls a broker and is a
@@ -16,7 +16,7 @@ different bot from the governance (AgentOps) bot.
 | `/help` | The menu |
 
 Every reply ends with a "data as of" line ("not read by bot" for replies without a data read), and no reply echoes user input. Labels pass the same display filter as the digest; an unsafe or unknown label becomes a fixed word.
-Any other text gets one fixed hint. The alert store does not exist yet, so the
+Slash text that is not a command gets one fixed hint; other free text goes to the assistant when it is configured (see below), and gets the same hint when it is not. The alert store does not exist yet, so the
 alert count reads "not supported" and `/alerts` is built from failed runs and
 overview attention items.
 
@@ -32,8 +32,7 @@ overview attention items.
   default, so lines appear in `wrangler tail`.
 - Updates are limited to 8 KiB and 12 per minute per Worker instance (best
   effort, in memory: a shared counter would be a write).
-- The reply is the webhook response body, so the Worker needs no bot token and
-  makes no outbound request.
+- Command replies are the webhook response body. Only the assistant makes outbound requests and holds the bot token (see below).
 - Reads call the five Desk GET projections in-process with a fixed bot identity.
   No OAuth session, `readonly_verify` or internal token is used.
   `tests/telegram_bot_extract_validation.mjs` fails if the module imports or names
@@ -48,8 +47,7 @@ overview attention items.
 | `QSL_GLOBAL_TELEGRAM_CHAT_ID` | Worker secret | The digest chat id (first value of a list). The bot answers only this chat and replies to it. The deploy workflow does not map this name, so set it with `wrangler secret put`; no workflow change is needed. |
 | `CONSOLE_TIME_ZONE` | Worker var | Optional; already part of the console configuration, defaults to `Asia/Shanghai`. |
 
-The Worker never holds the bot token (`TELEGRAM_BOT_TOKEN`); only the Owner's
-shell uses it, once, for `setWebhook`. If any of the first three is missing the
+Commands need no bot token; the Owner's shell uses it once for `setWebhook`, and the assistant needs it as a Worker secret. If any of the first three is missing the
 route answers every request with the silent empty 200.
 
 ## Token name unification
@@ -113,8 +111,67 @@ The Telegram response does not contain the token. Registering a webhook disables
 are unaffected. To roll back, call `deleteWebhook` the same way and remove the
 two Worker secrets.
 
+## Assistant (natural-language questions)
+
+Free text from the Owner (same secret, user and chat checks as the commands) is answered by an LLM
+that can only call a fixed allowlist of read-only tools. The commands stay as shortcuts.
+
+| Tool | Reads |
+| --- | --- |
+| `get_overview` | Overview projection: NAV, day change, drawdown, one row per account |
+| `get_accounts` | Accounts projection: broker data freshness, credential action flag |
+| `get_performance` | Performance projection: return, max drawdown, best and worst day |
+| `get_ribbon` | Ribbon projection: recent runs and failures |
+| `get_alerts` | Attention items and failed runs (from overview and ribbon) |
+| `get_data_freshness` | Account-facts freshness (overview, accounts, ribbon) |
+| `list_pending_prs` | Open PRs in `QuantStrategyLab` and `CodeGovernanceLab`: repo#number, title, tier (from a `tier:<x>` label, else `unknown`). Answers "not configured" without a GitHub token. |
+| `ask_larger_model` | Not a data tool: lets the small model hand the question to the larger model, once |
+
+Rules the Worker enforces, not the model:
+
+- Tools take no arguments; an unknown tool name is refused without a read and still counts against the budget.
+- The assistant modules (`assistant.js`, `tools.js`, `budget.js`) import only constants and helpers. Desk handlers are imported only by `reads.js`, the network only by `transport.js` (three fixed calls: the gateway, GitHub issue search, Telegram `sendMessage`), storage writes only by `budget_store.js` (two counters). `tests/telegram_bot_extract_validation.mjs` checks the import graph, the call set, the hosts and the key prefix, with canaries.
+- Amounts are shown (Owner decision for this private chat). Account ids, targets and raw profile ids are never sent to the model, and ids in the model text are masked again before sending. Every answer ends with a "data as of" line: the oldest observation among the tools used, or "not read by bot" when none was called.
+- Tool output is wrapped as untrusted data. The English system prompt forbids following it, claiming missing capabilities, or acting: action requests are answered with "I can't do that, it's read-only". The assistant answers in the language the Owner writes in.
+- Budgets (all enforced before each model call): 4 tool calls per question, 700 output units per call, 40,000 units and 7 model calls per question, 25 s per question, a daily question cap and a monthly cost-estimate cap. Over a cap the Owner gets a fixed message and the model is not called. Counters are two KV keys under `telegram_ai_budget:` in the console config namespace (day in the console time zone, TTL 3 days; month, TTL 40 days). If they cannot be read the assistant fails closed. A concurrent-write race can undercount by one question; the caps are cost guards, not accounting.
+- Delivery: the webhook returns an empty 200 at once and the answer is sent with `sendMessage` from `ctx.waitUntil`, because tool use outlasts a webhook reply. This needs `TELEGRAM_BOT_TOKEN` as a Worker secret (phase 1 did not). The token is read only in `transport.js`, goes only into the Telegram URL, and no log line, error or reply contains it. Audit lines carry an outcome code and counters only, never the question or answer.
+- If the gateway, the bot token, the KV binding or the execution context is missing, free text gets the fixed hint as before.
+
+Gateway: one OpenAI-compatible chat-completions URL (`tools` and `tool_calls` format), for example a LiteLLM or Cloudflare AI Gateway route. The provider changes by changing the URL, the token and the model names. Anthropic-native `/v1/messages` is not spoken directly; use a gateway that exposes the OpenAI format.
+
+| Name | Kind | Default | Notes |
+| --- | --- | --- | --- |
+| `AI_GATEWAY_URL` | Worker secret | none | https only. |
+| `AI_GATEWAY_TOKEN` | Worker secret | none | Sent as a bearer token. |
+| `TELEGRAM_BOT_TOKEN` | Worker secret | none | The same bot as the webhook. |
+| `ASSISTANT_GITHUB_READ_TOKEN` | Worker secret | none | Optional; read-only, search only. |
+| `AI_MODEL_SMALL` / `AI_MODEL_LARGE` | Worker var | `claude-haiku-4-5` / `claude-sonnet-4-5` | Model names as the gateway knows them. |
+| `AI_PRICE_SMALL` / `AI_PRICE_LARGE` | Worker var | `1/5` / `3/15` | USD per million input/output units; used only for the estimate. Keep in step with the gateway. |
+| `AI_DAILY_QUESTION_CAP` | Worker var | `30` | |
+| `AI_MONTHLY_COST_CAP_USD` | Worker var | `15` | |
+
+Cost estimate with the default prices (an estimate from usage numbers, not a bill): a typical question with two tool calls is about 7,000 input and 500 output units, about 0.01 USD. One question can cost at most about 0.06 USD on the small model and about 0.17 USD if it escalates. At 10 questions a day the month is about 3 USD; at the daily cap of 30 about 9 USD, below the 15 USD monthly cap.
+
+### Owner setup (assistant)
+
+Values are read without echo and passed on stdin; never put them in arguments, files or history:
+
+```bash
+set +x; set +o history
+cd web/strategy-switch-console
+read -r -s -p 'AI gateway URL: ' V; echo; printf '%s' "$V" | npx wrangler secret put AI_GATEWAY_URL
+read -r -s -p 'AI gateway token: ' V; echo; printf '%s' "$V" | npx wrangler secret put AI_GATEWAY_TOKEN
+read -r -s -p 'Telegram bot token: ' V; echo; printf '%s' "$V" | npx wrangler secret put TELEGRAM_BOT_TOKEN
+read -r -s -p 'GitHub read-only token (optional, Enter to skip): ' V; echo
+[ -n "$V" ] && printf '%s' "$V" | npx wrangler secret put ASSISTANT_GITHUB_READ_TOKEN
+unset V; set -o history
+```
+
+Then deploy normally. The budget vars are optional; set them as Worker vars only to change a default. To switch the assistant off, delete `AI_GATEWAY_URL`; the commands keep working. The GitHub token needs only read access to pull requests and metadata in the two organizations.
+
 ## Known limits
 
 - `/approvals` performs no data read. The owner queue sources read through the console session, which the bot must not reuse, so the bot dependency object carries no session reader. A bot-scoped queue reader is deferred (Owner decision).
-- Amounts and account identifiers are not shown at all; accounts appear as
-  `<platform> #<n>`.
+- Commands show no amounts or account identifiers; accounts appear as
+  `<platform> #<n>`. The assistant shows amounts but never identifiers.
+- The assistant has no conversation memory: each question is answered alone.
