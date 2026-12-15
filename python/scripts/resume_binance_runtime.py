@@ -14,6 +14,8 @@ import re
 import subprocess
 import sys
 
+from intent import require_tightening
+from gates import check_gate_conflict
 from runtime_settings import (
     _stop_request_identity,
     build_resource_write_audit,
@@ -65,8 +67,11 @@ def validate_source(request, variables):
 
 def execute_resume(request, *, apply=False):
     validate_request(request)
+    if apply:
+        require_tightening(enable=request)
     github = request["github"]
     before = read_stop_variables(github)
+    check_gate_conflict(before, "binance")
     validate_source(request, before)
     resource_key = production_resource_key(
         repository=github["repository"],

@@ -456,5 +456,45 @@ class RuntimeStopTests(unittest.TestCase):
                 runtime_settings._stop_request_identity(request)
 
 
+    def test_dormant_cannot_enable_via_stop_control_or_dispatch(self):
+        self.request.update(target_id="schwab/alias")
+        self.request["runtime_target"]["platform_id"] = "schwab"
+        self.request["github"]["repository"] = runtime_settings.platform_repository("schwab")
+        variables = {"RUNTIME_TARGET_JSON": json.dumps(self.request["runtime_target"])}
+        self.assertEqual(self.build(variables)[0].value, "false")
+        request_id = "11111111-1111-4111-8111-111111111111"
+        with patch.object(runtime_settings.subprocess, "run") as external:
+            with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
+                runtime_settings.execute_stop(self.request, enabled=True, apply=True)
+            with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
+                runtime_settings.dispatch_runtime_control(self.request, "enable", request_id, "pilot-metadata-readback.yml")
+            with patch.object(runtime_settings, "load_stop_request", return_value=self.request):
+                self.assertEqual(runtime_settings.main(["runtime-control", "--operation", "enable",
+                                                        "--request-id", request_id]), 1)
+            external.assert_not_called()
+
+    def test_stop_uses_prefixed_gates_and_refuses_conflicting_enable(self):
+        variables = {"RUNTIME_TARGET_JSON": json.dumps(self.current), "RUNTIME_TARGET_ENABLED": "false",
+                     "QSL_RUNTIME_TARGET_ENABLED": "true"}
+        assignment = self.build(variables)[0]
+        self.assertEqual((assignment.name, assignment.value), ("QSL_RUNTIME_TARGET_ENABLED", "false"))
+        with self.assertRaisesRegex(ValueError, "runtime_gate_conflict"):
+            runtime_settings.build_stop_assignments(self.request, variables, enabled=True)
+        variables["QSL_RUNTIME_TARGET_JSON"] = json.dumps({**self.current, "service_name": "other"})
+        with self.assertRaisesRegex(ValueError, "matching identity"):
+            self.build(variables)
+        nested = {"runtime_target": self.current, "env": {"QSL_RUNTIME_TARGET_ENABLED": "true"}}
+        result = self.build({"CLOUD_RUN_SERVICE_TARGETS_JSON": json.dumps([nested])})
+        self.assertEqual(json.loads(result[0].value)[0]["env"]["QSL_RUNTIME_TARGET_ENABLED"], "false")
+
+    def test_shared_repository_enable_is_blocked_but_stop_and_separate_scope_are_allowed(self):
+        # A Schwab override that reuses this repository is rejected before any read or write.
+        repository = self.request["github"]["repository"]
+        with patch.dict(os.environ, {"RUNTIME_SETTINGS_SCHWAB_REPO": repository.lower()}), \
+                patch.object(runtime_settings.subprocess, "run") as external:
+            with self.assertRaisesRegex(ValueError, "must not share repository"):
+                runtime_settings.execute_stop(self.request, enabled=True, apply=True)
+            external.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()

@@ -117,15 +117,63 @@ def _target_disposition(
     return "continue_enabled_monitoring", "none"
 
 
+_GATE_FIELDS = {"effective_runtime_enabled", "effective_dry_run_only"}
+_JOB_FIELDS = {"execution_jobs", "read_only_jobs"}
+_OBSERVATION_FIELDS = _GATE_FIELDS | _JOB_FIELDS | {"gate_sources", "coverage", "observed_at"}
+
+
+def _role(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,31}", value)
+
+
+def _validate_jobs(jobs):
+    if not isinstance(jobs, list) or len(jobs) > 64:
+        raise RuntimeTargetLifecycleError("invalid deployment job list")
+    for job in jobs:
+        if not isinstance(job, dict) or set(job) != {"role", "state"} or not _role(job["role"]):
+            raise RuntimeTargetLifecycleError("invalid deployment job")
+        if job["state"] not in ("enabled", "paused", "unknown"):
+            raise RuntimeTargetLifecycleError("unsupported deployment job state")
+
+
+def _validate_coverage(coverage):
+    flags = {"serving_revision_confirmed", "identity_verified", "jobs_complete"}
+    if not isinstance(coverage, dict) or set(coverage) - flags - {"required_execution_roles"}:
+        raise RuntimeTargetLifecycleError("invalid deployment coverage")
+    if any(type(coverage[k]) is not bool for k in flags & coverage.keys()):
+        raise RuntimeTargetLifecycleError("invalid coverage flag")
+    roles = coverage.get("required_execution_roles", [])
+    if not isinstance(roles, list) or len(roles) > 64 or not all(map(_role, roles)):
+        raise RuntimeTargetLifecycleError("invalid required execution roles")
+
+
+def _observation(value):
+    result = {k: value[k] for k in _OBSERVATION_FIELDS & value.keys()}
+    for key in _GATE_FIELDS & result.keys():
+        if result[key] is not None and type(result[key]) is not bool:
+            raise RuntimeTargetLifecycleError(f"{key} must be boolean or null")
+    if "gate_sources" in result and result["gate_sources"] not in ("plain", "qsl_prefixed", "both_conflicting"):
+        raise RuntimeTargetLifecycleError("unsupported deployment gate_sources")
+    for key in _JOB_FIELDS & result.keys():
+        _validate_jobs(result[key])
+    if "coverage" in result:
+        _validate_coverage(result["coverage"])
+    if "observed_at" in result:
+        if not isinstance(result["observed_at"], str):
+            raise RuntimeTargetLifecycleError("deployment observed_at must be a timestamp")
+        result["observed_at"] = _timestamp(result["observed_at"])
+    return result
+
+
 def normalize_deployment(value: object) -> dict[str, Any]:
     fields = {"runtime_enabled", "scheduler_state", "strategy_profile", "execution_mode"}
-    if not isinstance(value, dict) or not fields.issubset(value) or set(value) - fields - {"observed_at"}:
+    if not isinstance(value, dict) or not fields.issubset(value) or set(value) - fields - _OBSERVATION_FIELDS:
         raise RuntimeTargetLifecycleError("deployment has invalid fields")
     enabled = value["runtime_enabled"]
     if enabled is not None and not isinstance(enabled, bool):
         raise RuntimeTargetLifecycleError("deployment runtime_enabled must be boolean or null")
     return {
-        **({"observed_at": _timestamp(value["observed_at"])} if "observed_at" in value else {}),
+        **_observation(value),
         "runtime_enabled": enabled,
         "scheduler_state": _choice(value["scheduler_state"], frozenset({"enabled", "paused", "mixed", "missing", "unknown", "not_applicable"}), "scheduler_state"),
         "strategy_profile": None if value["strategy_profile"] is None else _identifier(value["strategy_profile"], "strategy_profile"),

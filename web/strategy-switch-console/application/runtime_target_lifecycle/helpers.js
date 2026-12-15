@@ -18,6 +18,7 @@ import {
   normalizeStrategyHealthTimestamp,
 } from "../strategy_health_snapshot/helpers.js";
 import {
+  OBSERVATION_FIELDS,
   RUNTIME_TARGET_LIFECYCLE_CHECK_STATUSES,
   RUNTIME_TARGET_LIFECYCLE_CONFIGURED_STATES,
   RUNTIME_TARGET_LIFECYCLE_DASHBOARD_SCHEMA_VERSION,
@@ -64,6 +65,47 @@ export function normalizeRuntimeTargetLifecycleSourceSnapshot(payload, fieldName
     normalizeTimestamp: normalizeStrategyHealthTimestamp,
     normalizeErrors: normalizeStrategyHealthErrors,
   });
+}
+
+function role(value) {
+  if (typeof value !== "string" || !/^[a-z][a-z0-9_]{0,31}$/.test(value)) throw new Error("invalid job role");
+  return value;
+}
+
+function boundedList(value, normalize) {
+  if (!Array.isArray(value) || value.length > 64) throw new Error("invalid deployment job list");
+  return value.map(normalize);
+}
+
+function job(value) {
+  return validateObjectSchema(value, {
+    exactKeys: ["role", "state"],
+    fields: { role, state: v => cleanChoice(v, ["enabled", "paused", "unknown"], "job state", { normalize: x => x }) },
+  }, "deployment job");
+}
+
+function coverage(value) {
+  const flags = ["serving_revision_confirmed", "identity_verified", "jobs_complete"];
+  validateObjectSchema(value, { required: [], optional: [...flags, "required_execution_roles"] }, "deployment coverage");
+  const result = {};
+  for (const flag of flags) if (Object.hasOwn(value, flag)) result[flag] = assertBooleanField(value[flag], flag);
+  if (Object.hasOwn(value, "required_execution_roles")) {
+    result.required_execution_roles = boundedList(value.required_execution_roles, role);
+  }
+  return result;
+}
+
+function observationFields(value) {
+  const fields = {};
+  for (const key of OBSERVATION_FIELDS) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (key === "coverage") fields[key] = coverage(value[key]);
+    else if (key === "gate_sources") {
+      fields[key] = cleanChoice(value[key], ["plain", "qsl_prefixed", "both_conflicting"], key, { normalize: x => x });
+    } else if (key.endsWith("_jobs")) fields[key] = boundedList(value[key], job);
+    else fields[key] = assertBooleanField(value[key], key, { nullable: true });
+  }
+  return fields;
 }
 
 export function normalizeRuntimeTargetLifecycleTarget(value, fieldName) {
@@ -119,7 +161,7 @@ export function normalizeRuntimeTargetLifecycleTarget(value, fieldName) {
       value.deployment,
       {
         required: ["runtime_enabled", "scheduler_state", "strategy_profile", "execution_mode"],
-        optional: ["observed_at"],
+        optional: ["observed_at", ...OBSERVATION_FIELDS],
         fields: {
           runtime_enabled: (v) => assertBooleanField(v, "deployment.runtime_enabled", {
             nullable: true,
@@ -137,6 +179,7 @@ export function normalizeRuntimeTargetLifecycleTarget(value, fieldName) {
         ? {}
         : { observed_at: normalizeM0ResearchTimestamp(value.deployment.observed_at, "deployment.observed_at") }),
       ...observed,
+      ...observationFields(value.deployment),
     };
   }
 

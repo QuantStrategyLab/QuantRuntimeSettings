@@ -19,10 +19,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from gates import check_gate_conflict, effective_enabled, effective_name, require_disabled, set_inventory_switch
+from intent import require_tightening
 from schema_check import (
     FieldRule,
-    as_dict,
-    is_bool,
     is_bytes,
     is_dict,
     is_list,
@@ -99,6 +99,37 @@ def _stop_request_identity(
     return target_id, identity, github
 
 
+def _stop_entry(inventory, identity, matches, validate_inventory_fn, error):
+    errors = []
+    entries = inventory.get("targets") if is_dict(inventory) else inventory
+    if not is_list_of_dicts(entries, non_empty=True):
+        raise ValueError(error)
+    validate_inventory_fn(inventory, path="CLOUD_RUN_SERVICE_TARGETS_JSON", errors=errors)
+    if errors:
+        raise ValueError("stop refuses a secret-bearing service inventory")
+    try:
+        index = select_service_target_entry_index(identity, entries, allow_account_scope_fallback=False)
+    except ValueError:
+        raise ValueError(error) from None
+    if index is None or not matches(entries[index].get("runtime_target")):
+        raise ValueError(error)
+    entry = entries[index]
+    for field in ("service_name", "account_scope"):
+        if _service_target_identity(entry, field) != {identity[field]}:
+            raise ValueError(error)
+    return entry
+
+
+def _use_external_switch(current_variables, identity, matches, parse, error):
+    json_name = effective_name(current_variables, "RUNTIME_TARGET_JSON")
+    source = str(current_variables.get("CLOUD_RUN_SERVICE") or "").strip()
+    if source != identity["service_name"]:
+        return False
+    if json_name in current_variables and not matches(parse(json_name)):
+        raise ValueError(error)
+    return identity["platform_id"] == "longbridge" and bool(str(effective_enabled(current_variables) or "").strip())
+
+
 def build_stop_assignments(
     request: dict[str, Any],
     current_variables: dict[str, str],
@@ -115,9 +146,13 @@ def build_stop_assignments(
         raise ValueError("runtime_control_target_unsupported")
     enabled_value = "true" if enabled else "false"
     error = "stop requires an unambiguous current target with matching identity"
-    errors: list[str] = []
     if not is_dict(current_variables):
         raise ValueError(error)
+
+    if enabled:
+        check_gate_conflict(current_variables, identity["platform_id"])
+    json_name = effective_name(current_variables, "RUNTIME_TARGET_JSON")
+    enabled_name = effective_name(current_variables, "RUNTIME_TARGET_ENABLED")
 
     def matches(current: Any) -> bool:
         return is_dict(current) and all(current.get(key) == value for key, value in identity.items())
@@ -128,73 +163,21 @@ def build_stop_assignments(
         except (KeyError, TypeError, ValueError):
             raise ValueError(error) from None
 
+    name, value = enabled_name, enabled_value
     inventory_name = "CLOUD_RUN_SERVICE_TARGETS_JSON"
     if inventory_name in current_variables:
         inventory = parse(inventory_name)
-        entries = inventory.get("targets") if is_dict(inventory) else inventory
-        if not is_list_of_dicts(entries, non_empty=True):
-            raise ValueError(error)
-        validate_inventory_fn(inventory, path=inventory_name, errors=errors)
-        if errors:
-            raise ValueError("stop refuses a secret-bearing service inventory")
-        try:
-            index = select_service_target_entry_index(identity, entries, allow_account_scope_fallback=False)
-        except ValueError:
-            raise ValueError(error) from None
-        if index is None or not matches(entries[index].get("runtime_target")):
-            raise ValueError(error)
-        source_service = str(current_variables.get("CLOUD_RUN_SERVICE") or "").strip()
-        if (
-            source_service == identity["service_name"]
-            and "RUNTIME_TARGET_JSON" in current_variables
-            and not matches(parse("RUNTIME_TARGET_JSON"))
-        ):
-            raise ValueError(error)
-        entry = entries[index]
-        for field in ("service_name", "account_scope"):
-            if _service_target_identity(entry, field) != {identity[field]}:
-                raise ValueError(error)
-        if (
-            identity["platform_id"] == "longbridge"
-            and source_service == identity["service_name"]
-            and str(current_variables.get("RUNTIME_TARGET_ENABLED") or "").strip()
-        ):
-            name, value = "RUNTIME_TARGET_ENABLED", enabled_value
-        else:
-            if identity["platform_id"] == "ibkr":
-                nested = as_dict(entry.get("env"))
-                candidates = [
-                    (container, key)
-                    for key in ("RUNTIME_TARGET_ENABLED", "runtime_target_enabled")
-                    for container in (entry, nested)
-                ]
-                location = next(
-                    (
-                        (container, key)
-                        for container, key in candidates
-                        if key in container
-                        and container[key] is not None
-                        and (not is_str(container[key]) or container[key].strip())
-                    ),
-                    None,
-                )
-                container, key = location if location is not None else (entry, "RUNTIME_TARGET_ENABLED")
-                current = container.get(key)
-                normalized = str(current).strip().lower()
-                same = normalized in ({"true", "1", "yes", "on"} if enabled else {"false", "0", "no", "off"})
-                if not same:
-                    container[key] = enabled if is_bool(current) else enabled_value
-            else:
-                entry["RUNTIME_TARGET_ENABLED"] = enabled_value
+        entry = _stop_entry(inventory, identity, matches, validate_inventory_fn, error)
+        if not _use_external_switch(current_variables, identity, matches, parse, error):
+            set_inventory_switch(entry, identity["platform_id"], enabled)
             name, value = inventory_name, compact_json_fn(inventory)
     else:
-        if not matches(parse("RUNTIME_TARGET_JSON")):
+        if not matches(parse(json_name)):
             raise ValueError(error)
-        for name in ("CLOUD_RUN_SERVICE", "CLOUD_RUN_SERVICES"):
-            services = str(current_variables.get(name) or "").replace(",", " ").split()
+        for key in ("CLOUD_RUN_SERVICE", "CLOUD_RUN_SERVICES"):
+            services = str(current_variables.get(key) or "").replace(",", " ").split()
             if services and set(services) != {identity["service_name"]}:
                 raise ValueError(error)
-        name, value = "RUNTIME_TARGET_ENABLED", enabled_value
     return [assignment_cls(target_id, github["repository"], github["variable_scope"], github.get("environment"), name, value)]
 
 
@@ -371,9 +354,7 @@ def _disabled_profile_expected_variables(
         raise ValueError("target_source_unavailable")
     repository = snapshot["repository"]
     scoped = snapshot["target"]
-    enabled = scoped.get("RUNTIME_TARGET_ENABLED", repository.get("RUNTIME_TARGET_ENABLED"))
-    if enabled != "false":
-        raise ValueError("target_not_disabled")
+    require_disabled({**repository, **scoped}, target["runtime_target"]["platform_id"])
 
     assignments = {
         assignment.name: assignment
@@ -414,6 +395,16 @@ def _disabled_profile_expected_variables(
     return expected
 
 
+def _write_profile(writes, write_assignment_fn, subprocess_mod):
+    for assignment in writes:
+        try:
+            if write_assignment_fn(assignment).returncode != 0:
+                return False
+        except (OSError, subprocess_mod.SubprocessError):
+            return False
+    return True
+
+
 def apply_disabled_strategy_profile_change(
     old_targets: list[dict[str, Any]],
     new_targets: list[dict[str, Any]],
@@ -430,11 +421,8 @@ def apply_disabled_strategy_profile_change(
     old_target, new_target = pair_fn(old_targets, new_targets)
     github = old_target["github"]
     old_snapshot = read_vars_fn(github)
-    enabled = old_snapshot["target"].get(
-        "RUNTIME_TARGET_ENABLED", old_snapshot["repository"].get("RUNTIME_TARGET_ENABLED"),
-    )
-    if enabled != "false":
-        raise ValueError("target_not_disabled")
+    effective = {**old_snapshot["repository"], **old_snapshot["target"]}
+    require_disabled(effective, old_target["runtime_target"]["platform_id"])
     try:
         current_new = expected_vars_fn(old_snapshot, new_target)
     except ValueError as exc:
@@ -453,11 +441,7 @@ def apply_disabled_strategy_profile_change(
         expected_new[expected_scope][assignment.name] = assignment.value
     if github["variable_scope"] == "repository":
         expected_new["target"] = dict(expected_new["repository"])
-    if all(
-        (expected_old["repository"] if item.variable_scope == "repository" else expected_old["target"])
-        .get(item.name) == item.value
-        for item in writes
-    ):
+    if expected_new == expected_old:
         return {"outcome": "variables_updated", "variables_updated": False, "runtime_applied": False}
 
     for item in writes:
@@ -468,24 +452,29 @@ def apply_disabled_strategy_profile_change(
     if read_vars_fn(github) != old_snapshot:
         raise ValueError("target_source_changed")
 
-    write_failed = False
-    for assignment in writes:
-        try:
-            result = write_assignment_fn(assignment)
-            if result.returncode != 0:
-                write_failed = True
-                break
-        except (OSError, subprocess_mod.SubprocessError):
-            write_failed = True
-            break
-
+    written = _write_profile(writes, write_assignment_fn, subprocess_mod)
     try:
         readback = read_vars_fn(github)
     except ValueError:
         readback = None
-    if write_failed or readback != expected_new:
+    if not written or readback != expected_new:
         return {"outcome": "unknown", "variables_updated": None, "runtime_applied": False}
     return {"outcome": "variables_updated", "variables_updated": True, "runtime_applied": False}
+
+
+def _write_switch(assignment, subprocess_mod):
+    command = ["gh", "variable", "set", assignment.name, "--repo", assignment.repository]
+    if assignment.variable_scope == "environment":
+        command.extend(["--env", assignment.environment or ""])
+    try:
+        result = subprocess_mod.run(
+            command, input=assignment.value, text=True, capture_output=True,
+            timeout=60, check=False,
+        )
+        if result.returncode != 0:
+            raise ValueError
+    except (OSError, subprocess_mod.SubprocessError, ValueError):
+        raise ValueError("stop_write_outcome_unverified") from None
 
 
 def execute_stop(
@@ -503,7 +492,9 @@ def execute_stop(
     subprocess_mod: Any = subprocess,
 ) -> dict[str, Any]:
     """Save the enabled setting under the single configuration writer; no platform sync."""
-    _, _, github = stop_identity_fn(request)
+    _, identity, github = stop_identity_fn(request)
+    if enabled:
+        require_tightening(enable=request)
     repository_scope = {"repository": github["repository"], "variable_scope": "repository"}
 
     def read() -> tuple[dict[str, str], dict[str, str]]:
@@ -529,12 +520,7 @@ def execute_stop(
         name=assignment.name,
     )
     if not apply:
-        return {
-            "configured": False,
-            "platform_applied": False,
-            "preview": True,
-            "resource_key": resource_key,
-        }
+        return dict(configured=False, platform_applied=False, preview=True, resource_key=resource_key)
     require_writer_ref_fn()
     if read() != before:
         raise ValueError("stop_source_changed")
@@ -545,18 +531,7 @@ def execute_stop(
         unchanged = json.loads(current_value) == json.loads(assignment.value)
     readback = "skipped_unchanged"
     if not unchanged:
-        command = ["gh", "variable", "set", assignment.name, "--repo", assignment.repository]
-        if assignment.variable_scope == "environment":
-            command.extend(["--env", assignment.environment or ""])
-        try:
-            result = subprocess_mod.run(
-                command, input=assignment.value, text=True, capture_output=True,
-                timeout=60, check=False,
-            )
-            if result.returncode != 0:
-                raise ValueError
-        except (OSError, subprocess_mod.SubprocessError, ValueError):
-            raise ValueError("stop_write_outcome_unverified") from None
+        _write_switch(assignment, subprocess_mod)
         expected = [dict(before[0]), dict(before[1])]
         expected[owner_index][assignment.name] = assignment.value
         try:
@@ -656,6 +631,8 @@ def dispatch_runtime_control(
     _, identity, github = stop_identity_fn(request)
     if operation not in {"enable", "disable"} or not is_uuid_str(request_id):
         raise ValueError("runtime_control_request_invalid")
+    if operation == "enable":
+        require_tightening(enable=request)
     if RUNTIME_CONTROL_WORKFLOWS.get(identity["platform_id"]) != workflow:
         raise ValueError("runtime_control_target_unsupported")
     if identity["platform_id"] == "ibkr":
@@ -1029,7 +1006,7 @@ def dispatch_hk_stop(
 ) -> None:
     """Dispatch the fixed LongBridge HK stop workflow after saved state verification."""
     require_hk_fn(request)
-    if read_stop_variables_fn(request["github"]).get("RUNTIME_TARGET_ENABLED") != "false":
+    if effective_enabled(read_stop_variables_fn(request["github"])) != "false":
         raise ValueError("stop_saved_configuration_required")
     payload = {"ref": "main", "inputs": {"stop_request": json.dumps(request), "confirm": "STOP_ONLY"}}
     try:
@@ -1045,6 +1022,15 @@ def dispatch_hk_stop(
             raise ValueError
     except (ValueError, OSError, subprocess_mod.SubprocessError):
         raise ValueError("stop_platform_dispatch_unverified") from None
+
+
+def _control_request(operation, request_id, load):
+    if operation not in {"enable", "disable"} or not is_uuid_str(request_id):
+        raise ValueError("runtime_control_request_invalid")
+    request = load()
+    if operation == "enable":
+        require_tightening(enable=request)
+    return request
 
 
 def command_runtime_control(
@@ -1072,9 +1058,7 @@ def command_runtime_control(
     }
     stage = "request"
     try:
-        if operation not in {"enable", "disable"} or not is_uuid_str(request_id):
-            raise ValueError("runtime_control_request_invalid")
-        request = load_stop_request_fn()
+        request = _control_request(operation, request_id, load_stop_request_fn)
         stage = "workflow_preflight"
         workflow = preflight_fn(request)
         stage = "configuration"
@@ -1105,6 +1089,7 @@ def command_runtime_control(
         summary["reason"] = (
             reason
             if reason in {
+                "runtime_target_dormant",
                 "runtime_control_workflow_permission_denied",
                 "runtime_control_workflow_unavailable",
                 "runtime_control_target_unsupported",

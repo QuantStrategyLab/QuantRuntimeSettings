@@ -97,6 +97,9 @@ export interface N1BookRow extends Omit<BookRow, "config" | "last_run"> {
   /** Known null: the stored daily record was fully read and holds no finished run. */
   last_run: N1Read<BookRow["last_run"]>;
   /** SA-4 8A runtime observation of this book's deployment; absent when not projected. */
+  desired_state?: "dormant" | null;
+  observed_state?: Mode | "unknown" | "drift" | "dormant" | "no_runtime";
+  observed_reason?: string | null;
   execution_mode?: Mode | null;
   runtime_enabled?: boolean | null;
   scheduler_state?: string | null;

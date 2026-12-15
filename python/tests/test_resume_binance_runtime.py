@@ -17,7 +17,15 @@ import resume_binance_runtime as resume
 
 
 class ResumeBinanceRuntimeTests(unittest.TestCase):
+    def test_dormant_blocks_resume_before_any_access(self):
+        with patch("intent.is_dormant", return_value=True), patch.object(resume.subprocess, "run") as write:
+            with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
+                resume.execute_resume(self.request, apply=True)
+            write.assert_not_called()
+
     def setUp(self):
+        # Exercise the legacy path independently of the checked-in floor.
+        self.enterContext(patch("intent.is_dormant", return_value=False))
         self.identity = dict(platform_id="binance", deployment_selector="synthetic",
                              account_selector=["synthetic"], account_scope="synthetic",
                              service_name="synthetic-service")

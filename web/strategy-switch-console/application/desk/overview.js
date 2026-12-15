@@ -410,14 +410,10 @@ export function overviewProjection({ config, facts, credential, summary, busines
     const row = facts.ok ? factsRowFor(facts.model, target) : null;
     const nav = bookNav(row, facts, now);
     const member = historyEnd ? members.find(item => item.target_id === target.id) ?? null : null;
-    const rt = runtimeLifecycle !== undefined
-      ? runtimeReadbackProjection(
-          { platform: target.platform, key: target.key, runtime_status_target_id: target.config?.runtime_status_target_id || null },
-          configured,
-          runtimeLifecycle,
-          now,
-        )
-      : null;
+    const rt = runtimeLifecycle === undefined ? null : runtimeReadbackProjection(
+      { ...target.config, platform: target.platform, key: target.key },
+      configured, runtimeLifecycle, now,
+    );
     const rtObservedAt = rt?.data_status === "ready" ? utcInstant(rt.deployment_observed_at) : null;
     const observedStrategy = rtObservedAt !== null && typeof rt.strategy_profile === "string" && rt.strategy_profile.trim()
       ? {
@@ -470,6 +466,9 @@ export function overviewProjection({ config, facts, credential, summary, busines
       ...(explicitObservationRole !== null ? { observation_role: explicitObservationRole } : {}),
       ...(brokerAccountType !== null ? { broker_account_type: brokerAccountType } : {}),
       ...(rt !== null ? {
+        desired_state: rt.desired_state,
+        observed_state: rt.observed_state,
+        observed_reason: rt.observed_reason,
         execution_mode: rt.execution_mode,
         runtime_enabled: rt.runtime_enabled,
         scheduler_state: rt.scheduler_state,

@@ -22,8 +22,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:
+    from intent import intent_errors
     from config_overlay import load_platform_config, normalized_overlay_environ
 except ImportError:  # pragma: no cover - package import fallback
+    from .intent import intent_errors
     from .config_overlay import load_platform_config, normalized_overlay_environ
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -817,6 +819,7 @@ def validate_notification_references(config: dict, errors: list[str]) -> None:
 
 def validate_runtime_authority_status(config: dict, errors: list[str]) -> None:
     """Keep legacy execution metadata distinct from P0--P6 runtime authority."""
+    errors.extend(intent_errors(config))
     meta = config.get("meta")
     authority = meta.get("runtime_authority") if isinstance(meta, dict) else None
     if not isinstance(authority, dict):
@@ -1423,12 +1426,9 @@ def main() -> int:
     if args.check:
         return 0
 
-    # Generate strategy profiles JSON
     strategies = strategy_to_json_compat(config["strategies"])
     write_strategy_profiles(strategies)
-
     run_sync_script()
-
     print("\nBuild complete. Run `git diff` to review changes.")
     return 0
 
