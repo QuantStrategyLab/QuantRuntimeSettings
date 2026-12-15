@@ -3,8 +3,10 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PINNED_APP_TOKEN_ACTION = (
-    "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
+# Reviewed pins: v3.2.0 and v3.4.0 (accepted during the Dependabot bump).
+PINNED_APP_TOKEN_ACTIONS = (
+    "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1",
+    "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
 )
 MANUAL_STRATEGY_SWITCH = ".github/workflows/manual-strategy-switch.yml"
 UPGRADED_WORKFLOWS = (
@@ -24,7 +26,7 @@ class RuntimeSettingsAppAuthWorkflowTests(unittest.TestCase):
         for rel_path in UPGRADED_WORKFLOWS:
             with self.subTest(workflow=rel_path):
                 text = (ROOT / rel_path).read_text(encoding="utf-8")
-                self.assertIn(PINNED_APP_TOKEN_ACTION, text)
+                self.assertTrue(any(pin in text for pin in PINNED_APP_TOKEN_ACTIONS))
                 self.assertIn("vars.RUNTIME_SETTINGS_APP_CLIENT_ID", text)
                 self.assertIn("secrets.RUNTIME_SETTINGS_APP_PRIVATE_KEY", text)
                 self.assertIn("secrets.RUNTIME_SETTINGS_GH_TOKEN", text)
@@ -42,7 +44,7 @@ class RuntimeSettingsAppAuthWorkflowTests(unittest.TestCase):
         consume, after = consume.split("      - name: Apply GitHub variable updates\n", 1)
         self.assertIn("id: promotion_signature", before)
         self.assertIn("if: env.APPLY_SWITCH == 'true'", mint)
-        self.assertIn(PINNED_APP_TOKEN_ACTION, mint)
+        self.assertTrue(any(pin in mint for pin in PINNED_APP_TOKEN_ACTIONS))
         self.assertIn("vars.QSL_PROMOTION_LEDGER_APP_CLIENT_ID", mint)
         self.assertIn("secrets.QSL_PROMOTION_LEDGER_APP_PRIVATE_KEY", mint)
         self.assertIn("permission-contents: write", mint)
@@ -57,7 +59,7 @@ class RuntimeSettingsAppAuthWorkflowTests(unittest.TestCase):
         text = (
             ROOT / ".github/workflows/runtime-settings-app-auth-check.yml"
         ).read_text(encoding="utf-8")
-        self.assertIn(PINNED_APP_TOKEN_ACTION, text)
+        self.assertTrue(any(pin in text for pin in PINNED_APP_TOKEN_ACTIONS))
         self.assertIn(
             "github.repository == 'QuantStrategyLab/QuantRuntimeSettings' && github.ref == 'refs/heads/main'",
             text,
