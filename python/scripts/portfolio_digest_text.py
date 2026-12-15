@@ -54,6 +54,22 @@ def fx_missing_text(count):
     return f'{count} non-USD account(s) excluded: FX rate unavailable'
 
 
+def _observation_is_old(ctx, business_day):
+    as_of = ctx.get('return_1d_as_of')
+    return (isinstance(business_day, str) and _DATE.fullmatch(business_day) is not None
+            and isinstance(as_of, str) and _DATE.fullmatch(as_of) is not None and as_of < business_day)
+
+
+def delayed_data_text(ctx, business_day):
+    """Attention line when a trading day's return data is older than the business day (late, not closed)."""
+    if ctx.get('business_day_is_session') is not True or not _observation_is_old(ctx, business_day):
+        return None
+    stale = ctx.get('stale_accounts')
+    if type(stale) is int and stale > 0:
+        return f'Data delayed: {stale} account(s) not updated for over 36 h'
+    return f'Data delayed: latest observation {_short_date(ctx.get("return_1d_as_of"))}'
+
+
 def _day_return_text(ctx, unknown, business_day):
     text = portfolio_pct(ctx.get('return_1d_pct'), unknown, signed=True)
     if text == unknown:
@@ -61,8 +77,11 @@ def _day_return_text(ctx, unknown, business_day):
     as_of = _short_date(ctx.get('return_1d_as_of'))
     if as_of is None:
         return text
-    if isinstance(business_day, str) and _DATE.fullmatch(business_day) and ctx['return_1d_as_of'] < business_day:
-        return f'Market closed (last session {as_of}: {text})'
+    session = ctx.get('business_day_is_session')
+    if _observation_is_old(ctx, business_day) and isinstance(session, bool):
+        # The console resolves the XNYS calendar; without that answer the day return is shown plainly.
+        label = 'Data delayed' if session else 'Market closed'
+        return f'{label} (last session {as_of}: {text})'
     since = _short_date(ctx.get('return_1d_from'))
     if since:
         return f'{text} ({as_of}, since {since})'

@@ -185,4 +185,16 @@ const oneTarget = [targets[0]];
   assert.match(ctx.attention_items[0].en, /currency differs from the account currency/);
 }
 
+// Business day session flag comes from the XNYS calendar (weekend, holiday, ordinary weekday).
+{
+  const perf = { return_1d_pct: -1, return_1d_as_of: "2026-12-11" };
+  for (const [day, expected] of [["2026-12-13", false], ["2026-12-25", false], ["2026-12-14", true]]) {
+    assert.equal(buildPortfolioContext({ performance: perf, businessDay: day }).business_day_is_session, expected, day);
+  }
+  assert.equal("business_day_is_session" in buildPortfolioContext({ performance: perf, businessDay: "2099-01-05" }), false,
+    "a day outside calendar coverage makes no claim");
+  assert.equal("business_day_is_session" in buildPortfolioContext({ performance: perf }), false);
+  assert.equal("business_day_is_session" in buildPortfolioContext({ businessDay: "2026-12-14" }), false, "no return, no flag");
+}
+
 console.log("digest_truthfulness_validation: PASS");
