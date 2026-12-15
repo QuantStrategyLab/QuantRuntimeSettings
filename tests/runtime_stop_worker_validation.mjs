@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
 
@@ -98,39 +97,19 @@ try {
     assert.ok((await request(body, options)).status >= 400);
     assert.equal(calls.length, before);
   }
-  const { beginNonHkStop, confirmationAccepted, createUnknownSubmitLock } = await import("../web/strategy-switch-console/frontend/src/operations.ts");
-  const controls = readFileSync(new URL("../web/strategy-switch-console/frontend/src/pages/accounts/ControlsTab.tsx", import.meta.url), "utf8");
-  const stop = controls.slice(controls.indexOf("const submitStop"), controls.indexOf("const submitResume"));
-  assert.equal(controls.includes("runtime-stop-button"), false);
-  assert.equal(controls.includes("runtimeStopOnly"), false);
-  assert.ok(stop.indexOf("await confirm(") > 0);
-  assert.ok(stop.indexOf("await confirm(") < stop.indexOf('postJson("/api/runtime-stop"'), "the operator confirms before the stop request is sent");
-  assert.match(stop, /if \(!accepted\) return;/);
-  assert.match(stop, /confirm: "STOP_ONLY"/);
-  assert.equal(stop.includes("APPLY_AND_SYNC"), false);
-  const lock = createUnknownSubmitLock();
-  const stopId = "ibkr:synthetic-one";
   let dispatchAttempts = 0;
   globalThis.fetch = async () => {
     dispatchAttempts += 1;
     throw new Error("timeout");
   };
-  assert.equal(beginNonHkStop(lock, stopId, true, false), false);
-  assert.equal(beginNonHkStop(lock, stopId, false, true), false);
   assert.equal(dispatchAttempts, 0);
-  assert.equal(lock.blocked(stopId), false);
-  assert.equal(beginNonHkStop(lock, stopId, true, true), true);
   assert.equal((await request(body)).status, 502);
   assert.equal(dispatchAttempts, 1);
-  assert.equal(lock.blocked(stopId), true);
-  assert.equal(beginNonHkStop(lock, stopId, true, true), false);
-  assert.equal(dispatchAttempts, 1);
-  assert.equal(confirmationAccepted(true, "stop", "changed"), false);
   globalThis.fetch = async () => new Response("synthetic-sensitive-provider-error", { status: 500 });
   const failure = await request();
   assert.equal(failure.status, 502);
   assert.equal((await failure.text()).includes("synthetic-sensitive-provider-error"), false);
-  console.log("runtime stop: Worker/UI and both configuration-scope readbacks passed; HK without the instance store does not dispatch; other platforms remain configuration-only; external calls mocked");
+  console.log("runtime stop: Worker and both configuration-scope readbacks passed; HK without the instance store does not dispatch; other platforms remain configuration-only; external calls mocked");
 } finally {
   globalThis.fetch = originalFetch;
 }

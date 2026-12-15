@@ -85,10 +85,10 @@ assert.deepEqual(levelCounts(logsOk.items), { all: 11, error: 1, warn: 2, info: 
 assert.equal(tapeStateKey({ state: "done", outcome: "drift" }), "tape.outcome.drift");
 assert.equal(tapeStateKey({ state: "scheduled", outcome: null }), "tape.state.scheduled");
 
-// 6. Alerts and logs are still mock-sourced; delivery reads the #1108 sender-log route.
-assert.equal(DESK_SOURCES.alerts, "mock");
+// 6. Alerts and logs have no backend route: not connected, never fixtures in live mode; delivery reads the #1108 sender-log route.
+assert.equal(DESK_SOURCES.alerts, "not_connected");
 assert.equal(DESK_SOURCES.alertDelivery, "live");
-assert.equal(DESK_SOURCES.logs, "mock");
+assert.equal(DESK_SOURCES.logs, "not_connected");
 
 // 7. The desk is one page: alerts and logs are drawers, and there is no page stub.
 const app = source("DeskApp.tsx");

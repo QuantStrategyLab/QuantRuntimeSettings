@@ -50,15 +50,15 @@ Console reads, identity and projection scope follow
 
 Only two frontend design requirements are hard:
 
-1. Bilingual UI: zh-CN is the primary language, with en alongside it.
+1. English UI.
 2. Both light and dark mode.
 
-All other design choices (layout, colour, shadows, gradients, borders, radius, grids, charts, components) are free. The 2026-11-01 flat design spec is revoked; #1046 removes its last test assertions. Hardcoded colours are reported only by `npm run check:style-guards`, which is advisory and warn-only and never blocks. Blocking design checks cover only bilingual copy and light/dark tokens. See `docs/console-information-design.zh-CN.md`.
+All other design choices (layout, colour, shadows, gradients, borders, radius, grids, charts, components) are free. The 2026-11-01 flat design spec is revoked; #1046 removes its last test assertions. Hardcoded colours are reported only by `npm run check:style-guards`, which is advisory and warn-only and never blocks. Blocking design checks cover only English copy and light/dark tokens. See `docs/console-information-design.md`.
 
 ## Naming and documentation
 
-- English is default; `.zh-CN.md` siblings exist only when needed. Use lowercase kebab-case filenames (`README.md`, `AGENTS.md`, `CLAUDE.md`, `PROPOSAL.md` keep standard casing) and update links on rename.
-- Update `README.md` / `README.zh-CN.md` only when user-visible behavior, CLI, or configuration changes; never append PR narration (`this PR`, `remains unchanged`), phase headings, or sections after `## License`.
+- QuantStrategyLab is English-only: docs, UI, notifications, code and comments. Do not add Chinese text or zh-CN sibling files. Use lowercase kebab-case filenames (`README.md`, `AGENTS.md`, `CLAUDE.md`, `PROPOSAL.md` keep standard casing) and update links on rename.
+- Update `README.md` only when user-visible behavior, CLI, or configuration changes; never append PR narration (`this PR`, `remains unchanged`), phase headings, or sections after `## License`.
 - Keep working plans, handoffs, and internal audits out of Git; version sanitized research baselines, financial/PIT evidence, and ADRs under approved docs paths; keep runtime records in protected storage.
 
 <!-- repository-files:begin -->

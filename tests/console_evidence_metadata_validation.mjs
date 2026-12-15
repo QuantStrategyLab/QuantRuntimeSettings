@@ -186,9 +186,6 @@ if (process.env.QRS_METADATA_BASELINE) {
     assert.deepEqual(calls.filter(name => /fetch|read|write|runtimeInstance|configStore/i.test(name)), [], "new metadata helper performs no I/O");
   };
   assertNoIo(currentByKey.get("attachPromotionQueueReadMetadata"));
-  const apiPath = "web/strategy-switch-console/frontend/src/api.ts";
-  const stripApi = text => ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-  assert.equal(stripApi(readFileSync(new URL(`../${apiPath}`, import.meta.url), "utf8")), stripApi(readFileSync(resolve(process.env.QRS_METADATA_BASELINE, apiPath), "utf8")), "API executable AST and requests remain unchanged");
   const baselineWorker = (await import(pathToFileURL(resolve(process.env.QRS_METADATA_BASELINE, workerPath)).href)).default;
   const oldFixture = readFixture({ migrated: true, eligible: false, blocked: false, material_key: "never-public", decision: null });
   const cookie = `qsl_switch_session=${await __test.makeSession("synthetic-reader", [], oldFixture.env)}`;

@@ -20,11 +20,8 @@ const liveSourceFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatM
   if (entry.isDirectory()) return liveSourceFiles(full);
   return /\.(tsx?|css)$/.test(entry.name) && !entry.name.endsWith(".d.ts") ? [full] : [];
 });
-// Live console tree: the app shell, pages, components, lib and i18n sources plus their CSS.
-const indexHtml = [
-  ...["app", "pages", "components", "lib", "i18n", "presentation"].flatMap((dir) => liveSourceFiles(join(liveFrontendSrc, dir))),
-  join(liveFrontendSrc, "presentation.ts"),
-].map((file) => readFileSync(file, "utf8")).join("\n");
+// Live console tree: every source and CSS file the Desk build can reach.
+const indexHtml = liveSourceFiles(liveFrontendSrc).map((file) => readFileSync(file, "utf8")).join("\n");
 const bundledStrategyProfiles = JSON.parse(
   readFileSync(resolve(root, "web/strategy-switch-console/strategy-profiles.example.json"), "utf8"),
 );

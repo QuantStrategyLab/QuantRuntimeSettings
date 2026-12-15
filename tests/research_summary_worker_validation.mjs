@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import worker, { __test } from "./helpers/directory_worker.mjs";
-import { promotionSuggestion } from "../web/strategy-switch-console/frontend/src/operations.ts";
 
 const locales = {
   "zh-CN": {
@@ -178,9 +177,6 @@ try {
   assert.equal(spaced.research_summary.comparison.cost_model, " cost-v1 ");
   assert.equal(spaced.research_summary.ai_explanation.binding.comparison.cost_model, " cost-v1 ");
   assert.equal(spaced.research_summary.ai_explanation.status, "available");
-  assert.equal(promotionSuggestion(spaced, "zh")?.question, locales["zh-CN"].question);
-  assert.equal(promotionSuggestion(spaced, "en")?.question, locales.en.question);
-  assert.equal(JSON.stringify(promotionSuggestion(spaced, "en")).includes(locales["zh-CN"].question), false);
 
   const trimmedOther = explanation("codex", spacedCost, { ticketId: "promo-spaced-other" });
   trimmedOther.binding.comparison.cost_model = " other-cost ";
@@ -188,8 +184,6 @@ try {
   const spacedOther = await read("promo-spaced-other");
   assert.equal(spacedOther.research_summary.comparison.cost_model, " cost-v1 ");
   assert.equal(spacedOther.research_summary.ai_explanation.status, "unavailable");
-  assert.equal(promotionSuggestion(spacedOther, "zh"), null);
-  assert.equal(promotionSuggestion(spacedOther, "en"), null);
 
   const unavailableId = "promo-unavailable-comparison";
   await sync(ticket(

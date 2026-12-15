@@ -23,6 +23,9 @@ placement = { mode = "off" }
 # - M0_RESEARCH_SYNC_TOKEN      # dedicated read-only M0 research-ledger ingress token; never reuse another token
 # - RECONCILIATION_RECOVERY_SYNC_TOKEN # dedicated legacy recovery evidence ingress token; never reuse another token
 # - RECONCILIATION_RECOVERY_CONTROLLER_TOKEN # dedicated private recovery-controller read token; never reuse another token
+# - TELEGRAM_WEBHOOK_SECRET   # QSL Telegram bot webhook secret header value; dedicated, never reuse another token
+# - OWNER_TELEGRAM_USER_ID     # Owner Telegram user id the bot answers; the chat id comes from QSL_GLOBAL_TELEGRAM_CHAT_ID
+# - QSL_GLOBAL_TELEGRAM_CHAT_ID # Owner chat id, same value the digest uses; set with `wrangler secret put` (the deploy workflow does not map it)
 # - ALLOWED_GITHUB_LOGINS
 # - ALLOWED_GITHUB_ORGS
 # - STRATEGY_SWITCH_ADMIN_LOGINS

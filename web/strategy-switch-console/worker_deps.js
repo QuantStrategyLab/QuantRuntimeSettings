@@ -4,6 +4,7 @@
 import { readSession } from "./application/auth/session.js";
 import { readConfigJsonBatch } from "./application/config_kv.js";
 import { readOwnerQueueSources12A } from "./application/console_api/inbox.js";
+import { todaySummary } from "./application/console_api/operations.js";
 import { accountsCredentialCalendarProjection } from "./application/desk/accounts.js";
 import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.js";
 import { deskReadbackSessionOwner } from "./application/desk/readback.js";
@@ -11,6 +12,7 @@ import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./applicat
 import { readColdSafeFlowDiagnostics } from "./application/digest_portfolio_context/diagnostics.js";
 import { HttpError } from "./application/http_error.js";
 import { readAccountCashFlows } from "./application/runtime_control_config/http.js";
+import { fetchManagementReadback } from "./application/runtime_instances/account_management_readback.js";
 import { runtimeInstanceCommand, runtimeInstanceDeskRead } from "./application/runtime_instances/command.js";
 import {
   cleanLifecycleStage,
@@ -31,7 +33,9 @@ import {
 } from "./application/worker/runtime_support/config_store.js";
 import { ownerDecisionQueueResponse } from "./application/worker/runtime_support/human_decisions.js";
 import { requireSameOrigin } from "./application/worker/runtime_support/http_utils.js";
+import { runtimeDailyReadModelEnabled } from "./application/runtime_daily_projection/helpers.js";
 import { overviewFxResponse } from "./application/worker/runtime_support/overview_fx.js";
+import { runtimeDailyPublicBindings, runtimeDailyRegisteredBindings, runtimeDailyResponse } from "./application/worker/runtime_support/runtime_daily.js";
 import { reconciliationRecoveryResponse } from "./application/worker/runtime_support/reconciliation_recovery.js";
 import { researchPromotionTicketsResponse } from "./application/worker/runtime_support/research_promotion.js";
 import { aggregateRuntimeTargetLifecycleSources } from "./application/worker/runtime_support/runtime_lifecycle.js";
@@ -215,5 +219,30 @@ export function digestPortfolioContextDeps(buildDeskDeps) {
       }
     },
     readCredentialExpiryDays: digestCredentialExpiryDays,
+  };
+}
+
+// The runtime-daily reads behind the Desk summary. `botSession` runs them under the fixed Telegram bot
+// identity instead of a console session.
+function buildDailyDeps(options, botSession) {
+  return {
+    dailyBindings: async e => runtimeDailyReadModelEnabled(e) ? runtimeDailyPublicBindings(e, (await options(e)).options) : [],
+    daily: (req, e) => runtimeDailyResponse(req, e, new URL(req.url), botSession ? { readSession: async () => botSession, readOptions: () => options(e), readRegistered: async () => runtimeDailyRegisteredBindings(e, (await options(e)).options) } : undefined),
+  };
+}
+
+export function buildDeskN1Deps(botSession) {
+  let cachedOptionsPromise = null;
+  const options = (e) => (cachedOptionsPromise ??= loadAccountOptionsConfig(e));
+  const dailyDeps = buildDailyDeps(options, botSession);
+  return {
+    ...buildDeskN1BaseDeps(options), ...(botSession ? { auth: async () => botSession, ownerQueueSources: undefined, readbacks9a: undefined } : {}),
+    // The shared management cohort of the totals (Q5).
+    managementReadback: fetchManagementReadback,
+    // One stored runtime-daily summary for a New York business date (16:00Z is inside it).
+    // `options.schedule` is the ribbon's explicit opt-in; the same single read is made.
+    // The runtime-daily reader behind runtimeDay, exposed so tests can drive the real chain.
+    daily: dailyDeps.daily,
+    runtimeDay: (req, e, accounts, date, options) => todaySummary(req, e, dailyDeps, accounts, Date.parse(`${date}T16:00:00Z`), options),
   };
 }

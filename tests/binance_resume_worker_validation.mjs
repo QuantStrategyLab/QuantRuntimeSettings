@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
 
@@ -95,25 +94,5 @@ try {
   result = await request();
   assert.equal(result.status, 502);
   assert.equal((await result.text()).includes("synthetic-private-provider-error"), false);
-
-  const { canResumeBinance, confirmationAccepted } = await import("../web/strategy-switch-console/frontend/src/operations.ts");
-  const resumeCurrent = { runtime_target_enabled: false, binance_resume_target_sha256: digest };
-  assert.equal(canResumeBinance("binance", account, resumeCurrent), true);
-  assert.equal(canResumeBinance("ibkr", account, resumeCurrent), false);
-  assert.equal(canResumeBinance("binance", account, { ...resumeCurrent, runtime_target_enabled: true }), false);
-  assert.equal(canResumeBinance("binance", account, { binance_resume_target_sha256: digest }), false);
-  assert.equal(canResumeBinance("binance", account, { ...resumeCurrent, binance_resume_target_sha256: "loading" }), false);
-  const controls = readFileSync(new URL("../web/strategy-switch-console/frontend/src/pages/accounts/ControlsTab.tsx", import.meta.url), "utf8");
-  const resumeSource = controls.slice(controls.indexOf("const submitResume"), controls.indexOf("const submitApprove"));
-  assert.ok(resumeSource.length > 0);
-  assert.ok(resumeSource.indexOf("await confirm(") < resumeSource.indexOf('postJson("/api/runtime-resume"'));
-  assert.match(resumeSource, /confirm: "RESUME_EXISTING"/);
-  // Busy state is set before the request and cleared only afterwards, so a click cannot be retried in flight.
-  assert.ok(resumeSource.indexOf('setBusy("resume")') < resumeSource.indexOf('postJson("/api/runtime-resume"'));
-  assert.match(resumeSource, /finally \{\s*setBusy\(null\)/);
-  for (const [allowed, confirmed] of [[true, true], [true, false], [false, true]]) {
-    assert.equal(allowed && confirmationAccepted(confirmed, digest, digest), allowed && confirmed);
-  }
-  assert.equal(confirmationAccepted(true, digest, "changed"), false);
-  console.log("Binance resume: exact identity, source, authentication, configuration-only dispatch and UI no-retry checks passed");
+  console.log("Binance resume: exact identity, source, authentication, configuration-only dispatch checks passed");
 } finally { globalThis.fetch = originalFetch; }

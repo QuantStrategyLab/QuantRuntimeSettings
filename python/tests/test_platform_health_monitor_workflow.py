@@ -21,7 +21,6 @@ class PlatformHealthMonitorWorkflowTest(unittest.TestCase):
         self.assertIn("working-directory: web/strategy-switch-console\n        run: npm ci", ci)
         self.assertIn("npm ci --prefix web/strategy-switch-console/frontend", ci)
         self.assertIn("id: web_validation\n        continue-on-error: true", section)
-        self.assertIn("node tests/console_presentation_validation.mjs", section)
         self.assertIn("steps.web_validation.outcome == 'failure'", workflow)
         self.assertNotIn("npm install", section)
         worker = ROOT / "web/strategy-switch-console"

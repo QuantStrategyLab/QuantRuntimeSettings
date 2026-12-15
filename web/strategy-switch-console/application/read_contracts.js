@@ -37,6 +37,7 @@ const MANAGEMENT = "contract:docs/account-mapping-authority.md";
 export const PUBLIC_ROUTES = Object.freeze([
   { id: "/api/admin/account-management", match: "url.pathname === MANAGEMENT_ROUTE", handler: "accountManagementReadResponse", effects: { GET: "observation" }, scope: MANAGEMENT },
   { id: "/api/admin/account-identity-inventory", match: "url.pathname === INVENTORY_ROUTE", handler: "accountIdentityInventoryResponse", effects: { GET: "observation" }, scope: INVENTORY },
+  { id: "/telegram/webhook", match: 'url.pathname === "/telegram/webhook"', handler: "telegramWebhookResponse", effects: { "*": "observation" }, scope: N1 },
   { id: "/", match: 'url.pathname === "/"', handler: "V2_PAGE_HTML", effects: { GET: "observation", HEAD: "observation" }, scope: "static" },
   { id: "/v2 redirect", match: '["/v2", "/v2/", "/v2/index.html"].includes(url.pathname)', handler: "Location", effects: { GET: "observation", HEAD: "observation" }, scope: "static" },
   { id: "/v2/", match: 'url.pathname === "/v2" || url.pathname.startsWith("/v2/")', handler: "V2_ASSETS", effects: { GET: "observation", HEAD: "observation" }, scope: "static" },

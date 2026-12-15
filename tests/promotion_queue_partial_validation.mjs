@@ -1,13 +1,9 @@
 // Synthetic persisted-JSON fixtures only. Deny all network before Worker import.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import http from "node:http";
 import https from "node:https";
-import { decisionActionState, listDailyDecisions } from "../web/strategy-switch-console/frontend/src/presentation.ts";
 const original = { fetch: globalThis.fetch, connect: net.Socket.prototype.connect, httpRequest: http.request, httpGet: http.get, httpsRequest: https.request, httpsGet: https.get };
 let networkAttempts = 0;
 const deny = () => { networkAttempts++; throw new Error("promotion_fixture_network_forbidden"); };
@@ -120,46 +116,8 @@ try {
   } finally { crypto.subtle.digest = digest; }
   cryptoFixture.assertUnwritten();
 
-  const ready = value => ({ value: { data_status: "ready", ...value } });
-  const input = { language: "zh", profiles: [{ profile: "fixture-profile", label_zh: "正常方案", label_en: "Valid proposal" }], owners: ready({ candidates: [] }), recovery: ready({ recoveries: [] }), accountsFor: () => [] };
-  const derive = (value, extras = {}) => listDailyDecisions({ ...input, promotions: { value }, ...extras });
-  const result = derive(mixed);
-  assert.equal(result.blocked, true, "partial warning must stay present");
-  assert.deepEqual(result.items.map(item => item.reference), [good.ticket_id]);
-  assert.equal(result.items[0].canAdopt, false); assert.equal(result.items[0].canReject, true, "existing account gates remain");
-  const qualified = derive({ ...mixed, tickets: [{ ...mixed.tickets[0], decision_binding: { ...mixed.tickets[0].decision_binding, review_binding: { schema_version: "qsl_promotion_review_binding.v2", review_sha256: "b".repeat(64) } } }] }, {
-    accountsFor: () => [{ platform: "longbridge", key: "one", label: "One" }, { platform: "longbridge", key: "two", label: "Two" }],
-  });
-  assert.equal(qualified.blocked, true); assert.equal(qualified.items.length, 1); assert.equal(qualified.items[0].accountChoices.length, 2);
-  assert.equal(decisionActionState(qualified.items[0], { admin: true, busy: false, selectedAccountId: "" }).adoptEnabled, false);
-  assert.equal(decisionActionState(qualified.items[0], { admin: true, busy: false, selectedAccountId: "longbridge:two" }).adoptEnabled, true);
-  assert.equal(decisionActionState(qualified.items[0], { admin: true, busy: true, selectedAccountId: "longbridge:two" }).adoptEnabled, false);
-  assert.equal(decisionActionState(qualified.items[0], { admin: false, busy: false, selectedAccountId: "longbridge:two" }).rejectEnabled, false);
-  assert.equal(derive(controlRead.payload).blocked, false);
-  assert.equal(derive(empty.payload).items.length, 0); assert.equal(derive(empty.payload).blocked, true);
-  assert.equal(derive({ ...mixed, tickets: [{ ...mixed.tickets[0], source_check_required: true }] }).items.length, 0);
-  for (const patch of [
-    { schema_version: "unknown" }, { data_status: "stale" }, { data_status: "unavailable" },
-    { errors: [] }, { errors: [code, "unknown"] }, { errors: ["unknown"] },
-    { summary: { ...mixed.summary, invalid_review_count: 0 } }, { summary: { ...mixed.summary, invalid_review_count: 101 } },
-    { summary: { ...mixed.summary, invalid_review_count: 1.5 } }, { summary: { ...mixed.summary, ticket_count: 2 } },
-    { invalid_tickets: [] }, { invalid_tickets: [{ ...mixed.invalid_tickets[0], decision_binding: {} }] },
-    { invalid_tickets: [{ ...mixed.invalid_tickets[0], ticket_id: good.ticket_id }] },
-    { invalid_tickets: [{ ...mixed.invalid_tickets[0], decision_material: { eligible: true, blocked: false, blocker_codes: [] } }] },
-    { tickets: [{ ...mixed.tickets[0], decision_binding: { ...mixed.tickets[0].decision_binding, material_sha256: "invalid" } }] },
-  ]) { const value = derive({ ...mixed, ...patch }); assert.equal(value.items.length, 0, JSON.stringify(patch)); assert.equal(value.blocked, true); }
-  assert.equal(derive(mixed, { promotions: { value: mixed, error: "transport_failed" } }).items.length, 0);
-  assert.equal(derive(mixed, { owners: { value: { ...mixed, candidates: [{ candidate: { candidate_id: "fake" } }] } }, recovery: { value: { ...mixed, recoveries: [{}] } } }).items.length, 1, "recognized partial is promotion-only");
-
-  // The live DecisionsPage is fetch-driven (no props), so the partial-source warning is asserted on its source and copy.
-  const livePage = readFileSync(join(fileURLToPath(new URL("../web/strategy-switch-console/frontend/src/pages/decisions/", import.meta.url)), "DecisionsPage.tsx"), "utf8");
-  const liveCopy = readFileSync(join(fileURLToPath(new URL("../web/strategy-switch-console/frontend/src/i18n/pages/", import.meta.url)), "decisions.ts"), "utf8");
-  assert.match(livePage, /view === "pending" && degradedSources\.length > 0/, "partial warning only on the pending view");
-  assert.match(livePage, /role="status"[\s\S]{0,80}data-state="partial"/);
-  assert.match(livePage, /t\("decisions\.partial_notice"\)/);
-  assert.equal((liveCopy.match(/"decisions\.partial_notice"/g) || []).length, 2, "partial notice has zh and en copy");
   assert.equal(networkAttempts, 0);
-  console.log("Promotion queue partial validation: PASS (mixed JSON, zero invalid writes, adapter, live page source, host_network_attempts=0)");
+  console.log("Promotion queue partial validation: PASS (mixed JSON, zero invalid writes, adapter, host_network_attempts=0)");
 } finally {
   globalThis.fetch = original.fetch; net.Socket.prototype.connect = original.connect;
   http.request = original.httpRequest; http.get = original.httpGet; https.request = original.httpsRequest; https.get = original.httpsGet; syncBuiltinESMExports();

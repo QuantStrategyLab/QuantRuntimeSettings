@@ -310,20 +310,9 @@
       "title": "Technical account keys render as account names",
       "effect_type": "Identity debt: label and target_name default to key; display resolver prefers label, key, target_name; raw aliases rendered and used in typed confirmation",
       "reachable_operations": [
-        "ui:web/strategy-switch-console/frontend/src/lib/useDisplayNames.ts",
-        "ui:web/strategy-switch-console/frontend/src/pages/overview/OverviewPage.tsx",
-        "ui:web/strategy-switch-console/frontend/src/components/cockpit.tsx",
-        "ui:web/strategy-switch-console/frontend/src/pages/accounts/ControlsTab.tsx",
         "route:console api group#GET"
       ],
       "helpers": [
-        {
-          "file": "web/strategy-switch-console/frontend/src/lib/useDisplayNames.ts",
-          "literal": "[option?.label, option?.key, option?.target_name]",
-          "sites": {
-            "web/strategy-switch-console/frontend/src/lib/useDisplayNames.ts": 1
-          }
-        },
         {
           "file": "web/strategy-switch-console/account_options_schema.js",
           "literal": "raw.label || key",
