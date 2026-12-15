@@ -1,0 +1,96 @@
+// The only bot module with outbound network access. Three fixed calls:
+//   1. the configured AI gateway (AI_GATEWAY_URL, OpenAI-compatible chat completions),
+//   2. GitHub issue search (GET, read-only token, fixed host),
+//   3. Telegram sendMessage (fixed host, the bot token is part of the URL and is never logged).
+// Failures return fixed codes. No error text, URL, header or body is ever logged or returned.
+import { PR_LIMIT, PR_ORGS } from "./constants.js";
+
+const GATEWAY_TIMEOUT_MS = 20_000;
+const SIDE_TIMEOUT_MS = 8_000;
+
+const secret = (value) => (typeof value === "string" ? value.trim() : "");
+
+function gatewayUrl(env) {
+  try {
+    const url = new URL(secret(env.AI_GATEWAY_URL));
+    return url.protocol === "https:" ? url : null;
+  } catch { return null; }
+}
+
+export const gatewayConfigured = (env) => gatewayUrl(env) !== null && secret(env.AI_GATEWAY_TOKEN) !== "";
+export const sendConfigured = (env) => /^[0-9]{3,20}:[A-Za-z0-9_-]{20,80}$/.test(secret(env.TELEGRAM_BOT_TOKEN));
+
+function parseArguments(raw) {
+  if (raw && typeof raw === "object") return raw;
+  try { const parsed = JSON.parse(raw || "{}"); return parsed && typeof parsed === "object" ? parsed : {}; } catch { return {}; }
+}
+
+/**
+ * One model call. request: { model, messages, tools, maxOutput }.
+ * Resolves { ok:false } on any failure, else { ok:true, text, message, calls, usage } where
+ * calls = [{ id, name }] (arguments are ignored: every tool takes none) and usage is
+ * { input, output } in model units, or null when the gateway reports none.
+ */
+export async function callGateway(env, request) {
+  const url = gatewayUrl(env);
+  if (!url || !secret(env.AI_GATEWAY_TOKEN)) return { ok: false };
+  const body = { model: request.model, messages: request.messages, max_tokens: request.maxOutput, temperature: 0 };
+  if (request.tools.length) { body.tools = request.tools; body.tool_choice = "auto"; }
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret(env.AI_GATEWAY_TOKEN)}` },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+    });
+    if (!response.ok) return { ok: false };
+    const data = await response.json();
+    const message = data?.choices?.[0]?.message;
+    if (!message || typeof message !== "object") return { ok: false };
+    const calls = (Array.isArray(message.tool_calls) ? message.tool_calls : [])
+      .map((call) => ({ id: String(call?.id ?? ""), name: String(call?.function?.name ?? ""), args: parseArguments(call?.function?.arguments) }))
+      .filter((call) => call.id && call.name);
+    const input = data?.usage?.prompt_tokens;
+    const output = data?.usage?.completion_tokens;
+    const usage = Number.isFinite(input) && Number.isFinite(output) ? { input, output } : null;
+    const text = typeof message.content === "string" ? message.content : "";
+    return { ok: true, text, calls, usage, message: { role: "assistant", content: text || null, ...(calls.length ? { tool_calls: message.tool_calls } : {}) } };
+  } catch { return { ok: false }; }
+}
+
+/** Open PRs across the two organizations. Resolves { status, items } with raw search items. */
+export async function searchOpenPullRequests(env) {
+  const credential = secret(env.ASSISTANT_GITHUB_READ_TOKEN);
+  if (!credential) return { status: "not_configured", items: [] };
+  const url = new URL("https://api.github.com/search/issues");
+  url.searchParams.set("q", `is:pr is:open draft:false ${PR_ORGS.map((org) => `org:${org}`).join(" ")}`);
+  url.searchParams.set("sort", "updated");
+  url.searchParams.set("per_page", String(PR_LIMIT));
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/vnd.github+json", Authorization: `Bearer ${credential}`,
+        "User-Agent": "qsl-telegram-assistant", "X-GitHub-Api-Version": "2022-11-28",
+      },
+      signal: AbortSignal.timeout(SIDE_TIMEOUT_MS),
+    });
+    if (!response.ok) return { status: "error", items: [] };
+    const data = await response.json();
+    return { status: "ok", items: Array.isArray(data?.items) ? data.items.slice(0, PR_LIMIT) : [] };
+  } catch { return { status: "error", items: [] }; }
+}
+
+/** Resolves true when Telegram accepted the message. */
+export async function sendTelegramMessage(env, chatId, text) {
+  if (!sendConfigured(env)) return false;
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${secret(env.TELEGRAM_BOT_TOKEN)}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+      signal: AbortSignal.timeout(SIDE_TIMEOUT_MS),
+    });
+    return response.ok;
+  } catch { return false; }
+}

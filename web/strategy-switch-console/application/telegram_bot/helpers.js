@@ -54,14 +54,14 @@ export function createRateLimiter(max, windowMs, clock = Date.now) {
 }
 
 export const readValue = (read) => (read && OK.has(read.status) ? read.value : undefined);
-const readTime = (read) => (read && OK.has(read.status) && read.observed_at ? read.observed_at : null);
+export const readTime = (read) => (read && OK.has(read.status) && read.observed_at ? read.observed_at : null);
 /** The Desk emits decimals as strings ("0.014925"); plain finite numbers are accepted too. */
 export function num(value) {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   if (typeof value !== "string" || !/^-?\d{1,15}(?:\.\d{1,12})?$/.test(value)) return null;
   return Number(value);
 }
-const percent = (ratio) => {
+export const percent = (ratio) => {
   const value = num(ratio);
   return value === null ? "未知" : `${(value * 100).toFixed(2)}%`;
 };
@@ -108,9 +108,9 @@ export function formatAsOf(ms, timeZone = DEFAULT_TIME_ZONE) {
 }
 
 /** The one reply formatter: the data-as-of line is always last and its length is reserved. */
-export function finishReply(lines, asOf, timeZone) {
+export function finishReply(lines, asOf, timeZone, maxChars = REPLY_MAX_CHARS) {
   const footer = asOf === NOT_READ ? "数据截至：本机器人未读取数据" : formatAsOf(asOf, timeZone);
-  const room = REPLY_MAX_CHARS - footer.length - 1;
+  const room = maxChars - footer.length - 1;
   let body = lines.join("\n");
   if (body.length > room) body = `${body.slice(0, room - 1)}…`;
   return `${body}\n${footer}`;
@@ -216,3 +216,26 @@ export function renderAlerts(ribbon, overview) {
   const times = [readTime(ribbon?.tape), readTime(overview?.needs_you), ribbon?.generated_at].filter(Boolean);
   return { lines, asOf: oldestInstant(times) };
 }
+
+/**
+ * Defense in depth for model text: account and broker identifiers never leave the Worker, even if a
+ * tool result or the model produced one. Amounts are allowed (Owner decision) and are not touched.
+ */
+export function maskIds(text) {
+  return String(text ?? "")
+    .replace(/\b[A-Za-z]{1,3}\d{6,}\b/g, "[masked]")
+    .replace(/\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b/g, "[masked]")
+    .replace(/\b[0-9a-fA-F]{16,}\b/g, "[masked]")
+    .replace(/(?<![\d.,])\d{10,}(?![\d.,])/g, "[masked]");
+}
+
+// Fixed assistant replies. No model text, no user input and no error detail.
+export const ASSISTANT_MESSAGES = Object.freeze({
+  budget_day: "今日提问次数已达上限，明天再试；命令（/status 等）仍可使用。",
+  budget_month: "本月 AI 助手预算已用完，命令（/status 等）仍可使用。",
+  budget_question: "这个问题用掉了本次预算上限，无法给出完整回答。请把问题拆小一点。",
+  gateway_error: "AI 助手暂时不可用，请稍后再试，或使用 /help 中的命令。",
+  timeout: "AI 助手响应超时，请稍后再试，或使用 /help 中的命令。",
+  empty: "没能生成回答，请换个问法，或使用 /help 中的命令。",
+  not_configured: "AI 助手尚未配置。可使用 /help 中的命令。",
+});

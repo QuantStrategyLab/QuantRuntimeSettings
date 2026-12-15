@@ -24,3 +24,20 @@ export const AUDIT_EVENT = "telegram_webhook";
 
 // Marker for replies that carry no data read by the bot.
 export const NOT_READ = "not_read";
+
+// Phase 2: natural-language read-only assistant. Fixed limits; the Owner-tunable
+// budgets (daily question cap, monthly cost cap, models, prices) live in budget.js defaults
+// and optional Worker vars.
+export const AUDIT_ASSISTANT_EVENT = "telegram_assistant";
+export const ASSISTANT_MAX_QUESTION_CHARS = 600;
+export const ASSISTANT_MAX_TOOL_CALLS = 4;
+export const ASSISTANT_MAX_OUTPUT = 700; // per model call
+export const ASSISTANT_MAX_QUESTION_UNITS = 40_000; // input + output units per question, all calls
+export const ASSISTANT_MAX_MODEL_CALLS = 7; // 4 tool rounds + 1 escalation + 1 final + 1 spare
+export const ASSISTANT_DEADLINE_MS = 25_000;
+export const ASSISTANT_REPLY_MAX_CHARS = 3500; // Telegram allows 4096
+export const TOOL_RESULT_MAX_CHARS = 6000;
+export const TOOL_ESCALATE = "ask_larger_model";
+export const BUDGET_KEY_PREFIX = "telegram_ai_budget:";
+export const PR_ORGS = Object.freeze(["QuantStrategyLab", "CodeGovernanceLab"]);
+export const PR_LIMIT = 15;
