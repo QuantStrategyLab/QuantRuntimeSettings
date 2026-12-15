@@ -385,6 +385,7 @@ Object.assign(DESK_SOURCES, originalSources);
       performance: { data: fixture("n1-performance.ok"), source: "live", scenario: null },
       ribbon: { data: ribbonNoTape, source: "live", scenario: null },
       alertDelivery: { data: deliveryData, source: deliverySource, scenario: deliverySource === "mock" ? "ok" : null },
+      accounts: { data: fixture("n1-accounts.ok"), source: "live", scenario: null },
       overviewFx: {},
     };
     const probe = Object.fromEntries(Object.keys(globalThis.__deskResults).map(name => [name, () => name]));
@@ -393,7 +394,7 @@ Object.assign(DESK_SOURCES, originalSources);
       api: probe, t: (key) => key, masked: false, drawer, drawerAccount: null, timeZone: "UTC", nowIso: "2030-01-08T15:00:00Z",
       onDrawer() {}, onCloseDrawer() {}, onTheme() {}, onLanguage() {}, onApprovals() {},
     }));
-    assert.deepEqual([...globalThis.__deskCalls].sort(), ["alertDelivery", "credentials", "overview", "overviewFx", "performance", "ribbon"], "HomePage reads exactly the live desk endpoints (five reads plus the FX rates)");
+    assert.deepEqual([...globalThis.__deskCalls].sort(), ["accounts", "alertDelivery", "credentials", "overview", "overviewFx", "performance", "ribbon"], "HomePage reads exactly the live desk endpoints (six reads plus the FX rates)");
     return html;
   };
   const row = html => html.match(/<li>.*?<\/li>/s)?.[0] ?? "";

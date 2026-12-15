@@ -1,6 +1,9 @@
 import type { N1BookRow, N1Overview } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatZonedTime } from "../format.ts";
+import { AsOfLine } from "./AsOf";
+import type { AsOf } from "./asOf.ts";
+import { drawdownBasisText, type DrawdownBasis } from "./drawdownBasis.ts";
 import { riskNoticeText, type RiskNotice } from "./risk";
 import { accountName, attentionCredentials, credentialsUnknownLabel, isTrading, RISK_TIERS, sampleLabel, tierById, unreadCredentials, type RiskTierId } from "./model";
 
@@ -16,10 +19,14 @@ interface RiskCardProps {
   totals: N1Overview["totals"];
   /** Observed peak-to-latest drawdown % from the full-history curve when 1-year TWR drawdown is unavailable. */
   observedDrawdownPct?: number | null;
+  /** What the observed curve covers; shown under the meter so the number is never read as the whole book. */
+  drawdownBasis?: DrawdownBasis | null;
+  asOf?: AsOf | null;
+  timeZone?: string;
   onPick: (tier: RiskTierId, target: string | null) => void;
 }
 
-export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null, notice = null, totals, observedDrawdownPct = null, onPick }: RiskCardProps) {
+export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null, notice = null, totals, observedDrawdownPct = null, drawdownBasis = null, asOf = null, timeZone, onPick }: RiskCardProps) {
   const trading = book.filter(row => isTrading(row));
   const current = selected ? tiers[selected] ?? null : (() => {
     const values = trading.map(row => tiers[row.target_id]).filter(Boolean);
@@ -47,9 +54,10 @@ export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null
   const meterTitle = used === null && observedDrawdownPct !== null
     ? "Peak-to-latest observed NAV drawdown (unadjusted for cash flows; reference only); full drawdown budget requires 1-year TWR"
     : undefined;
+  const basisText = used !== null || observedDrawdownPct !== null ? drawdownBasisText(used !== null, drawdownBasis) : null;
   const disabled = !gateOpen || blockedReason !== null || book.length === 0;
   return (
-    <section className="mrd-v5card mrd-v5risk" aria-labelledby="mrd-home-risk">
+    <section className="mrd-v5card mrd-v5risk" aria-labelledby="mrd-home-risk" data-stale={asOf && asOf.status !== "ready" ? "true" : undefined}>
       <h2 id="mrd-home-risk" className="mrd-v5risk-title">Risk level</h2>
       <p className="mrd-v5risk-desc">Pick one level; the system works out weights and rebalancing from it.</p>
       {mixed ? <p className="mrd-v5note" role="status">Accounts differ; select one account above.</p> : null}
@@ -74,6 +82,8 @@ export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null
         <span>{meterLabel}</span>
         <span className="mrd-v5meter"><i style={{ width: `${used ?? observedFill ?? 0}%` }} /></span>
       </div>
+      {basisText ? <p className="mrd-v5note mrd-v5basis" data-basis="true">{basisText}</p> : null}
+      {asOf ? <AsOfLine asOf={asOf} timeZone={timeZone} /> : null}
       {blockedReason ? <p className="mrd-v5note" role="status">{blockedReason}</p> : !gateOpen ? <p className="mrd-v5note">Read-only: this operation is not open yet.</p> : null}
     </section>
   );

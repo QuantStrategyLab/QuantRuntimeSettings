@@ -5,6 +5,7 @@ import type { Mode } from "../contract/types";
 import type { N1Read } from "../contract/n1";
 import type { DeskTranslate } from "../i18n/index.ts";
 import { AuthPage } from "../pages/AuthPage";
+import { MockBanner, RefreshPrompt } from "./Banners";
 import { TopBar, type GatewayChip, type NextRunRead, type ShellLock } from "./TopBar";
 
 export interface DeskShellProps {
@@ -19,6 +20,10 @@ export interface DeskShellProps {
   mock: MockScenario | null;
   mockPartial?: boolean;
   freshness?: FreshnessChipState | null;
+  /** Where the sample-data banner leads back to live data; null when the preview cannot be left from here. */
+  mockExitHref?: string | null;
+  /** Offer a refresh while data is not current. */
+  onRefresh?: (() => void) | null;
   lock?: ShellLock | null;
   userLogin?: string | null;
   masked?: boolean;
@@ -33,7 +38,7 @@ export interface DeskShellProps {
 
 /** One-page desk frame: only the v5 bar above the page; no dock, no page navigation. */
 export function DeskShell(props: DeskShellProps) {
-  const { lock, nextRun = null, children, ...bar } = props;
+  const { lock, nextRun = null, children, mockExitHref = null, onRefresh = null, ...bar } = props;
   return (
     <div className="mrd" data-page="home" data-access={lock ? "locked" : "open"}>
       <a className="mrd-skip-link" href="#mrd-main">{props.t("shell.skip_to_main")}</a>
@@ -42,7 +47,9 @@ export function DeskShell(props: DeskShellProps) {
           <TopBar {...bar} lock={lock} nextRun={lock ? null : nextRun} />
         </div>
       </div>
+      {!lock && props.mock ? <MockBanner t={props.t} scenario={props.mock} partial={Boolean(props.mockPartial)} exitHref={mockExitHref} /> : null}
       <main className="mrd-main mrd-v5main" id="mrd-main" tabIndex={-1}>
+        {!lock && onRefresh ? <RefreshPrompt t={props.t} onRefresh={onRefresh} /> : null}
         {children}
       </main>
     </div>

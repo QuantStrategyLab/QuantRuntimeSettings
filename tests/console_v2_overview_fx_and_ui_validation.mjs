@@ -269,6 +269,7 @@ assert.ok(card(knownRow).includes('class="mrd-ov-monogram"'), "book card renders
 const heroProps = (over = {}) => ({
   book: fullCurveOverview.book.value, selected: null, onSelect() {}, totals: fullCurveOverview.totals,
   reportingCurrency: fullCurveOverview.reporting_currency, freshness: { data_status: "fresh", age_seconds: 60 },
+  asOf: { at: "2030-01-08T14:59:00Z", ageSeconds: 60, status: "ready" }, timeZone: "UTC",
   range: "1Y", onRange() {}, selectedBenchmarks: [], onToggleBenchmark() {}, lines: [], yearPct: null, historyNote: null,
   hideAmounts: false, menuOpen: true, ...over,
 });

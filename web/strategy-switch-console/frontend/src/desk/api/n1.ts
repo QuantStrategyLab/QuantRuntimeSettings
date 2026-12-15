@@ -404,11 +404,24 @@ function fromV1<T>(value: Read<T>): N1Read<T> {
 const notSupported = <T,>(): N1Read<T> => ({ status: "unknown", reason: "not_supported", observed_at: null, coverage: { ...unknownCover, reasons: ["not_supported"] } });
 const MOCK_BASIS = { view_timezone: "UTC", source_domains: [{ source_key: "fixture", timezone: "UTC" }] };
 
+/**
+ * The mock ribbon's own freshness. A fixture whose gateway read failed or whose runs are missing or unknown is
+ * degraded: it is stale, aged from its oldest listed run, so the status dot cannot be green next to it. A fully
+ * observed fixture is ready, aged from its newest run.
+ */
+export function mockRibbonFreshness(v1: Ribbon): { data_status: "ready" | "stale"; age_seconds: number | null } {
+  const degraded = v1.console_state.gateways.status !== "known" || v1.tape.some(entry => entry.state === "unknown" || entry.state === "missed");
+  const at = v1.tape.filter(entry => entry.state !== "scheduled").map(entry => Date.parse(entry.at)).filter(Number.isFinite);
+  const base = at.length ? (degraded ? Math.min(...at) : Math.max(...at)) : NaN;
+  const age = Number.isFinite(base) ? Math.max(0, Math.floor((Date.parse(v1.generated_at) - base) / 1000)) : null;
+  return { data_status: degraded ? "stale" : "ready", age_seconds: age };
+}
+
 export function ribbonFromMock(v1: Ribbon): N1Ribbon {
   const at = v1.generated_at;
   return {
     ok: true, schema_version: "qsl.desk.ribbon.v2", generated_at: at, time_basis: MOCK_BASIS,
-    date: v1.date, date_basis: "utc_day", freshness: { data_status: "ready", age_seconds: 0 },
+    date: v1.date, date_basis: "utc_day", freshness: mockRibbonFreshness(v1),
     console_state: { mode: mockKnown(v1.console_state.mode, at), gateways: v1.console_state.gateways },
     alert_badge: mockKnown({ ...v1.alert_badge }, at),
     sessions: v1.sessions,

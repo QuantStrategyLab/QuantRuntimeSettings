@@ -3,7 +3,7 @@ import { loadAccountSettings } from "../../api/endpoints";
 import { HttpError, postJson } from "../../api/client";
 import { ConfirmDialog } from "./Drawer";
 import type { DeskApi, DeskResult } from "../api/endpoints.ts";
-import type { N1BookRow, N1Overview, N1Performance, N1Ribbon } from "../contract/n1";
+import type { N1Accounts, N1BookRow, N1Overview, N1Performance, N1Ribbon } from "../contract/n1";
 import { readValue } from "../api/n1.ts";
 import type { AlertDelivery, Credentials } from "../contract/types";
 import { deskText, type DeskTranslate } from "../i18n/index.ts";
@@ -19,11 +19,16 @@ import { accountName, adjustTotalsForRetiredUnobserved, observedDrawdownPercent,
 import { isPlatformRetired } from "../../../../platform_adapters.js";
 import type { ChartSeries } from "./Chart";
 import type { HomeDrawer } from "../router";
+import { accountsFreshness, overviewFreshness, readFreshness } from "./freshnessModel.ts";
+import { asOfFrom } from "./asOf.ts";
+import type { DrawdownBasis } from "./drawdownBasis.ts";
+import { useHomeSync } from "./useHomeSync.ts";
+import type { FreshnessChipState } from "../components/stateModel.ts";
 import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTierSafely, type RiskState } from "./risk";
 
 const DEFAULT_BENCHMARKS = ["spx", "ndx"];
 
-export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerDecision = null, timeZone, nowIso, onToggleMask, onDrawer, onCloseDrawer, onTheme, onApprovals }: {
+export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerDecision = null, timeZone, nowIso, refreshToken = 0, onToggleMask, onDrawer, onCloseDrawer, onTheme, onApprovals, onFreshness, onSignOut }: {
   api: DeskApi;
   t: DeskTranslate;
   masked: boolean;
@@ -33,20 +38,32 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
   drawerDecision?: string | null;
   timeZone?: string;
   nowIso?: string;
+  /** Changes when the shell asks for a reload of every read on the page. */
+  refreshToken?: number;
   onToggleMask?: () => void;
   onDrawer: (drawer: HomeDrawer, account?: string | null) => void;
   onCloseDrawer: () => void;
   onTheme: (theme: "light" | "dark") => void;
   onApprovals: (count: number | null) => void;
+  /** The freshness of this page's own reads, for the shell's status dot. */
+  onFreshness?: (reads: readonly FreshnessChipState[]) => void;
+  onSignOut?: () => void;
 }) {
   const overview = useDeskLoad<DeskResult<N1Overview>>(() => api.overview(), [api]);
   const credentials = useDeskLoad<DeskResult<Credentials>>(() => api.credentials(), [api]);
   const performance = useDeskLoad<DeskResult<N1Performance>>(() => api.performance(), [api]);
   const ribbon = useDeskLoad<DeskResult<N1Ribbon>>(() => api.ribbon(), [api]);
+  const accounts = useDeskLoad<DeskResult<N1Accounts>>(() => api.accounts(), [api]);
   const alertDelivery = useDeskLoad<DeskResult<AlertDelivery>>(() => api.alertDelivery(), [api]);
   // Foreign -> USD rates for the observed live total; a failed or missing read is empty (fails closed).
   const fx = useDeskLoad<Readonly<Record<string, string>>>(() => api.overviewFx ? api.overviewFx() : Promise.resolve({}), [api]);
   const usdRates = fx.load.state === "ready" && fx.load.result ? fx.load.result : {};
+  const overviewRead = overviewFreshness(overview.load);
+  const accountsRead = accountsFreshness(accounts.load);
+  useHomeSync({
+    reloads: [overview.reload, accounts.reload, credentials.reload, performance.reload, ribbon.reload, alertDelivery.reload, fx.reload],
+    refreshToken, reads: [overviewRead, accountsRead], onFreshness,
+  });
 
   const [selected, setSelected] = useState<string | null>(null);
   const [range, setRange] = useState<RangeId>("1Y");
@@ -97,14 +114,14 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
   const displaySeries = useMemo(() => {
     if (selected) {
       return observedSelected && observedSelected.dates.length >= 2
-        ? { dates: observedSelected.dates, portfolio_indexed: observedSelected.indexed, unadjusted: observedSelected.basis !== "cash_flow_adjusted" }
+        ? { dates: observedSelected.dates, portfolio_indexed: observedSelected.indexed, unadjusted: observedSelected.basis !== "cash_flow_adjusted", source: "observed" as const }
         : null;
     }
     if (equity && equity.dates.length >= 2) {
-      return { dates: equity.dates, portfolio_indexed: equity.portfolio_indexed, unadjusted: false };
+      return { dates: equity.dates, portfolio_indexed: equity.portfolio_indexed, unadjusted: false, source: "equity" as const };
     }
     if (observedPortfolio && observedPortfolio.dates.length >= 2) {
-      return { dates: observedPortfolio.dates, portfolio_indexed: observedPortfolio.indexed, unadjusted: observedPortfolio.basis !== "cash_flow_adjusted" };
+      return { dates: observedPortfolio.dates, portfolio_indexed: observedPortfolio.indexed, unadjusted: observedPortfolio.basis !== "cash_flow_adjusted", source: "observed" as const };
     }
     return null;
   }, [selected, observedSelected, equity, observedPortfolio]);
@@ -131,6 +148,7 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
 
   const curve = displaySeries ? windowCurve(displaySeries, range) : null;
   const observedDrawdownPct = useMemo(() => observedDrawdownPercent(displaySeries?.portfolio_indexed), [displaySeries]);
+  const drawdownBasis: DrawdownBasis | null = displaySeries ? { source: displaySeries.source, scope: selected ? "account" : "portfolio", unadjusted: displaySeries.unadjusted } : null;
   const displayTotals = useMemo(
     () => (overviewData ? adjustTotalsForRetiredUnobserved(overviewData.totals, rawBook, isPlatformRetired) : null),
     [overviewData, rawBook],
@@ -251,9 +269,13 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
   };
 
   const readAt = credentialsData?.generated_at ?? "";
+  const overviewAsOf = asOfFrom(overviewData.freshness, nowIso);
+  const accountsFresh = readFreshness(accountsRead);
+  const accountsAsOf = accountsFresh ? asOfFrom(accountsFresh, nowIso) : null;
 
   return (
     <div className="mrd-v5page">
+      <h1 className="mrd-sr-only">{t("home.title")}</h1>
       {visibleNeeds.length > 0 ? (
         <section className="mrd-v5approvals" aria-labelledby="mrd-home-approvals">
           <h3 id="mrd-home-approvals">{`${visibleNeeds.length} things need your decision`}</h3>
@@ -265,7 +287,7 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
               </div>
               <div className="mrd-v5ap-acts">
                 <button type="button" className="mrd-v5pill" onClick={() => setDismissedNeeds(prev => new Set(prev).add(item.id))}>Defer</button>
-                <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => { if (item.action.route.includes("credential")) onDrawer("cred"); else onDrawer("appr"); }}>Confirm</button>
+                <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => { if (item.action.route.includes("credential")) onDrawer("cred"); else onDrawer("appr"); }}>Review</button>
               </div>
             </div>
           ))}
@@ -274,7 +296,7 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
       <Hero
         book={book} selected={selected} onSelect={setSelected}
         totals={displayTotals ?? overviewData.totals} reportingCurrency={overviewData.reporting_currency}
-        freshness={overviewData.freshness} range={range} onRange={setRange}
+        asOf={overviewAsOf} timeZone={timeZone} freshness={overviewData.freshness} range={range} onRange={setRange}
         selectedBenchmarks={benchmarks}
         onToggleBenchmark={id => setBenchmarks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])}
         lines={lines} yearPct={yearPct}
@@ -283,11 +305,11 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
         hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />
       <div className="mrd-v5cols">
-        <AccountsList book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} usdRates={usdRates} onOpen={target => onDrawer("acct", target)} />
+        <AccountsList asOf={accountsAsOf} timeZone={timeZone} book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} usdRates={usdRates} onOpen={target => onDrawer("acct", target)} />
         <div className="mrd-v5side">
           <h2 className="mrd-v5sec mrd-v5side-sec">Risk and settings</h2>
           <RiskCard book={book} selected={selected} tiers={risk.saved} gateOpen={Object.values(risk.allowed).some(Boolean) && !risk.loading && !mock} blockedReason={blockedReason} notice={selected ? risk.notices[selected] ?? null : null}
-            totals={overviewData.totals} observedDrawdownPct={observedDrawdownPct} onPick={pickTier} />
+            totals={overviewData.totals} observedDrawdownPct={observedDrawdownPct} drawdownBasis={drawdownBasis} asOf={overviewAsOf} timeZone={timeZone} onPick={pickTier} />
           <TokensCard items={items} readAt={readAt} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onOpen={() => onDrawer("cred")} />
         </div>
       </div>
@@ -309,11 +331,11 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
         masked={masked} onToggleMask={onToggleMask} onOpenRun={() => onDrawer("run")} onOpenApprovals={() => onDrawer("appr")} onOpenCred={() => onDrawer("cred")} approvals={approvalCount}
         liveSettings={mock ? null : { selectedTarget: selected, book, settingsByTarget: risk.settings }}
         onToggleSwitch={mock ? undefined : toggleSwitch} switchBusyTarget={switchBusyTarget} switchError={switchError}
-        onTheme={onTheme} onClose={onCloseDrawer} />
+        onTheme={onTheme} onSignOut={onSignOut} onClose={onCloseDrawer} />
       <ConfirmDialog open={resume !== null}
         title="Resume the pilot account?"
         body={`Stop revision ${resume?.revision}. Confirm reconciliation is complete, the incident is closed and recovery is approved.`}
-        confirmLabel="Confirm resume" cancelLabel="Cancel"
+        confirmLabel="Confirm resume" confirmClass="mrd-v5act-resume" cancelLabel="Cancel"
         onCancel={() => setResume(null)} onConfirm={() => {
           if (resume) void toggleSwitch(resume.targetId, "active", resume.revision);
           setResume(null);

@@ -41,6 +41,9 @@ for (const [theme, map] of [["light", tokenMap(light)], ["dark", new Map([...tok
     assert.match(fg, /^#[0-9a-fA-F]{6}$/, `${theme} ${text}`);
     assert.ok(ratio(fg, bg) >= 4.5, `${theme}: ${text} on ${surface} is ${ratio(fg, bg).toFixed(2)}:1, below 4.5:1`);
   }
+  for (const surface of ["--qsl-ok", "--qsl-block", "--mrd-violet"]) {
+    assert.ok(ratio(resolveToken(map, map.get("--mrd-on-accent")), resolveToken(map, map.get(surface))) >= 4.5, `${theme}: --mrd-on-accent on ${surface} (stop, resume and tier buttons) is below 4.5:1`);
+  }
   for (const text of ["--mrd-night-ink", "--mrd-night-muted"]) {
     assert.ok(ratio(resolveToken(map, map.get(text)), resolveToken(map, map.get("--mrd-night"))) >= 4.5, `${theme}: ${text} on --mrd-night is below 4.5:1`);
   }

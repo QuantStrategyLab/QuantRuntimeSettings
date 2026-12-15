@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { parseRoute } from "../../app/router";
 import type { N1BookRow, N1Overview, N1Ribbon } from "../contract/n1";
 import { readValue } from "../api/n1.ts";
@@ -72,6 +72,9 @@ export function AccountDrawer({ open, row, credentials, readAt, timeZone, hideAm
   onOpenCred: () => void;
 }) {
   const [cfOpen, setCfOpen] = useState(false);
+  const cfForm = useRef<HTMLDivElement>(null);
+  // Opening the form scrolls it fully above the drawer footer.
+  useEffect(() => { if (cfOpen) cfForm.current?.scrollIntoView({ block: "nearest" }); }, [cfOpen]);
   const [cfDate, setCfDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [cfType, setCfType] = useState<"deposit" | "withdrawal">("withdrawal");
   const [cfAmount, setCfAmount] = useState("");
@@ -157,7 +160,7 @@ export function AccountDrawer({ open, row, credentials, readAt, timeZone, hideAm
             </button>
           </div>
           {cfOpen ? (
-            <div className="mrd-v5rot" data-testid="cash-flow-form">
+            <div className="mrd-v5rot" data-testid="cash-flow-form" ref={cfForm}>
               <div className="mrd-v5rot-row">
                 <label className="mrd-v5rot-field">
                   <span>Type</span>
@@ -306,7 +309,7 @@ export function decisionIdOf(item: Pick<NeedsYouItem, "kind" | "action">): strin
   return parsed.page === "decisions" && parsed.decision ? parsed.decision : null;
 }
 
-/** Where Confirm or Decline sends the operator: the credentials drawer, or the decisions page for one decision id. */
+/** Where Review or Decline sends the operator: the credentials drawer, or the decisions page for one decision id. */
 export type ApprovalDestination = { kind: "credentials" } | { kind: "url"; url: string };
 
 export function approvalDestination(item: { id: string; action: { route: string } }, decisionId?: string): ApprovalDestination {
@@ -343,7 +346,7 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
     ? [...rawItems.filter(matchesTarget), ...rawItems.filter(item => !matchesTarget(item))]
     : rawItems;
   const targetFound = Boolean(highlightedDecisionId && rawItems.some(matchesTarget));
-  // Confirm and Decline both go to the existing decision flow, which asks for its own confirmation.
+  // Review and Decline both go to the existing decision flow, which asks for its own confirmation.
   const decide = (item: { id: string; action: { route: string } }, decisionId?: string) => {
     const destination = approvalDestination(item, decisionId);
     if (destination.kind === "credentials") onOpenCred();
@@ -365,12 +368,13 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
           <article key={item.id} className="mrd-v5decision" data-kind={item.kind} data-selected-decision={selected ? "true" : undefined}>
             <div className="mrd-v5decision-head"><b>{deskText(item.title)}</b><span className="mrd-v5tag">{item.severity === "critical" ? "Critical" : "Open"}</span></div>
             <p>{deskText(item.detail)}</p>
+            <p className="mrd-v5note-consequence">Review opens the next step. Nothing is approved or declined until you confirm there.</p>
             <div className="mrd-v5decision-actions">
               {decisionId ? <button type="button" className="mrd-v5pill mrd-v5decline" onClick={() => decide(item, decisionId)}>Decline</button> : null}
               <button type="button" className="mrd-v5pill" title="Hidden on this page only; it reappears after a reload."
                 onClick={() => hideNeed(item.id, id => setDone(prev => new Set(prev).add(id)), onHide)}>Hide for now</button>
               {/* A pending decision is confirmed by its own decision id; without one there is nothing to confirm. */}
-              {item.kind !== "decision_pending" || decisionId ? <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => decide(item, decisionId ?? undefined)}>Confirm</button> : null}
+              {item.kind !== "decision_pending" || decisionId ? <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => decide(item, decisionId ?? undefined)}>Review</button> : null}
             </div>
           </article>
         );
@@ -711,9 +715,11 @@ export function enableConfirmDescription(platform: string | null | undefined): s
   return "This live account will resume automated trading on its next scheduled run. You can pause it again here anytime.";
 }
 
-export function SettingsDrawer({ open, theme, masked, onToggleMask, onOpenRun, onOpenApprovals, onOpenCred, approvals, liveSettings, onToggleSwitch, switchBusyTarget = null, switchError = null, onTheme, onClose }: {
+export function SettingsDrawer({ open, theme, masked, onToggleMask, onOpenRun, onOpenApprovals, onOpenCred, approvals, liveSettings, onToggleSwitch, switchBusyTarget = null, switchError = null, onTheme, onSignOut, onClose }: {
   open: boolean;
   theme: "light" | "dark";
+  /** Sign out, offered here for narrow screens where the top bar has no room for it. */
+  onSignOut?: () => void;
   masked?: boolean;
   onToggleMask?: () => void;
   onOpenRun?: () => void;
@@ -765,6 +771,19 @@ export function SettingsDrawer({ open, theme, masked, onToggleMask, onOpenRun, o
           ) : null}
         </div>
       ) : null}
+      <div className="mrd-v5mobile-only">
+        <h3 className="mrd-v5drawer-sec">Session</h3>
+        <div className="mrd-v5setting">
+          <span>Governance</span>
+          <a className="mrd-v5pill" href="/?page=decisions">Open</a>
+        </div>
+        {onSignOut ? (
+          <div className="mrd-v5setting">
+            <span>Sign out</span>
+            <button type="button" className="mrd-v5pill" onClick={onSignOut}>Sign out</button>
+          </div>
+        ) : null}
+      </div>
       <h3 className="mrd-v5drawer-sec">Appearance</h3>
       <div className="mrd-v5setting">
         <span>Theme</span>
@@ -851,6 +870,7 @@ export function SettingsDrawer({ open, theme, masked, onToggleMask, onOpenRun, o
                                 key={mode.role}
                                 type="button"
                                 className="mrd-v5switch-mode"
+                                data-mode={mode.role}
                                 aria-pressed={selected}
                                 disabled={Boolean(switchBusyTarget)}
                                 onClick={() => {
@@ -886,6 +906,7 @@ export function SettingsDrawer({ open, theme, masked, onToggleMask, onOpenRun, o
         : ""}
       body={confirmEnable ? enableConfirmDescription(confirmEnable.platform) : ""}
       confirmLabel="Confirm enable"
+      confirmClass="mrd-v5act-resume"
       cancelLabel="Cancel"
       confirmDisabled={Boolean(switchBusyTarget)}
       onConfirm={() => {
@@ -932,7 +953,6 @@ export function RiskChangeDrawer({ open, targetName, from, to, busy, error, bloc
           <tbody>
             <tr><td>Risk level</td><td className="mrd-v5was">{fromTier ? fromTier.en : "—"}</td><td className="mrd-v5now">{toTier ? toTier.en : "—"}</td></tr>
             <tr><td>Drawdown budget</td><td className="mrd-v5was">{fromTier?.budget ?? "—"}</td><td className="mrd-v5now">{toTier?.budget ?? "—"}</td></tr>
-            <tr><td>Invested</td><td className="mrd-v5was">—</td><td className="mrd-v5now">—</td></tr>
           </tbody></table>
         <label className="mrd-v5check"><input type="checkbox" checked={checked} disabled={blockedReason !== null} onChange={event => setChecked(event.target.checked)} /><span>I understand this applies at the next run and weights are recalculated for the new level.</span></label>
         {blockedReason ? <p className="mrd-v5note" role="status" data-blocked="true">{blockedReason}</p> : null}
@@ -940,8 +960,8 @@ export function RiskChangeDrawer({ open, targetName, from, to, busy, error, bloc
         {busy ? <p className="mrd-v5note" role="status">Saving…</p> : null}
       </Drawer>
       <ConfirmDialog open={confirm} title={toTier ? `Switch to ${toTier.en}?` : ""}
-        body="Applies at the next run. You can withdraw it under Approvals before then."
-        confirmLabel="Confirm change" cancelLabel="Back"
+        body={`This is the final step. ${targetName} moves to ${toTier?.en ?? "the new level"} (drawdown budget ${toTier?.budget ?? "—"}) at the next run: weights are recalculated and trades may follow. Nothing is traded now, and you can withdraw the change under Approvals before then.`}
+        confirmLabel="Confirm change" confirmClass="mrd-v5act-tier" cancelLabel="Back"
         onConfirm={() => { setConfirm(false); onConfirm(); }} onCancel={() => setConfirm(false)} confirmDisabled={!checked || busy || blockedReason !== null} />
     </>
   );

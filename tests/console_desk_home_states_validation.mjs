@@ -45,7 +45,7 @@ const live = data => ({ data, source: "live", scenario: null });
 const mock = data => ({ data, source: "mock", scenario: "ok" });
 const baseResults = () => ({
   overview: live(overviewData), credentials: live(credentialsOk), performance: live(fixture("n1-performance.ok")),
-  ribbon: live(fixture("n1-ribbon.ok")), alertDelivery: live({ ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: NOW, channel: { name: "Telegram", status: { status: "unknown", reason: "never_read", observed_at: null } }, last_delivery: null, digest: null }), overviewFx: {},
+  ribbon: live(fixture("n1-ribbon.ok")), accounts: live(fixture("n1-accounts.ok")), alertDelivery: live({ ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: NOW, channel: { name: "Telegram", status: { status: "unknown", reason: "never_read", observed_at: null } }, last_delivery: null, digest: null }), overviewFx: {},
 });
 const page = ({ results = {}, drawer = null } = {}) => {
   globalThis.__deskResults = { ...baseResults(), ...results };
@@ -83,7 +83,7 @@ const count = (html, needle) => html.split(needle).length - 1;
   {
     const label = "Sample data";
     const perf = page({ results: { performance: mock(fixture("n1-performance.ok")) } });
-    assert.ok(section(perf, "mrd-v5hero").includes(marker) && section(perf, "mrd-v5hero").includes(label), `the hero chart is marked for a mock performance read`);
+    assert.ok(section(perf, "mrd-v5hero-chart").includes(marker) && section(perf, "mrd-v5hero-chart").includes(label), `the hero chart is marked for a mock performance read`);
     assert.equal(section(perf, "mrd-v5tokens").includes(marker), false, `and only the hero`);
     const cred = page({ results: { credentials: mock(credentialsOk) }, drawer: "cred" });
     assert.ok(section(cred, "mrd-v5tokens").includes(marker), `the credentials card is marked`);

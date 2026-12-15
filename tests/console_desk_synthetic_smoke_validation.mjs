@@ -74,11 +74,55 @@ try {
   assert.deepEqual(degraded.problems, [], "degraded: no console errors or failed requests");
   await degraded.context.close();
 
+  // The status dot follows the worst freshness read: green only when nothing on the page is stale.
+  const dotTone = page => page.locator('[data-top="status"] .mrd-status-dot').getAttribute("data-tone");
+  const readyPage = await openDesk(browser, "en-US", "?qa=ready");
+  await readyPage.page.locator('[data-top="status"] [role="status"]').waitFor({ state: "attached", timeout: 15_000 });
+  await readyPage.page.waitForTimeout(1500);
+  assert.equal(await dotTone(readyPage.page), "ok", "ready: the dot is green");
+  assert.doesNotMatch(await readyPage.page.locator("body").innerText(), /Data is not current/, "ready: no block says its data is not current");
+  assert.equal(await readyPage.page.getByRole("button", { name: "Confirm", exact: true }).count(), 0, "the home view has no Confirm that only opens a drawer");
+  assert.ok(await readyPage.page.getByRole("button", { name: "Review", exact: true }).count() > 0, "approvals are offered as Review");
+  // Governance and Sign out are visible, large enough to click and show a focus ring.
+  for (const [name, role] of [["Governance", "link"], ["Sign out", "button"]]) {
+    const control = readyPage.page.getByRole(role, { name, exact: true }).first();
+    const box = await control.boundingBox();
+    assert.ok(box && box.width >= 24 && box.height >= 24, `${name} is visible, not a 1 px element`);
+    await control.focus();
+    const outline = await control.evaluate(node => getComputedStyle(node).outlineStyle);
+    assert.notEqual(outline, "none", `${name} shows a focus ring`);
+  }
+  await readyPage.context.close();
+
+  const stalePage = await openDesk(browser, "en-US", "?qa=degraded");
+  await stalePage.page.locator('[data-top="status"] [role="status"]').waitFor({ state: "attached", timeout: 15_000 });
+  await stalePage.page.waitForTimeout(1500);
+  assert.notEqual(await dotTone(stalePage.page), "ok", "degraded: the dot is never green next to stale data");
+  assert.match(await stalePage.page.locator("body").innerText(), /Data is not current/, "degraded: the stale block says so");
+  assert.ok(await stalePage.page.locator("[data-refresh-prompt]").count() > 0, "degraded: the owner is prompted to refresh");
+  await stalePage.context.close();
+
+  // Mobile: one-line status, range dropdown, approvals and risk above the chart, 44 px primary buttons.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mobile = await phone.newPage();
+  await mobile.goto(`${base}/v2/?qa=ready`, { waitUntil: "load" });
+  await mobile.locator('[data-top="status"] [role="status"]').waitFor({ state: "visible", timeout: 15_000 });
+  await mobile.waitForTimeout(1500);
+  assert.ok(await mobile.locator(".mrd-v5range-select").isVisible(), "mobile: the time range is a dropdown");
+  assert.equal(await mobile.locator(".mrd-v5seg-range").isVisible(), false, "mobile: the segmented range is hidden");
+  const top = async selector => (await mobile.locator(selector).first().boundingBox())?.y ?? Infinity;
+  assert.ok(await top(".mrd-v5approvals") < await top(".mrd-v5hero-chart"), "mobile: approvals sit above the chart");
+  assert.ok(await top(".mrd-v5risk") < await top(".mrd-v5hero-chart"), "mobile: risk sits above the chart");
+  const review = await mobile.getByRole("button", { name: "Review", exact: true }).first().boundingBox();
+  assert.ok(review && review.height >= 44, "mobile: primary buttons are at least 44 px tall");
+  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, "mobile: nothing overflows the page");
+  await phone.close();
+
   // The access card must still be reachable, so the assertion above cannot pass vacuously.
   const failing = await openDesk(browser, "en-US", "?qa=session-error");
   await failing.page.getByText(ACCESS_FAILURE[0]).first().waitFor({ timeout: 15_000 });
   await failing.context.close();
-  console.log("console_desk_synthetic_smoke_validation: PASS (Desk home renders against the synthetic server in en and zh)");
+  console.log("console_desk_synthetic_smoke_validation: PASS (Desk home renders against the synthetic server: status dot, stale blocks, controls, mobile layout)");
 } finally {
   await browser?.close();
   const exited = once(server, "exit");

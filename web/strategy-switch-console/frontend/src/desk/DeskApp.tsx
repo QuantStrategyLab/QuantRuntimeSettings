@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invalidatePrivateSession, postJson } from "../api/client";
 import { loadPreferences, resolveTheme, savePreferences, type ThemePreference } from "../lib/prefs";
@@ -13,7 +13,9 @@ import { classifySessionFailure, deskAccess, type SessionFailure } from "./shell
 import { AccessCard, DeskShell } from "./shell/DeskShell";
 import { CommandPalette, type CommandItem } from "./shell/CommandPalette";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
-import type { FreshnessChipState } from "./components/stateModel.ts";
+import { worstFreshness, type FreshnessChipState } from "./components/stateModel.ts";
+import { needsRefreshPrompt, shouldRefreshOnVisible } from "./home/freshnessModel.ts";
+import { liveHref } from "./shell/liveHref.ts";
 import { HomePage } from "./home/HomePage";
 import { resolvedFleetMode } from "./home/model";
 import "./styles/desk.css";
@@ -48,6 +50,10 @@ export default function DeskApp() {
   const [clientNow, setClientNow] = useState(() => Date.now());
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [approvals, setApprovals] = useState<number | null>(null);
+  // The page's own freshness reads (overview, accounts) until it reports them: unknown, never fresh.
+  const [pageFreshness, setPageFreshness] = useState<readonly FreshnessChipState[]>([{ kind: "loading" }]);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const lastLoadedAt = useRef(Date.now());
   const [commandOpen, setCommandOpen] = useState(false);
   const t: DeskTranslate = deskTranslate;
   const access = deskAccess(session);
@@ -121,7 +127,22 @@ export default function DeskApp() {
       window.clearInterval(poll);
       window.clearInterval(tick);
     };
-  }, [api, access]);
+  }, [api, access, refreshToken]);
+
+  const refreshAll = useCallback(() => {
+    lastLoadedAt.current = Date.now();
+    setRefreshToken(value => value + 1);
+  }, []);
+
+  // Coming back to the tab reloads every read, so a console left open overnight does not show yesterday as now.
+  useEffect(() => {
+    if (access !== "open") return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && shouldRefreshOnVisible(lastLoadedAt.current, Date.now())) refreshAll();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [access, refreshAll]);
 
   const setTheme = useCallback((next: "light" | "dark") => {
     setThemePreference(next);
@@ -190,9 +211,11 @@ export default function DeskApp() {
   const serverClock = session.state === "ready" && offsetMs !== null;
   const nowIso = serverNowIso(serverClock ? offsetMs : null, clientNow);
   const timeZone = session.state === "ready" ? resolveTimeZone(session.result.data.time_zone) : resolveTimeZone(null);
-  const freshness: FreshnessChipState = ribbon.state === "loading" ? { kind: "loading" }
+  const ribbonFreshness: FreshnessChipState = ribbon.state === "loading" ? { kind: "loading" }
     : ribbon.state === "failed" ? { kind: "failed" }
     : { kind: "read", ...ribbon.result.data.freshness };
+  // One dot for the whole page: the worst of the ribbon, the overview and the accounts.
+  const freshness = worstFreshness([ribbonFreshness, ...pageFreshness]);
 
   return (
     <DeskShell
@@ -205,6 +228,8 @@ export default function DeskApp() {
       mock={mock}
       mockPartial={mockPartial}
       freshness={lock ? null : freshness}
+      mockExitHref={scenario ? liveHref(window.location.search, window.location.pathname, window.location.hash) : null}
+      onRefresh={access === "open" && needsRefreshPrompt(freshness) ? refreshAll : null}
       lock={lock}
       masked={masked}
       approvals={access === "open" ? approvals : null}
@@ -216,7 +241,7 @@ export default function DeskApp() {
     >
       {access === "open" ? (
         <>
-          <HomePage api={api} t={t} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme}
+          <HomePage api={api} t={t} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme} refreshToken={refreshToken} onFreshness={setPageFreshness} onSignOut={signOut}
             onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={() => { setDrawerDecision(null); closeDrawer(); }} onTheme={setTheme} onApprovals={onApprovals} />
           <CommandPalette open={commandOpen} t={t} items={commandItems} onClose={() => setCommandOpen(false)} />
         </>

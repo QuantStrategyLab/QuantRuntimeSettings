@@ -275,7 +275,7 @@ for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://por
   const credentialAlert = { id: "credential:ibkr:flex_token", kind: "credential_expiring", severity: "warning", target_id: null, title: "Cred", detail: "Detail", action: { label: "Go", route: "#/desk/accounts?tab=credentials" } };
   const card = item => render(h(ApprovalsDrawer, { open: true, needs: [item], onClose: () => {}, onOpenCred: () => {} })).match(new RegExp(`<article[^>]*data-kind="${item.kind}"[\\s\\S]*?</article>`))?.[0] ?? "";
   assert.ok(card(decision).includes(`>${decline}<`), `a pending decision can be declined`);
-  const confirm = "Confirm";
+  const confirm = "Review";
   const hide = "Hide for now";
   assert.ok(card(decision).includes(`>${confirm}<`), `a resolvable pending decision can be confirmed`);
   for (const item of [alert, credentialAlert]) {
@@ -292,6 +292,8 @@ for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://por
   assert.ok(html.includes("Hide for now"), `Defer is labelled as a local hide`);
   assert.ok(html.includes("reappears after a reload"), `the tooltip says it comes back`);
   assert.equal(html.includes(">Defer<"), false);
+  assert.equal(html.includes(">Confirm<"), false, "the drawer does not call a navigation step Confirm");
+  assert.ok(html.includes("Nothing is approved or declined until you confirm there"), "the consequence is stated before the next step");
 }
 {
   const link = { label: "Go", route: "/?page=decisions&decision=decision-42" };
@@ -591,7 +593,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   const missingDayHero = render(h(Hero, {
     book: [sgdRow], selected: null, onSelect: () => {},
     totals: { ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals, day_change: null },
-    reportingCurrency: "USD", freshness: { data_status: "ready", age_seconds: 60 },
+    reportingCurrency: "USD", freshness: { data_status: "ready", age_seconds: 60 }, asOf: { at: "2030-01-08T14:59:00Z", ageSeconds: 60, status: "ready" },
     range: "1Y", onRange: () => {}, selectedBenchmarks: [], onToggleBenchmark: () => {},
     lines: [], yearPct: -0.0001, hideAmounts: false, menuOpen: false,
   }));

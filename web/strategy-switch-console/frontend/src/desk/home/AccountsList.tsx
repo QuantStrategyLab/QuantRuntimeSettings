@@ -2,10 +2,15 @@ import type { N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
+import { AsOfLine } from "./AsOf";
+import type { AsOf } from "./asOf.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
 import { accountDisplayBadge, accountName, accountShort, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, accountRunStateLabel } from "./model";
 
 interface AccountsListProps {
+  /** Freshness of the broker reads behind this block; null while they have not answered. */
+  asOf?: AsOf | null;
+  timeZone?: string;
   book: readonly N1BookRow[];
   credentials: readonly CredentialItem[];
   credentialsReadAt: string;
@@ -27,12 +32,13 @@ function relative(iso: string | null | undefined): string | null {
   return `${Math.round(hours / 24)} d ago`;
 }
 
-export function AccountsList({ book, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, usdRates = {}, onOpen }: AccountsListProps) {
+export function AccountsList({ asOf = null, timeZone, book, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, usdRates = {}, onOpen }: AccountsListProps) {
   const urgent = credentialsUnknown ? [] : attentionCredentials(credentials, credentialsReadAt);
   const credentialByPlatform = new Map(urgent.map(item => [item.platform, item]));
   return (
-    <section className="mrd-v5accounts" aria-labelledby="mrd-home-accounts">
+    <section className="mrd-v5accounts" aria-labelledby="mrd-home-accounts" data-stale={asOf && asOf.status !== "ready" ? "true" : undefined}>
       <h2 id="mrd-home-accounts" className="mrd-v5sec">Accounts</h2>
+      {asOf ? <AsOfLine asOf={asOf} timeZone={timeZone} /> : null}
       <div className="mrd-v5card mrd-v5list">
         {credentialsUnknown ? <p className="mrd-v5note mrd-v5unk" role="status" data-unknown="true">{credentialsUnknownLabel()}</p> : null}
         {book.length === 0 ? <p className="mrd-v5note">No accounts to show yet.</p> : null}

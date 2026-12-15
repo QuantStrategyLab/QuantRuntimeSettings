@@ -4,6 +4,8 @@ import { formatMoney, moneyParts } from "../format.ts";
 import { convertObservedLiveTotals, convertOverviewAmount, DISPLAY_CURRENCIES, type DisplayCurrency } from "../overview/fx.ts";
 import { Chart, type ChartSeries } from "./Chart";
 import { accountName, fxConversionTitle, RANGES, sampleLabel, type RangeId } from "./model";
+import { asOfText, type AsOf } from "./asOf.ts";
+import { useScrollMore } from "./useScrollMore.ts";
 
 export interface BenchmarkOption { id: string; en: string; color: string }
 
@@ -21,6 +23,9 @@ interface HeroProps {
   totals: N1Overview["totals"];
   reportingCurrency: string;
   freshness: N1Overview["freshness"];
+  /** The one "data as of" of this block. */
+  asOf: AsOf;
+  timeZone?: string;
   range: RangeId;
   onRange: (range: RangeId) => void;
   selectedBenchmarks: readonly string[];
@@ -58,9 +63,10 @@ function signedRatio(value: string | number | null): string {
 }
 
 export function Hero(props: HeroProps) {
-  const { book, selected, onSelect, totals, reportingCurrency, freshness, range, onRange, selectedBenchmarks, onToggleBenchmark, lines, yearPct, unadjustedCurve = false, unadjustedDay = unadjustedCurve, historyNote, hideAmounts, menuOpen, sample = false, bookUnknown = false, usdRates = {} } = props;
+  const { book, selected, onSelect, totals, reportingCurrency, freshness, asOf, timeZone, range, onRange, selectedBenchmarks, onToggleBenchmark, lines, yearPct, unadjustedCurve = false, unadjustedDay = unadjustedCurve, historyNote, hideAmounts, menuOpen, sample = false, bookUnknown = false, usdRates = {} } = props;
   const [open, setOpen] = useState(menuOpen);
   const picker = useRef<HTMLDivElement>(null);
+  const chips = useScrollMore<HTMLDivElement>(selectedBenchmarks.join(","));
   const row = selected ? book.find(item => item.target_id === selected) ?? null : null;
   const nav = row ? row.nav : null;
   const navKnown = nav && nav.status !== "unknown" ? nav : null;
@@ -78,10 +84,7 @@ export function Hero(props: HeroProps) {
   const dayAmount = day ? formatMoney(day.amount, currency, { digits: 0, signed: true }) : null;
   const included = usingObserved ? observed.included : totals.coverage.included;
   const total = usingObserved ? observed.eligible : totals.coverage.total;
-  const updated = freshness.age_seconds === null ? "Update time unknown"
-    : freshness.age_seconds < 90 ? "Updated just now"
-      : freshness.age_seconds < 5400 ? `Updated ${Math.round(freshness.age_seconds / 60)} min ago`
-        : `Updated ${Math.round(freshness.age_seconds / 3600)} h ago`;
+  const stale = row ? row.nav.status === "stale" : freshness.data_status === "stale" || (usingObserved && observed.hasStale);
 
   useEffect(() => { setOpen(menuOpen); }, [menuOpen]);
   useEffect(() => {
@@ -101,7 +104,8 @@ export function Hero(props: HeroProps) {
   })();
 
   return (
-    <section className="mrd-v5card mrd-v5hero" aria-label="Total assets and performance">
+    <div className="mrd-v5hero-group mrd-v5card" aria-label="Total assets and performance" data-stale={stale ? "true" : undefined}>
+    <section className="mrd-v5hero mrd-v5hero-summary" aria-label="Total assets">
       <div className="mrd-v5hero-top">
         <div>
           <div className="mrd-v5meta">
@@ -138,12 +142,12 @@ export function Hero(props: HeroProps) {
               ) : null}
             </div>
             <span className="mrd-v5tag">{row ? "1 account" : `${included} / ${total ?? "?"} live accounts included`}</span>
-            <span className="mrd-v5tag mrd-v5ok"><i />{updated}</span>
+            <span className={asOf.status === "ready" ? "mrd-v5tag mrd-v5ok" : "mrd-v5tag mrd-v5stale-tag"} data-asof={asOf.status}><i />{asOfText(asOf, timeZone)}</span>
           </div>
           <p className="mrd-v5big">
             <span>{valueText === "—" ? "—" : valueText.replace(/\.\d+$/, "")}</span>
             {!hideAmounts && parts?.cents ? <small>{parts.cents}</small> : null}
-            {(row ? row.nav.status === "stale" : freshness.data_status === "stale" || (usingObserved && observed.hasStale)) ? <span className="mrd-v5warn" data-read="stale">Data is not current</span> : null}
+            {stale ? <span className="mrd-v5warn" data-read="stale">Data is not current</span> : null}
           </p>
           <p className="mrd-v5chg">
             <span title={!day ? "Markets closed or incomplete 2-day snapshots across accounts; updates after next close" : undefined}>
@@ -163,16 +167,21 @@ export function Hero(props: HeroProps) {
             </p>
           ) : null}
         </div>
-        <div className="mrd-v5hero-right">
-          <div className="mrd-v5seg mrd-v5seg-range" role="group" aria-label="Range">
-            {RANGES.map(item => (
-              <button key={item.id} type="button" aria-pressed={range === item.id} onClick={() => onRange(item.id)}>{item.en}</button>
-            ))}
-          </div>
-        </div>
       </div>
-      <div className="mrd-v5chart-bar">
-        <div className="mrd-v5legend-row">
+    </section>
+    <section className="mrd-v5hero mrd-v5hero-chart" aria-label="Performance">
+      <div className="mrd-v5chart-top">
+        <div className="mrd-v5seg mrd-v5seg-range" role="group" aria-label="Range">
+          {RANGES.map(item => (
+            <button key={item.id} type="button" aria-pressed={range === item.id} onClick={() => onRange(item.id)}>{item.en}</button>
+          ))}
+        </div>
+        <select className="mrd-v5range-select" aria-label="Range" value={range} onChange={event => onRange(event.target.value as RangeId)}>
+          {RANGES.map(item => <option key={item.id} value={item.id}>{item.en}</option>)}
+        </select>
+      </div>
+      <div className="mrd-v5chart-bar" data-more={chips.more ? "true" : undefined}>
+        <div className="mrd-v5legend-row" ref={chips.ref}>
           <span className="mrd-v5chip mrd-v5chip-me" data-series="me">
             <i style={{ background: "var(--mrd-p)" }} />{row ? accountName(row) : "Portfolio"}
           </span>
@@ -199,5 +208,6 @@ export function Hero(props: HeroProps) {
         }}
         formatPct={value => signedPercent(value)} />
     </section>
+    </div>
   );
 }
