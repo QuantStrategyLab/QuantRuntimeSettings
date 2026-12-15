@@ -55,7 +55,7 @@ const vite = await createServer({ root, envDir: false, server: { host: '127.0.0.
     if (url.searchParams.has('qa')) scenario = url.searchParams.get('qa');
     if (url.pathname === '/__qa/requests') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(requests)); return; }
     if (url.pathname === '/v2/assets/qsl-brand-icon.svg') { res.setHeader('Content-Type', 'image/svg+xml'); res.end(await readFile(root + 'public/qsl-brand-icon.svg')); return; }
-    if (url.pathname === '/login') { res.statusCode = 503; res.end('Synthetic demo: sign-in is unavailable.'); return; }
+    if (url.pathname === '/login') { res.statusCode = 503; res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end('<!doctype html><meta name="color-scheme" content="light dark"><title>Synthetic demo</title><p style="font:16px system-ui;margin:2rem">Synthetic demo: sign-in is unavailable.</p>'); return; }
     if (url.pathname.startsWith('/api/')) {
       requests.push({ path: url.pathname, method: req.method, scenario });
       res.setHeader('Content-Type', 'application/json');
