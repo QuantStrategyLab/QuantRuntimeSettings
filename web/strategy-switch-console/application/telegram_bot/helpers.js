@@ -1,4 +1,4 @@
-// Pure helpers: guards, parsing and Chinese reply rendering for the read-only bot.
+// Pure helpers: guards, parsing and fixed English reply rendering for the read-only bot.
 // Replies are built only from fixed strings and projection fields. User input is
 // never echoed, amounts are never printed and account identifiers are never shown.
 import {
@@ -6,8 +6,8 @@ import {
 } from "./constants.js";
 
 const OK = new Set(["known", "stale", "partial"]);
-const OUTCOME = { filled: "已成交", no_op: "无操作", error: "失败" };
-const MODE = { dry_run: "演练", paper: "模拟盘", live: "实盘" };
+const OUTCOME = { filled: "filled", no_op: "no-op", error: "failed" };
+const MODE = { dry_run: "dry run", paper: "paper", live: "live" };
 const trim = (value) => (typeof value === "string" ? value.trim() : "");
 
 /** First value of a possibly comma-separated id list (the digest chat id may be a list). */
@@ -63,7 +63,7 @@ export function num(value) {
 }
 export const percent = (ratio) => {
   const value = num(ratio);
-  return value === null ? "未知" : `${(value * 100).toFixed(2)}%`;
+  return value === null ? "unknown" : `${(value * 100).toFixed(2)}%`;
 };
 
 /**
@@ -87,7 +87,7 @@ const label = (value, fallback) => safeDisplayText(value) || fallback;
 export function strategyLabel(strategy) {
   const shown = safeDisplayText(strategy?.label);
   const id = trim(strategy?.profile);
-  if (!shown || (id && shown.toLowerCase() === id.toLowerCase())) return "未知";
+  if (!shown || (id && shown.toLowerCase() === id.toLowerCase())) return "unknown";
   return shown;
 }
 
@@ -98,18 +98,18 @@ export function oldestInstant(candidates) {
 }
 
 export function formatAsOf(ms, timeZone = DEFAULT_TIME_ZONE) {
-  if (!Number.isFinite(ms)) return "数据截至：未知";
+  if (!Number.isFinite(ms)) return "Data as of: unknown";
   let zone = timeZone;
   try { new Intl.DateTimeFormat("en", { timeZone: zone }); } catch { zone = DEFAULT_TIME_ZONE; }
   const text = new Intl.DateTimeFormat("sv-SE", {
     timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
   }).format(new Date(ms));
-  return `数据截至：${text}（${zone}）`;
+  return `Data as of: ${text} (${zone})`;
 }
 
 /** The one reply formatter: the data-as-of line is always last and its length is reserved. */
 export function finishReply(lines, asOf, timeZone, maxChars = REPLY_MAX_CHARS) {
-  const footer = asOf === NOT_READ ? "数据截至：本机器人未读取数据" : formatAsOf(asOf, timeZone);
+  const footer = asOf === NOT_READ ? "Data as of: not read by this bot" : formatAsOf(asOf, timeZone);
   const room = maxChars - footer.length - 1;
   let body = lines.join("\n");
   if (body.length > room) body = `${body.slice(0, room - 1)}…`;
@@ -119,7 +119,7 @@ export function finishReply(lines, asOf, timeZone, maxChars = REPLY_MAX_CHARS) {
 const platformOrdinals = (rows) => {
   const seen = new Map();
   return rows.map((row) => {
-    const name = label(row.platform_label ?? row.label, "账户");
+    const name = label(row.platform_label ?? row.label, "Account");
     const next = (seen.get(name) || 0) + 1;
     seen.set(name, next);
     return `${name} #${next}`;
@@ -128,13 +128,13 @@ const platformOrdinals = (rows) => {
 
 export function helpText() {
   return [
-    "可用命令（只读）：",
-    "/status 总体状态", "/positions 各账户概览", "/performance 收益与回撤",
-    "/approvals 待处理审批提醒", "/alerts 近期告警", "/help 本说明",
+    "Available commands (read-only):",
+    "/status overall status", "/positions account overview", "/performance returns and drawdown",
+    "/approvals pending approvals reminder", "/alerts recent alerts", "/help this help",
   ].join("\n");
 }
 
-export const hintText = () => "无法识别的内容。发送 /help 查看可用命令。";
+export const hintText = () => "Unrecognized input. Send /help for the available commands.";
 
 function drawdownNow(overview) {
   const series = readValue(overview.equity_curve)?.drawdown;
@@ -143,75 +143,75 @@ function drawdownNow(overview) {
 
 export function renderStatus(overview, ribbon) {
   const totals = overview?.totals || {};
-  const lines = ["【总体状态】"];
+  const lines = ["[Status]"];
   const fresh = overview?.freshness?.data_status;
-  lines.push(`数据状态：${{ ready: "正常", stale: "已过期", unavailable: "不可用" }[fresh] || "未知"}`);
-  lines.push(`覆盖账户：${totals.coverage?.included ?? "?"}/${totals.coverage?.total ?? "?"}`);
+  lines.push(`Data status: ${{ ready: "ok", stale: "stale", unavailable: "unavailable" }[fresh] || "unknown"}`);
+  lines.push(`Accounts covered: ${totals.coverage?.included ?? "?"}/${totals.coverage?.total ?? "?"}`);
   const day = totals.day_change?.ratio;
-  lines.push(`当日净值变化：${percent(day)}`);
+  lines.push(`Day NAV change: ${percent(day)}`);
   const drawdown = drawdownNow(overview || {});
-  lines.push(`当前回撤：${drawdown === null ? "未知" : percent(drawdown)}`);
+  lines.push(`Current drawdown: ${drawdown === null ? "unknown" : percent(drawdown)}`);
   const runs = readValue(totals.runs_today);
-  lines.push(`今日运行：已完成 ${Number.isFinite(runs?.done) ? runs.done : "未知"}`);
+  lines.push(`Runs today: done ${Number.isFinite(runs?.done) ? runs.done : "unknown"}`);
   const tape = readValue(ribbon?.tape);
   const failed = Array.isArray(tape) ? tape.filter((entry) => entry.outcome === "error").length : null;
-  lines.push(`近期失败运行：${failed === null ? "未知" : failed}`);
+  lines.push(`Recent failed runs: ${failed === null ? "unknown" : failed}`);
   return { lines, asOf: oldestInstant([overview?.snapshot_at, overview?.generated_at].filter(Boolean)) };
 }
 
 export function renderPositions(overview, targets) {
   const rows = readValue(overview?.book) || [];
   const labels = platformOrdinals(rows);
-  const lines = ["【账户概览】（不含金额与账号）"];
+  const lines = ["[Accounts] (no amounts or account ids)"];
   rows.slice(0, LIST_LIMIT).forEach((row, index) => {
     const mode = readValue(row.mode);
     const strategy = readValue(row.strategy);
     const outcome = readValue(row.last_run)?.outcome;
     const parts = [
-      `模式 ${MODE[mode] || "未知"}`,
-      `策略 ${strategyLabel(strategy)}`,
-      `当日 ${percent(row.day_change?.ratio)}`,
-      `最近运行 ${OUTCOME[outcome] || "未知"}`,
+      `mode ${MODE[mode] || "unknown"}`,
+      `strategy ${strategyLabel(strategy)}`,
+      `day ${percent(row.day_change?.ratio)}`,
+      `last run ${OUTCOME[outcome] || "unknown"}`,
     ];
-    lines.push(`${labels[index]}：${parts.join("，")}`);
+    lines.push(`${labels[index]}: ${parts.join("，")}`);
   });
-  if (rows.length > LIST_LIMIT) lines.push(`另有 ${rows.length - LIST_LIMIT} 个账户未列出`);
-  if (!rows.length) lines.push("暂无可读账户。");
-  if (Array.isArray(targets)) lines.push(`已配置切换目标：${targets.length} 个（本机器人不可操作）`);
+  if (rows.length > LIST_LIMIT) lines.push(`${rows.length - LIST_LIMIT} more accounts not listed`);
+  if (!rows.length) lines.push("No readable accounts.");
+  if (Array.isArray(targets)) lines.push(`Configured switch targets: ${targets.length} (not operable by this bot)`);
   const times = [overview?.snapshot_at, ...rows.map((row) => row.nav?.observed_at)].filter(Boolean);
   return { lines, asOf: oldestInstant(times) };
 }
 
 export function renderPerformance(performance) {
   const risk = performance?.risk || {};
-  const lines = [`【收益与回撤】区间 ${/^[A-Za-z0-9]{1,4}$/.test(performance?.range || "") ? performance.range : "未知"}`];
-  const items = [["区间收益", "return_ratio"], ["最大回撤", "max_drawdown_ratio"],
-    ["最佳单日", "best_day_ratio"], ["最差单日", "worst_day_ratio"]];
-  for (const [label, key] of items) lines.push(`${label}：${percent(readValue(risk[key]))}`);
+  const lines = [`[Performance] range ${/^[A-Za-z0-9]{1,4}$/.test(performance?.range || "") ? performance.range : "unknown"}`];
+  const items = [["Range return", "return_ratio"], ["Max drawdown", "max_drawdown_ratio"],
+    ["Best day", "best_day_ratio"], ["Worst day", "worst_day_ratio"]];
+  for (const [label, key] of items) lines.push(`${label}: ${percent(readValue(risk[key]))}`);
   const basis = performance?.return_basis?.kind;
-  if (basis === "nav_change_unadjusted") lines.push("口径：净值变化（未剔除出入金）");
+  if (basis === "nav_change_unadjusted") lines.push("Basis: NAV change (not adjusted for deposits and withdrawals)");
   const times = items.map(([, key]) => readTime(risk[key])).filter(Boolean);
   return { lines, asOf: oldestInstant(times.length ? times : [performance?.generated_at].filter(Boolean)) };
 }
 
 /** Phase 1: no data read. A fixed reminder and the console link. */
 export function renderApprovals(consoleUrl) {
-  const lines = ["【待处理审批】", "机器人在当前阶段不读取审批队列，请在控制台查看待处理项。"];
-  if (consoleUrl) lines.push(`控制台：${consoleUrl}`);
+  const lines = ["[Approvals]", "This bot does not read the approval queue. Check the console for pending items."];
+  if (consoleUrl) lines.push(`Console: ${consoleUrl}`);
   return { lines, asOf: NOT_READ };
 }
 
 export function renderAlerts(ribbon, overview) {
-  const lines = ["【近期告警】"];
+  const lines = ["[Alerts]"];
   const needs = readValue(overview?.needs_you);
   const badge = ribbon?.alert_badge;
-  lines.push(badge?.status === "unknown" ? "告警总数：暂不支持统计" : `告警总数：${readValue(badge) ?? "未知"}`);
-  lines.push(`需要你关注：${Array.isArray(needs) ? needs.length : "未知"} 项`);
+  lines.push(badge?.status === "unknown" ? "Alert count: not supported" : `Alert count: ${readValue(badge) ?? "unknown"}`);
+  lines.push(`Needs your attention: ${Array.isArray(needs) ? needs.length : "unknown"} items`);
   const tape = readValue(ribbon?.tape);
   const failed = Array.isArray(tape) ? tape.filter((entry) => entry.outcome === "error") : null;
-  lines.push(`失败运行：${failed === null ? "未知" : failed.length} 次`);
+  lines.push(`Failed runs: ${failed === null ? "unknown" : failed.length}`);
   (failed || []).slice(0, LIST_LIMIT).forEach((entry) => {
-    lines.push(`- ${label(entry.label, "运行")} 于 ${trim(entry.at).slice(0, 16).replace("T", " ")} UTC 失败`);
+    lines.push(`- ${label(entry.label, "Run")} failed at ${trim(entry.at).slice(0, 16).replace("T", " ")} UTC`);
   });
   const times = [readTime(ribbon?.tape), readTime(overview?.needs_you), ribbon?.generated_at].filter(Boolean);
   return { lines, asOf: oldestInstant(times) };
@@ -231,11 +231,11 @@ export function maskIds(text) {
 
 // Fixed assistant replies. No model text, no user input and no error detail.
 export const ASSISTANT_MESSAGES = Object.freeze({
-  budget_day: "今日提问次数已达上限，明天再试；命令（/status 等）仍可使用。",
-  budget_month: "本月 AI 助手预算已用完，命令（/status 等）仍可使用。",
-  budget_question: "这个问题用掉了本次预算上限，无法给出完整回答。请把问题拆小一点。",
-  gateway_error: "AI 助手暂时不可用，请稍后再试，或使用 /help 中的命令。",
-  timeout: "AI 助手响应超时，请稍后再试，或使用 /help 中的命令。",
-  empty: "没能生成回答，请换个问法，或使用 /help 中的命令。",
-  not_configured: "AI 助手尚未配置。可使用 /help 中的命令。",
+  budget_day: "The daily question limit is reached. Try again tomorrow; commands such as /status still work.",
+  budget_month: "The monthly assistant budget is used up; commands such as /status still work.",
+  budget_question: "This question used up its budget and could not be answered fully. Try a smaller question.",
+  gateway_error: "The assistant is temporarily unavailable. Try again later or use the commands in /help.",
+  timeout: "The assistant timed out. Try again later or use the commands in /help.",
+  empty: "No answer was produced. Rephrase the question or use the commands in /help.",
+  not_configured: "The assistant is not configured. Use the commands in /help.",
 });

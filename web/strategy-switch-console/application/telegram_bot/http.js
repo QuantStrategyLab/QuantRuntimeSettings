@@ -92,7 +92,7 @@ async function assistantTurn(request, env, deps, question, chatId) {
   auditAssistant(code, { sent, cost_micros: counters.micros, tool_calls: counters.toolCalls, model_calls: counters.modelCalls }, clock());
 }
 
-const unavailable = (title) => ({ lines: [title, "数据暂时不可用，请稍后再试。"], asOf: null });
+const unavailable = (title) => ({ lines: [title, "Data is temporarily unavailable. Try again later."], asOf: null });
 
 async function commandReply(command, request, env, deps) {
   const read = readers(request, env, deps);
@@ -101,23 +101,23 @@ async function commandReply(command, request, env, deps) {
   if (command === "approvals") return renderApprovals(consoleUrl);
   if (command === "status") {
     const [overview, ribbon] = await Promise.all([read.overview(), read.ribbon()]);
-    return overview ? renderStatus(overview, ribbon) : unavailable("【总体状态】");
+    return overview ? renderStatus(overview, ribbon) : unavailable("[Status]");
   }
   if (command === "positions") {
     const [overview, targets, accounts] = await Promise.all([read.overview(), read.targets(), read.accounts()]);
-    if (!overview) return unavailable("【账户概览】");
+    if (!overview) return unavailable("[Accounts]");
     const view = renderPositions(overview, targets?.targets);
     const brokers = readValue(accounts?.brokers);
     const action = Array.isArray(brokers) ? brokers.filter((b) => b.credential?.requires_action === true).length : null;
-    if (action) view.lines.push(`凭据需要处理的券商：${action} 个`);
+    if (action) view.lines.push(`Brokers needing credential action: ${action}`);
     return view;
   }
   if (command === "performance") {
     const performance = await read.performance();
-    return performance ? renderPerformance(performance) : unavailable("【收益与回撤】");
+    return performance ? renderPerformance(performance) : unavailable("[Performance]");
   }
   const [overview, ribbon] = await Promise.all([read.overview(), read.ribbon()]);
-  return overview || ribbon ? renderAlerts(ribbon, overview) : unavailable("【近期告警】");
+  return overview || ribbon ? renderAlerts(ribbon, overview) : unavailable("[Alerts]");
 }
 
 function reply(chatId, text) {
@@ -161,7 +161,7 @@ export async function telegramWebhookResponse(request, env, deps) {
     return reply(ownerChat, finishReply([hintText()], NOT_READ));
   }
   let view;
-  try { view = await commandReply(command, request, env, deps); } catch { view = unavailable("【查询】"); }
+  try { view = await commandReply(command, request, env, deps); } catch { view = unavailable("[Query]"); }
   audit("served", command, now);
   return reply(ownerChat, finishReply(view.lines, view.asOf, env.CONSOLE_TIME_ZONE));
 }

@@ -2,11 +2,14 @@
 // Pure functions. Storage is in budget_store.js; the Worker enforces every cap, never the model.
 import { DEFAULT_TIME_ZONE } from "./constants.js";
 
-// Defaults are an estimate, not a bill: USD per million input/output units. Override with the
-// AI_PRICE_* vars when the gateway or model changes.
+// Models are gateway aliases (the unified AI gateway maps them to vendor models), so a model change
+// needs no code change. Prices are an estimate, not a bill: USD per million input/output units.
+// Defaults: text-small = claude-haiku-5-5 at 0.10/0.50 (Coordinator-provided); text-large =
+// claude-sonnet-5-5 at 3/15 (verify against the current Anthropic pricing page; not verified here).
+// Override with the AI_PRICE_* vars when the gateway mapping or the prices change.
 const DEFAULTS = Object.freeze({
-  smallModel: "claude-haiku-4-5", largeModel: "claude-sonnet-4-5",
-  priceSmall: [1, 5], priceLarge: [3, 15], dailyCap: 30, monthlyCapUsd: 15,
+  smallModel: "text-small", largeModel: "text-large",
+  priceSmall: [0.1, 0.5], priceLarge: [3, 15], dailyCap: 30, monthlyCapUsd: 15,
 });
 
 const positive = (value, fallback, max) => {

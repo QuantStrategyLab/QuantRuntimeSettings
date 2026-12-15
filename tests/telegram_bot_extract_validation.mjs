@@ -289,7 +289,7 @@ assert.ok(!readFileSync(path.join(CONSOLE, "application/worker/runtime_support.j
 const known = (value) => ({ status: "known", value, observed_at: "2030-01-08T10:00:00Z" });
 const perf = renderPerformance({ range: "6M", return_basis: { kind: "nav_change_unadjusted" }, risk: {
   return_ratio: known("0.1234"), max_drawdown_ratio: known("-0.0567"), best_day_ratio: known("0.02"), worst_day_ratio: known("-0.03") } });
-assert.deepEqual(perf.lines.slice(1, 5), ["区间收益：12.34%", "最大回撤：-5.67%", "最佳单日：2.00%", "最差单日：-3.00%"]);
+assert.deepEqual(perf.lines.slice(1, 5), ["Range return: 12.34%", "Max drawdown: -5.67%", "Best day: 2.00%", "Worst day: -3.00%"]);
 assert.equal(num("0.014925"), 0.014925);
 assert.equal(num("abc"), null);
 assert.equal(num("1e9"), null);
@@ -298,7 +298,7 @@ const pos = renderPositions({ book: known([{ platform_label: "IBKR", account_suf
   nav: { amount: "123456", usd: "123456", observed_at: "2030-01-08T10:00:00Z" }, mode: known("live"), strategy: known({ profile: "tqqq_growth_income", label: "TQQQ Growth Income" }),
   day_change: { ratio: "0.01" }, last_run: known({ outcome: "filled" }) }]) }, []);
 const posText = pos.lines.join("\n");
-assert.ok(posText.includes("IBKR #1：模式 实盘，策略 TQQQ Growth Income，当日 1.00%，最近运行 已成交"));
+assert.ok(posText.includes("IBKR #1: mode live，strategy TQQQ Growth Income，day 1.00%，last run filled"));
 assert.ok(!/123456|0001|tqqq|U•/.test(posText), "amount or identifier leaked");
 // Same label rule as the digest's safe_display_text.
 for (const bad of ["U1234567", "DU1234567 main", "12345678", "1234 5678 90", "https://x.invalid/a", "deadbeef-dead-beef", "a\u0000b", "", null]) {

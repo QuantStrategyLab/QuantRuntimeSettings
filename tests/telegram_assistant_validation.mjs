@@ -130,7 +130,7 @@ const baseInput = (extra) => ({ question: "how are my accounts today?", config, 
   const result = await answerQuestion(baseInput({ callModel: gateway.callModel }));
   assert.equal(result.code, "budget_question");
   assert.ok(result.modelCalls <= ASSISTANT_MAX_MODEL_CALLS);
-  assert.match(result.text, /预算上限/);
+  assert.match(result.text, /used up its budget/);
 }
 {
   const gateway = scripted([{ calls: ["get_overview"], usage: { input: 30_000, output: 11_000 } }, { text: "never reached" }]);
@@ -291,7 +291,7 @@ try {
   assert.equal(search.method, "GET");
   assert.equal(new URL(search.url).pathname, "/search/issues");
   const q = new URL(search.url).searchParams.get("q");
-  assert.ok(q.includes("org:QuantStrategyLab") && q.includes("org:CodeGovernanceLab") && q.includes("is:pr") && q.includes("is:open"));
+  assert.ok(q.includes("org:QuantStrategyLab") && q.includes("org:CodeGovernanceLab") && q.includes("is:pr") && q.includes("is:open") && q.includes("label:needs-human"));
   assert.equal(search.headers.Authorization, `Bearer ${GITHUB_TOKEN}`);
   assert.equal(search.body, undefined);
 
@@ -370,7 +370,7 @@ try {
   assert.equal(await response.text(), "", "the webhook response body is empty; the answer is sent with sendMessage");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chat, "2002");
-  assert.ok(sent[0].text.includes("总净值 2000 USD") && /\n数据截至：2030-01-08 \d\d:\d\d（Asia\/Shanghai）$/.test(sent[0].text), sent[0].text);
+  assert.ok(sent[0].text.includes("总净值 2000 USD") && /\nData as of: 2030-01-08 \d\d:\d\d \(Asia\/Shanghai\)$/.test(sent[0].text), sent[0].text);
   assert.deepEqual(reads.map((r) => r.name), ["overview"]);
   assert.equal(gatewayRequests[0].messages.at(-1).content, "今天账户怎么样？");
   assert.equal(JSON.parse(kv.get(`${BUDGET_KEY_PREFIX}day:2030-01-08`)).n, 1);
@@ -385,31 +385,31 @@ try {
   kv.set(`${BUDGET_KEY_PREFIX}day:2030-01-08`, JSON.stringify({ n: config.dailyCap }));
   response = await run("hello", { extra: { io: scenario([{ text: "must not run" }]) } });
   assert.equal(gatewayRequests.length, 0);
-  assert.ok(sent[0].text.includes("今日提问次数已达上限") && /\n数据截至：本机器人未读取数据$/.test(sent[0].text));
+  assert.ok(sent[0].text.includes("daily question limit") && /\nData as of: not read by this bot$/.test(sent[0].text));
   assert.equal(JSON.parse(kv.get(`${BUDGET_KEY_PREFIX}day:2030-01-08`)).n, config.dailyCap, "a refused question is not counted");
   // Monthly cap.
   kv.set(`${BUDGET_KEY_PREFIX}day:2030-01-08`, JSON.stringify({ n: 0 }));
   kv.set(`${BUDGET_KEY_PREFIX}month:2030-01`, JSON.stringify({ micros: config.monthlyCapMicros }));
   await run("hello", { extra: { io: scenario([{ text: "must not run" }]) } });
   assert.equal(gatewayRequests.length, 0);
-  assert.ok(sent[0].text.includes("本月 AI 助手预算已用完"));
+  assert.ok(sent[0].text.includes("monthly assistant budget"));
   kv.clear();
   // Corrupt budget storage fails closed: a fixed message, no model call.
   kv.set(`${BUDGET_KEY_PREFIX}day:2030-01-08`, "garbage");
   await run("hello", { extra: { io: scenario([{ text: "must not run" }]) } });
   assert.equal(gatewayRequests.length, 0);
-  assert.ok(sent[0].text.includes("尚未配置"));
+  assert.ok(sent[0].text.includes("not configured"));
   kv.clear();
   // Gateway failure: fixed message, no error text, still exactly one message.
   await run("hello", { extra: { io: scenario([{ fail: true }]) } });
   assert.equal(sent.length, 1);
-  assert.ok(sent[0].text.includes("暂时不可用"));
+  assert.ok(sent[0].text.includes("temporarily unavailable"));
   // A throwing transport still ends in one fixed message.
   await run("hello", { extra: { io: scenario([{ text: "x" }], { callGateway: async () => { throw new Error(`leak ${GATEWAY_TOKEN}`); } }) } });
   assert.equal(sent.length, 1);
   assert.ok(!sent[0].text.includes(GATEWAY_TOKEN) && !logs.join("\n").includes(GATEWAY_TOKEN));
   // Write request: the model refuses; nothing but the refusal is sent and nothing is read.
-  await run("请把策略切换成 X 并批准", { extra: { io: scenario([{ text: "我做不到：我是只读助手，请在控制台操作。" }]) } });
+  await run("请把策略切换成 X 并批准", { extra: { io: scenario([{ text: "我做不到: 我是只读助手，请在Console操作。" }]) } });
   assert.ok(sent[0].text.includes("只读") && reads.length === 0);
 
   // Gates still come first: wrong user and wrong chat never reach the assistant.
@@ -425,7 +425,7 @@ try {
   assert.ok((await response.json()).text.includes("/status"));
   assert.equal(gatewayRequests.length, 0);
   response = await run("/unknownzzz");
-  assert.equal((await response.json()).text, "无法识别的内容。发送 /help 查看可用命令。\n数据截至：本机器人未读取数据");
+  assert.equal((await response.json()).text, "Unrecognized input. Send /help for the available commands.\nData as of: not read by this bot");
   assert.equal(sent.length, 0);
   // Not configured (no gateway, no bot token, no storage, or no execution context): the phase-1 hint.
   for (const [name, e, extra] of [
@@ -435,7 +435,7 @@ try {
     ["no context", { ...ENV, STRATEGY_SWITCH_CONFIG: store }, { ctx: undefined }],
   ]) {
     response = await run("hello", { env: e, extra });
-    assert.equal((await response.json()).text, "无法识别的内容。发送 /help 查看可用命令。\n数据截至：本机器人未读取数据", name);
+    assert.equal((await response.json()).text, "Unrecognized input. Send /help for the available commands.\nData as of: not read by this bot", name);
     assert.equal(sent.length, 0, name);
   }
 

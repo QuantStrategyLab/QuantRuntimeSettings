@@ -3,7 +3,7 @@
 //   2. GitHub issue search (GET, read-only token, fixed host),
 //   3. Telegram sendMessage (fixed host, the bot token is part of the URL and is never logged).
 // Failures return fixed codes. No error text, URL, header or body is ever logged or returned.
-import { PR_LIMIT, PR_ORGS } from "./constants.js";
+import { PR_LABEL, PR_LIMIT, PR_ORGS } from "./constants.js";
 
 const GATEWAY_TIMEOUT_MS = 20_000;
 const SIDE_TIMEOUT_MS = 8_000;
@@ -63,7 +63,7 @@ export async function searchOpenPullRequests(env) {
   const credential = secret(env.ASSISTANT_GITHUB_READ_TOKEN);
   if (!credential) return { status: "not_configured", items: [] };
   const url = new URL("https://api.github.com/search/issues");
-  url.searchParams.set("q", `is:pr is:open draft:false ${PR_ORGS.map((org) => `org:${org}`).join(" ")}`);
+  url.searchParams.set("q", `is:pr is:open label:${PR_LABEL} ${PR_ORGS.map((org) => `org:${org}`).join(" ")}`);
   url.searchParams.set("sort", "updated");
   url.searchParams.set("per_page", String(PR_LIMIT));
   try {

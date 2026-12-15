@@ -15,7 +15,7 @@ const DATA_SPECS = Object.freeze([
   spec("get_ribbon", "Recent runs and failures: outcome counts and failed runs with their times."),
   spec("get_alerts", "Items that need the Owner's attention, and recent failed runs."),
   spec("get_data_freshness", "How fresh the account facts are: overall status and per-broker age."),
-  spec("list_pending_prs", "Open pull requests in the QuantStrategyLab and CodeGovernanceLab organizations: repo#number, title and tier."),
+  spec("list_pending_prs", "Open pull requests labelled needs-human (waiting for the Owner) in the QuantStrategyLab and CodeGovernanceLab organizations: repo#number, title and tier from the decision-card label when present."),
 ]);
 const ESCALATE_SPEC = spec(TOOL_ESCALATE, "Ask for a larger, more capable model to finish this answer. Use only when the question needs deeper reasoning than you can give. It can be used once.");
 
@@ -135,7 +135,7 @@ function freshnessData(overview, accounts, ribbon) {
 
 const tierOf = (labels) => {
   for (const entry of Array.isArray(labels) ? labels : []) {
-    const match = /^tier[\s:/_-]*([A-Za-z0-9]{1,8})$/i.exec(String(entry?.name ?? "").trim());
+    const match = /^(?:tier|risk|decision)[\s:/_-]+([A-Za-z0-9]{1,8})$/i.exec(String(entry?.name ?? "").trim());
     if (match) return match[1].toUpperCase();
   }
   return "unknown";

@@ -1,7 +1,7 @@
 // The only bot module that writes storage: two counters under one fixed key prefix in the
 // console config namespace (day question count, month cost estimate). It imports nothing and
 // never touches any other key. A read-modify-write race can undercount by one question for a
-// single Owner; the caps are cost guards, not accounting.
+// single Owner. Accepted as is (Owner/Coordinator decision): the caps are cost guards, not accounting.
 import { BUDGET_KEY_PREFIX } from "./constants.js";
 import { budgetKeys } from "./budget.js";
 

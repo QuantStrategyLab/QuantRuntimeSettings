@@ -124,7 +124,7 @@ that can only call a fixed allowlist of read-only tools. The commands stay as sh
 | `get_ribbon` | Ribbon projection: recent runs and failures |
 | `get_alerts` | Attention items and failed runs (from overview and ribbon) |
 | `get_data_freshness` | Account-facts freshness (overview, accounts, ribbon) |
-| `list_pending_prs` | Open PRs in `QuantStrategyLab` and `CodeGovernanceLab`: repo#number, title, tier (from a `tier:<x>` label, else `unknown`). Answers "not configured" without a GitHub token. |
+| `list_pending_prs` | Open PRs labelled `needs-human` (the AgentOps autoland signal that a PR waits for the Owner) in `QuantStrategyLab` and `CodeGovernanceLab`: repo#number, title, tier (from a `tier:`, `risk:` or `decision:` label when present, else `unknown`; the exact decision-card label is unverified). Answers "not configured" without a GitHub token. |
 | `ask_larger_model` | Not a data tool: lets the small model hand the question to the larger model, once |
 
 Rules the Worker enforces, not the model:
@@ -137,7 +137,7 @@ Rules the Worker enforces, not the model:
 - Delivery: the webhook returns an empty 200 at once and the answer is sent with `sendMessage` from `ctx.waitUntil`, because tool use outlasts a webhook reply. This needs `TELEGRAM_BOT_TOKEN` as a Worker secret (phase 1 did not). The token is read only in `transport.js`, goes only into the Telegram URL, and no log line, error or reply contains it. Audit lines carry an outcome code and counters only, never the question or answer.
 - If the gateway, the bot token, the KV binding or the execution context is missing, free text gets the fixed hint as before.
 
-Gateway: one OpenAI-compatible chat-completions URL (`tools` and `tool_calls` format), for example a LiteLLM or Cloudflare AI Gateway route. The provider changes by changing the URL, the token and the model names. Anthropic-native `/v1/messages` is not spoken directly; use a gateway that exposes the OpenAI format.
+Gateway: the unified AI gateway (CodeGovernanceLab/AiTaskService), one OpenAI-compatible chat-completions URL (`/v1/chat/completions`) (`tools` and `tool_calls` format), for example a LiteLLM or Cloudflare AI Gateway route. The provider changes by changing the URL, the token and the model names. Anthropic-native `/v1/messages` is not spoken directly; use a gateway that exposes the OpenAI format.
 
 | Name | Kind | Default | Notes |
 | --- | --- | --- | --- |
@@ -145,12 +145,12 @@ Gateway: one OpenAI-compatible chat-completions URL (`tools` and `tool_calls` fo
 | `AI_GATEWAY_TOKEN` | Worker secret | none | Sent as a bearer token. |
 | `TELEGRAM_BOT_TOKEN` | Worker secret | none | The same bot as the webhook. |
 | `ASSISTANT_GITHUB_READ_TOKEN` | Worker secret | none | Optional; read-only, search only. |
-| `AI_MODEL_SMALL` / `AI_MODEL_LARGE` | Worker var | `claude-haiku-4-5` / `claude-sonnet-4-5` | Model names as the gateway knows them. |
-| `AI_PRICE_SMALL` / `AI_PRICE_LARGE` | Worker var | `1/5` / `3/15` | USD per million input/output units; used only for the estimate. Keep in step with the gateway. |
+| `AI_MODEL_SMALL` / `AI_MODEL_LARGE` | Worker var | `text-small` / `text-large` | Gateway model aliases (the unified AI gateway maps them to vendor models). |
+| `AI_PRICE_SMALL` / `AI_PRICE_LARGE` | Worker var | `0.10/0.50` / `3/15` | USD per million input/output units; used only for the estimate. Defaults match claude-haiku-5-5 and claude-sonnet-5-5; the large price is unverified, check the Anthropic pricing page. Keep in step with the gateway. |
 | `AI_DAILY_QUESTION_CAP` | Worker var | `30` | |
 | `AI_MONTHLY_COST_CAP_USD` | Worker var | `15` | |
 
-Cost estimate with the default prices (an estimate from usage numbers, not a bill): a typical question with two tool calls is about 7,000 input and 500 output units, about 0.01 USD. One question can cost at most about 0.06 USD on the small model and about 0.17 USD if it escalates. At 10 questions a day the month is about 3 USD; at the daily cap of 30 about 9 USD, below the 15 USD monthly cap.
+Cost estimate with the default prices (an estimate from usage numbers, not a bill): a typical question with two tool calls is about 7,000 input and 500 output units, about 0.001 USD. One question can cost at most about 0.006 USD on the small model and about 0.17 USD if it escalates. At 10 small-model questions a day the month is well under 1 USD; the 15 USD monthly cap bounds the worst case where every question escalates.
 
 ### Owner setup (assistant)
 

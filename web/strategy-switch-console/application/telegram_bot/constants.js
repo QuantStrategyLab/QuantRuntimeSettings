@@ -41,3 +41,4 @@ export const TOOL_ESCALATE = "ask_larger_model";
 export const BUDGET_KEY_PREFIX = "telegram_ai_budget:";
 export const PR_ORGS = Object.freeze(["QuantStrategyLab", "CodeGovernanceLab"]);
 export const PR_LIMIT = 15;
+export const PR_LABEL = "needs-human"; // AgentOps autoland signal: the PR waits for the Owner
