@@ -14,7 +14,7 @@ import {
 } from "./constants.js";
 import {
   ASSISTANT_MESSAGES, createRateLimiter, finishReply, firstId, helpText, hintText, ownerMatch, parseCommand,
-  readValue, renderAlerts, renderApprovals, renderPerformance, renderPositions, renderStatus, safeEqual,
+  readValue, renderAlerts, resolveDisplayTimeZone, renderApprovals, renderPerformance, renderPositions, renderStatus, safeEqual,
 } from "./helpers.js";
 import { answerQuestion } from "./assistant.js";
 import { admit, parseAssistantConfig } from "./budget.js";
@@ -64,7 +64,7 @@ const assistantReady = (env, deps) => gatewayConfigured(env) && sendConfigured(e
 async function assistantTurn(request, env, deps, question, chatId) {
   const io = { ...DEFAULT_IO, ...(deps.io || {}) };
   const clock = deps.now || Date.now;
-  const timeZone = env.CONSOLE_TIME_ZONE;
+  const timeZone = resolveDisplayTimeZone(env.OWNER_DISPLAY_TIME_ZONE);
   let reply = { text: ASSISTANT_MESSAGES.gateway_error, asOf: NOT_READ };
   let code = "error";
   let counters = { micros: 0, toolCalls: 0, modelCalls: 0 };
@@ -163,5 +163,5 @@ export async function telegramWebhookResponse(request, env, deps) {
   let view;
   try { view = await commandReply(command, request, env, deps); } catch { view = unavailable("[Query]"); }
   audit("served", command, now);
-  return reply(ownerChat, finishReply(view.lines, view.asOf, env.CONSOLE_TIME_ZONE));
+  return reply(ownerChat, finishReply(view.lines, view.asOf, resolveDisplayTimeZone(env.OWNER_DISPLAY_TIME_ZONE)));
 }

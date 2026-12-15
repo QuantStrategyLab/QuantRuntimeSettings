@@ -10,7 +10,9 @@ export const RATE_LIMIT_WINDOW_MS = 60_000;
 
 // The fixed menu. Every other text, and every non-text update, gets the fixed hint.
 export const COMMANDS = Object.freeze(["status", "positions", "performance", "approvals", "alerts", "help"]);
-export const DEFAULT_TIME_ZONE = "Asia/Shanghai";
+export const DEFAULT_TIME_ZONE = "America/New_York";
+/** Short label for the "Data as of" line. */
+export const timeZoneLabel = (zone) => ({ "America/New_York": "ET" }[zone] || zone);
 export const REPLY_MAX_CHARS = 1500;
 export const LIST_LIMIT = 8;
 

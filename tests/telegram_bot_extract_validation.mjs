@@ -15,8 +15,8 @@ import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
-import { renderPerformance, renderPositions, safeDisplayText, num } from "../web/strategy-switch-console/application/telegram_bot/helpers.js";
-import { BOT_READ_SESSION, TELEGRAM_WEBHOOK_PATH } from "../web/strategy-switch-console/application/telegram_bot/constants.js";
+import { formatAsOf, resolveDisplayTimeZone, renderPerformance, renderPositions, safeDisplayText, num } from "../web/strategy-switch-console/application/telegram_bot/helpers.js";
+import { BOT_READ_SESSION, DEFAULT_TIME_ZONE, TELEGRAM_WEBHOOK_PATH } from "../web/strategy-switch-console/application/telegram_bot/constants.js";
 
 void worker;
 const CONSOLE = path.resolve(import.meta.dirname, "../web/strategy-switch-console");
@@ -30,7 +30,7 @@ const DESK_IMPORTS = new Map([
   ["../desk/switch_targets.js", ["deskSwitchTargetsResponse"]],
 ]);
 const AI_VARS = ["AI_MODEL_SMALL", "AI_MODEL_LARGE", "AI_PRICE_SMALL", "AI_PRICE_LARGE", "AI_DAILY_QUESTION_CAP", "AI_MONTHLY_COST_CAP_USD"];
-const HTTP_ENV = ["TELEGRAM_WEBHOOK_SECRET", "OWNER_TELEGRAM_USER_ID", "QSL_GLOBAL_TELEGRAM_CHAT_ID", "CONSOLE_TIME_ZONE"];
+const HTTP_ENV = ["TELEGRAM_WEBHOOK_SECRET", "OWNER_TELEGRAM_USER_ID", "QSL_GLOBAL_TELEGRAM_CHAT_ID", "OWNER_DISPLAY_TIME_ZONE"];
 const PROFILES = {
   "constants.js": { imports: new Map(), env: [] },
   "helpers.js": { imports: new Map([["./constants.js", "*"]]), env: [] },
@@ -298,7 +298,7 @@ const pos = renderPositions({ book: known([{ platform_label: "IBKR", account_suf
   nav: { amount: "123456", usd: "123456", observed_at: "2030-01-08T10:00:00Z" }, mode: known("live"), strategy: known({ profile: "tqqq_growth_income", label: "TQQQ Growth Income" }),
   day_change: { ratio: "0.01" }, last_run: known({ outcome: "filled" }) }]) }, []);
 const posText = pos.lines.join("\n");
-assert.ok(posText.includes("IBKR #1: mode live，strategy TQQQ Growth Income，day 1.00%，last run filled"));
+assert.ok(posText.includes("IBKR #1: mode live, strategy TQQQ Growth Income, day 1.00%, last run filled"));
 assert.ok(!/123456|0001|tqqq|U•/.test(posText), "amount or identifier leaked");
 // Same label rule as the digest's safe_display_text.
 for (const bad of ["U1234567", "DU1234567 main", "12345678", "1234 5678 90", "https://x.invalid/a", "deadbeef-dead-beef", "a\u0000b", "", null]) {
@@ -306,3 +306,13 @@ for (const bad of ["U1234567", "DU1234567 main", "12345678", "1234 5678 90", "ht
 }
 assert.equal(safeDisplayText("  TQQQ   Growth  "), "TQQQ Growth");
 console.log("telegram_bot_extract_validation: OK");
+
+// Owner display time zone: env override when valid, else America/New_York shown as ET.
+assert.equal(DEFAULT_TIME_ZONE, "America/New_York");
+assert.equal(resolveDisplayTimeZone(undefined), "America/New_York");
+assert.equal(resolveDisplayTimeZone("UTC"), "UTC");
+assert.equal(resolveDisplayTimeZone("Not/AZone"), "America/New_York");
+assert.equal(resolveDisplayTimeZone("  "), "America/New_York");
+assert.equal(formatAsOf(Date.parse("2030-01-08T17:00:00Z")), "Data as of: 2030-01-08 12:00 (ET)");
+assert.equal(formatAsOf(Date.parse("2030-01-08T17:00:00Z"), "UTC"), "Data as of: 2030-01-08 17:00 (UTC)");
+assert.equal(formatAsOf(Date.parse("2030-01-08T17:00:00Z"), "bad zone"), "Data as of: 2030-01-08 12:00 (ET)");

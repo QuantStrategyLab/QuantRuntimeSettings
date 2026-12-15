@@ -10,7 +10,7 @@ import { TELEGRAM_WEBHOOK_PATH, BOT_READ_SESSION } from "../web/strategy-switch-
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/desk/${name}.json`, import.meta.url), "utf8"));
 const SECRET = "synthetic-webhook-secret-value";
-const ENV = { TELEGRAM_WEBHOOK_SECRET: SECRET, OWNER_TELEGRAM_USER_ID: "1001", QSL_GLOBAL_TELEGRAM_CHAT_ID: "2002", CONSOLE_TIME_ZONE: "Asia/Shanghai" };
+const ENV = { TELEGRAM_WEBHOOK_SECRET: SECRET, OWNER_TELEGRAM_USER_ID: "1001", QSL_GLOBAL_TELEGRAM_CHAT_ID: "2002", OWNER_DISPLAY_TIME_ZONE: "UTC" };
 const NOW = Date.parse("2030-01-08T15:00:00Z");
 const URL_BASE = `https://console.example.invalid${TELEGRAM_WEBHOOK_PATH}`;
 
