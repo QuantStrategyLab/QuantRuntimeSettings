@@ -1,3 +1,4 @@
+import { throwIfKvLimit } from "../kv-read-error.js";
 import {
   actorAlias,
   decisionHistoryRows,
@@ -337,7 +338,8 @@ export async function consoleApiResponse(request, env, deps) {
       });
     }
     return json({ ok: false, error: "not_found" }, 404);
-  } catch {
+  } catch (error) {
+    throwIfKvLimit(error);
     return json(
       {
         status: "read_failed",

@@ -12,6 +12,7 @@
 // normalizeCredentialPhase: "14" -> "30"). Mirror that rule here so the two
 // layers cannot disagree, and report anything outside both as unknown rather
 // than coercing it into a neighbouring bucket.
+import { throwIfKvLimit } from "../kv-read-error.js";
 import { DeskError, deskResponse, deskErrorResponse } from "./http.js";
 import { readConfigJson } from "../config_kv.js";
 import { projectCredentialCalendar } from "../credential_calendar/projector.js";
@@ -144,7 +145,8 @@ export async function loadSafeCredentialOverrides(loader, env, evaluatedAt) {
       });
     }
     return out;
-  } catch {
+  } catch (error) {
+    throwIfKvLimit(error);
     return [];
   }
 }

@@ -1,6 +1,7 @@
 // Current-strategy cache, catalog and GitHub fan-out helpers extracted from runtime_support.js.
 import { RUNTIME_CATALOG_PROJECTION } from "../../../config.js";
 import { currentStrategiesSignature, directoryCommand } from "../../../kv_directory.js";
+import { requestKvReads } from "../../config_kv.js";
 import { readSession } from "../../auth/session.js";
 import { accountExecutionEvidence, strategyTargetExecution } from "../../console_api/strategy_execution.js";
 import { runtimeDailyReadModelEnabled } from "../../runtime_daily_projection/helpers.js";
@@ -71,6 +72,7 @@ export function isDegradedCurrentStrategies(payload) {
 }
 
 export async function configPayload(request, env, ctx) {
+  env = requestKvReads(env);
   const session = await readSession(request, env);
   const meta = await loadPlatformMeta(env);
   if (!session?.allowed) return { accountOptions: null, platformMeta: meta };

@@ -1,3 +1,4 @@
+import { throwIfKvLimit } from "./kv-read-error.js";
 import { indexedKey, directoryCommand } from "../kv_directory.js";
 
 export function configStore(env) {
@@ -10,15 +11,38 @@ export function hasConfigStore(env) {
   return Boolean(configStore(env));
 }
 
+// One fetch or bot update owns this snapshot. Coalesce identical text reads
+// (including batches and in-flight misses), then parse independently per caller.
+// The binding check requires put, but these projections have no write capability.
+export function requestKvReads(env) {
+  const store = configStore(env);
+  if (!store) return env;
+  const reads = new Map();
+  const snapshot = {
+    get(key, options) {
+      if (options !== undefined) return store.get(key, options);
+      const id = JSON.stringify(key);
+      if (!reads.has(id)) reads.set(id, store.get(key));
+      return reads.get(id);
+    },
+    async put() { throw new Error("desk_read_only"); },
+    getWithMetadata: store.getWithMetadata?.bind(store),
+    list: store.list?.bind(store),
+  };
+  return { ...env, STRATEGY_SWITCH_CONFIG: snapshot };
+}
+
 export async function readConfigJson(env, key) {
   const store = configStore(env);
   if (!store) return null;
-  const text = await store.get(key);
+  let text;
+  try { text = await store.get(key); }
+  catch (error) { throwIfKvLimit(error); throw error; }
   if (!text) return null;
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(`STRATEGY_SWITCH_CONFIG.${key} must be valid JSON`);
+    throw new Error(`STRATEGY_SWITCH_CONFIG.${key} must be valid JSON`, { cause: error });
   }
 }
 
@@ -41,6 +65,7 @@ export async function readConfigJsonBatch(env, keys) {
           console.warn("kv_bulk_get_fallback", "non_map_result");
         }
       } catch (error) {
+        throwIfKvLimit(error);
         if (!(error instanceof TypeError)) throw error;
         console.warn("kv_bulk_get_fallback", "type_error");
       }

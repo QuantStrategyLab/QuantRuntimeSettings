@@ -22,7 +22,7 @@ import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { projectUnifiedOwnerQueue12A } from "../console_api/inbox.js";
 import { configuredAccounts, projectFleetExecutionMode, runRowReadIncomplete, tapeOutcome } from "./ribbon.js";
 import {
-  addDays, coverage, freshness, known, n1Response, n1Route, notSupported, partial, readOnce, stale, timeBasis, unknown, utcInstant, zonedDate,
+  addDays, coverage, daySummary, failedRead, freshness, known, runFailure, n1Response, n1Route, notSupported, partial, readOnce, stale, timeBasis, unknown, utcInstant, zonedDate,
 } from "./n1.js";
 import { buildCashflow7aSummary } from "../sizing_unit/twr_ledger.js";
 
@@ -72,7 +72,8 @@ function normalizeBrokerAccountType(row) {
 
 /** v1 Nav from one stored snapshot; several balances or a missing one stay unknown. */
 export function bookNav(row, facts, now) {
-  if (!facts.ok) return legacyUnknown("read_failed");
+  if (!facts.ok) return legacyUnknown(facts.reason || "read_failed");
+  if (row?.unavailable_reason === "kv_daily_limit") return legacyUnknown("kv_daily_limit");
   if (!row) return legacyUnknown("source_unavailable");
   if (row.binding_status !== "bound" || row.identity_mismatch) return legacyUnknown("identity_unverified");
   const at = factsObservedAt(row);
@@ -106,7 +107,7 @@ function latestFinishedRun(row) {
  * finished run, names the coverage gap.
  */
 export function lastRun(summary, summaryRow, now) {
-  if (!summary) return unknown("read_failed", coverage("unavailable", 0, 1, ["read_failed"]));
+  if (!summary) return failedRead("read_failed", 1);
   if (!runCovered(summaryRow)) {
     if (runRowReadIncomplete(summaryRow)) {
       // A partial read carries no age, so a stale incomplete record names only its coverage gap.
@@ -115,7 +116,7 @@ export function lastRun(summary, summaryRow, now) {
         ? partial({ at: latest.at, outcome: tapeOutcome(latest.run) }, summaryRow.as_of, coverage("partial", 0, 1, ["coverage_incomplete"]))
         : unknown("coverage_incomplete", coverage("unavailable", 0, 1, ["coverage_incomplete"]));
     }
-    const reason = summaryRow?.status === "read_failed" ? "read_failed" : "source_unavailable";
+    const reason = runFailure(summaryRow) || "source_unavailable";
     return unknown(reason, coverage("unavailable", 0, 1, [reason]));
   }
   const latest = latestFinishedRun(summaryRow);
@@ -148,20 +149,15 @@ export function runsToday({ targets, summary, businessDate, now }) {
   if (!targets.length) return known({ done: 0, expected: 0, pending: [], ...source }, now, coverage("verified_empty", 0, 0));
   const scheduled = targets.filter(target => isScheduledControlTarget(targetForRole(target)));
   const observation = targets.filter(target => !isScheduledControlTarget(targetForRole(target)));
-  if (!summary) return unknown("read_failed", coverage("unavailable", 0, scheduled.length, ["read_failed"]));
+  if (!summary) return failedRead("read_failed", scheduled.length);
   const scheduledRows = scheduled.map(target => summaryRowFor(summary, target));
   const observationRows = observation.map(target => summaryRowFor(summary, target)).filter(Boolean);
   const coveredScheduled = scheduledRows.filter(runCovered);
-  const failed = [...scheduledRows, ...observationRows].some(row => row?.status === "read_failed");
-  const incomplete = [...scheduledRows, ...observationRows].some(row => runRowReadIncomplete(row) || row?.status === "partial");
-  if (!scheduled.length) {
-    const reason = failed ? "read_failed" : incomplete ? "coverage_incomplete" : "source_unavailable";
-    return unknown(reason, coverage("unavailable", 0, 0, [reason]));
-  }
+  const rows = [...scheduledRows, ...observationRows];
+  const failed = rows.reduce((error, row) => runFailure(row, error), null);
+  const incomplete = rows.some(row => runRowReadIncomplete(row) || row?.status === "partial");
   if (!coveredScheduled.length) {
-    // A failed read stays a failure; records that were read but are incomplete are a
-    // coverage gap; neither is a missing source.
-    const reason = failed ? "read_failed" : incomplete ? "coverage_incomplete" : "source_unavailable";
+    const reason = failed || (incomplete ? "coverage_incomplete" : "source_unavailable");
     return unknown(reason, coverage("unavailable", 0, scheduled.length, [reason]));
   }
   const done = coveredScheduled.reduce((count, row) => count + (row.runs || []).filter(run => utcInstant(run.finished_at) !== null).length, 0);
@@ -169,7 +165,7 @@ export function runsToday({ targets, summary, businessDate, now }) {
   const reasons = [
     "not_supported",
     ...(coveredScheduled.length < scheduled.length || incomplete ? ["coverage_incomplete"] : []),
-    ...(failed ? ["read_failed"] : []),
+    ...(failed ? [failed] : []),
   ];
   return partial({ done, expected: null, pending: null, ...source }, times[0] ?? null,
     coverage("partial", coveredScheduled.length, scheduled.length, reasons));
@@ -319,7 +315,7 @@ export function overviewTotals({ targets, facts, now }) {
   };
   if (!facts.ok) {
     return { reporting: "USD", totals: { ...base, status: "unavailable", excluded_reasons: ["coverage_incomplete"],
-      coverage: coverage("unavailable", 0, total || null, ["read_failed"]) } };
+      coverage: coverage("unavailable", 0, total || null, [facts.reason || "read_failed"]) } };
   }
   const aggregate = facts.model.totals || { status: "unavailable", reason: "coverage_incomplete", by_currency: [] };
   // Unknown management membership keeps strict totals.nav null; observed_live still surfaces bound live rows.
@@ -385,11 +381,11 @@ export { projectFleetExecutionMode };
 
 export function overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members = [], historyEnd = null, runtimeLifecycle = undefined, ownerQueueSources = undefined, readbacks9a = null, pilot = null }) {
   if (!config.ok) {
-    const failed = unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"]));
+    const failed = failedRead(config.reason);
     return {
       snapshot_at: null, freshness: { data_status: "unavailable", age_seconds: null }, reporting_currency: "USD",
       totals: {
-        status: "unavailable", excluded_reasons: ["coverage_incomplete"], coverage: coverage("unavailable", 0, null, ["read_failed"]),
+        status: "unavailable", excluded_reasons: ["coverage_incomplete"], coverage: failed.coverage,
         fx: { status: "unknown", reason: "not_supported" }, nav: null, day_change: null, drawdown: null,
         gross_exposure_ratio: null, leveraged_etf_exposure_ratio: null,
         runs_today: failed, config_drift: failed, data_age_seconds: null,
@@ -517,7 +513,7 @@ export function overviewProjection({ config, facts, credential, summary, busines
 }
 
 export async function deskOverviewResponse(request, env, deps) {
-  return n1Route(request, env, deps, async (url, session) => {
+  return n1Route(request, env, deps, async (url, session, env) => {
     if ([...url.searchParams.keys()].length) throw new DeskError("invalid_query", 400);
     const now = deps.now();
     const config = await readConfig(env, deps);
@@ -526,8 +522,9 @@ export async function deskOverviewResponse(request, env, deps) {
     const businessDate = zonedDate(now, RUNTIME_DAILY_TIMEZONE);
     let summary = null;
     if (config.ok) {
-      const read = await readOnce(() => deps.runtimeDay(request, env, configuredAccounts(config.value), businessDate));
-      summary = read.ok && read.value && Array.isArray(read.value.accounts) ? read.value : null;
+      const accounts = configuredAccounts(config.value);
+      const read = await readOnce(() => deps.runtimeDay(request, env, accounts, businessDate));
+      summary = daySummary(read, accounts);
     }
     const { performance, members, end } = await readPerformanceSources(env, deps, { range: OVERVIEW_RANGE, now, config, facts });
     let runtimeLifecycle;
@@ -538,7 +535,7 @@ export async function deskOverviewResponse(request, env, deps) {
         const lc = await readOnce(() => deps.runtimeLifecycle(env));
         runtimeLifecycle = lc.ok && lc.value && typeof lc.value === "object"
           ? lc.value
-          : { targets: null, errors: ["runtime_source_read_failed"] };
+          : { targets: null, errors: [lc.reason === "kv_daily_limit" ? lc.reason : "runtime_source_read_failed"] };
       }
       if (typeof deps.ownerQueueSources === "function") {
         const q = await readOnce(() => deps.ownerQueueSources(request, env, { credential, now }));

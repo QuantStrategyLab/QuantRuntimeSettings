@@ -117,7 +117,7 @@ export default function DeskApp() {
     let alive = true;
     const load = () => api.ribbon().then(
       result => alive && setRibbon({ state: "ready", result }),
-      () => alive && setRibbon({ state: "failed" }),
+      error => alive && setRibbon({ state: "failed", failure: classifySessionFailure(error) }),
     );
     load();
     const poll = window.setInterval(load, RIBBON_POLL_MS);
@@ -201,6 +201,10 @@ export default function DeskApp() {
   }, []);
 
   const ribbonReady = ribbon.state === "ready" ? ribbon.result.data : null;
+  const quotaReached = (session.state === "failed" && session.failure === "kv_daily_limit")
+    || (ribbon.state === "failed" && ribbon.failure === "kv_daily_limit")
+    || ribbonReady?.tape.coverage.reasons.includes("kv_daily_limit")
+    || ribbonReady?.fleet_mode_summary?.reasons.includes("kv_daily_limit");
   const gateway: GatewayChip = ribbonReady ? { kind: "read", read: ribbonReady.console_state.gateways }
     : { kind: ribbon.state === "failed" ? "failed" : "loading" };
   const modeRead = resolvedFleetMode(ribbonReady);
@@ -239,9 +243,10 @@ export default function DeskApp() {
       onOpenSettings={() => openDrawer("pref")}
       onSignOut={access === "open" ? signOut : undefined}
     >
+      {quotaReached && <p role="alert">{t("read.reason.kv_daily_limit")}</p>}
       {access === "open" ? (
         <>
-          <HomePage api={api} t={t} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme} refreshToken={refreshToken} onFreshness={setPageFreshness} onSignOut={signOut}
+          <HomePage api={api} t={t} quotaShown={quotaReached} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme} refreshToken={refreshToken} onFreshness={setPageFreshness} onSignOut={signOut}
             onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={() => { setDrawerDecision(null); closeDrawer(); }} onTheme={setTheme} onApprovals={onApprovals} />
           <CommandPalette open={commandOpen} t={t} items={commandItems} onClose={() => setCommandOpen(false)} />
         </>

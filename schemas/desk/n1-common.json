@@ -7,7 +7,7 @@
       "type": "string",
       "enum": [
         "never_read",
-        "read_failed",
+        "read_failed", "kv_daily_limit",
         "source_unavailable",
         "identity_unverified",
         "not_supported",

@@ -24,7 +24,7 @@ export type TargetId = string;
 export type Currency = string;
 
 /** §1.4 Why a value is unknown. */
-export type ReadReason = "never_read" | "read_failed" | "source_unavailable" | "identity_unverified" | "not_supported";
+export type ReadReason = "never_read" | "read_failed" | "kv_daily_limit" | "source_unavailable" | "identity_unverified" | "not_supported";
 /** §3.15 Performance metrics may also be unknown for lack of history. */
 export type MetricReadReason = ReadReason | "insufficient_history";
 

@@ -1,3 +1,5 @@
+import { bindDeskReads } from "./application/desk/n1.js";
+import { loadBaseAccountOptions } from "./application/worker/runtime_support/config_store.js";
 import { performanceBenchmarkResponse } from "./application/console_api/performance_benchmarks.js";
 import { binanceDetailCommand } from "./binance_detail_archive.js";
 import { createDeskAuth, DeskError, deskErrorResponse } from "./application/desk/http.js";
@@ -770,8 +772,7 @@ export default {
     }
   },
 
-  // Cron trigger: keep the current-strategies KV cache warm so
-  // users never wait for GitHub API on the /api/config endpoint.
+  // Refresh strategies without reading the per-target observation roles.
   async scheduled(event, env, ctx) {
     if (!hasConfigStore(env)) return;
     // Maintenance is bounded and persisted globally; normal reads never scan KV.
@@ -780,7 +781,7 @@ export default {
     if (!token) return;
 
     try {
-      const accountConfig = await loadAccountOptionsConfig(env);
+      const accountConfig = await loadBaseAccountOptions(env);
       const strategies = await loadCurrentStrategiesSafely(accountConfig.options, env);
       await writeCurrentStrategiesCache(env, strategies, Date.now());
     } catch {
@@ -790,9 +791,8 @@ export default {
 };
 
 function deskN1Deps(botSession) {
-  return buildDeskN1Deps(botSession);
+  return bindDeskReads(buildDeskN1Deps(botSession));
 }
-
 // Reviewed forward targets stay local by contract; the builders live in worker_deps.js.
 function digestPortfolioContextDeps() {
   return buildDigestPortfolioContextDeps(deskN1Deps);

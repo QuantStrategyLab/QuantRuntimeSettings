@@ -98,7 +98,7 @@ export async function readCohortHistories(env, deps, { config, facts }) {
     };
     members.push(member);
     if (!platformSupportsHistory(target.platform)) { member.failure = "not_supported"; continue; }
-    if (!facts.ok) { member.failure = "read_failed"; continue; }
+    if (!facts.ok) { member.failure = facts.reason || "read_failed"; continue; }
     const bindings = (facts.bindings?.bindings || []).filter(item => item.platform === target.platform && item.account_key === target.key);
     if (!row || row.binding_status !== "bound" || row.identity_mismatch || bindings.length !== 1) {
       member.failure = "identity_unverified";
@@ -295,7 +295,7 @@ export function buildObservedCurves(members, cashFlowsByTarget = null) {
  * Pure performance projection over cohort member series. `members` entries carry
  * `{target_id, failure, truncated, series:[{currency, points:[{date,value,externalFlow}]}]}`.
  */
-export function performanceProjection({ members, range, end, now, readable = true, cashFlowsByTarget = null }) {
+export function performanceProjection({ members, range, end, now, readable = true, failure = "read_failed", cashFlowsByTarget = null }) {
   const unknownAll = (reason) => unknown(reason, coverage("unavailable", 0, null, [reason]));
   const excludedUnsupported = members.filter(isExcludedObservationMember);
   const curveMembers = members.filter(member => !isExcludedObservationMember(member));
@@ -326,7 +326,7 @@ export function performanceProjection({ members, range, end, now, readable = tru
   const cohortCover = (reasons) => coverage(included > 0 ? "partial" : "unavailable", included, total, reasons);
   let equity;
   let qualified = null;
-  if (!readable) equity = unknownAll("read_failed");
+  if (!readable) equity = unknownAll(failure);
   else if (total === 0 && excludedUnsupported.length > 0) {
     equity = unknown("not_supported", coverage("unavailable", 0, 0, ["not_supported"]));
   } else if (total === 0) equity = unknown("insufficient_history", coverage("unavailable", 0, 0, ["insufficient_history"]));
@@ -426,7 +426,7 @@ export function performanceProjection({ members, range, end, now, readable = tru
  */
 export async function readPerformanceSources(env, deps, { range, now, config, facts }) {
   const end = zonedDate(now, PERFORMANCE_TIMEZONE);
-  if (!config.ok) return { end, members: [], performance: performanceProjection({ members: [], range, end, now, readable: false }) };
+  if (!config.ok) return { end, members: [], performance: performanceProjection({ members: [], range, end, now, readable: false, failure: config.reason }) };
   const members = await readCohortHistories(env, deps, { config, facts });
   const cashFlowsByTarget = typeof deps.cashFlows === "function"
     ? await deps.cashFlows(env, members.map(m => m.target_id))
@@ -439,7 +439,7 @@ export async function readPerformance(env, deps, options) {
 }
 
 export async function deskPerformanceResponse(request, env, deps) {
-  return n1Route(request, env, deps, async (url) => {
+  return n1Route(request, env, deps, async (url, _session, env) => {
     const { range } = performanceQuery(url);
     const now = deps.now();
     const config = await readConfig(env, deps);

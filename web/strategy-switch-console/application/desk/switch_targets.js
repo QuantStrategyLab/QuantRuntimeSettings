@@ -11,6 +11,7 @@
 // reference (the validated IBKR ID, otherwise a masked suffix). Switching is
 // not connected in this console build, so every row carries
 // `switchable: { allowed: false, reason_code: switch_not_connected }`.
+import { kvReadReason } from "../kv-read-error.js";
 import { DeskError, deskResponse, deskErrorResponse } from "./http.js";
 import { unknown } from "./read.js";
 import { readbackTargets } from "./readback.js";
@@ -53,7 +54,7 @@ export async function deskSwitchTargetsResponse(request, env, deps) {
     await deps.auth(request, env);
     let config;
     try { config = await deps.options(env); }
-    catch { throw new DeskError("read_failed", 502); }
+    catch (error) { throw new DeskError(kvReadReason(error), 502); }
     return deskResponse("switch_targets", { targets: switchTargetsFromConfig(config) });
   } catch (error) { return deskErrorResponse(error); }
 }

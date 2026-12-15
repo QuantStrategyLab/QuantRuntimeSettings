@@ -1,8 +1,9 @@
 // KV config store, audit log and account-options loader helpers extracted from runtime_support.js.
+import { throwIfKvLimit } from "../../kv-read-error.js";
 import { OBSERVATION_ROLES } from "../../../account_options_schema.js";
 import { directoryCommand, indexedKey } from "../../../kv_directory.js";
 import { DEFAULT_STRATEGY_PROFILES } from "../../../strategy_profiles_asset.js";
-import { readConfigJsonBatch } from "../../config_kv.js";
+import { configStore, hasConfigStore, readConfigJson, readConfigJsonBatch } from "../../config_kv.js";
 import { targetObservationRole } from "../../desk/readback.js";
 import { HttpError } from "../../http_error.js";
 import { RISK_PROFILE_BINDINGS_KEY } from "../../risk_profile_bindings/constants.js";
@@ -34,8 +35,10 @@ async function applyOptionalObservationRoleOverrides(env, options) {
     batch = await readConfigJsonBatch(env, ["account_observation_roles", ...perTargetKeys]);
   } catch (error) {
     if (error instanceof TypeError || error instanceof ReferenceError) throw error;
+    throwIfKvLimit(error);
     kvFailed = true;
   }
+  for (const entry of batch?.values() || []) if (!entry.ok) throwIfKvLimit(entry.error);
   const mapEntry = batch?.get("account_observation_roles");
   const overrides = mapEntry?.ok ? mapEntry.value : null;
   const mapOverrides = overrides && typeof overrides === "object" && !Array.isArray(overrides) ? overrides : null;
@@ -89,11 +92,17 @@ async function applyOptionalObservationRoleOverrides(env, options) {
 }
 
 export async function loadAccountOptionsConfig(env) {
+  const config = await loadBaseAccountOptions(env);
+  return { ...config, options: await applyOptionalObservationRoleOverrides(env, config.options) };
+}
+
+// The strategy cache uses target identities and selection fields only.
+export async function loadBaseAccountOptions(env) {
   if (hasRuntimeInstanceStore(env)) {
     const state = await runtimeInstanceDeskRead(env);
     if (state.initialized) {
       return {
-        options: await applyOptionalObservationRoleOverrides(env, state.account_options),
+        options: state.account_options,
         source: "durable_object",
         revision: state.revision,
       };
@@ -101,8 +110,7 @@ export async function loadAccountOptionsConfig(env) {
     // Existing execution can read the frozen legacy configuration during import;
     // every instance writer rejects this uninitialized state.
   }
-  const legacy = await loadLegacyAccountOptionsConfig(env);
-  return { ...legacy, options: await applyOptionalObservationRoleOverrides(env, legacy.options) };
+  return loadLegacyAccountOptionsConfig(env);
 }
 
 export async function loadLegacyAccountOptionsConfig(env) {
@@ -165,27 +173,7 @@ export async function loadRiskProfileBindings(env) {
   }
 }
 
-export function hasConfigStore(env) {
-  return Boolean(configStore(env));
-}
-
-export function configStore(env) {
-  const store = env.STRATEGY_SWITCH_CONFIG;
-  if (!store || typeof store.get !== "function" || typeof store.put !== "function") return null;
-  return store;
-}
-
-export async function readConfigJson(env, key) {
-  const store = configStore(env);
-  if (!store) return null;
-  const text = await store.get(key);
-  if (!text) return null;
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new Error(`STRATEGY_SWITCH_CONFIG.${key} must be valid JSON`, { cause: error });
-  }
-}
+export { configStore, hasConfigStore, readConfigJson };
 
 export async function writeConfigJson(env, key, value) {
   const store = configStore(env);

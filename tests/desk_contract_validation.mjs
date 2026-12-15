@@ -101,7 +101,7 @@ for (const value of [
   { status: "unknown", reason: "read_failed", observed_at: null },
 ]) assert.ok(readCheck(value), "Valid Read rejected");
 const enums = {
-  ReadReason: ["never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported"],
+  ReadReason: ["never_read", "read_failed", "kv_daily_limit", "source_unavailable", "identity_unverified", "not_supported"],
   RuntimeState: ["running", "stopped", "unknown"],
   PreflightState: ["pass", "warn", "block", "unknown"],
   SwitchState: ["scheduled", "dispatched", "applying", "readback_pending", "verified", "mismatch", "unknown", "failed"],

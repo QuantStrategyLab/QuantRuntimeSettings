@@ -28,8 +28,9 @@ import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTierSafely, type 
 
 const DEFAULT_BENCHMARKS = ["spx", "ndx"];
 
-export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerDecision = null, timeZone, nowIso, refreshToken = 0, onToggleMask, onDrawer, onCloseDrawer, onTheme, onApprovals, onFreshness, onSignOut }: {
+export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAccount, drawerDecision = null, timeZone, nowIso, refreshToken = 0, onToggleMask, onDrawer, onCloseDrawer, onTheme, onApprovals, onFreshness, onSignOut }: {
   api: DeskApi;
+  quotaShown?: boolean;
   t: DeskTranslate;
   masked: boolean;
   theme: "light" | "dark";
@@ -185,7 +186,18 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
   }, [curve, benchmarkModel, benchmarks, selected, book]);
 
   if (overview.load.state === "loading") return <CaseLoading t={t} label="Overview" onRetry={overview.reload} />;
-  if (overview.load.state === "failed" || !overviewData) return <CaseLoading t={t} label="Overview" failed contract={overview.load.state === "failed" && overview.load.kind === "contract"} onRetry={overview.reload} />;
+  const quotaReached = !quotaShown && (
+    [overview, accounts, credentials, performance, ribbon, alertDelivery].some(({ load }) => load.state === "failed" && load.kind === "kv_daily_limit")
+    || [overviewData?.totals, overviewData?.totals.runs_today, overviewData?.book, performanceData?.equity, ribbonData?.tape]
+      .some(read => read?.coverage.reasons.includes("kv_daily_limit"))
+    || overviewData?.owner_queue_12a?.errors.includes("kv_daily_limit")
+    || overviewData?.fleet_mode_summary?.reasons.includes("kv_daily_limit")
+    || rawBook.some(row => row.nav.status === "unknown" && row.nav.reason === "kv_daily_limit")
+  );
+  const notice = quotaReached && <p role="alert">{t("read.reason.kv_daily_limit")}</p>;
+  if (overview.load.state === "failed" || !overviewData) return <>{notice}
+    <CaseLoading t={t} label="Overview" failed contract={overview.load.state === "failed" && overview.load.kind === "contract"} onRetry={overview.reload} />
+  </>;
 
   const selectedRow = selected ? book.find(row => row.target_id === selected) ?? null : null;
   const drawerName = drawerAccount ? book.find(row => row.target_id === drawerAccount) ?? selectedRow
@@ -275,6 +287,7 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
 
   return (
     <div className="mrd-v5page">
+      {notice}
       <h1 className="mrd-sr-only">{t("home.title")}</h1>
       {visibleNeeds.length > 0 ? (
         <section className="mrd-v5approvals" aria-labelledby="mrd-home-approvals">

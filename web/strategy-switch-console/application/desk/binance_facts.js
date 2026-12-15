@@ -1,5 +1,6 @@
 // Domain loader for verified Binance account-facts snapshots used by Desk BFF routes.
 // Runtime storage helpers are injected via `deps` to preserve the thin-worker boundary.
+import { kvReadReason } from "../kv-read-error.js";
 import { ACCOUNT_FACTS_STALE_MS } from "../../account_facts.js";
 import { BINANCE_FACTS_KEY, normalizeBinanceAccountFacts } from "../../binance_account_facts.js";
 
@@ -47,7 +48,7 @@ export async function loadStoredBinanceAccountFacts(env, deps, { now = Date.now(
       platform: "binance",
       binding_read_failed: true,
       data_status: "unavailable",
-      unavailable_reason: error?.code || "binance_binding_read_failed",
+      unavailable_reason: kvReadReason(error, error?.code || "binance_binding_read_failed"),
       balances: [],
     };
   }
@@ -93,6 +94,6 @@ export async function loadStoredBinanceAccountFacts(env, deps, { now = Date.now(
       balances: usableBalances,
     };
   } catch (error) {
-    return unavailableSnapshot(binding, error?.code || "binance_snapshot_read_failed");
+    return unavailableSnapshot(binding, kvReadReason(error, error?.code || "binance_snapshot_read_failed"));
   }
 }

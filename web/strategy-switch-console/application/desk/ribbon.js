@@ -18,7 +18,7 @@ import { DeskError } from "./http.js";
 import { isScheduledControlTarget, readbackTargets } from "./readback.js";
 import { platformLabel as canonicalPlatformLabel } from "../../platform_adapters.js";
 import {
-  coverage, freshness, known, n1Response, n1Route, notSupported, partial, readOnce, stale, timeBasis,
+  coverage, daySummary, failedRead, freshness, known, runFailure, n1Response, n1Route, notSupported, partial, readOnce, stale, timeBasis,
   unknown, utcDay, utcInstant, validDate, zonedDate,
 } from "./n1.js";
 
@@ -88,7 +88,7 @@ export function ribbonTape({ days, accounts, date, readAt }) {
   const entries = [];
   const observed = [];
   let anyStale = false;
-  let anyFailure = false;
+  let failure = null;
   let anyIncomplete = false;
   let missingAsOf = false;
   let undated = false;
@@ -96,7 +96,7 @@ export function ribbonTape({ days, accounts, date, readAt }) {
   const coveredAccounts = new Set(scheduledIds);
   for (const day of days) {
     if (!day.summary) {
-      anyFailure = true;
+      failure ??= "read_failed";
       coveredAccounts.clear();
       continue;
     }
@@ -109,7 +109,7 @@ export function ribbonTape({ days, accounts, date, readAt }) {
       // row still degrades the tape below.
       if (!row) { if (controls) coveredAccounts.delete(account.target_id); continue; }
       // Any failed or incomplete read leaves stored run counts incomplete, observed targets included.
-      if (row.status === "read_failed") anyFailure = true;
+      failure = runFailure(row, failure);
       if (runRowReadIncomplete(row) || row.status === "partial") anyIncomplete = true;
       if (controls && !runRowCovered(row)) coveredAccounts.delete(account.target_id);
       // A displayed run from a stale source is stale even when the target is only observed.
@@ -147,38 +147,27 @@ export function ribbonTape({ days, accounts, date, readAt }) {
   const value = truncated ? entries.slice(-TAPE_LIMIT) : entries;
   const included = coveredAccounts.size;
   const reasons = [];
-  if (included < total) reasons.push(anyFailure ? "read_failed" : "coverage_incomplete");
-  else if (anyFailure) reasons.push("read_failed");
+  if (failure || included < total) reasons.push(failure || "coverage_incomplete");
   if (anyIncomplete && !reasons.includes("coverage_incomplete")) reasons.push("coverage_incomplete");
   if (undated || missingAsOf) reasons.push("time_basis_unavailable");
   if (truncated && !reasons.includes("coverage_incomplete")) reasons.push("coverage_incomplete");
   // The request time is never an observation: without a stored instant the read has no time basis.
   const observedAt = observed.map(utcInstant).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
-  const incomplete = included < total || undated || missingAsOf || truncated || anyFailure || anyIncomplete;
+  const incomplete = reasons.length > 0;
   let tape;
   if (!incomplete && observedAt !== null) {
     const cover = coverage(value.length ? "complete" : "verified_empty", included, total);
     tape = anyStale ? stale(value, observedAt, readAt, cover) : known(value, observedAt, cover);
   } else if (observedAt === null && (value.length === 0 || total === 0)) {
-    const reason = anyFailure
-      ? "read_failed"
-      : anyIncomplete
-        ? "coverage_incomplete"
-        : (undated || missingAsOf || total === 0)
-          ? "time_basis_unavailable"
-          : "source_unavailable";
+    const reason = failure || (anyIncomplete ? "coverage_incomplete"
+      : undated || missingAsOf || total === 0 ? "time_basis_unavailable" : "source_unavailable");
     const outReasons = reason === "time_basis_unavailable" && !reasons.includes("time_basis_unavailable")
       ? [...reasons, "time_basis_unavailable"]
       : reasons.length ? reasons : [reason];
     tape = unknown(reason, coverage("unavailable", 0, total, outReasons));
   } else if (value.length === 0 && included === 0) {
-    const reason = anyFailure
-      ? "read_failed"
-      : anyIncomplete
-        ? "coverage_incomplete"
-        : (undated || missingAsOf)
-          ? "time_basis_unavailable"
-          : "source_unavailable";
+    const reason = failure || (anyIncomplete ? "coverage_incomplete"
+      : undated || missingAsOf ? "time_basis_unavailable" : "source_unavailable");
     tape = unknown(reason, coverage("unavailable", 0, total, reasons.length ? reasons : [reason]));
   } else {
     tape = partial(value, observedAt, coverage("partial", included, total, reasons));
@@ -202,15 +191,15 @@ export function nextScheduledRun({ summary, accounts, businessDate, now }) {
   const scheduled = accounts.filter(account => isScheduledControlTarget({ platform: account.platform, config: account }));
   const total = scheduled.length;
   // Unknown reads keep a null total, as before this projection existed.
-  if (!summary) return unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"]));
+  if (!summary) return failedRead();
   if (total === 0) return unknown("source_unavailable", coverage("unavailable", 0, null, ["source_unavailable"]));
   const candidates = [];
-  let anyFailure = false;
+  let failure = null;
   let anyIncomplete = false;
   for (const account of scheduled) {
     const rows = (summary.accounts || []).filter(item => item.platform === account.platform && item.account_alias === account.key);
     const row = rows.length === 1 ? rows[0] : null;
-    if (row?.status === "read_failed") anyFailure = true;
+    failure = runFailure(row, failure);
     if (runRowReadIncomplete(row)) anyIncomplete = true;
     const schedule = row?.schedule;
     if (!row || !runRowCovered(row) || !schedule || utcInstant(row.as_of) === null) continue;
@@ -221,7 +210,7 @@ export function nextScheduledRun({ summary, accounts, businessDate, now }) {
     candidates.push({ target_id: account.target_id, due_at: due, observed_at: utcInstant(row.as_of), stale: row.status === "stale" });
   }
   if (!candidates.length) {
-    const reason = anyFailure ? "read_failed" : anyIncomplete ? "coverage_incomplete" : "source_unavailable";
+    const reason = failure || (anyIncomplete ? "coverage_incomplete" : "source_unavailable");
     return unknown(reason, coverage("unavailable", 0, null, [reason]));
   }
   // Normalized instants keep nonzero milliseconds, so order by epoch time, not string;
@@ -230,7 +219,7 @@ export function nextScheduledRun({ summary, accounts, businessDate, now }) {
   const value = { target_id: candidates[0].target_id, kind: "scheduled_run", due_at: candidates[0].due_at };
   const observedAt = candidates.map(item => item.observed_at).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   if (candidates.length < total) {
-    return partial(value, observedAt, coverage("partial", candidates.length, total, [anyFailure ? "read_failed" : "coverage_incomplete"]));
+    return partial(value, observedAt, coverage("partial", candidates.length, total, [failure || "coverage_incomplete"]));
   }
   const cover = coverage("complete", total, total);
   return candidates.some(item => item.stale) ? stale(value, observedAt, now, cover) : known(value, observedAt, cover);
@@ -368,7 +357,7 @@ export function projectFleetExecutionMode({ accounts, snapshot, now = Date.now()
   let conflictCount = 0;
   const distinctModes = new Set();
   const observedTimes = [];
-  const reasons = new Set();
+  const reasons = new Set(snapshotErrors.includes("kv_daily_limit") ? ["kv_daily_limit"] : []);
   for (const account of list) {
     const targetErrors = snapshotErrors.filter(code => {
       if (typeof code !== "string") return true;
@@ -445,7 +434,7 @@ export async function ribbonProjection(request, env, deps, { date, now, config, 
     const read = await readOnce(() => (businessDate === today
       ? deps.runtimeDay(request, env, accounts, businessDate, { schedule: true })
       : deps.runtimeDay(request, env, accounts, businessDate)));
-    days.push({ date: businessDate, summary: read.ok && read.value && Array.isArray(read.value.accounts) ? read.value : null });
+    days.push({ date: businessDate, summary: daySummary(read, accounts) });
   }
   const result = ribbonTape({ days, accounts, date, readAt: now });
   const todayRead = days.find(day => day.date === today);
@@ -478,7 +467,7 @@ export async function ribbonProjection(request, env, deps, { date, now, config, 
 }
 
 export async function deskRibbonResponse(request, env, deps) {
-  return n1Route(request, env, deps, async (url) => {
+  return n1Route(request, env, deps, async (url, _session, env) => {
     const now = deps.now();
     const date = ribbonDate(url, now);
     const config = await readOnce(() => deps.options(env));
@@ -489,14 +478,14 @@ export async function deskRibbonResponse(request, env, deps) {
         console_state: { mode: notSupported(), gateways: { status: "unknown", reason: "not_supported" } },
         alert_badge: notSupported(),
         sessions: ribbonSessions(date, now),
-        next_run: unknown("source_unavailable", coverage("unavailable", 0, null, ["source_unavailable"])),
-        tape: unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"])),
+        next_run: failedRead(config.reason === "kv_daily_limit" ? config.reason : "source_unavailable"),
+        tape: failedRead(config.reason),
       };
     } else {
       let runtimeLifecycle;
       if (typeof deps.runtimeLifecycle === "function") {
         const lc = await readOnce(() => deps.runtimeLifecycle(env));
-        runtimeLifecycle = lc.ok ? lc.value : { targets: null, errors: ["runtime_source_read_failed"] };
+        runtimeLifecycle = lc.ok ? lc.value : { targets: null, errors: [lc.reason === "kv_daily_limit" ? lc.reason : "runtime_source_read_failed"] };
       }
       body = await ribbonProjection(request, env, deps, { date, now, config: config.value, runtimeLifecycle });
     }
