@@ -28,7 +28,7 @@ inputs:
     required: true
 
   observe-gcp:
-    description: Read the explicitly bound serving revision and Scheduler, without changing them.
+    description: Read effective gates from the serving revision and classify Scheduler jobs using the platform route declarations.
     required: false
     default: 'false'
   gcp-project:

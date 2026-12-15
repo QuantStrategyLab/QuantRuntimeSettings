@@ -19,10 +19,10 @@ import { ACCOUNT_OPTIONS_KEY } from "./constants.js";
 import { resolveCurrentStrategyForAccount } from "./current_strategies.js";
 import { fetchGithubVariables, resolveGithubEnvironment, resolveVariableScope } from "./github_variables.js";
 import { json, readBoundedJson, requireSameOrigin } from "./http_utils.js";
-import { binanceResumeTarget, loadHkStopAccount, readPlatformRuntimeControl } from "./runtime_control.js";
+import { loadHkStopAccount, readPlatformRuntimeControl } from "./runtime_control.js";
 import { cleanCurrentRatio } from "./runtime_target_variables.js";
 import { mirrorConfigJson } from "./strategy_sync.js";
-import { defaultInputValue, resolvedVariableScope } from "./switch_inputs.js";
+import { defaultInputValue } from "./switch_inputs.js";
 
 export async function saveAdminConfig(request, env) {
   requireSameOrigin(request, { requireOrigin: true });
@@ -145,15 +145,6 @@ export async function consoleRunControls(_request, env, account, session) {
       const values = Object.fromEntries(["deployment_selector", "account_scope", "account_selector", "service_name"]
         .map(field => [field, inputs[field] || defaultInputValue(field, inputs)]));
       return Object.values(values).every(Boolean) && String(values.account_selector).split(",").some(value => value.trim());
-    },
-    resumeTarget: async () => {
-      const repository = platformRepositories(env).binance;
-      const config = await loadAccountOptionsConfig(env);
-      if (repository !== "QuantStrategyLab/BinancePlatform" || !account.target_name ||
-        (config.options?.binance || []).filter(a => a.target_name === account.target_name).length !== 1 ||
-        resolvedVariableScope(account.variable_scope, { ...account, platform: "binance" }) !== "repository") return null;
-      const variables = await fetchGithubVariables(env.RUNTIME_SETTINGS_DISPATCH_TOKEN, repository, "repository", "");
-      return binanceResumeTarget(Object.fromEntries(variables), account);
     },
     profileState: async () => {
       if (!hasRuntimeInstanceStore(env)) return { reason: "runtime_instances_not_bound" };

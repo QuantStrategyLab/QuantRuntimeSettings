@@ -47,7 +47,7 @@ export const REVIEWED = {
       "syncResearchTaskSourceResponse", "researchTaskResponse", "syncResearchPromotionTicketResponse",
       "fetchResearchPromotionTicketResponse", "researchPromotionTicketsResponse", "recordResearchPromotionDecisionResponse",
       "ux1DraftGet", "ux1DraftPost", "ux1PreviewPost", "ux1IntentPost", "ux1JobClaimPost", "ux1JobResultPost", "dispatchSwitch",
-      "dispatchRuntimeStop", "dispatchBinanceResume"].map(target => [`${target}(request, env)`, 1]),
+      "dispatchRuntimeStop"].map(target => [`${target}(request, env)`, 1]),
     // The read-only inventory route; its only dependency is the session reader.
     ["accountIdentityInventoryResponse(request, env, { readSession })", 1],
     // The registered management readback route; its only dependency is the session reader.
@@ -119,7 +119,7 @@ export const REVIEWED = {
       "binanceAccountFactsResponse", "binanceDetailArchiveResponse", "binanceDigestSnapshotResponse", "binancePrivateScopeResponse",
       "binanceWalletHistoryResponse", "claimAccountSettingsProfileApplicationFromGitHub", "configPayload", "consoleRunControls",
       "controlPlaneResponse", "credentialMaintenanceResponse", "decisionActionResponse", "decisionReviewResponse", "deskAuth",
-      "dispatchBinanceResume", "dispatchRuntimeStop", "dispatchSwitch", "executionEvidenceResponse",
+      "dispatchRuntimeStop", "dispatchSwitch", "executionEvidenceResponse",
       "fetchResearchPromotionTicketResponse", "json", "loadAccountOptionsConfig", "loadAuditLog", "loadStrategyProfilesConfig", "logout",
       "m0ResearchLedgerResponse", "marketBenchmarkResponse", "overviewFxResponse", "ownerDecisionQueueResponse",
       "readBoundAccountExecutions", "readCurrentStrategies", "readRuntimeStop", "reconciliationRecoveryControllerReadResponse",

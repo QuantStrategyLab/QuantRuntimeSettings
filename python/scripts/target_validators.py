@@ -159,7 +159,6 @@ PLATFORM_DRY_RUN_VARIABLES = {
     "longbridge": "LONGBRIDGE_DRY_RUN_ONLY",
     "ibkr": "IBKR_DRY_RUN_ONLY",
     "firstrade": "FIRSTRADE_DRY_RUN_ONLY",
-    "binance": "BINANCE_DRY_RUN",
 }
 
 ACCOUNT_DOMAIN_IDENTITY_FIELDS = frozenset(

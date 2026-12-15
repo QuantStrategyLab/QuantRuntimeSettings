@@ -1,98 +1,73 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
+import { isPlatformRetired } from "../web/strategy-switch-console/platform_adapters.js";
+import { overviewProjection } from "../web/strategy-switch-console/application/desk/overview.js";
+import { readbackTargets } from "../web/strategy-switch-console/application/desk/readback.js";
+import { performanceProjection, readCohortHistories } from "../web/strategy-switch-console/application/desk/performance.js";
+import { computePortfolioDigestMetrics } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
 
-const account = { key: "synthetic", target_name: "synthetic", label: "Synthetic",
-  deployment_selector: "synthetic", account_scope: "synthetic", account_selector: "synthetic",
-  service_name: "synthetic-service", variable_scope: "repository", supported_domains: ["crypto"] };
-const target = { platform_id: "binance", deployment_selector: "synthetic", account_scope: "synthetic",
-  account_selector: ["synthetic"], service_name: "synthetic-service", strategy_profile: "crypto_live_pool_rotation",
-  execution_mode: "live", dry_run_only: false, live_continuity: { state: "RECONCILE_ONLY",
-    baseline_kind: "legacy_authorized", baseline_id: "synthetic-baseline", captured_at: "2026-08-30",
-    baseline_target_sha256: "a".repeat(64) } };
-const variables = { RUNTIME_TARGET_JSON: JSON.stringify(target), RUNTIME_TARGET_ENABLED: "false",
-  BINANCE_RECOVERY_CONTROL_ENABLED: "true", BINANCE_DRY_RUN: "false", STRATEGY_PROFILE: target.strategy_profile };
-const digest = createHash("sha256").update(variables.RUNTIME_TARGET_JSON).digest("hex");
-const body = { platform: "binance", target_name: account.target_name, runtime_target_sha256: digest, confirm: "RESUME_EXISTING" };
-const env = { SESSION_SECRET: "synthetic-only-signing", ALLOWED_GITHUB_LOGINS: "synthetic-operator,synthetic-viewer", STRATEGY_SWITCH_ADMIN_LOGINS: "synthetic-operator",
-  RUNTIME_SETTINGS_DISPATCH_TOKEN: "synthetic-only", STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ binance: [account] }) };
+const account = { key: "live", target_name: "live", label: "Synthetic", broker_environment: "live",
+  runtime_status_target_id: "binance.live", account_scope: "spot+flexible_earn" };
+const env = { SESSION_SECRET: "synthetic-only-signing", ALLOWED_GITHUB_LOGINS: "synthetic-operator",
+  STRATEGY_SWITCH_ADMIN_LOGINS: "synthetic-operator", RUNTIME_SETTINGS_DISPATCH_TOKEN: "synthetic-only",
+  STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ binance: [account] }) };
 const originalFetch = globalThis.fetch;
-const dispatches = [];
-let source = variables;
-let dispatchFailure = false;
-let fetchCount = 0;
-globalThis.fetch = async (url, init) => {
-  fetchCount += 1;
-  if (String(url).includes("/variables?")) return Response.json({ total_count: Object.keys(source).length,
-    variables: Object.entries(source).map(([name, value]) => ({ name, value })) });
-  assert.equal(String(url), "https://api.github.com/repos/QuantStrategyLab/QuantRuntimeSettings/actions/workflows/manual-binance-resume.yml/dispatches");
-  dispatches.push(JSON.parse(init.body));
-  if (dispatchFailure) throw new Error("synthetic-private-provider-error");
-  return new Response(null, { status: 204 });
-};
-async function request(input = body, { authenticated = true, origin = "https://console.example", login = "synthetic-operator" } = {}) {
-  const headers = { "Content-Type": "application/json" };
-  if (origin) headers.Origin = origin;
-  if (authenticated) headers.Cookie = `qsl_switch_session=${await __test.makeSession(login, [], env)}`;
-  return worker.fetch(new Request("https://console.example/api/runtime-resume", {
-    method: "POST", headers, body: JSON.stringify(input),
-  }), env);
-}
+let calls = 0;
+globalThis.fetch = async () => { calls++; throw new Error("unexpected provider call"); };
 try {
-  const denied = await request(body, { login: "synthetic-viewer" });
-  assert.equal(denied.status, 403, "allowed non-admin cannot submit a run control");
-  assert.equal(dispatches.length, 0, "non-admin causes no workflow dispatch");
-  assert.equal(fetchCount, 0, "non-admin cannot read protected runtime variables");
-  let result = await request();
-  assert.equal(result.status, 200);
-  assert.deepEqual(await result.json(), { ok: true, configured: false, platform_applied: false,
-    actions_url: "https://github.com/QuantStrategyLab/QuantRuntimeSettings/actions/workflows/manual-binance-resume.yml" });
-  assert.equal(dispatches.length, 1);
-  const dispatched = dispatches[0];
-  assert.equal(dispatched.ref, "main");
-  assert.deepEqual(Object.keys(dispatched.inputs).sort(), ["apply", "confirm", "resume_request"]);
-  assert.equal(dispatched.inputs.apply, "true");
-  const resume = JSON.parse(dispatched.inputs.resume_request);
-  assert.equal(resume.runtime_target_sha256, digest);
-  assert.deepEqual(Object.keys(resume.runtime_target).sort(),
-    ["platform_id", "deployment_selector", "account_scope", "account_selector", "service_name"].sort());
-  assert.equal(resume.github.repository, "QuantStrategyLab/BinancePlatform");
-  const probe = spawnSync("python3", ["-c", [
-    "import json,sys;sys.path.insert(0,'python/scripts')",
-    "from resume_binance_runtime import validate_source",
-    "payload=json.load(sys.stdin)",
-    "validate_source(json.loads(payload['dispatch']['inputs']['resume_request']),payload['variables'])",
-  ].join(";")], { input: JSON.stringify({ dispatch: dispatched, variables }), encoding: "utf8" });
-  assert.equal(probe.status, 0, "Worker request must pass the actual workflow validator");
-  for (const input of [{ ...body, platform: "ibkr" }, { ...body, target_name: "unknown" },
-    { ...body, runtime_target_sha256: "b".repeat(64) }, { ...body, confirm: "APPLY" },
-    { ...body, strategy_profile: "new-profile" }, { ...body, extra_variables_json: "{}" },
-    { ...body, service_name: "other" }, { ...body, live_continuity_state: "ACTIVE_LKG" }]) {
-    const count = dispatches.length;
-    assert.ok((await request(input)).status >= 400);
-    assert.equal(dispatches.length, count);
-  }
-  for (const options of [{ authenticated: false }, { origin: null }, { origin: "https://other.example" }]) {
-    const count = dispatches.length;
-    assert.ok((await request(body, options)).status >= 400);
-    assert.equal(dispatches.length, count);
-  }
-  for (const mutation of [{ RUNTIME_TARGET_ENABLED: "true" }, { BINANCE_RECOVERY_CONTROL_ENABLED: "false" },
-    { RUNTIME_TARGET_JSON: JSON.stringify({ ...target, account_scope: "other" }) }]) {
-    source = { ...variables, ...mutation };
-    const count = dispatches.length;
-    assert.ok((await request()).status >= 400);
-    assert.equal(dispatches.length, count);
-  }
-  source = variables;
-  const current = await __test.loadCurrentStrategies({ binance: [account] }, env);
-  assert.equal(current.binance.synthetic.binance_resume_target_sha256, digest);
-  // No candidate catalog or confirmation is used as evidence of active recovery.
-  assert.equal(current.binance.synthetic.recovery_active, undefined);
-  dispatchFailure = true;
-  result = await request();
-  assert.equal(result.status, 502);
-  assert.equal((await result.text()).includes("synthetic-private-provider-error"), false);
-  console.log("Binance resume: exact identity, source, authentication, configuration-only dispatch checks passed");
-} finally { globalThis.fetch = originalFetch; }
+  const origin = "https://console.example";
+  const cookie = `qsl_switch_session=${await __test.makeSession("synthetic-operator", [], env)}`;
+  const result = await worker.fetch(new Request(origin + "/api/runtime-resume", {
+    method: "POST", headers: { "Content-Type": "application/json", origin, cookie },
+    body: JSON.stringify({ platform: "binance", target_name: account.target_name,
+      runtime_target_sha256: "a".repeat(64), confirm: "RESUME_EXISTING" }),
+  }), env);
+  assert.equal(result.status, 404);
+  assert.equal(calls, 0, "even an admin cannot read recovery variables or dispatch a resume");
+} finally {
+  globalThis.fetch = originalFetch;
+}
+
+// Runtime inventory, the raw Desk book and the live portfolio have distinct scopes.
+const now = Date.parse("2026-12-03T15:15:00Z");
+const config = { ok: true, value: { options: {
+  ibkr: [{ key: "primary", target_name: "primary", label: "Broker", broker_environment: "live" }],
+  binance: [account],
+} } };
+const targets = readbackTargets(config.value);
+const facts = { ok: true, model: { accounts: targets.map(({ platform, key }) => ({
+  platform, account_key: key, data_status: "fresh", binding_status: "bound",
+  observed_finished_at: "2026-12-03T15:00:00Z",
+  balances: [{ currency: platform === "ibkr" ? "USD" : "USDT", net_assets: platform === "ibkr" ? "110" : "900" }],
+})) } };
+const members = await readCohortHistories({}, {}, { config, facts });
+assert.equal(members[1].failure, "not_supported");
+assert.equal(members[1].observation_role, "snapshot_only");
+const performance = performanceProjection({ members, range: "6M", end: "2026-12-03", now });
+assert.equal(performance.return_basis.per_target["binance/live"], "unavailable");
+assert.equal(performance.equity.coverage.total, 1);
+const inputs = { config, facts, performance, now, credential: { ok: false } };
+const baseline = overviewProjection(inputs);
+const observed = overviewProjection({ ...inputs, runtimeLifecycle: { targets: [], errors: [] } });
+const book = observed.book.value;
+assert.deepEqual(book.map(row => row.target_id), ["ibkr/primary", "binance/live"]);
+assert.equal(book[1].desired_state, "dormant");
+assert.equal(book[1].observed_state, "no_runtime");
+assert.deepEqual(book.map(row => row.nav), baseline.book.value.map(row => row.nav));
+assert.equal(book[1].nav.amount, "900");
+assert.deepEqual(observed.totals, baseline.totals);
+assert.equal(observed.totals.observed_live.eligible, 2);
+assert.equal(observed.totals.observed_live.included, 2);
+assert.deepEqual(book.filter(row => !isPlatformRetired(row.platform)).map(row => row.platform), ["ibkr"]);
+
+// Even a historical Binance series with usable FX cannot enter digest equity or returns.
+const series = targets.map(({ id, platform }, index) => ({
+  target_id: id, platform, series: [{ currency: index ? "USDT" : "USD", points: [
+    { date: "2026-12-02", value: 100 }, { date: "2026-12-03", value: index ? 900 : 110 },
+  ] }],
+}));
+const digest = computePortfolioDigestMetrics({ targets, factsModel: facts.model, members: series,
+  nowMs: now, fxToBase: { USDT: 1 } });
+assert.deepEqual(digest.equity, { total_equity: 110, currency: "USD", covered_accounts: 1, total_accounts: 1 });
+assert.equal(digest.performance.return_1d_pct, 10);
+console.log("Binance dormant inventory, disabled resume and independent financial scopes PASS");

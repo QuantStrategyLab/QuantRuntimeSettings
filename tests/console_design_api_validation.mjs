@@ -115,7 +115,7 @@ assert.equal((await notificationLog()).items.length, 0);
 
 let preflights = 0;
 const controlDeps = { dispatchAvailable: true, stopReady: async () => { preflights++; return true; },
-  resumeTarget: async () => ({ runtime_target_sha256: "a".repeat(64) }), profileState: async () => ({ ready: true }) };
+  profileState: async () => ({ ready: true }) };
 result = await runControls(account, { admin: false }, controlDeps);
 assert.equal(preflights, 0, "reader must not execute control preflights");
 for (const action of Object.values(result.actions)) assert.deepEqual([action.enabled, action.reason], [false, "admin_required"]);
@@ -124,10 +124,10 @@ validate("run_controls", result);
 assert.equal(result.actions.stop.enabled, true);
 assert.equal(result.actions.approve_application.enabled, true);
 assert.equal(result.actions.enable.enabled, false, "generic activation stays disconnected");
-assert.equal(result.actions.resume.enabled, false, "another platform cannot use Binance recovery");
+assert.equal(result.actions.resume.enabled, false);
 result = await runControls({ ...account, platform: "binance" }, { admin: true }, controlDeps);
-assert.equal(result.actions.resume.enabled, true);
-assert.match(result.resume_binding.runtime_target_sha256, /^[a-f0-9]{64}$/);
+assert.equal(result.actions.resume.enabled, false);
+assert.equal(result.resume_binding, undefined);
 result = await runControls(account, { admin: true }, { ...controlDeps, stopReady: async () => false, profileState: async () => ({ reason: "account_settings_identity_conflict" }) });
 assert.equal(result.actions.stop.enabled, false);
 assert.equal(result.actions.approve_application.reason, "account_settings_identity_conflict");
