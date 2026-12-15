@@ -56,7 +56,7 @@ export const REVIEWED = {
     ["accountManagementApplyResponse(request, env, { readSession })", 1],
     ["accountMappingPolicyResponse(request, env)", 1],
     // Read-only Telegram bot webhook: GET-only in-process Desk projections bound to a fixed bot identity.
-    ["telegramWebhookResponse(request, env, { desk: deskN1Deps, options: loadAccountOptionsConfig })", 1],
+    ["telegramWebhookResponse(request, env, { desk: deskN1Deps, options: loadAccountOptionsConfig, ctx })", 1],
     ...["credentialMaintenanceResponse", "runtimeReadbackResponse", "auditEventsResponse", "reconciliationRecoveryControllerReadResponse",
       "binanceDetailArchiveResponse", "binanceDigestSnapshotResponse", "binanceWalletHistoryResponse", "runtimeDailyResponse",
       "accountFactsHistoryResponse", "accountDiagnosisResponse", "accountDiagnosisInternalResponse", "researchPromotionApplicationResponse",
