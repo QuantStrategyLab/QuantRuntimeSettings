@@ -96,7 +96,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  approve_deploy:
+    name: Approve strategy switch console deploy
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.render_and_compare_only && !inputs.read_only_preflight && !inputs.check_explicit_version_inherit && inputs.private_release_check == 'off'
+    environment: runtime-strategy-switch-deploy-approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Record approval
+        run: echo "Console deploy approved by Owner." >> "$GITHUB_STEP_SUMMARY"
+
   backend_only_release:
+    needs: approve_deploy
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && !inputs.render_and_compare_only && github.ref == 'refs/heads/main' &&
           inputs.backend_only_release && !inputs.read_only_preflight &&
@@ -677,7 +689,8 @@ jobs:
 
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && (inputs.render_and_compare_only || (github.event_name == 'workflow_dispatch' && !inputs.backend_only_release && !inputs.read_only_preflight && !inputs.check_explicit_version_inherit && !inputs.rollback_to_pre_release && inputs.private_release_check == 'off'))
+    needs: approve_deploy
+    if: github.event_name == 'workflow_dispatch' && !cancelled() && ((inputs.render_and_compare_only && needs.approve_deploy.result == 'skipped') || (needs.approve_deploy.result == 'success' && !inputs.backend_only_release && !inputs.read_only_preflight && !inputs.check_explicit_version_inherit && !inputs.rollback_to_pre_release && inputs.private_release_check == 'off'))
     runs-on: ubuntu-latest
     environment: runtime-strategy-switch
     timeout-minutes: 25
@@ -2587,6 +2600,7 @@ jobs:
           done
 
   rollback:
+    needs: approve_deploy
     if: github.event_name == 'workflow_dispatch' && !inputs.render_and_compare_only && !inputs.backend_only_release && !inputs.read_only_preflight && !inputs.check_explicit_version_inherit && inputs.rollback_to_pre_release && !inputs.external_flow_enable && inputs.private_release_check == 'off'
     runs-on: ubuntu-latest
     environment: runtime-strategy-switch

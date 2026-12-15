@@ -218,6 +218,8 @@ jobs:
           node tests/owner_decision_extract_validation.mjs
           node tests/research_promotion_application_extract_validation.mjs
           node tests/hk_stop_extract_validation.mjs
+          node tests/telegram_bot_extract_validation.mjs
+          node tests/telegram_bot_worker_validation.mjs
           node tests/desk_leftovers_extract_validation.mjs
           node tests/runtime_control_extract_validation.mjs
           node tests/research_task_extract_validation.mjs

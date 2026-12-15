@@ -86,17 +86,30 @@ for (const step of writers) {
 }
 assert.doesNotMatch(workflow, /catalog-change|steps\.catalog/);
 
+const approveDeploy = workflow.match(/^  approve_deploy:\n([\s\S]*?)(?=^  backend_only_release:)/m)?.[1];
+const backendOnlyRelease = workflow.match(/^  backend_only_release:\n([\s\S]*?)(?=^  preflight_active_module:)/m)?.[1];
 const preflight = workflow.match(/^  preflight:\n([\s\S]*?)(?=^  deploy:)/m)?.[1];
 const deploy = workflow.match(/^  deploy:\n([\s\S]*?)(?=^  rollback:|(?![\s\S]))/m)?.[1];
 const rollback = workflow.match(/^  rollback:\n([\s\S]*)$/m)?.[1];
-assert.ok(preflight && deploy, "reader and deployment have separate jobs");
-function evaluate(gate, inputs = {}, token = "configured", event = "workflow_dispatch") {
+assert.ok(approveDeploy && backendOnlyRelease && preflight && deploy, "approval, reader, and deployment have separate jobs");
+assert.match(approveDeploy, /^    environment: runtime-strategy-switch-deploy-approval$/m);
+assert.match(approveDeploy, /^    permissions: \{\}$/m);
+assert.doesNotMatch(approveDeploy, /secrets\.|wrangler|CLOUDFLARE_/);
+assert.match(backendOnlyRelease, /^    needs: approve_deploy$/m);
+assert.match(deploy, /^    needs: approve_deploy$/m);
+assert.match(rollback, /^    needs: approve_deploy$/m);
+assert.doesNotMatch(preflight, /runtime-strategy-switch-deploy-approval/);
+function evaluate(gate, inputs = {}, token = "configured", event = "workflow_dispatch", ref = "refs/heads/main", approveResult = "success", isCancelled = false) {
   const expression = gate.replaceAll("github.event_name", JSON.stringify(event))
+    .replaceAll("github.ref", JSON.stringify(ref))
+    .replaceAll("needs.approve_deploy.result", JSON.stringify(approveResult))
+    .replaceAll("cancelled()", String(isCancelled))
     .replace(/inputs\.(\w+)/g, (_, key) => JSON.stringify(inputs[key] ?? (key === "private_release_check" ? "off" : false)))
     .replaceAll("env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", JSON.stringify(token));
-  assert.match(expression, /^[\w\s'"=!&|().-]+$/);
+  assert.match(expression, /^[\w\s'"=!&|().\-/]+$/);
   return Function(`return (${expression})`)();
 }
+const approveGate = approveDeploy.match(/^    if: (.+)$/m)?.[1];
 const preflightGate = preflight.match(/^    if: (.+)$/m)?.[1];
 const deployGate = deploy.match(/^    if: (.+)$/m)?.[1];
 assert.ok(rollback, "normal fixed-baseline recovery is available without a new source or rule exception");
@@ -106,13 +119,21 @@ for (const event of ["push", "workflow_dispatch"]) {
     for (const check_explicit_version_inherit of [false, true]) {
     for (const rollback_to_pre_release of [false, true]) {
     const inputs={read_only_preflight,check_explicit_version_inherit,rollback_to_pre_release,private_release_check:'off'};
+    const approveRuns = event === "workflow_dispatch" && !read_only_preflight && !check_explicit_version_inherit;
+    assert.equal(evaluate(approveGate, inputs, "", event), approveRuns);
     assert.equal(evaluate(preflightGate, inputs, "", event), event === "workflow_dispatch" && (read_only_preflight || check_explicit_version_inherit));
-    assert.equal(evaluate(deployGate, inputs, "", event), event === "workflow_dispatch" && !read_only_preflight && !check_explicit_version_inherit && !rollback_to_pre_release);
+    assert.equal(evaluate(deployGate, inputs, "", event, "refs/heads/main", approveRuns ? "success" : "skipped"), event === "workflow_dispatch" && !read_only_preflight && !check_explicit_version_inherit && !rollback_to_pre_release);
     assert.equal(evaluate(rollbackGate, inputs, "", event), event === "workflow_dispatch" && !read_only_preflight && !check_explicit_version_inherit && rollback_to_pre_release);
     }
     }
   }
 }
+// Read-only modes skip Owner deploy approval; mutating deploys refuse to run without it.
+assert.equal(evaluate(approveGate, { render_and_compare_only: true }), false);
+assert.equal(evaluate(deployGate, { render_and_compare_only: true }, "", "workflow_dispatch", "refs/heads/main", "skipped"), true);
+assert.equal(evaluate(deployGate, { render_and_compare_only: false }, "", "workflow_dispatch", "refs/heads/main", "skipped"), false);
+assert.equal(evaluate(deployGate, { render_and_compare_only: false }, "", "workflow_dispatch", "refs/heads/main", "failure"), false);
+assert.equal(evaluate(approveGate, {}, "", "workflow_dispatch", "refs/heads/feature"), false);
 assert.match(workflow, /private_release_check:\n[\s\S]*?default: "off"\n/);
 for (const private_release_check of ["baseline", "candidate"]) {
   assert.equal(evaluate(deployGate, { private_release_check }), false, "private readback cannot deploy");

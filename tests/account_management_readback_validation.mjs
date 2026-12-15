@@ -459,7 +459,7 @@ const group = (body, text) => { const [platform, key] = ref(text); return body.g
   // The production wiring supplies the shared cohort to every aggregate surface.
   const supportDir = new URL("application/worker/runtime_support/", CONSOLE);
   const supportFiles = (await readdir(supportDir)).filter(name => name.endsWith(".js")).map(name => new URL(name, supportDir));
-  const sources = await Promise.all(["worker.js", "application/worker/runtime_support.js"].map(path => readFile(new URL(path, CONSOLE), "utf8")).concat(supportFiles.map(url => readFile(url, "utf8"))));
+  const sources = await Promise.all(["worker.js", "worker_deps.js", "application/worker/runtime_support.js"].map(path => readFile(new URL(path, CONSOLE), "utf8")).concat(supportFiles.map(url => readFile(url, "utf8"))));
   assert.equal(sources.join("\n").split("managementReadback: fetchManagementReadback").length - 1, 3, "performance, Desk and account-facts wiring");
   ok("B2-A17", "production_wiring_three_surfaces");
 }
