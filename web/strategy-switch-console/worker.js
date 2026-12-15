@@ -401,7 +401,7 @@ export default {
       // Read-only inventory: dispatched before every ordinary console handler.
       if (url.pathname === INVENTORY_ROUTE) return await accountIdentityInventoryResponse(request, env, { readSession });
       if (url.pathname === MANAGEMENT_ROUTE) return await accountManagementReadResponse(request, env, { readSession });
-      if (url.pathname === "/telegram/webhook") return await telegramWebhookResponse(request, env, { desk: deskN1Deps, options: loadAccountOptionsConfig });
+      if (url.pathname === "/telegram/webhook") return await telegramWebhookResponse(request, env, { desk: deskN1Deps, options: loadAccountOptionsConfig, ctx });
       if (url.pathname === "/") {
         if (request.method !== "GET" && request.method !== "HEAD") return json({ ok: false, error: "method_not_allowed" }, 405);
         const headers = responseHeaders({ "Content-Type": "text/html; charset=utf-8", "X-Console-Build": V2_BUILD_ID, "Cache-Control": "no-store" });
