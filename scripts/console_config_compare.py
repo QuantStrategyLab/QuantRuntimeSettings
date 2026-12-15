@@ -29,7 +29,7 @@ KNOWN_CONFIG = {
     'name', 'main', 'account_id', 'compatibility_date', 'compatibility_flags',
     'workers_dev', 'preview_urls', 'vars', 'kv_namespaces', 'durable_objects',
     'migrations', 'triggers', 'observability', 'limits', 'placement', 'logpush',
-    'tail_consumers', 'usage_model',
+    'tail_consumers', 'usage_model', 'services',
 }
 SETTING_KEYS = {
     'compatibility_date', 'compatibility_flags', 'usage_model', 'limits',
@@ -187,6 +187,25 @@ def snapshot(reader, name):
     }
 
 
+
+def _desire_services(config, desired, row):
+    """Add Service Bindings from the rendered config to the desired binding set."""
+    for service in config.get('services', []):
+        if (not isinstance(service, dict) or set(service) != {'binding', 'service', 'entrypoint'}
+                or not all(isinstance(value, str) and value for value in service.values())
+                or service['binding'] in desired):
+            row('services.config', reason='unsupported_service_binding')
+            continue
+        name = service['binding']
+        desired[name] = {'name': name, 'type': 'service', 'service': service['service'], 'entrypoint': service['entrypoint']}
+
+
+def _without_default_service_environment(binding):
+    """Wrangler targets production when no service environment is specified."""
+    if binding.get('type') == 'service' and binding.get('environment') == 'production':
+        return {key: value for key, value in binding.items() if key != 'environment'}
+    return binding
+
 def compare(config, live):
     rows = []
 
@@ -221,6 +240,7 @@ def compare(config, live):
         if set(binding) != {'binding', 'id'} or not re.fullmatch(r'[0-9a-f]{32}', binding.get('id', '')):
             row('kv.config', reason='unsupported_kv_config')
         desired[binding['binding']] = {'name': binding['binding'], 'type': 'kv_namespace', 'namespace_id': binding['id']}
+    _desire_services(config, desired, row)
     do_config = config.get('durable_objects', {})
     if set(do_config) != {'bindings'}:
         row('durable_objects.config', reason='unsupported_durable_objects_config')
@@ -255,6 +275,7 @@ def compare(config, live):
             row(label + '.retained_secret', secret_names.pop(name, MISSING), binding)
             continue
         wanted = desired.get(name, MISSING)
+        binding = _without_default_service_environment(binding)
         if binding.get('type') == 'durable_object_namespace' and wanted is not MISSING:
             # Local DO names resolve to an existing namespace. Verify its mapping
             # separately; never pretend the opaque namespace id came from TOML.

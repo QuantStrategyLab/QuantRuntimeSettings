@@ -1,5 +1,5 @@
 // The only bot module with outbound network access. Three fixed calls:
-//   1. the configured AI gateway (AI_GATEWAY_URL, OpenAI-compatible chat completions),
+//   1. the AI gateway service binding (OpenAI-compatible chat completions),
 //   2. GitHub issue search (GET, read-only token, fixed host),
 //   3. Telegram sendMessage (fixed host, the bot token is part of the URL and is never logged).
 // Failures return fixed codes. No error text, URL, header or body is ever logged or returned.
@@ -10,14 +10,7 @@ const SIDE_TIMEOUT_MS = 8_000;
 
 const secret = (value) => (typeof value === "string" ? value.trim() : "");
 
-function gatewayUrl(env) {
-  try {
-    const url = new URL(secret(env.AI_GATEWAY_URL));
-    return url.protocol === "https:" ? url : null;
-  } catch { return null; }
-}
-
-export const gatewayConfigured = (env) => gatewayUrl(env) !== null && secret(env.AI_GATEWAY_TOKEN) !== "";
+export const gatewayConfigured = (env) => typeof env.AI_GATEWAY?.fetch === "function";
 export const sendConfigured = (env) => /^[0-9]{3,20}:[A-Za-z0-9_-]{20,80}$/.test(secret(env.TELEGRAM_BOT_TOKEN));
 
 function parseArguments(raw) {
@@ -27,24 +20,26 @@ function parseArguments(raw) {
 
 /**
  * One model call. request: { model, messages, tools, maxOutput }.
- * Resolves { ok:false } on any failure, else { ok:true, text, message, calls, usage } where
+ * Failures return { ok:false } with a code only for quota exhaustion.
+ * Success returns { ok:true, text, message, calls, usage } where
  * calls = [{ id, name }] (arguments are ignored: every tool takes none) and usage is
  * { input, output } in model units, or null when the gateway reports none.
  */
 export async function callGateway(env, request) {
-  const url = gatewayUrl(env);
-  if (!url || !secret(env.AI_GATEWAY_TOKEN)) return { ok: false };
+  if (!gatewayConfigured(env)) return { ok: false };
   const body = { model: request.model, messages: request.messages, max_tokens: request.maxOutput, temperature: 0 };
   if (request.tools.length) { body.tools = request.tools; body.tool_choice = "auto"; }
   try {
-    const response = await fetch(url, {
+    // The binding selects the Worker and caller identity. Only the path is routed.
+    const response = await env.AI_GATEWAY.fetch(new Request("https://gateway.invalid/v1/chat/completions", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret(env.AI_GATEWAY_TOKEN)}` },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
-    });
-    if (!response.ok) return { ok: false };
+    }));
     const data = await response.json();
+    if (data?.error?.type === "quota_exhausted") return { ok: false, code: "quota_exhausted" };
+    if (!response.ok || data?.error) return { ok: false };
     const message = data?.choices?.[0]?.message;
     if (!message || typeof message !== "object") return { ok: false };
     const calls = (Array.isArray(message.tool_calls) ? message.tool_calls : [])

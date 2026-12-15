@@ -482,7 +482,7 @@ jobs:
             const body = JSON.parse(text);
             if (body?.success !== true || (body.errors !== undefined && (!Array.isArray(body.errors) || body.errors.length))) fail();
             const kind = x => x === null ? 'null' : Array.isArray(x) ? 'array' : typeof x;
-            const keys = ['resources','metadata','number','annotations','startup_time_ms','bindings','script','script_runtime','etag','handlers','named_handlers','last_deployed_from','placement_mode','compatibility_date','compatibility_flags','usage_model','limits','migration_tag','exports','name','type','namespace_id','class_name','script_name','environment','text','json','dispatch_namespace','id','raw','tag','version_id','secret_name','store_id'];
+            const keys = ['resources','metadata','number','annotations','startup_time_ms','bindings','script','script_runtime','etag','handlers','named_handlers','last_deployed_from','placement_mode','compatibility_date','compatibility_flags','usage_model','limits','migration_tag','exports','name','type','namespace_id','class_name','script_name','environment','service','entrypoint','text','json','dispatch_namespace','id','raw','tag','version_id','secret_name','store_id'];
             const shape = x => {
               if (!x || kind(x) !== 'object') return { kind: kind(x) };
               const entries = Object.entries(x); if (entries.length > 128) fail();
@@ -543,7 +543,7 @@ jobs:
               named_handler_identifiers: named === undefined || (!!namedList && namedList.every(item => item?.handlers === undefined || (Array.isArray(item.handlers) && item.handlers.every(identifier)))),
               binding_names: all(b => object(b) && bindingName(b.name)),
               binding_names_unique: !!list && new Set(list.map(b => b?.name)).size === list.length,
-              binding_types: all(b => ['plain_text','json','secret_text','kv_namespace','durable_object_namespace'].includes(b?.type)),
+              binding_types: all(b => ['plain_text','json','secret_text','kv_namespace','durable_object_namespace','service'].includes(b?.type)),
               kv_namespace_hex: all(b => b?.type !== 'kv_namespace' || hex(b.namespace_id)),
               do_namespace_hex: all(b => b?.type !== 'durable_object_namespace' || hex(b.namespace_id)),
               do_class_name: all(b => b?.type !== 'durable_object_namespace' || identifier(b.class_name)),
@@ -675,7 +675,7 @@ jobs:
             const runtime = {};
             for (const k of ['compatibility_date','compatibility_flags','usage_model','limits','migration_tag','exports']) runtime[k] = equal(a.script_runtime[k],b.script_runtime[k]);
             console.log(JSON.stringify({category:'compared',writes:0,bindings_equal:equal(sortNamed(a.bindings),sortNamed(b.bindings)),
-              binding_types_equal:Object.fromEntries(['plain_text','json','secret_text','kv_namespace','durable_object_namespace'].map(t => [t,bindings(t)])),
+              binding_types_equal:Object.fromEntries(['plain_text','json','secret_text','kv_namespace','durable_object_namespace','service'].map(t => [t,bindings(t)])),
               runtime_all_equal:equal(a.script_runtime,b.script_runtime),runtime_equal:runtime,handlers_equal:equal(a.script.handlers,b.script.handlers),
               named_handlers_equal:equal(a.script.named_handlers === undefined ? null : sortNamed(a.script.named_handlers),b.script.named_handlers === undefined ? null : sortNamed(b.script.named_handlers)),
               placement_mode_equal:equal(a.script.placement_mode ?? null,b.script.placement_mode ?? null),etag_equal:a.script.etag === b.script.etag}));
@@ -2076,7 +2076,12 @@ jobs:
               const names = new Set();
               for (const binding of value.bindings) {
                 if (!binding || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(binding.name ?? '') || names.has(binding.name)
-                  || !['plain_text', 'json', 'secret_text', 'kv_namespace', 'durable_object_namespace'].includes(binding.type)) fail();
+                  || !['plain_text', 'json', 'secret_text', 'kv_namespace', 'durable_object_namespace', 'service'].includes(binding.type)) fail();
+                // Frontend releases can inherit the reviewed service binding only.
+                if (binding.type === 'service' && (
+                  binding.name !== 'AI_GATEWAY' || binding.service !== 'cgl-ai-gateway' || binding.entrypoint !== 'QslTelegramAssistant'
+                  || (binding.environment !== undefined && binding.environment !== 'production')
+                  || Object.keys(binding).some(key => !['name', 'type', 'service', 'entrypoint', 'environment'].includes(key)))) fail();
                 if (binding.type === 'kv_namespace' && !/^[0-9a-f]{32}$/i.test(typeof binding.namespace_id === 'string' ? binding.namespace_id : '')) fail();
                 if (binding.type === 'durable_object_namespace' && (
                   !/^[0-9a-f]{32}$/i.test(typeof binding.namespace_id === 'string' ? binding.namespace_id : '')

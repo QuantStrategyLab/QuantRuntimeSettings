@@ -2,13 +2,9 @@
 // Pure functions. Storage is in budget_store.js; the Worker enforces every cap, never the model.
 import { DEFAULT_TIME_ZONE } from "./constants.js";
 
-// Models are gateway aliases (the unified AI gateway maps them to vendor models), so a model change
-// needs no code change. Prices are an estimate, not a bill: USD per million input/output units.
-// Defaults: text-small = claude-haiku-5-5 at 0.10/0.50 (Coordinator-provided); text-large =
-// claude-sonnet-5-5 at 3/15 (verify against the current Anthropic pricing page; not verified here).
-// Override with the AI_PRICE_* vars when the gateway mapping or the prices change.
+// Estimated USD per million input/output units for cheap_text and quality_text.
+// Override with the AI_PRICE_* vars when gateway pricing changes.
 const DEFAULTS = Object.freeze({
-  smallModel: "text-small", largeModel: "text-large",
   priceSmall: [0.1, 0.5], priceLarge: [3, 15], dailyCap: 30, monthlyCapUsd: 15,
 });
 
@@ -16,7 +12,6 @@ const positive = (value, fallback, max) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 && parsed <= max ? parsed : fallback;
 };
-const model = (value, fallback) => (typeof value === "string" && /^[A-Za-z0-9._:/-]{1,80}$/.test(value.trim()) ? value.trim() : fallback);
 function price(value, fallback) {
   const match = /^\s*(\d{1,4}(?:\.\d{1,4})?)\s*\/\s*(\d{1,4}(?:\.\d{1,4})?)\s*$/.exec(typeof value === "string" ? value : "");
   return match ? [Number(match[1]), Number(match[2])] : fallback;
@@ -25,8 +20,6 @@ function price(value, fallback) {
 /** Reads the optional budget vars. Invalid values fall back to the defaults. */
 export function parseAssistantConfig(env) {
   return {
-    smallModel: model(env.AI_MODEL_SMALL, DEFAULTS.smallModel),
-    largeModel: model(env.AI_MODEL_LARGE, DEFAULTS.largeModel),
     prices: { small: price(env.AI_PRICE_SMALL, DEFAULTS.priceSmall), large: price(env.AI_PRICE_LARGE, DEFAULTS.priceLarge) },
     dailyCap: Math.floor(positive(env.AI_DAILY_QUESTION_CAP, DEFAULTS.dailyCap, 1000)),
     monthlyCapMicros: Math.round(positive(env.AI_MONTHLY_COST_CAP_USD, DEFAULTS.monthlyCapUsd, 10_000) * 1_000_000),
