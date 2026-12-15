@@ -44,29 +44,68 @@ export function usdRateFor(currency, fxToBase) {
   return typeof rate === "number" && Number.isFinite(rate) && rate > 0 ? rate : null;
 }
 
+// A flow is booked in the account's own currency. A flow in another currency is accepted only when it
+// carries a documented conversion into the account currency (`fx_conversion: { to, rate }`).
+function accountCurrencyFlow(item, accountCurrency) {
+  const from = String(item.currency || "").trim().toUpperCase();
+  if (!accountCurrency || from === accountCurrency) return { from, amount: Number(item.amount) };
+  const conversion = item.fx_conversion;
+  if (conversion && conversion.to === accountCurrency && Number.isFinite(conversion.rate) && conversion.rate > 0) {
+    return { from: accountCurrency, amount: Number(item.amount) * conversion.rate };
+  }
+  return null;
+}
+
 // Use the same FX snapshot for balances and flows, each in its own original currency.
-export function convertCashFlows(flows, currency, fxMap) {
+// With `accountCurrency`, flows that do not belong to that account are reported in `mismatched`, never applied.
+export function convertCashFlows(flows, currency, fxMap, accountCurrency = undefined) {
   const converted = [];
   const unconverted = [];
+  const mismatched = [];
   const targetRate = currency === null ? null : usdRateFor(currency, fxMap);
   for (const item of flows) {
     if (!["deposit", "withdrawal"].includes(item?.type) || !Number.isFinite(Number(item.amount))) continue;
-    const from = String(item.currency || "").trim().toUpperCase();
+    const booked = accountCurrencyFlow(item, accountCurrency);
+    if (booked === null) {
+      mismatched.push(item);
+      continue;
+    }
+    const { from, amount: bookedAmount } = booked;
     const rate = usdRateFor(from, fxMap);
     if (from !== currency && (rate === null || targetRate === null)) {
       unconverted.push(item);
       continue;
     }
-    const amount = Number(item.amount) * (from === currency ? 1 : rate / targetRate);
+    const amount = bookedAmount * (from === currency ? 1 : rate / targetRate);
     converted.push({ ...item, currency, amount });
   }
-  return { converted, unconverted };
+  return { converted, unconverted, mismatched };
+}
+
+function countFlowsInWindow(items, series) {
+  if (!items.length) return 0;
+  const points = series.points.filter(p => Number.isFinite(p?.value) && p.value > 0 && typeof p.date === "string")
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (points.length < 2 || points[0].date === points.at(-1).date) return 0;
+  return items.filter(item => cashFlowInInterval(item, points[0], points.at(-1))).length;
+}
+
+function scaleSeriesToUsd(series, rate) {
+  return {
+    ...series,
+    currency: "USD",
+    points: series.points.map(point => ({
+      ...point,
+      value: typeof point?.value === "number" && Number.isFinite(point.value) ? point.value * rate : point?.value,
+    })),
+  };
 }
 
 export function toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget } = {}) {
   const usdMembers = [];
   const usdFlows = {};
   let missingFlowFx = 0;
+  let mismatchedFlows = 0;
   for (const member of Array.isArray(members) ? members : []) {
     if (!member || member.failure || isPlatformRetired(member.platform)) continue;
     if (!liveTargetIds.has(member.target_id)) continue;
@@ -78,51 +117,27 @@ export function toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget }
     const rawFlows = cashFlowsByTarget && Array.isArray(cashFlowsByTarget[member.target_id])
       ? cashFlowsByTarget[member.target_id] : [];
     // Without account FX there is no conversion target, even for native-currency flows.
-    const { converted, unconverted } = convertCashFlows(rawFlows, rate === null ? null : "USD", fxMap);
-    if (unconverted.length) {
-      const points = series.points.filter(p => Number.isFinite(p?.value) && p.value > 0 && typeof p.date === "string")
-        .sort((a, b) => a.date.localeCompare(b.date));
-      if (points.length >= 2 && points[0].date !== points.at(-1).date) {
-        missingFlowFx += unconverted.filter(item => cashFlowInInterval(item, points[0], points.at(-1))).length;
-      }
-    }
+    const { converted, unconverted, mismatched } = convertCashFlows(rawFlows, rate === null ? null : "USD", fxMap, currency);
+    missingFlowFx += countFlowsInWindow(unconverted, series);
+    mismatchedFlows += countFlowsInWindow(mismatched, series);
     if (rate === null) continue;
     if (converted.length) usdFlows[member.target_id] = converted;
-    usdMembers.push({
-      ...member,
-      series: [{
-        ...series,
-        currency: "USD",
-        points: series.points.map(point => ({
-          ...point,
-          value: typeof point?.value === "number" && Number.isFinite(point.value) ? point.value * rate : point?.value,
-        })),
-      }],
-    });
+    usdMembers.push({ ...member, series: [scaleSeriesToUsd(series, rate)] });
   }
-  return { usdMembers, usdFlows, missingFlowFx };
+  return { usdMembers, usdFlows, missingFlowFx, mismatchedFlows };
 }
 
-/**
- * Pure portfolio digest projection matching the Console Home live-account cohort:
- * - Total USD equity across all non-paper, non-retired bound accounts (using fxToBase for non-USD).
- * - Recorded external cash flows (deposits/withdrawals) are netted out when present; otherwise the
- *   curve is raw NAV change.
- * - Observed portfolio 1-day return, 30-day return (only when a base point exists within 7d of -30d),
- *   and peak-to-latest drawdown over the same live non-paper cohort.
- * - The 1-day return is emitted only when the last observation is at most RETURN_1D_MAX_GAP_DAYS
- *   before `nowMs`, together with `return_1d_as_of` (that observation date).
- */
-export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase, cashFlowsByTarget, nowMs } = {}) {
-  const targetList = Array.isArray(targets) ? targets : [];
-  const fxMap = fxToBase && typeof fxToBase === "object" ? fxToBase : {};
-
+// Equity coverage over the live non-paper cohort. Stale accounts stay covered but are counted;
+// accounts with a usable balance but no FX rate are counted separately from missing snapshots.
+function summarizeEquity({ targets, factsModel, fxMap }) {
   let eligibleCount = 0;
   let coveredCount = 0;
+  let staleCount = 0;
+  let fxMissingCount = 0;
   let totalUsd = 0;
   const liveTargetIds = new Set();
 
-  for (const target of targetList) {
+  for (const target of targets) {
     if (!target || isPlatformRetired(target.platform)) continue;
     const row = factsModel ? factsRowFor(factsModel, target) : null;
     if (isPaperTarget(target, row)) continue;
@@ -137,9 +152,13 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
     const amount = Number(rawAmount);
     if (!Number.isFinite(amount)) continue;
     const rate = usdRateFor(currency.trim().toUpperCase(), fxMap);
-    if (rate === null) continue;
+    if (rate === null) {
+      fxMissingCount += 1;
+      continue;
+    }
     totalUsd += amount * rate;
     coveredCount += 1;
+    if (row.data_status === "stale") staleCount += 1;
   }
 
   const equity = coveredCount > 0 && eligibleCount > 0 && totalUsd >= 0
@@ -148,61 +167,96 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
         currency: "USD",
         covered_accounts: coveredCount,
         total_accounts: eligibleCount,
+        ...(staleCount ? { stale_accounts: staleCount } : {}),
+        ...(fxMissingCount ? { fx_missing_accounts: fxMissingCount } : {}),
       }
     : undefined;
+  return { equity, liveTargetIds };
+}
 
-  const { usdMembers, usdFlows, missingFlowFx } = toUsdCohort({ members, liveTargetIds, fxMap, cashFlowsByTarget });
+function daysBetween(fromDate, toDate) {
+  return Math.round((Date.parse(`${toDate}T00:00:00Z`) - Date.parse(`${fromDate}T00:00:00Z`)) / DAY_MS);
+}
 
-  let performance;
-  const observed = usdMembers.length ? buildObservedCurves(usdMembers, usdFlows)?.portfolio : null;
-  if (observed && Array.isArray(observed.dates) && Array.isArray(observed.indexed) && observed.indexed.length >= 2) {
-    const values = observed.indexed.map(Number);
-    if (values.every(v => Number.isFinite(v) && v > 0)) {
-      const perf = {};
-      const last = values[values.length - 1];
-      const prev = values[values.length - 2];
-      const lastDate = observed.dates[observed.dates.length - 1];
-      const prevDate = observed.dates[observed.dates.length - 2];
-      const lastMs = Date.parse(`${lastDate}T00:00:00Z`);
-      const prevMs = Date.parse(`${prevDate}T00:00:00Z`);
-      if (Number.isFinite(lastMs) && Number.isFinite(prevMs)
-          && lastMs > prevMs && (lastMs - prevMs) <= RETURN_1D_MAX_GAP_DAYS * DAY_MS
-          && Number.isFinite(nowMs) && (nowMs - lastMs) <= RETURN_1D_MAX_GAP_DAYS * DAY_MS) {
-        perf.return_1d_pct = Number((((last / prev) - 1) * 100).toFixed(4));
-        perf.return_1d_as_of = lastDate;
-      }
-
-      if (Number.isFinite(lastMs)) {
-        const cutoffMs = lastMs - 30 * DAY_MS;
-        const cutoff30 = new Date(cutoffMs).toISOString().slice(0, 10);
-        if (observed.dates[0] <= cutoff30) {
-          let baseIdx = 0;
-          for (let i = 0; i < observed.dates.length; i += 1) {
-            if (observed.dates[i] <= cutoff30) baseIdx = i;
-            else break;
-          }
-          const baseMs = Date.parse(`${observed.dates[baseIdx]}T00:00:00Z`);
-          const base30 = values[baseIdx];
-          if (base30 > 0 && Number.isFinite(baseMs)
-              && (cutoffMs - baseMs) <= RETURN_30D_BASE_TOLERANCE_DAYS * DAY_MS) {
-            perf.return_30d_pct = Number((((last / base30) - 1) * 100).toFixed(4));
-          }
-        }
-      }
-
-      let peak = 0;
-      for (const value of values) {
-        if (value > peak) peak = value;
-      }
-      if (peak > 0) {
-        const dd = ((last / peak) - 1) * 100;
-        perf.drawdown_pct = dd >= 0 ? 0 : Number(dd.toFixed(4));
-      }
-      if (Object.keys(perf).length > 0) performance = perf;
-    }
+function return30dFields(dates, values, lastMs) {
+  const cutoffMs = lastMs - 30 * DAY_MS;
+  const cutoff30 = new Date(cutoffMs).toISOString().slice(0, 10);
+  // History shorter than 30 days: report where it starts instead of an unexplained gap.
+  if (dates[0] > cutoff30) return { history_start: dates[0] };
+  let baseIdx = 0;
+  for (let i = 0; i < dates.length; i += 1) {
+    if (dates[i] <= cutoff30) baseIdx = i;
+    else break;
   }
+  const baseMs = Date.parse(`${dates[baseIdx]}T00:00:00Z`);
+  const base30 = values[baseIdx];
+  if (base30 > 0 && Number.isFinite(baseMs) && (cutoffMs - baseMs) <= RETURN_30D_BASE_TOLERANCE_DAYS * DAY_MS) {
+    return { return_30d_pct: Number((((values.at(-1) / base30) - 1) * 100).toFixed(4)) };
+  }
+  return {};
+}
 
-  return { equity, performance, ...(missingFlowFx ? { missingFlowFx } : {}) };
+function return1dFields(dates, values, nowMs) {
+  const lastDate = dates.at(-1);
+  const prevDate = dates.at(-2);
+  const lastMs = Date.parse(`${lastDate}T00:00:00Z`);
+  const prevMs = Date.parse(`${prevDate}T00:00:00Z`);
+  if (!(Number.isFinite(lastMs) && Number.isFinite(prevMs)
+      && lastMs > prevMs && (lastMs - prevMs) <= RETURN_1D_MAX_GAP_DAYS * DAY_MS
+      && Number.isFinite(nowMs) && (nowMs - lastMs) <= RETURN_1D_MAX_GAP_DAYS * DAY_MS)) {
+    return {};
+  }
+  return {
+    return_1d_pct: Number((((values.at(-1) / values.at(-2)) - 1) * 100).toFixed(4)),
+    return_1d_as_of: lastDate,
+    // The day return spans several sessions (e.g. Monday against Friday): say where it starts.
+    ...(daysBetween(prevDate, lastDate) > 1 ? { return_1d_from: prevDate } : {}),
+  };
+}
+
+function performanceFromCurve(observed, nowMs) {
+  if (!observed || !Array.isArray(observed.dates) || !Array.isArray(observed.indexed) || observed.indexed.length < 2) {
+    return undefined;
+  }
+  const values = observed.indexed.map(Number);
+  if (!values.every(v => Number.isFinite(v) && v > 0)) return undefined;
+  const lastMs = Date.parse(`${observed.dates.at(-1)}T00:00:00Z`);
+  const perf = { ...return1dFields(observed.dates, values, nowMs) };
+  if (Number.isFinite(lastMs)) Object.assign(perf, return30dFields(observed.dates, values, lastMs));
+  const peak = Math.max(...values);
+  if (peak > 0) {
+    const dd = ((values.at(-1) / peak) - 1) * 100;
+    perf.drawdown_pct = dd >= 0 ? 0 : Number(dd.toFixed(4));
+  }
+  return Object.keys(perf).length > 0 ? perf : undefined;
+}
+
+/**
+ * Pure portfolio digest projection matching the Console Home live-account cohort:
+ * - Total USD equity across all non-paper, non-retired bound accounts (using fxToBase for non-USD).
+ * - Recorded external cash flows (deposits/withdrawals) are netted out when present; otherwise the
+ *   curve is raw NAV change. Flows booked in another currency than their account are not applied.
+ * - Observed portfolio 1-day return, 30-day return (only when a base point exists within 7d of -30d),
+ *   and peak-to-latest drawdown over the same live non-paper cohort.
+ * - The 1-day return is emitted only when the last observation is at most RETURN_1D_MAX_GAP_DAYS
+ *   before `nowMs`, together with `return_1d_as_of` (that observation date).
+ */
+export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase, cashFlowsByTarget, nowMs } = {}) {
+  const fxMap = fxToBase && typeof fxToBase === "object" ? fxToBase : {};
+  const { equity, liveTargetIds } = summarizeEquity({
+    targets: Array.isArray(targets) ? targets : [], factsModel, fxMap,
+  });
+  const { usdMembers, usdFlows, missingFlowFx, mismatchedFlows } = toUsdCohort({
+    members, liveTargetIds, fxMap, cashFlowsByTarget,
+  });
+  const observed = usdMembers.length ? buildObservedCurves(usdMembers, usdFlows)?.portfolio : null;
+  const performance = performanceFromCurve(observed, nowMs);
+  return {
+    equity,
+    performance,
+    ...(missingFlowFx ? { missingFlowFx } : {}),
+    ...(mismatchedFlows ? { mismatchedFlows } : {}),
+  };
 }
 
 /**

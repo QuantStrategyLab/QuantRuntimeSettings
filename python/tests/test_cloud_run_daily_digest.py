@@ -87,8 +87,8 @@ class CloudRunDigestTests(unittest.TestCase):
         self.store.candidate = only_bound_candidate
         self.run_request(configuration=self.enable(), platform_config=platform_config)
         text = self.sent[0]
-        self.assertIn('未接入日报来源：IBKR、LongBridge、Binance、Firstrade、QMT', text)
-        self.assertNotIn('管理站汇总平台数据', text)
+        self.assertIn('Platforms without a digest source: IBKR, LongBridge, Binance, Firstrade, QMT', text)
+        self.assertNotIn('Console aggregates platform data', text)
         self.assertEqual(text.count('🏦 '), 1)
 
     def test_report_omits_not_configured_unbound_platforms(self):
@@ -100,9 +100,9 @@ class CloudRunDigestTests(unittest.TestCase):
         }
         self.run_request(configuration=self.enable(), platform_config=platform_config)
         text = self.sent[0]
-        self.assertIn('未接入日报来源：IBKR、LongBridge、Binance、Firstrade', text)
+        self.assertIn('Platforms without a digest source: IBKR, LongBridge, Binance, Firstrade', text)
         self.assertNotIn('QMT', text)
-        self.assertNotIn('管理站汇总平台数据', text)
+        self.assertNotIn('Console aggregates platform data', text)
 
     def test_sub_cent_fill_price_keeps_precision_while_equity_rounds_to_cents(self):
         key = next(iter(self.store.rows))
@@ -132,7 +132,7 @@ class CloudRunDigestTests(unittest.TestCase):
         self.run_request(configuration=self.enable())
         text, = self.sent
         self.assertIn('SHIB 1,000 @ USD 0.0042', text)
-        self.assertIn('总资产：USD 30.14', text)
+        self.assertIn('Total assets: USD 30.14', text)
 
     def test_filled_orders_count_distinct_orders_and_preserve_unknown_totals(self):
         key = next(iter(self.store.rows))
@@ -140,7 +140,7 @@ class CloudRunDigestTests(unittest.TestCase):
         fills = [{**fill, 'id': 'synthetic-fill-a'}, {**fill, 'id': 'synthetic-fill-b'}]
         row = {**ROW, 'order_count': 1, 'fill_count': 2}
         row.pop('notification_event')
-        for records, count in ((fills, '已见 1 笔，总数未知'), (fills[:1], '已见 1 笔，总数未知'), ([], '未知')):
+        for records, count in ((fills, '1 observed, total unknown'), (fills[:1], '1 observed, total unknown'), ([], 'unknown')):
             with self.subTest(records=len(records)):
                 self.store = MemoryStore({key: {'runs': [
                     {**row, 'account_daily_facts': {'fills': records}},
@@ -148,8 +148,8 @@ class CloudRunDigestTests(unittest.TestCase):
                 self.sent = []
                 self.run_request(configuration=self.enable())
                 text = self.sent[0]
-                self.assertIn('成交回报 2笔', text)
-                self.assertIn(f'成交订单 {count}', text)
+                self.assertIn('Fill reports: 2', text)
+                self.assertIn(f'Orders with fills: {count}', text)
                 self.assertNotIn('synthetic-order', text)
 
     def test_report_keeps_execution_and_evidence_failures_distinct(self):
@@ -159,9 +159,9 @@ class CloudRunDigestTests(unittest.TestCase):
         self.store = MemoryStore({key: {'runs': [row]}})
         self.run_request(configuration=self.enable())
         text = self.sent[0]
-        self.assertIn('执行已拦截', text)
-        self.assertIn('证据留存失败', text)
-        self.assertIn('证据传递失败', text)
+        self.assertIn('Execution blocked', text)
+        self.assertIn('Evidence persistence failed', text)
+        self.assertIn('Evidence delivery failed', text)
 
     def test_schwab_confirmed_risk_block_keeps_run_scope(self):
         row = {**ROW, 'status': 'alert', 'execution_status': 'blocked',
@@ -172,9 +172,9 @@ class CloudRunDigestTests(unittest.TestCase):
         self.store.rows[next(iter(self.store.rows))] = {'runs': [row]}
         self.run_request(configuration=self.enable())
         text, = self.sent
-        self.assertIn('策略风控拦截 · 本轮 0 单', text)
-        self.assertNotIn('执行异常', text)
-        self.assertIn('提交订单 未知｜成交回报 未知', text)
+        self.assertIn('Strategy risk rejected · 0 orders this run', text)
+        self.assertNotIn('Execution issue', text)
+        self.assertIn('Orders submitted: unknown | Fill reports: unknown', text)
 
     def test_platform_order_and_longbridge_snapshot_do_not_depend_on_roster_order(self):
         from dataclasses import replace
@@ -194,10 +194,10 @@ class CloudRunDigestTests(unittest.TestCase):
         self.run_request(configuration=replace(self.enable(), expected=[longbridge, *EXPECTED]))
         text, = self.sent
         self.assertLess(text.index('🏦 Schwab'), text.index('🏦 LongBridge'))
-        self.assertIn('仅核实账户快照，交易情况未知', text)
-        self.assertIn('AAPL261120C345000.US -1张', text)
-        self.assertIn('SYN.US 3股', text)
-        self.assertNotIn('空仓', text)
+        self.assertIn('Account snapshot verified, trading activity unknown', text)
+        self.assertIn('AAPL261120C345000.US -1 contracts', text)
+        self.assertIn('SYN.US 3 shares', text)
+        self.assertNotIn('No holdings', text)
 
     def test_legacy_reported_assets_retain_unknown_snapshot_time(self):
         key = next(iter(self.store.rows))
@@ -205,8 +205,8 @@ class CloudRunDigestTests(unittest.TestCase):
             {**ROW, 'equity': 250, 'equity_currency': 'USD', 'as_of': NOW.isoformat()},
         ]}})
         self.run_request(configuration=self.enable())
-        self.assertIn('总资产：USD 250.00 · 快照时间未知', self.sent[0])
-        self.assertIn('持仓：未取得', self.sent[0])
+        self.assertIn('Total assets: USD 250.00 · snapshot time unknown', self.sent[0])
+        self.assertIn('Holdings: not obtained', self.sent[0])
 
     def test_account_snapshot_keeps_independently_verified_fields(self):
         position = {'symbol': 'TQQQ', 'asset_type': 'etf', 'quantity': 3}
@@ -214,10 +214,10 @@ class CloudRunDigestTests(unittest.TestCase):
                     'equity_currency': 'USD', 'holdings_scope': 'account',
                     'holdings_complete': True, 'holdings': [position]}
         cases = (
-            ({'equity_currency': None}, ('总资产：未取得', 'TQQQ 3股'), ('USD 250.00',)),
-            ({'holdings': None}, ('总资产：USD 250.00', '持仓：未取得'), ('空仓',)),
+            ({'equity_currency': None}, ('Total assets: not obtained', 'TQQQ 3 shares'), ('USD 250.00',)),
+            ({'holdings': None}, ('Total assets: USD 250.00', 'Holdings: not obtained'), ('No holdings',)),
             ({'holdings': [position, {'symbol': 'BOXX'}]},
-             ('总资产：USD 250.00', '持仓：TQQQ 3股'), ('空仓',)),
+             ('Total assets: USD 250.00', 'Holdings: TQQQ 3 shares'), ('No holdings',)),
         )
         for changes, included, excluded in cases:
             with self.subTest(changes=changes):
@@ -240,7 +240,7 @@ class CloudRunDigestTests(unittest.TestCase):
         key = f"ibkr/{ROW['business_day']}/{binding['candidate_slot']}.json"
         snapshot = {'as_of': '2026-10-16T05:10:00+08:00',
                     'holdings_scope': 'stocks_only', 'holdings': []}
-        for complete, label in ((True, '持仓：无股票持仓'), (False, '持仓：未取得')):
+        for complete, label in ((True, 'Holdings: No stock positions'), (False, 'Holdings: not obtained')):
             with self.subTest(complete=complete):
                 row = {**ROW, 'platform_id': 'ibkr', 'account_daily_facts': {
                     'snapshots': [{**snapshot, 'holdings_complete': complete}],
@@ -249,7 +249,7 @@ class CloudRunDigestTests(unittest.TestCase):
                 self.store, self.sent = MemoryStore({key: {'runs': [row]}}), []
                 self.run_request(configuration=configuration)
                 self.assertIn(label, self.sent[0])
-                self.assertNotIn('持仓：空仓', self.sent[0])
+                self.assertNotIn('Holdings: No holdings', self.sent[0])
 
     def test_ibkr_account_report_reads_cash_without_changing_run_coverage(self):
         from dataclasses import replace
@@ -281,11 +281,11 @@ class CloudRunDigestTests(unittest.TestCase):
         self.store.candidate = lambda *args: self.fail('deadline check read financial inputs')
         self.assertEqual(self.run_request(configuration=configuration, headers=headers)[1]['delivery'], 'confirmed')
         self.assertEqual(len(self.sent), 1)
-        self.assertIn('总资产：USD 250.00', self.sent[0])
-        self.assertIn('已结算现金：USD 0.00 · Flex 结单 2026-10-14', self.sent[0])
-        self.assertIn('TQQQ 3股', self.sent[0])
-        self.assertIn('成交回报 未知', self.sent[0])
-        self.assertNotIn('成交回报 0笔', self.sent[0])
+        self.assertIn('Total assets: USD 250.00', self.sent[0])
+        self.assertIn('Settled cash: USD 0.00 · Flex statement 2026-10-14', self.sent[0])
+        self.assertIn('TQQQ 3 shares', self.sent[0])
+        self.assertIn('Fill reports: unknown', self.sent[0])
+        self.assertNotIn('Fill reports: 0', self.sent[0])
 
     def test_ibkr_cash_rejects_wrong_identity_future_date_and_non_decimal(self):
         binding = {**EXPECTED[0], 'platform_id': 'ibkr'}
@@ -364,8 +364,8 @@ class CloudRunDigestTests(unittest.TestCase):
         with patch.dict(os.environ, {'DIGEST_CANDIDATES_GCS_URI': 'gs://synthetic/candidates'}):
             _, result = self.run_request(configuration=self.enable())
         self.assertEqual(result['coverage'], 'complete')
-        self.assertIn('😴 无交易（已核验策略范围）', self.sent[0])
-        self.assertNotIn('覆盖不完整', self.sent[0])
+        self.assertIn('😴 No trades (verified strategy scope)', self.sent[0])
+        self.assertNotIn('Coverage incomplete', self.sent[0])
 
     def test_disabled_real_delivery_does_not_read_or_reserve(self):
         self.store.candidate = lambda *args: self.fail('disabled path read candidates')
@@ -457,11 +457,11 @@ class CloudRunDigestTests(unittest.TestCase):
         configuration = replace(self.enable(), expected=[*EXPECTED, another])
         _, result = self.run_request(configuration=configuration)
         self.assertEqual((result['coverage'], result['delivery']), ('partial', 'accepted'))
-        self.assertIn('成交回报 未知', self.sent[0])
-        self.assertIn('报告缺失', self.sent[0])
-        self.assertIn('成交回报 0笔', self.sent[0])
+        self.assertIn('Fill reports: unknown', self.sent[0])
+        self.assertIn('Report missing', self.sent[0])
+        self.assertIn('Fill reports: 0', self.sent[0])
         self.assertEqual(self.sent[0].count('🏦 Schwab · '), 2)
-        self.assertNotIn('全部已核验账户无交易', self.sent[0])
+        self.assertNotIn('No trades in all verified accounts', self.sent[0])
 
     def test_invalid_or_unreadable_target_does_not_discard_another_platform(self):
         from dataclasses import replace
@@ -481,16 +481,16 @@ class CloudRunDigestTests(unittest.TestCase):
         self.store.rows = {}
         _, result = self.run_request(configuration=self.enable())
         self.assertEqual((result['coverage'], result['delivery']), ('unavailable', 'accepted'))
-        self.assertNotIn('订单：0', self.sent[0])
-        self.assertIn('未知', self.sent[0])
+        self.assertNotIn('Orders: 0', self.sent[0])
+        self.assertIn('unknown', self.sent[0])
 
     def test_sdk_read_failure_overrides_legacy_loaded_state(self):
         self.store.unreadable.add(next(iter(self.store.rows)))
         with patch.dict(os.environ, {'DIGEST_CANDIDATES_STORE_STATUS': 'loaded'}):
             _, result = self.run_request(configuration=self.enable())
         self.assertEqual(result['coverage'], 'unavailable')
-        self.assertIn('报告读取失败', self.sent[0])
-        self.assertNotIn('订单：0', self.sent[0])
+        self.assertIn('Report read failed', self.sent[0])
+        self.assertNotIn('Orders: 0', self.sent[0])
 
     def test_explicit_non_run_is_distinct_from_missing_without_inventing_its_cause(self):
         idle = {**ROW, 'actually_ran': False}
@@ -499,11 +499,11 @@ class CloudRunDigestTests(unittest.TestCase):
         self.store.rows[next(iter(self.store.rows))] = {'runs': [idle]}
         _, result = self.run_request(configuration=self.enable())
         self.assertEqual(result['coverage'], 'complete')
-        self.assertIn('策略未运行，账户交易未知', self.sent[0])
-        self.assertIn('未运行', self.sent[0])
-        self.assertNotIn('无交易', self.sent[0])
-        self.assertNotIn('成交回报 0笔', self.sent[0])
-        self.assertNotIn('休市', self.sent[0])
+        self.assertIn('Strategy did not run; account trades unknown', self.sent[0])
+        self.assertIn('did not run', self.sent[0])
+        self.assertNotIn('No trades', self.sent[0])
+        self.assertNotIn('Fill reports: 0', self.sent[0])
+        self.assertNotIn('Market closed', self.sent[0])
 
     def test_partial_non_run_reports_do_not_establish_window_outcome(self):
         from dataclasses import replace
@@ -515,11 +515,11 @@ class CloudRunDigestTests(unittest.TestCase):
         _, result = self.run_request(configuration=replace(self.enable(), expected=[*EXPECTED, missing]))
         self.assertEqual(result['coverage'], 'partial')
         text = self.sent[0]
-        self.assertIn('未运行', text)
-        self.assertIn('报告缺失', text)
-        self.assertIn('成交回报 未知', text)
-        self.assertNotIn('全部已核验账户无交易', text)
-        self.assertNotIn('无交易', text)
+        self.assertIn('Not run', text)
+        self.assertIn('Report missing', text)
+        self.assertIn('Fill reports: unknown', text)
+        self.assertNotIn('No trades in all verified accounts', text)
+        self.assertNotIn('No trades', text)
 
     def test_retry_keeps_original_report_date_and_rejects_another_day(self):
         self.now = NOW + timedelta(days=1)
@@ -619,7 +619,7 @@ class CloudRunDigestTests(unittest.TestCase):
         for _ in range(2):
             self.run_request(configuration=self.enable())
         self.assertEqual(len(self.sent), 1)
-        self.assertIn('交易、资产和持仓无法确认', self.sent[0])
+        self.assertIn('Trades, assets and holdings could not be confirmed', self.sent[0])
 
     def test_different_language_or_release_does_not_bypass_daily_reservation(self):
         from dataclasses import replace
@@ -655,7 +655,7 @@ class CloudRunDigestTests(unittest.TestCase):
         self.store.candidate = slow_read
         _, result = self.run_request(configuration=configuration)
         self.assertEqual((result['coverage'], result['delivery']), ('partial', 'accepted'))
-        self.assertIn('报告读取失败', self.sent[0])
+        self.assertIn('Report read failed', self.sent[0])
 
     def test_configuration_rejects_ambiguous_slots_and_target_bindings(self):
         from dataclasses import replace
@@ -669,7 +669,7 @@ class CloudRunDigestTests(unittest.TestCase):
         with redirect_stdout(stream):
             self.run_request(configuration=self.enable())
         self.assertNotIn(ROW['opaque_account_uid'], stream.getvalue())
-        self.assertNotIn('昨日账户日报', stream.getvalue())
+        self.assertNotIn('Daily account report', stream.getvalue())
 
     def test_five_platform_raw_account_ids_are_not_rendered(self):
         from contextlib import redirect_stdout, redirect_stderr
@@ -694,7 +694,7 @@ class CloudRunDigestTests(unittest.TestCase):
         for identity in identities.values():
             self.assertNotIn(identity, self.sent[0])
             self.assertNotIn(identity, public)
-        self.assertEqual(self.sent[0].count('提交订单 1笔｜成交回报 1笔'), 5)
+        self.assertEqual(self.sent[0].count('Orders submitted: 1 | Fill reports: 1'), 5)
 
     def test_approved_private_binding_hint_is_applied_to_its_exact_target(self):
         from dataclasses import replace
@@ -761,10 +761,10 @@ class CloudRunDigestTests(unittest.TestCase):
         cfg = replace(self.enable(), expected=[idle_binding, closed_binding, missing_binding])
         self.run_request(configuration=cfg, platform_config=config([idle_binding, closed_binding, missing_binding]))
         text, = self.sent
-        self.assertIn('📋 总览：3 账户｜2 待机｜1 待核实', text)
-        self.assertIn('⏸️ 当日无排班，待机', text)
-        self.assertIn('⏸️ 休市待机', text)
-        self.assertNotIn('无交易', text)
+        self.assertIn('📋 Summary: 3 accounts | 2 standing by | 1 unconfirmed', text)
+        self.assertIn('⏸️ Not scheduled today; standing by', text)
+        self.assertIn('⏸️ Market closed; standing by', text)
+        self.assertNotIn('No trades', text)
 
     def test_paused_reason_code_is_covered_and_rendered_as_paused(self):
         binding = {**EXPECTED[0], 'platform_id': 'schwab'}
@@ -778,9 +778,9 @@ class CloudRunDigestTests(unittest.TestCase):
             configuration=replace(self.enable(), expected=[binding]), platform_config=config([binding]))
         text, = self.sent
         self.assertEqual((status, result['coverage']), (200, 'complete'))
-        self.assertIn('⏸️ 已暂停，未运行', text)
-        self.assertNotIn('全天交易未确认', text)
-        self.assertNotIn('提交订单 未知', text)
+        self.assertIn('⏸️ Paused; not running', text)
+        self.assertNotIn('Daily activity unconfirmed', text)
+        self.assertNotIn('Orders submitted: unknown', text)
 
     def test_generalized_receipt_candidate_uses_expected_runs_denominator(self):
         from dataclasses import replace
@@ -795,8 +795,8 @@ class CloudRunDigestTests(unittest.TestCase):
         self.store, self.sent = MemoryStore({key: {'runs': [row]}}), []
         self.run_request(configuration=cfg, platform_config=config([binding]))
         text, = self.sent
-        self.assertIn('已核实 1/22 轮无交易（未核实 21 轮），全天交易未确认', text)
-        self.assertNotIn('提交订单 未知｜成交回报 未知', text)
+        self.assertIn('1 of 22 runs verified without trades (21 not verified). Daily activity unconfirmed.', text)
+        self.assertNotIn('Orders submitted: unknown | Fill reports: unknown', text)
 
     def test_deadline_alert_enabled_sends_single_alert_when_receipt_missing(self):
         from dataclasses import replace
@@ -807,7 +807,7 @@ class CloudRunDigestTests(unittest.TestCase):
         self.run_request(headers=headers, configuration=cfg)
         self.run_request(headers=headers, configuration=cfg)
         self.assertEqual(len(self.sent), 1)
-        self.assertIn('⚠️ 昨日账户日报未按时确认', self.sent[0])
+        self.assertIn('⚠️ Daily account report unconfirmed', self.sent[0])
 
     def test_unknown_delivery_and_deadline_alert_record_closed_send_error_code(self):
         import urllib.error
@@ -890,8 +890,8 @@ class PausedAccountDigestTests(unittest.TestCase):
             now=lambda: NOW, platform_config=config([paused_target]),
         )
         self.assertEqual((status, result['delivery'], result['coverage']), (200, 'accepted', 'complete'))
-        self.assertIn('⏸️ 已暂停，未运行', sent[0])
-        self.assertNotIn('待核实', sent[0])
+        self.assertIn('⏸️ Paused; not running', sent[0])
+        self.assertNotIn('unconfirmed', sent[0])
 
     def test_mixed_active_and_paused_receipt_targets_keep_complete_coverage(self):
         active_target = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'active-slot',
@@ -916,9 +916,9 @@ class PausedAccountDigestTests(unittest.TestCase):
             now=lambda: NOW, platform_config=config([active_target, paused_target]),
         )
         self.assertEqual((status, result['delivery'], result['coverage']), (200, 'accepted', 'complete'))
-        self.assertIn('⏸️ 已暂停，未运行', sent[0])
-        self.assertIn('📋 总览：2 账户｜1 无交易｜1 待机', sent[0])
-        self.assertNotIn('待核实', sent[0])
+        self.assertIn('⏸️ Paused; not running', sent[0])
+        self.assertIn('📋 Summary: 2 accounts | 1 no trades | 1 standing by', sent[0])
+        self.assertNotIn('unconfirmed', sent[0])
 
     def test_paused_receipt_with_unknown_counts_keeps_partial_coverage_and_paused_status(self):
         paused_target = {**EXPECTED[0], 'platform_id': 'longbridge', 'candidate_slot': 'lb-paused'}
@@ -929,9 +929,9 @@ class PausedAccountDigestTests(unittest.TestCase):
         # coverage to 'partial' while account_daily_digest still renders paused/standby.
         text, coverage = app._report(cfg, [paused_row], ['paused'], ROW['business_day'], config([paused_target]))
         self.assertEqual(coverage, 'partial')
-        self.assertIn('⏸️ 已暂停，未运行', text)
-        self.assertNotIn('待核实', text)
-        self.assertNotIn('提交订单 未知', text)
+        self.assertIn('⏸️ Paused; not running', text)
+        self.assertNotIn('unconfirmed', text)
+        self.assertNotIn('Orders submitted: unknown', text)
 
     def test_paused_outcome_with_unclean_execution_does_not_mask_as_paused(self):
         paused, _ = self.bindings()
@@ -943,7 +943,7 @@ class PausedAccountDigestTests(unittest.TestCase):
         }
         cfg = app.Configuration([paused], JOB, 'synthetic', '2026-10-16', True, 'zh')
         text, _ = app._report(cfg, [blocked_row], ['paused'], ROW['business_day'], config([paused]))
-        self.assertNotIn('⏸️ 已暂停，未运行', text)
+        self.assertNotIn('⏸️ Paused; not running', text)
 
     def test_multi_binding_account_with_paused_strategy_renders_paused_detail(self):
         b1 = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'slot-1',
@@ -951,8 +951,8 @@ class PausedAccountDigestTests(unittest.TestCase):
         b2 = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'slot-2',
               'opaque_account_uid': 'shared-uid', 'target_id': 'target-2', 'strategy_profile': 'strat_b'}
         zh = render_account_daily(DailyDigestInput('2026-10-15', locale='zh'), [b1, b2], ['paused', 'paused'])
-        self.assertIn('已暂停，未运行', zh)
-        self.assertNotIn('状态未知', zh)
+        self.assertIn('Paused; not running', zh)
+        self.assertNotIn('Status unknown', zh)
         en = render_account_daily(DailyDigestInput('2026-10-15', locale='en'), [b1, b2], ['paused', 'paused'])
         self.assertIn('Paused; not running', en)
         self.assertNotIn('Status unknown', en)
@@ -993,11 +993,11 @@ class PausedAccountDigestTests(unittest.TestCase):
         text, coverage = app._report(cfg, rows, outcomes, ROW['business_day'],
                                      config([snapshot_binding, paused_binding]))
         self.assertEqual(coverage, 'complete')
-        self.assertIn('仅核实账户快照，交易情况未知', text)
-        self.assertIn('总资产：USD 12,345.67', text)
-        self.assertIn('TQQQ 3股', text)
-        self.assertIn('⏸️ 已暂停，未运行', text)
-        self.assertNotIn('策略未运行', text)
+        self.assertIn('Account snapshot verified, trading activity unknown', text)
+        self.assertIn('Total assets: USD 12,345.67', text)
+        self.assertIn('TQQQ 3 shares', text)
+        self.assertIn('⏸️ Paused; not running', text)
+        self.assertNotIn('Strategy did not run', text)
 
     def test_snapshot_only_alert_without_snapshot_evidence_is_not_snapshot_only(self):
         binding = {**EXPECTED[0], 'platform_id': 'schwab', 'candidate_slot': 'snapshot-alert',
@@ -1045,12 +1045,12 @@ class PausedAccountDigestTests(unittest.TestCase):
         }]}}
         zh = render_account_daily(DailyDigestInput('2026-10-15', locale='zh'), [paused, second],
                                   ['paused', 'paused'], facts=facts)
-        self.assertIn('⏸️ 已暂停，未运行', zh)
-        self.assertIn('📋 总览：2 账户｜2 待机', zh)
-        self.assertNotIn('待核实', zh)
-        self.assertNotIn('提交订单 未知', zh)
-        self.assertIn('总资产：USD 12,345.67', zh)
-        self.assertIn('TQQQ 3股', zh)
+        self.assertIn('⏸️ Paused; not running', zh)
+        self.assertIn('📋 Summary: 2 accounts | 2 standing by', zh)
+        self.assertNotIn('unconfirmed', zh)
+        self.assertNotIn('Orders submitted: unknown', zh)
+        self.assertIn('Total assets: USD 12,345.67', zh)
+        self.assertIn('TQQQ 3 shares', zh)
 
         en = render_account_daily(DailyDigestInput('2026-10-15', locale='en'), [paused], ['paused'], facts=facts)
         self.assertIn('⏸️ Paused; not running', en)
@@ -1062,7 +1062,7 @@ class PausedAccountDigestTests(unittest.TestCase):
         paused, missing = self.bindings()
         text = render_account_daily(DailyDigestInput('2026-10-15', locale='zh'), [paused, missing],
                                     ['paused', 'missing'])
-        self.assertIn('📋 总览：2 账户｜1 待机｜1 待核实', text)
+        self.assertIn('📋 Summary: 2 accounts | 1 standing by | 1 unconfirmed', text)
 
 
 class ControlPlaneAlertTests(unittest.TestCase):

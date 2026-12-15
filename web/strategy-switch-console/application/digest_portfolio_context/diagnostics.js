@@ -160,7 +160,7 @@ export async function buildFlowDiagnostics({ targets, factsModel, members, fxToB
     if (dates.length >= 2) {
       const raw = drawdownOf(dates, values);
       entry.raw = { observations: dates.length, ...raw, max_daily_change: maxDailyChange(dates, values) };
-      const { converted } = convertCashFlows(flows, currency, fxMap);
+      const { converted } = convertCashFlows(flows, currency, fxMap, currency);
       const curve = buildObservedCurves([member], { [target.id]: converted })?.by_target?.[target.id];
       entry.flow_adjusted = curveView(curve);
       entry.flows_in_peak_to_last_window = flowRowsInWindow(
