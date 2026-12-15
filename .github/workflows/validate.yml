@@ -212,6 +212,7 @@ jobs:
           node tests/console_synthetic_development_validation.mjs
           node --experimental-strip-types tests/market_benchmark_validation.mjs
           node tests/market_benchmark_revision_policy_validation.mjs
+          node tests/market_data_freshness_validation.mjs
           node tests/market_benchmark_revision_apply_validation.mjs
           node tests/account_facts_readonly_extract_validation.mjs
           node tests/account_facts_sync_extract_validation.mjs

@@ -167,7 +167,7 @@ export function HomePage({ api, t, masked, theme, drawer, drawerAccount, drawerD
   }, [curve, benchmarkModel, benchmarks, selected, book]);
 
   if (overview.load.state === "loading") return <CaseLoading t={t} label="Overview" onRetry={overview.reload} />;
-  if (overview.load.state === "failed" || !overviewData) return <CaseLoading t={t} label="Overview" failed onRetry={overview.reload} />;
+  if (overview.load.state === "failed" || !overviewData) return <CaseLoading t={t} label="Overview" failed contract={overview.load.state === "failed" && overview.load.kind === "contract"} onRetry={overview.reload} />;
 
   const selectedRow = selected ? book.find(row => row.target_id === selected) ?? null : null;
   const drawerName = drawerAccount ? book.find(row => row.target_id === drawerAccount) ?? selectedRow

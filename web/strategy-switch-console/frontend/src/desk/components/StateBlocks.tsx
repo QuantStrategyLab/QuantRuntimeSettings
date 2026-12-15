@@ -63,10 +63,10 @@ export function EmptyState({ t, title, body }: { t: DeskTranslate; title?: strin
   );
 }
 
-export function RecoverableErrorState({ t, message, onRetry }: { t: DeskTranslate; message?: string; onRetry?: () => void }) {
+export function RecoverableErrorState({ t, title, message, onRetry }: { t: DeskTranslate; title?: string; message?: string; onRetry?: () => void }) {
   return (
     <section className="mrd-card" style={col} data-state="error" role="alert">
-      <span className="mrd-label">{t("states.error_title")}</span>
+      <span className="mrd-label">{title ?? t("states.error_title")}</span>
       <p style={{ margin: 0 }}>{message ?? t("states.error")}</p>
       {onRetry ? (
         <div style={row}>

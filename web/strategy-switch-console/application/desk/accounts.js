@@ -110,7 +110,7 @@ export function brokerFreshness(targets, facts, now) {
   const times = targets.map(target => factsObservedAt(factsRowFor(facts.model, target)));
   if (times.some(time => time === null)) return { data_status: "unavailable", age_seconds: null };
   const staleKnown = targets.some(target => factsRowFor(facts.model, target)?.data_status === "stale");
-  return freshness(times, { now, ttlSeconds: FACTS_STALE_SECONDS, staleKnown });
+  return freshness(times, { now, ttlSeconds: FACTS_STALE_SECONDS, staleKnown, sessionAware: true });
 }
 
 function layerHasReadableField(readback, side) {

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { invalidatePrivateSession, postJson } from "../api/client";
 import { loadPreferences, resolveTheme, savePreferences, type ThemePreference } from "../lib/prefs";
 import { createDeskApi, fixtureExposure, type DeskResult } from "./api/endpoints.ts";
-import { MOCK_STORAGE_KEY, resolveMockScenario } from "./api/mock.ts";
+import { resolveMockScenario } from "./api/mock.ts";
 import type { DeskSession } from "./contract/types";
 import type { N1Ribbon } from "./contract/n1";
 import { clockOffsetMs, resolveTimeZone, serverNowIso } from "./format.ts";
@@ -24,17 +24,9 @@ type Loadable<T> = { state: "loading" } | { state: "ready"; result: T } | { stat
 const RIBBON_POLL_MS = 60_000;
 const CLOCK_TICK_MS = 15_000;
 
-function stored(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
 export default function DeskApp() {
   const overrides = useMemo(() => urlOverrides(window.location.search), []);
-  const scenario = useMemo(() => resolveMockScenario(window.location.search, stored(MOCK_STORAGE_KEY)), []);
+  const scenario = useMemo(() => resolveMockScenario(window.location.search), []);
   const api = useMemo(() => createDeskApi({ forcedScenario: scenario }), [scenario]);
 
   const [masked, setMasked] = useState(false);
@@ -61,6 +53,7 @@ export default function DeskApp() {
   const access = deskAccess(session);
   const lock: ShellLock | null = access === "login" ? { crumb: "access.title", chip: "access.chip.login" }
     : access === "denied" ? { crumb: "access.denied_title", chip: "access.chip.denied" }
+    : access === "contract" ? { crumb: "access.contract_title", chip: "access.chip.contract" }
     : access === "error" ? { crumb: "access.error_title", chip: "access.chip.error" }
     : null;
 

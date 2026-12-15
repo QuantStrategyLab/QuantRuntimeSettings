@@ -182,12 +182,12 @@ const extraText = JSON.stringify({ accounts, credentials, switchTargets, switchS
 for (const match of extraText.matchAll(/"(\d{4}-\d{2}-\d{2})T/g)) assert.ok(match[1] >= "2026-09-01" && match[1] <= "2026-12-31", `synthetic time ${match[1]}`);
 
 // 4. Mock switch: ?mock= beats storage; 0/unknown values turn it off.
-assert.equal(resolveMockScenario("", null), null);
-assert.equal(resolveMockScenario("?mock=1", null), "ok");
-assert.equal(resolveMockScenario("?mock=degraded", "fail"), "degraded");
-assert.equal(resolveMockScenario("?mock=0", "ok"), null);
-assert.equal(resolveMockScenario("?page=overview", "fail"), "fail");
-assert.equal(resolveMockScenario("?mock=<script>", null), null);
+assert.equal(resolveMockScenario(""), null);
+assert.equal(resolveMockScenario("?mock=1"), "ok");
+assert.equal(resolveMockScenario("?mock=degraded"), "degraded");
+assert.equal(resolveMockScenario("?mock=0"), null);
+assert.equal(resolveMockScenario("?page=overview"), null, "nothing stored can force fixtures");
+assert.equal(resolveMockScenario("?mock=<script>"), null);
 
 // 5. Endpoint sources: session, credentials, the switch target list, alert delivery and the
 //    five N1 read projections (ribbon, overview, accounts, switch strategies, performance)

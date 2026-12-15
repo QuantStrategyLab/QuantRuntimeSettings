@@ -52,13 +52,13 @@ export function DeskShell(props: DeskShellProps) {
 /** Shown in the page area when the live session is not allowed or cannot be read. */
 export function AccessCard({ t, kind, onRetry, onSignOut }: {
   t: DeskTranslate;
-  kind: "login" | "denied" | "error";
+  kind: "login" | "denied" | "contract" | "error";
   onRetry: () => void;
   onSignOut: () => void;
 }) {
   return (
     <AuthPage
-      kind={kind === "login" ? "unauthorized" : kind === "denied" ? "forbidden" : "error"}
+      kind={kind === "login" ? "unauthorized" : kind === "denied" ? "forbidden" : kind}
       t={t}
       onRetry={onRetry}
       onSignOut={onSignOut}
