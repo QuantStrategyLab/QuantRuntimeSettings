@@ -1,0 +1,200 @@
+// Digest truthfulness: FX fallback, staleness, non-trading days, short history, drawdown honesty and
+// the cash-flow currency guard. All data is synthetic.
+import assert from "node:assert/strict";
+import { buildPortfolioContext } from "../web/strategy-switch-console/application/digest_portfolio_context/http.js";
+import {
+  computePortfolioDigestMetrics,
+  convertCashFlows,
+} from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
+import { digestFxToBase, resetDigestFxFallback } from "../web/strategy-switch-console/worker_deps.js";
+import { __test } from "../web/strategy-switch-console/worker.js";
+
+const FX_OK = JSON.stringify({ base: "USD", rates: { HKD: 8, SGD: 1.25 } });
+const ENV = { STRATEGY_SWITCH_CONFIG: {} };
+
+const targets = [
+  { id: "firstrade/a", platform: "firstrade", key: "a", config: { broker_environment: "live", account_selector: "a" } },
+  { id: "longbridge/hk", platform: "longbridge", key: "hk", config: { broker_environment: "live", account_selector: "hk" } },
+  { id: "longbridge/sg", platform: "longbridge", key: "sg", config: { broker_environment: "live", account_selector: "sg" } },
+];
+const row = (platform, key, currency, amount, dataStatus = "fresh") => ({
+  platform, account_key: key, binding_status: "bound", identity_mismatch: false, data_status: dataStatus,
+  balances: [{ currency, net_assets: amount }],
+});
+const factsFor = (rows) => ({ accounts: rows });
+const FX = { HKD: 0.125, SGD: 0.8 };
+const quiet = async (fn) => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try { return await fn(); } finally { console.warn = warn; }
+};
+
+// 1. FX: retry once, then fall back to the last good rate (memory only), never silently drop accounts.
+{
+  await quiet(async () => {
+    __test.resetOverviewFxCache();
+    resetDigestFxFallback();
+    let calls = 0;
+    const flaky = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("upstream_down");
+      return new Response(FX_OK, { status: 200 });
+    };
+    assert.deepEqual(await digestFxToBase(ENV, flaky), { base_currency: "USD", fx_to_base: FX }, "second attempt succeeds");
+    assert.equal(calls, 2);
+
+    __test.resetOverviewFxCache();
+    let down = 0;
+    const dead = async () => { down += 1; throw new Error("upstream_down"); };
+    assert.deepEqual(await digestFxToBase(ENV, dead), { base_currency: "USD", fx_to_base: FX }, "falls back to last good rate");
+    assert.equal(down, 2, "exactly one retry");
+
+    resetDigestFxFallback();
+    __test.resetOverviewFxCache();
+    assert.equal(await digestFxToBase(ENV, dead), undefined, "no fallback on a cold isolate");
+  });
+  __test.resetOverviewFxCache();
+  resetDigestFxFallback();
+}
+
+// 1b/2. Missing FX is its own count; stale accounts stay covered but are counted.
+{
+  const facts = factsFor([
+    row("firstrade", "a", "USD", "500.00", "stale"),
+    row("longbridge", "hk", "HKD", "8000.00"),
+    row("longbridge", "sg", "SGD", "100.00", "stale"),
+  ]);
+  const noSgd = computePortfolioDigestMetrics({ targets, factsModel: facts, members: [], fxToBase: { HKD: 0.125 } });
+  assert.deepEqual(noSgd.equity, {
+    total_equity: 1500, currency: "USD", covered_accounts: 2, total_accounts: 3, stale_accounts: 1, fx_missing_accounts: 1,
+  });
+  const ctx = buildPortfolioContext({ equity: noSgd.equity });
+  assert.equal(ctx.stale_accounts, 1);
+  assert.equal(ctx.fx_missing_accounts, 1);
+  const all = computePortfolioDigestMetrics({ targets, factsModel: facts, members: [], fxToBase: FX });
+  assert.equal(all.equity.stale_accounts, 2);
+  assert.equal("fx_missing_accounts" in all.equity, false);
+  // Counts that do not fit the coverage are dropped rather than shown wrongly.
+  const bad = buildPortfolioContext({ equity: { ...all.equity, stale_accounts: 9, fx_missing_accounts: 9 } });
+  assert.equal(bad.stale_accounts, undefined);
+  assert.equal(bad.fx_missing_accounts, undefined);
+}
+
+const usd = (date, value) => ({ date, value });
+const curveMembers = (dates, usdValues) => [{
+  target_id: "firstrade/a", platform: "firstrade", failure: null,
+  series: [{ currency: "USD", points: dates.map((date, i) => usd(date, usdValues[i])) }],
+}];
+const fresh = factsFor([row("firstrade", "a", "USD", "500.00")]);
+const oneTarget = [targets[0]];
+
+// 3. Non-trading days: a Monday value is measured against Friday and says so; Tue-vs-Mon does not.
+{
+  const monday = computePortfolioDigestMetrics({
+    targets: oneTarget, factsModel: fresh, fxToBase: FX, nowMs: Date.parse("2026-12-08T00:00:00Z"),
+    members: curveMembers(["2026-12-03", "2026-12-04", "2026-12-07"], [500, 505, 495]),
+  }).performance;
+  assert.equal(monday.return_1d_as_of, "2026-12-07");
+  assert.equal(monday.return_1d_from, "2026-12-04");
+  const tuesday = computePortfolioDigestMetrics({
+    targets: oneTarget, factsModel: fresh, fxToBase: FX, nowMs: Date.parse("2026-12-09T00:00:00Z"),
+    members: curveMembers(["2026-12-04", "2026-12-07", "2026-12-08"], [505, 495, 500]),
+  }).performance;
+  assert.equal("return_1d_from" in tuesday, false);
+  const ctx = buildPortfolioContext({ performance: monday });
+  assert.equal(ctx.return_1d_from, "2026-12-04");
+  assert.equal(buildPortfolioContext({ performance: { ...monday, return_1d_from: "bad" } }).return_1d_from, undefined);
+  assert.equal(buildPortfolioContext({ performance: { ...monday, return_1d_from: "2026-12-09" } }).return_1d_from, undefined);
+}
+
+// 4. Short history names where it starts; a full 30 days does not.
+{
+  const short = computePortfolioDigestMetrics({
+    targets: oneTarget, factsModel: fresh, fxToBase: FX, nowMs: Date.parse("2026-12-11T00:00:00Z"),
+    members: curveMembers(["2026-12-08", "2026-12-09", "2026-12-10"], [500, 505, 495]),
+  }).performance;
+  assert.equal(short.history_start, "2026-12-08");
+  assert.equal(short.return_30d_pct, undefined);
+  assert.equal(buildPortfolioContext({ performance: short }).history_start, "2026-12-08");
+  const long = computePortfolioDigestMetrics({
+    targets: oneTarget, factsModel: fresh, fxToBase: FX, nowMs: Date.parse("2026-12-11T00:00:00Z"),
+    members: curveMembers(["2026-11-05", "2026-12-09", "2026-12-10"], [500, 505, 495]),
+  }).performance;
+  assert.equal("history_start" in long, false);
+  assert.equal(typeof long.return_30d_pct, "number");
+  assert.equal(buildPortfolioContext({ performance: { ...short, return_30d_pct: 1 } }).history_start, undefined);
+}
+
+// 5. Drawdown honesty: flagged only when flow adjustment may be incomplete.
+{
+  const perf = { drawdown_pct: -5, return_1d_pct: 1, return_1d_as_of: "2026-12-10" };
+  const equity = { total_equity: 10, currency: "USD", covered_accounts: 2, total_accounts: 2 };
+  assert.equal(buildPortfolioContext({ performance: perf, equity }).drawdown_flow_incomplete, undefined);
+  assert.equal(buildPortfolioContext({ performance: perf, equity, missingFlowFx: 1 }).drawdown_flow_incomplete, true);
+  assert.equal(buildPortfolioContext({ performance: perf, equity, mismatchedFlows: 1 }).drawdown_flow_incomplete, true);
+  assert.equal(buildPortfolioContext({
+    performance: perf, equity: { ...equity, covered_accounts: 1 },
+  }).drawdown_flow_incomplete, true, "an account missing from the total");
+  assert.equal(buildPortfolioContext({ equity, missingFlowFx: 1 }).drawdown_flow_incomplete, undefined, "no drawdown, no caveat");
+}
+
+// 6. Cash-flow attribution guard.
+{
+  const hkd = { id: "f1", type: "deposit", amount: 2000, currency: "HKD", date: "2026-12-08" };
+  const usdFlow = { id: "f2", type: "withdrawal", amount: 40, currency: "USD", date: "2026-12-08" };
+  const documented = { ...hkd, id: "f3", fx_conversion: { to: "USD", rate: 0.128 } };
+  const wrongTarget = { ...hkd, id: "f4", fx_conversion: { to: "SGD", rate: 0.17 } };
+  const badRate = { ...hkd, id: "f5", fx_conversion: { to: "USD", rate: -1 } };
+  const result = convertCashFlows([hkd, usdFlow, documented, wrongTarget, badRate], "USD", FX, "USD");
+  assert.deepEqual(result.converted.map(f => f.id), ["f2", "f3"]);
+  assert.equal(result.converted[1].amount, 2000 * 0.128);
+  assert.deepEqual(result.mismatched.map(f => f.id), ["f1", "f4", "f5"]);
+  assert.deepEqual(result.unconverted, []);
+  // Without an account currency the legacy conversion is unchanged.
+  assert.equal(convertCashFlows([hkd], "USD", FX).converted.length, 1);
+}
+
+// Replay: synthetic fixture shaped like the 12-09 withdrawal (a third of the portfolio leaves a HKD account)
+// and a HKD deposit wrongly attributed to a USD account.
+{
+  const dates = ["2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"];
+  const members = [
+    ...curveMembers(dates, [500, 505, 500, 495, 500]),
+    { target_id: "longbridge/hk", platform: "longbridge", failure: null,
+      series: [{ currency: "HKD", points: dates.map((date, i) => usd(date, [8000, 8000, 8000, 4000, 4000][i])) }] },
+  ];
+  const facts = factsFor([row("firstrade", "a", "USD", "500.00"), row("longbridge", "hk", "HKD", "4000.00")]);
+  const base = { targets: targets.slice(0, 2), factsModel: facts, members, fxToBase: FX, nowMs: Date.parse("2026-12-11T00:00:00Z") };
+  const withdrawal = { id: "w", type: "withdrawal", amount: 4000, currency: "HKD", date: "2026-12-09" };
+  const misfiled = { id: "m", type: "deposit", amount: 2000, currency: "HKD", date: "2026-12-08" };
+
+  const raw = computePortfolioDigestMetrics(base);
+  assert.ok(raw.performance.drawdown_pct < -30, "unadjusted NAV reads the withdrawal as a loss");
+
+  const adjusted = computePortfolioDigestMetrics({ ...base, cashFlowsByTarget: { "longbridge/hk": [withdrawal] } });
+  assert.ok(adjusted.performance.drawdown_pct > -2, "flow-adjusted drawdown is market movement only");
+  assert.equal(adjusted.mismatchedFlows, undefined);
+
+  const withMisfiled = computePortfolioDigestMetrics({
+    ...base, cashFlowsByTarget: { "longbridge/hk": [withdrawal], "firstrade/a": [misfiled] },
+  });
+  assert.deepEqual(withMisfiled.performance, adjusted.performance, "the misattributed deposit is not applied");
+  assert.equal(withMisfiled.mismatchedFlows, 1);
+  const ctx = buildPortfolioContext({ ...withMisfiled, equity: withMisfiled.equity });
+  assert.equal(ctx.drawdown_flow_incomplete, true);
+  assert.match(ctx.attention_items[0].en, /currency differs from the account currency/);
+}
+
+// Business day session flag comes from the XNYS calendar (weekend, holiday, ordinary weekday).
+{
+  const perf = { return_1d_pct: -1, return_1d_as_of: "2026-12-11" };
+  for (const [day, expected] of [["2026-12-13", false], ["2026-12-25", false], ["2026-12-14", true]]) {
+    assert.equal(buildPortfolioContext({ performance: perf, businessDay: day }).business_day_is_session, expected, day);
+  }
+  assert.equal("business_day_is_session" in buildPortfolioContext({ performance: perf, businessDay: "2099-01-05" }), false,
+    "a day outside calendar coverage makes no claim");
+  assert.equal("business_day_is_session" in buildPortfolioContext({ performance: perf }), false);
+  assert.equal("business_day_is_session" in buildPortfolioContext({ businessDay: "2026-12-14" }), false, "no return, no flag");
+}
+
+console.log("digest_truthfulness_validation: PASS");

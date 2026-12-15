@@ -193,6 +193,8 @@ jobs:
           node tests/ibkr_period_return_validation.mjs
           node tests/native_return_research_read_validation.mjs
           node tests/console_external_flow_validation.mjs
+          node tests/digest_portfolio_context_validation.mjs
+          node tests/digest_truthfulness_validation.mjs
           node tests/external_flow_receiver_validation.mjs
           node tests/external_flow_date_precision_validation.mjs
           node tests/binance_account_facts_validation.mjs

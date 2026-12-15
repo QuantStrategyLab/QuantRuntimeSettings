@@ -1,0 +1,113 @@
+"""Return, coverage and caveat wording for the portfolio daily digest (pure, no I/O). English only."""
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping
+from decimal import Decimal, ROUND_HALF_UP
+
+_DATE = re.compile(r'\d{4}-\d{2}-\d{2}')
+
+
+def _is_number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _short_date(value):
+    return value[5:] if isinstance(value, str) and _DATE.fullmatch(value) else None
+
+
+def portfolio_pct(value, unknown, *, signed=True):
+    if not _is_number(value):
+        return unknown
+    quantized = Decimal(str(value)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    if quantized == 0:
+        return '0.00%'
+    if signed and quantized > 0:
+        return f'+{quantized:.2f}%'
+    return f'{quantized:.2f}%'
+
+
+def return_icon(ctx):
+    r1d = ctx.get('return_1d_pct')
+    if _is_number(r1d) and r1d < 0:
+        return '📉'
+    return '📈'
+
+
+def coverage_suffix(ctx, covered, total):
+    """Coverage note: covered/total when accounts are missing, plus how many covered accounts are stale."""
+    stale = ctx.get('stale_accounts')
+    stale = stale if type(stale) is int and stale > 0 else 0
+    if not (type(covered) is int and type(total) is int) or (covered >= total and not stale):
+        return ''
+    note = f'{covered}/{total} covered'
+    return f' ({note}, {stale} of them not updated for over 36 h)' if stale else f' ({note})'
+
+
+def fx_missing_count(ctx):
+    count = ctx.get('fx_missing_accounts')
+    return count if type(count) is int and count > 0 else 0
+
+
+def fx_missing_text(count):
+    return f'{count} non-USD account(s) excluded: FX rate unavailable'
+
+
+def _observation_is_old(ctx, business_day):
+    as_of = ctx.get('return_1d_as_of')
+    return (isinstance(business_day, str) and _DATE.fullmatch(business_day) is not None
+            and isinstance(as_of, str) and _DATE.fullmatch(as_of) is not None and as_of < business_day)
+
+
+def delayed_data_text(ctx, business_day):
+    """Attention line when a trading day's return data is older than the business day (late, not closed)."""
+    if ctx.get('business_day_is_session') is not True or not _observation_is_old(ctx, business_day):
+        return None
+    stale = ctx.get('stale_accounts')
+    if type(stale) is int and stale > 0:
+        return f'Data delayed: {stale} account(s) not updated for over 36 h'
+    return f'Data delayed: latest observation {_short_date(ctx.get("return_1d_as_of"))}'
+
+
+def _day_return_text(ctx, unknown, business_day):
+    text = portfolio_pct(ctx.get('return_1d_pct'), unknown, signed=True)
+    if text == unknown:
+        return text
+    as_of = _short_date(ctx.get('return_1d_as_of'))
+    if as_of is None:
+        return text
+    session = ctx.get('business_day_is_session')
+    if _observation_is_old(ctx, business_day) and isinstance(session, bool):
+        # The console resolves the XNYS calendar; without that answer the day return is shown plainly.
+        label = 'Data delayed' if session else 'Market closed'
+        return f'{label} (last session {as_of}: {text})'
+    since = _short_date(ctx.get('return_1d_from'))
+    if since:
+        return f'{text} ({as_of}, since {since})'
+    return f'{text} ({as_of})'
+
+
+def _month_return_text(ctx, unknown):
+    text = portfolio_pct(ctx.get('return_30d_pct'), unknown, signed=True)
+    start = _short_date(ctx.get('history_start'))
+    if text == unknown and start:
+        return f'History under 30 days (since {start})'
+    return text
+
+
+def _drawdown_text(ctx, unknown):
+    text = portfolio_pct(ctx.get('drawdown_pct'), unknown, signed=False)
+    if text != unknown and ctx.get('drawdown_flow_incomplete') is True:
+        text += ' (cash flows not fully adjusted; for reference only)'
+    return text
+
+
+def portfolio_return_line(portfolio_context, business_day=None):
+    ctx = portfolio_context if isinstance(portfolio_context, Mapping) else {}
+    unknown = 'N/A'
+    parts = [f'1D {_day_return_text(ctx, unknown, business_day)}', f'30D {_month_return_text(ctx, unknown)}']
+    dd = _drawdown_text(ctx, unknown)
+    if dd != unknown:
+        parts.append(f'Drawdown {dd}')
+    return return_icon(ctx) + ' Return: ' + ' · '.join(parts)

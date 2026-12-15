@@ -1,4 +1,5 @@
 import { json } from "../http_response.js";
+import { SUPPORTED_EXCHANGE, resolveSession } from "../market_sessions/xnys_calendar.js";
 
 export const DIGEST_PORTFOLIO_CONTEXT_PATH = "/api/internal/digest-portfolio-context";
 export const DIGEST_PORTFOLIO_CONTEXT_SCHEMA = "qsl.digest_portfolio_context.v1";
@@ -87,11 +88,76 @@ function expiryAttentionItems(entries) {
   return days.map((value) => ({ kind: "credential_expiry", days_remaining: value }));
 }
 
-export function buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, credentialExpiryDays } = {}) {
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function equityContext(equitySource) {
+  const totalEquity = finiteNumber(equitySource.total_equity);
+  const currency = typeof equitySource.currency === "string" && /^[A-Z]{3}$/.test(equitySource.currency)
+    ? equitySource.currency
+    : undefined;
+  if (totalEquity === undefined || totalEquity < 0 || !currency) return {};
+  const context = { total_equity: totalEquity, currency };
+  const covered = equitySource.covered_accounts;
+  const total = equitySource.total_accounts;
+  if (!(Number.isSafeInteger(covered) && Number.isSafeInteger(total) && covered >= 0 && total > 0 && covered <= total)) {
+    return context;
+  }
+  context.covered_accounts = covered;
+  context.total_accounts = total;
+  // Stale accounts stay inside `covered`; fx-missing accounts are never inside it.
+  const stale = equitySource.stale_accounts;
+  if (Number.isSafeInteger(stale) && stale > 0 && stale <= covered) context.stale_accounts = stale;
+  const fxMissing = equitySource.fx_missing_accounts;
+  if (Number.isSafeInteger(fxMissing) && fxMissing > 0 && fxMissing <= total - covered) {
+    context.fx_missing_accounts = fxMissing;
+  }
+  return context;
+}
+
+function performanceContext(performanceSource) {
+  const context = {};
+  for (const field of ["return_1d_pct", "return_30d_pct", "drawdown_pct"]) {
+    const value = finiteNumber(performanceSource[field]);
+    if (value !== undefined) context[field] = value;
+  }
+  const asOf = performanceSource.return_1d_as_of;
+  if (context.return_1d_pct !== undefined && typeof asOf === "string" && DATE_PATTERN.test(asOf)) {
+    context.return_1d_as_of = asOf;
+    const from = performanceSource.return_1d_from;
+    if (typeof from === "string" && DATE_PATTERN.test(from) && from < asOf) context.return_1d_from = from;
+  }
+  const historyStart = performanceSource.history_start;
+  if (context.return_30d_pct === undefined && typeof historyStart === "string" && DATE_PATTERN.test(historyStart)) {
+    context.history_start = historyStart;
+  }
+  return context;
+}
+
+function flowAttentionItems({ missingFlowFx, mismatchedFlows }) {
+  const items = [];
+  if (Number.isSafeInteger(missingFlowFx) && missingFlowFx > 0) {
+    items.push({
+      en: `${missingFlowFx} cash flow(s) excluded due to a missing exchange rate. Returns and drawdown may be distorted.`,
+    });
+  }
+  if (Number.isSafeInteger(mismatchedFlows) && mismatchedFlows > 0) {
+    items.push({
+      en: `${mismatchedFlows} cash flow(s) not applied: currency differs from the account currency. Please verify.`,
+    });
+  }
+  return items;
+}
+
+// The XNYS calendar decides whether the business day is a session; an unresolved day sends no claim.
+function businessDaySessionFlag(businessDay) {
+  if (typeof businessDay !== "string" || !DATE_PATTERN.test(businessDay)) return {};
+  const session = resolveSession(SUPPORTED_EXCHANGE, businessDay);
+  return session.session_state === "unknown" ? {} : { business_day_is_session: session.is_trading_day === true };
+}
+
+export function buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay } = {}) {
   const context = {};
   const riskSource = record(risk);
-  const performanceSource = record(performance);
-  const equitySource = record(equity);
 
   const tier = allowedKey(riskSource.risk_tier, RISK_TIERS);
   if (tier) context.risk_tier = tier;
@@ -100,29 +166,14 @@ export function buildPortfolioContext({ risk, performance, fx, equity, missingFl
   const state = allowedKey(riskSource.risk_state, RISK_STATES);
   if (state) context.risk_state = state;
 
-  const totalEquity = finiteNumber(equitySource.total_equity);
-  const equityCcy = typeof equitySource.currency === "string" && /^[A-Z]{3}$/.test(equitySource.currency)
-    ? equitySource.currency
-    : undefined;
-  if (totalEquity !== undefined && totalEquity >= 0 && equityCcy) {
-    context.total_equity = totalEquity;
-    context.currency = equityCcy;
-    const covered = equitySource.covered_accounts;
-    const total = equitySource.total_accounts;
-    if (Number.isSafeInteger(covered) && Number.isSafeInteger(total) && covered >= 0 && total > 0 && covered <= total) {
-      context.covered_accounts = covered;
-      context.total_accounts = total;
-    }
-  }
+  Object.assign(context, equityContext(record(equity)), performanceContext(record(performance)));
+  if (context.return_1d_as_of !== undefined) Object.assign(context, businessDaySessionFlag(businessDay));
 
-  for (const field of ["return_1d_pct", "return_30d_pct", "drawdown_pct"]) {
-    const value = finiteNumber(performanceSource[field]);
-    if (value !== undefined) context[field] = value;
-  }
-  const return1dAsOf = performanceSource.return_1d_as_of;
-  if (context.return_1d_pct !== undefined && typeof return1dAsOf === "string"
-      && /^\d{4}-\d{2}-\d{2}$/.test(return1dAsOf)) {
-    context.return_1d_as_of = return1dAsOf;
+  // Drawdown is only indicative when flow adjustment may be incomplete (unconverted or unapplied flows,
+  // or accounts missing from the total).
+  const accountsMissing = context.covered_accounts !== undefined && context.covered_accounts < context.total_accounts;
+  if (context.drawdown_pct !== undefined && (accountsMissing || missingFlowFx > 0 || mismatchedFlows > 0)) {
+    context.drawdown_flow_incomplete = true;
   }
 
   const normalized = normalizedFx(fx);
@@ -131,13 +182,10 @@ export function buildPortfolioContext({ risk, performance, fx, equity, missingFl
     context.fx_to_base = normalized.fx_to_base;
   }
 
-  const attention = expiryAttentionItems(credentialExpiryDays);
-  if (Number.isSafeInteger(missingFlowFx) && missingFlowFx > 0) {
-    attention.unshift({
-      zh: `${missingFlowFx} 笔出入金因缺少汇率未从收益中扣除，收益和回撤可能失真`,
-      en: `${missingFlowFx} cash flow(s) excluded due to a missing exchange rate. Returns and drawdown may be distorted.`,
-    });
-  }
+  const attention = [
+    ...flowAttentionItems({ missingFlowFx, mismatchedFlows }),
+    ...expiryAttentionItems(credentialExpiryDays),
+  ];
   if (attention.length) context.attention_items = attention;
   return context;
 }
@@ -186,12 +234,13 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
   ]);
 
   const fxMap = usdRates(fx);
-  let equity, missingFlowFx;
+  let equity, missingFlowFx, mismatchedFlows;
   let performance = performanceDirect;
   if (typeof deps.readLiveSnapshot === "function") {
     const snapshot = await readOptional((e, d) => deps.readLiveSnapshot(e, d, fxMap), env, day);
     if (snapshot && typeof snapshot === "object") {
       missingFlowFx = snapshot.missingFlowFx;
+      mismatchedFlows = snapshot.mismatchedFlows;
       if (snapshot.equity !== undefined) equity = snapshot.equity;
       if (performance === undefined && snapshot.performance !== undefined) performance = snapshot.performance;
     }
@@ -202,7 +251,7 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
     schema_version: DIGEST_PORTFOLIO_CONTEXT_SCHEMA,
     business_day: day,
     as_of: new Date(nowMs).toISOString(),
-    portfolio_context: buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, credentialExpiryDays }),
+    portfolio_context: buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay: day }),
   };
   // Opt-in read-only diagnostics (dates, counts and percentages only; no balances or account numbers).
   if (url.searchParams.get("diagnostics") === "1") {

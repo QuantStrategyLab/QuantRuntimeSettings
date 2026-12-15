@@ -29,41 +29,41 @@ class AccountDailyDataVariationTests(unittest.TestCase):
 
     def test_position_note_follows_the_position_record(self):
         text = self.render(holdings=(GIFT,))
-        self.assertIn("📦 持仓：ABC 0.0466股（开户赠送）", text)
-        self.assertNotIn("冲突", text)
+        self.assertIn("📦 Holdings: ABC 0.0466 shares (account-opening gift)", text)
+        self.assertNotIn("conflict", text)
         self.assertIn("(account-opening gift)", self.render(holdings=(GIFT,), locale="en"))
         # The same record without the attribute carries no note.
-        self.assertNotIn("开户赠送", self.render(holdings=({**GIFT, "origin": "other"},)))
+        self.assertNotIn("account-opening gift", self.render(holdings=({**GIFT, "origin": "other"},)))
         # Closing the position removes the note together with the line.
         closed = self.render(holdings=())
-        self.assertNotIn("开户赠送", closed)
-        self.assertIn("📦 持仓：空仓", closed)
+        self.assertNotIn("account-opening gift", closed)
+        self.assertIn("📦 Holdings: No holdings", closed)
         # With another position left, only the gift line loses its note.
         both = self.render(holdings=(HELD, GIFT))
-        self.assertEqual(both.count("开户赠送"), 1)
-        self.assertNotIn("开户赠送", self.render(holdings=(HELD,)))
+        self.assertEqual(both.count("account-opening gift"), 1)
+        self.assertNotIn("account-opening gift", self.render(holdings=(HELD,)))
 
     def test_snapshot_age_is_computed_against_the_window(self):
         stale = self.render(as_of="2026-10-14T05:10:00+08:00")
-        self.assertIn("快照 2026-10-14 05:10 UTC+8（距截止 48 小时，早于统计区间）", stale)
+        self.assertIn("Snapshot 2026-10-14 05:10 UTC+8 (48 hours before the cutoff, earlier than the reporting window)", stale)
         self.assertIn("(48 hours before the cutoff, earlier than the reporting window)",
                       self.render(as_of="2026-10-14T05:10:00+08:00", locale="en"))
         older = self.render(as_of="2026-10-13T05:10:00+08:00")
-        self.assertIn("距截止 72 小时", older)
+        self.assertIn("72 hours before the cutoff", older)
         inside = self.render(as_of="2026-10-15T07:00:00+08:00")
-        self.assertIn("快照 2026-10-15 07:00 UTC+8", inside)
+        self.assertIn("Snapshot 2026-10-15 07:00 UTC+8", inside)
         for text in (inside, self.render(as_of="2026-10-15T07:00:00+08:00", locale="en")):
-            self.assertNotIn("早于统计区间", text)
             self.assertNotIn("earlier than the reporting window", text)
-            self.assertNotIn("距截止", text)
+            self.assertNotIn("earlier than the reporting window", text)
+            self.assertNotIn("before the cutoff", text)
 
     def test_plan_label_follows_the_plan_status_record(self):
-        self.assertIn("（已停止）", self.header(self.render(plan_status="stopped")))
-        self.assertIn("（已启用）", self.header(self.render(plan_status="enabled")))
+        self.assertIn(" (stopped)", self.header(self.render(plan_status="stopped")))
+        self.assertIn(" (enabled)", self.header(self.render(plan_status="enabled")))
         self.assertIn("(stopped)", self.header(self.render(plan_status="stopped", locale="en")))
         for text in (self.render(), self.render(plan_status="unrecognised")):
-            self.assertNotIn("已停止", text)
-            self.assertNotIn("已启用", text)
+            self.assertNotIn("stopped", text)
+            self.assertNotIn("enabled", text)
 
 
 if __name__ == "__main__":

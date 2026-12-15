@@ -158,13 +158,15 @@ export async function digestCredentialExpiryDays(env) {
   }
 }
 
-export async function digestFxToBase(env, fetchImpl = fetch) {
-  const hasExplicit = env?.DIGEST_FX_TO_BASE_JSON !== undefined
-    && env?.DIGEST_FX_TO_BASE_JSON !== null
-    && env?.DIGEST_FX_TO_BASE_JSON !== "";
-  if (hasExplicit) return digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON");
-  if (!env?.STRATEGY_SWITCH_CONFIG) return undefined;
-  const fetcher = typeof fetchImpl === "function" ? fetchImpl : fetch;
+// Last successful digest FX in isolate memory. The digest read path stays zero-write (ADR 0002), so nothing
+// is persisted: a cold isolate after an upstream outage simply has no fallback and the digest says so.
+let lastGoodDigestFx;
+
+export function resetDigestFxFallback() {
+  lastGoodDigestFx = undefined;
+}
+
+async function fetchDigestFxOnce(fetcher) {
   try {
     // overviewFxResponse caches ECB USD reference rates in-worker and bounds upstream latency via fetchWithTimeout.
     const res = await overviewFxResponse(new Request("https://console.internal/api/overview-fx"), fetcher);
@@ -181,6 +183,22 @@ export async function digestFxToBase(env, fetchImpl = fetch) {
     console.warn("digest_portfolio_context_fx_fetch_failed", error?.name || "error");
     return undefined;
   }
+}
+
+export async function digestFxToBase(env, fetchImpl = fetch) {
+  const hasExplicit = env?.DIGEST_FX_TO_BASE_JSON !== undefined
+    && env?.DIGEST_FX_TO_BASE_JSON !== null
+    && env?.DIGEST_FX_TO_BASE_JSON !== "";
+  if (hasExplicit) return digestEnvObject(env, "DIGEST_FX_TO_BASE_JSON");
+  if (!env?.STRATEGY_SWITCH_CONFIG) return undefined;
+  const fetcher = typeof fetchImpl === "function" ? fetchImpl : fetch;
+  const fresh = (await fetchDigestFxOnce(fetcher)) ?? (await fetchDigestFxOnce(fetcher));
+  if (fresh) {
+    lastGoodDigestFx = fresh;
+    return fresh;
+  }
+  if (lastGoodDigestFx) console.warn("digest_portfolio_context_fx_fallback", "last_good_rate");
+  return lastGoodDigestFx;
 }
 
 export function runtimeControlConfigDeps() {

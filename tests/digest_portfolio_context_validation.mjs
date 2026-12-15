@@ -15,6 +15,7 @@ import { mirrorExternalFlowsToKv, readAccountCashFlows } from "../web/strategy-s
 import { buildObservedCurves, readCohortHistories } from "../web/strategy-switch-console/application/desk/performance.js";
 import { projectAccountFactsHistoryPositions } from "../web/strategy-switch-console/account_facts.js";
 import { DESK_READ_DO_PATH } from "../web/strategy-switch-console/kv_directory.js";
+import { resetDigestFxFallback } from "../web/strategy-switch-console/worker_deps.js";
 import worker, { RuntimeInstances, __test } from "../web/strategy-switch-console/worker.js";
 
 const TOKEN = "synthetic_digest_portfolio_context_read_token_0001";
@@ -460,7 +461,8 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
     const curves = buildObservedCurves(members, cashFlowsByTarget);
     assert.deepEqual(curves.by_target[target.id].indexed.map(Number), series.map(() => 100));
     assert.equal(curves.by_target[target.id].day_change.amount, "0");
-    assert.deepEqual(computePortfolioDigestMetrics({ ...data, nowMs: Date.parse(`${series.at(-1).date}T00:00:00Z`) }).performance,
+    const { return_1d_from: _from, history_start: _start, ...perf } = computePortfolioDigestMetrics({ ...data, nowMs: Date.parse(`${series.at(-1).date}T00:00:00Z`) }).performance;
+    assert.deepEqual(perf,
       { return_1d_pct: 0, return_1d_as_of: series.at(-1).date, drawdown_pct: 0 });
     const details = await buildFlowDiagnostics(data);
     assert.equal(details.accounts[0].flow_adjusted.drawdown_pct, 0);
@@ -550,8 +552,8 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
   // Both legs use their own USD multiplier. Include a deposit between observations.
   const mixedFlows = {
     "longbridge/hk": [
-      { date: "2026-11-12", type: "deposit", amount: 125, currency: "SGD" },
-      { date: DAY, type: "withdrawal", amount: 100, currency: "USD" },
+      { date: "2026-11-12", type: "deposit", amount: 125, currency: "SGD", fx_conversion: { to: "HKD", rate: 6.4 } },
+      { date: DAY, type: "withdrawal", amount: 100, currency: "USD", fx_conversion: { to: "HKD", rate: 8 } },
     ],
   };
   const cross = {
@@ -589,15 +591,15 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
     readLiveSnapshot: (_env, _day, fxToBase) => computePortfolioDigestMetrics({ nowMs: NOW,
       ...cross, fxToBase, cashFlowsByTarget: {
         "longbridge/hk": [...mixedFlows["longbridge/hk"],
-          { date: "2026-11-01", type: "deposit", amount: 5, currency: "EUR" }],
+          { date: "2026-11-05", type: "deposit", amount: 5, currency: "EUR" }],
       },
     }),
   }) });
   const context = missing.body.portfolio_context;
   assert.equal(context.return_1d_pct, 0, "known USD withdrawal is still deducted");
   const warning = context.attention_items[0];
-  assert.match(warning.zh, /1 笔.*汇率/);
-  assert.match(warning.en, /1 .*exchange rate/);
+  // A flow in a currency other than the account's, without a documented conversion, is reported and not applied.
+  assert.match(warning.en, /1 .*currency differs from the account currency/);
   assert.equal(context.attention_items[1].kind, "credential_expiry");
   assert.ok(!JSON.stringify(warning).includes("longbridge/hk"));
 
@@ -620,7 +622,6 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
     const skipped = missingAccount.body.portfolio_context;
     assert.equal(skipped.total_equity, undefined);
     assert.equal(skipped.return_1d_pct, undefined);
-    assert.match(skipped.attention_items[0].zh, new RegExp(`^${count} 笔.*汇率`));
     assert.match(skipped.attention_items[0].en, new RegExp(`^${count} .*exchange rate`));
   }
 
@@ -702,7 +703,7 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
 
   // Missing FX for foreign account fails closed on that account (covered 1/2, never treats HKD as USD).
   const noFxMetrics = computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase: {}, nowMs: NOW });
-  assert.deepEqual(noFxMetrics.equity, { total_equity: 1000, currency: "USD", covered_accounts: 1, total_accounts: 2 });
+  assert.deepEqual(noFxMetrics.equity, { total_equity: 1000, currency: "USD", covered_accounts: 1, total_accounts: 2, fx_missing_accounts: 1 });
 
   // Integration: digestFxToBase fallback uses overviewFxResponse (cached) and warns cleanly on upstream failure.
   const fxWarnings = [];
@@ -741,6 +742,7 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
     }
 
     __test.resetOverviewFxCache();
+    resetDigestFxFallback();
     const failedFx = await __test.digestFxToBase(
       { STRATEGY_SWITCH_CONFIG: {} },
       async () => { throw new Error("upstream_down"); },
