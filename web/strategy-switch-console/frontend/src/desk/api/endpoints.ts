@@ -214,7 +214,7 @@ export function createDeskApi(options: DeskApiOptions): DeskApi {
       if (scenario === "fail") return Object.freeze({});
       if (scenario) {
         // Synthetic ECB-like multipliers for offline/mock desk previews (no live network call).
-        return Object.freeze({ HKD: "0.128205", SGD: "0.746268" });
+        return Object.freeze({ HKD: "0.128205", SGD: "0.746268", CNY: "0.137931" });
       }
       try {
         return await loadOverviewUsdRates();

@@ -1,11 +1,11 @@
 /**
  * Dynamic display-currency conversion for the unified Console Overview.
- * Supports USD, USDT, HKD, and SGD using live same-origin /api/overview-fx
+ * Supports USD, USDT, HKD, SGD and CNY using live same-origin /api/overview-fx
  * (Frankfurter ECB reference rates) via overviewUsd.ts.
  * Fails closed: missing or malformed FX rates never invent hardcoded quotes.
  */
 
-export const DISPLAY_CURRENCIES = ["USD", "USDT", "HKD", "SGD"] as const;
+export const DISPLAY_CURRENCIES = ["USD", "USDT", "HKD", "SGD", "CNY"] as const;
 export type DisplayCurrency = (typeof DISPLAY_CURRENCIES)[number];
 
 export type FxConversionStatus = "native" | "converted" | "reference_1_to_1" | "unavailable";
@@ -21,6 +21,7 @@ const SYMBOLS: Record<DisplayCurrency, string> = {
   USDT: "",
   HKD: "HK$",
   SGD: "S$",
+  CNY: "CN¥",
 };
 
 const DECIMAL_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
