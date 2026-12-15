@@ -55,7 +55,7 @@ assert.equal(classifySessionFailure({ status: 403 }), "forbidden");
 assert.equal(classifySessionFailure(new Error("Failed to fetch")), "network");
 assert.equal(deskAccess({ state: "failed", failure: "contract" }), "contract");
 assert.equal(deskAccess({ state: "failed", failure: "network" }), "error");
-assert.match(src("desk/i18n/en.ts"), /"access.contract_title": "Unexpected server response"/);
+assert.match(src("desk/i18n/en-status.ts"), /"access.contract_title": "Unexpected server response"/);
 assert.match(src("desk/components/useDeskLoad.ts"), /DeskContractError \? "contract" : "other"/, "page reads keep the contract cause");
 
 // 5. Live mode never renders fixtures: no source is "mock", nothing stored forces one, unrouted reads stay unconnected.
@@ -121,5 +121,5 @@ assert.equal(liveHref("?mock=degraded&drawer=risk", "/v2/", "#/desk"), "/v2/?dra
 assert.equal(liveHref("?mock=1", "/v2/", ""), "/v2/");
 const shell = src("desk/shell/DeskShell.tsx");
 assert.match(shell, /<MockBanner t=\{props\.t\}/);
-assert.match(src("desk/i18n/en.ts"), /"mock.banner": "These figures are made-up sample data/);
+assert.match(src("desk/i18n/en-status.ts"), /"mock.banner": "These figures are made-up sample data/);
 console.log("console_desk_ux_validation: PASS");
