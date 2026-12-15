@@ -45,7 +45,7 @@ Once signed off, `SUPPLY-B` emitters must freeze and populate `method_version` r
 
 - **Gross return (`r_t^gross`):** Daily mark-to-market return prior to account-level commissions, spread/slippage, and venue fees. For real ETF market series, close-to-close total return already reflects embedded ETF sponsor fees and swap carry; for synthetic `3×` series prior to vehicle friction, gross levered return is `3 × r_{idx,i,t}`.
 - **Canonical net return (`r_t`):** Every portfolio headline return, `TWR` series, growth rate `g`, `MDD`, `SR_ann`, and `DSR` uses **net portfolio return after all applicable costs** specified in [cost-model.md](cost-model.md) (broker commissions/regulatory fees, spread/slippage, plus synthetic `TER + swap carry` on synthetic segments, plus earned unallocated USD T-bill yield, with `$0` margin interest). By contrast, the research Kelly ceilings (`x_K^struct`, `x_K^cond`, §4.1 Step 4, `Q2-3`) are estimated strictly on the **underlying-index** excess total-return series over the long history rather than portfolio net return `r_t`.
-- **Benchmark total-return basis (`Q1-2`):** All ETF and index benchmarks must use `TOTAL_RETURN_NET_OF_COST` (dividend-, split-, and distribution-adjusted total return net of applicable costs, consistent with [../market-benchmark-revision-policy.md](../market-benchmark-revision-policy.md) and [../qsl-long-horizon-risk-observation-v2.zh-CN.md](../qsl-long-horizon-risk-observation-v2.zh-CN.md)). Split-adjusted price return is disallowed.
+- **Benchmark total-return basis (`Q1-2`):** All ETF and index benchmarks must use `TOTAL_RETURN_NET_OF_COST` (dividend-, split-, and distribution-adjusted total return net of applicable costs, consistent with [../market-benchmark-revision-policy.md](../market-benchmark-revision-policy.md) and [../qsl-long-horizon-risk-observation-v2.md](../qsl-long-horizon-risk-observation-v2.md)). Split-adjusted price return is disallowed.
 
 ### 1.3 Centered Variance vs. Raw Second Moment (`σ²`, `m₂`)
 
@@ -199,7 +199,7 @@ Index-equivalent exposure `x_{i,t}` measures dimensionless `1×` equity-index ex
    - **Separate monthly diagnostics (never sizing inputs):** Empirical win rate (`p_win`, with a Bayesian credible interval) and payoff ratio (`b_payoff = mean_win / mean_loss`) are recorded **monthly** in the shadow ledger strictly as review diagnostics; the two-outcome formula `p - (1 - p) / b` is rejected for `3×` ETFs and **no sizing step ever reads `p_win` or `b_payoff`**.
 5. **Step 5 — Volatility-target multiplier (`v_{i,t}`):**
    - Ratio against tier annualized volatility target `σ_target` (`5% | 10% | 19%`, `Line 13`): linear `v_{i,t} = min(1, σ_target / σ_{i,t})` vs squared `min(1, (σ_target / σ_{i,t})²)`, subject to `PILOT` grid comparison.
-   - **Fail-closed missing-data override (`Q4-1`, `PART-C.md` §4.4 rule 5):** Overrides legacy `vol_scale` missing-data default `1` in [../qsl-capital-risk-envelope-v1.zh-CN.md](../qsl-capital-risk-envelope-v1.zh-CN.md). If `σ_{i,t}` is missing, NaN, or stale, substitute `max(last_valid_σ_i, σ_stress_default)` and latch `O1` `NO-NEW-RISK`.
+   - **Fail-closed missing-data override (`Q4-1`, `PART-C.md` §4.4 rule 5):** Overrides legacy `vol_scale` missing-data default `1` in [../qsl-capital-risk-envelope-v1.md](../qsl-capital-risk-envelope-v1.md). If `σ_{i,t}` is missing, NaN, or stale, substitute `max(last_valid_σ_i, σ_stress_default)` and latch `O1` `NO-NEW-RISK`.
 
 ### 4.2 Steps 6–7 and Resolution of `OQ-1` (**Decided — Owner Sign-Off 2026-11-16**)
 
@@ -259,7 +259,7 @@ Index-equivalent exposure `x_{i,t}` measures dimensionless `1×` equity-index ex
 ### 4.4 Tier Starting Values & Legacy Reconciliations
 
 - Canonical pre-`PILOT` tier starting values (15 rows for `CAPITAL_PRESERVATION`, `BALANCED_COMPOUNDING`, `GROWTH_COMPOUNDING`) live in [sizing-unit.md](sizing-unit.md) §4.3. They are **starting/illustrative inputs only**, not validated or recommended optimal parameters.
-- Upon owner sign-off of Phase 0 `REBASE` and this contract, the tier `D` + `H` drawdown-budget glide path supersedes both fixed unscaled equity bands in [../qsl-capital-risk-envelope-v1.zh-CN.md](../qsl-capital-risk-envelope-v1.zh-CN.md) and relative drawdown multipliers (`1.00× / 1.25× / 1.50×`) in [../qsl-long-horizon-risk-composer-v1.zh-CN.md](../qsl-long-horizon-risk-composer-v1.zh-CN.md).
+- Upon owner sign-off of Phase 0 `REBASE` and this contract, the tier `D` + `H` drawdown-budget glide path supersedes both fixed unscaled equity bands in [../qsl-capital-risk-envelope-v1.md](../qsl-capital-risk-envelope-v1.md) and relative drawdown multipliers (`1.00× / 1.25× / 1.50×`) in [../qsl-long-horizon-risk-composer-v1.md](../qsl-long-horizon-risk-composer-v1.md).
 
 ---
 

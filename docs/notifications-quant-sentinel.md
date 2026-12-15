@@ -1,7 +1,5 @@
 # QuantSentinel Notification Architecture
 
-English | [简体中文](notifications-quant-sentinel.zh-CN.md)
-
 Source of truth: `QuantRuntimeSettings/platform-config.json` → `notifications.quant_sentinel`
 
 ## GCP Secrets (unified bot)

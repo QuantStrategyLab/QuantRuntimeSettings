@@ -1,7 +1,5 @@
 # QSL Lifecycle Truth V1
 
-English | [简体中文](qsl-lifecycle-truth-v1.zh-CN.md)
-
 Strategy catalogs, cross-asset inventories, and evidence packages describe a strategy's lifecycle stage only; they never confer `paper` or `live` authority. Canonical states are defined by `QuantPlatformKit`:
 
 ```text

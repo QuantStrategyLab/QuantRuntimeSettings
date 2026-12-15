@@ -1,7 +1,5 @@
 # QSL Drift-Triggered Research Promotion and HITL Gate V1 (Frozen Policy)
 
-English | [简体中文](qsl-drift-triggered-research-hitl-v1.zh-CN.md)
-
 > Status: `POLICY_FROZEN_LIBRARY_GATES_MERGED`
 > Scope: bounded AI research promotion automation; does not authorize `live`, edit live parameters, deploy, or add unprompted scheduled re-optimization.
 
@@ -73,7 +71,7 @@ Any `OptimizationProposal` from bounded reopt must pass the full promotion chain
 
 | Gate | Requirement | Reference |
 | --- | --- | --- |
-| Orchestrator | `BacktestOrchestrator` + `purged_walk_forward.v1` | [strategy-promotion-risk-standard.zh-CN.md](https://github.com/QuantStrategyLab/QuantPlatformKit/blob/main/docs/strategy-promotion-risk-standard.zh-CN.md) |
+| Orchestrator | `BacktestOrchestrator` + `purged_walk_forward.v1` | [strategy-promotion-risk-standard.md](https://github.com/QuantStrategyLab/QuantPlatformKit/blob/main/docs/strategy-promotion-risk-standard.md) |
 | WFA | `>= 3` ordered folds with positive purge/embargo | Same |
 | OOS | Locked and independent `>= 12` calendar months | Same + `evidence_package_template` |
 | Budget | `max_search_iterations`, `max_param_keys`; `allow_live_enablement=False` | `ResearchPromotionBudget` |
@@ -122,7 +120,7 @@ Excluded: calendar-driven parameter refits, AI or cron edits to live parameters/
 - `QuantPlatformKit/src/quant_platform_kit/strategy_lifecycle/research_promotion_cycle.py`
 - `QuantPlatformKit/src/quant_platform_kit/strategy_lifecycle/production_drift_evaluator.py`
 - `QuantPlatformKit/src/quant_platform_kit/strategy_lifecycle/production_drift_health_probe.py`
-- [Promotion risk standard](https://github.com/QuantStrategyLab/QuantPlatformKit/blob/main/docs/strategy-promotion-risk-standard.zh-CN.md)
+- [Promotion risk standard](https://github.com/QuantStrategyLab/QuantPlatformKit/blob/main/docs/strategy-promotion-risk-standard.md)
 - [Capital Risk Envelope V1](qsl-capital-risk-envelope-v1.md)
 - [Multi-Strategy Combo A→B V1](qsl-multi-strategy-combo-ab-v1.md)
 - [Research Task Contract V1](qsl-research-task-v1.md)

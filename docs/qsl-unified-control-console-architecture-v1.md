@@ -1,7 +1,5 @@
 # QSL Unified Control Console Architecture V1
 
-English | [简体中文](qsl-unified-control-console-architecture-v1.zh-CN.md)
-
 > Status: `DESIGN_AND_SNAPSHOT_CONTRACT_ONLY`
 >
 > This document establishes `QuantRuntimeSettings`'s Cloudflare Worker site as the single **human control-plane surface** for a personal deployment. It adds no broker connections, credential reads, orders, fund actions, or `P4`–`P6` runtime eligibility.

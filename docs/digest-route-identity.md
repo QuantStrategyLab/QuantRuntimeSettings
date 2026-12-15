@@ -1,7 +1,5 @@
 # Read-Only Daily Digest Route Diagnosis
 
-English | [简体中文](digest-route-identity.zh-CN.md)
-
 ## Scope and entry point
 
 Run the existing `.github/workflows/digest-bot-identity.yml` manually on `main`, reusing the daily digest's `runtime-strategy-switch` Environment. It observes the runner's injected configuration only; it does not attest loaded runtime identity, independently approved canonical routing, chat reachability, or natural delivery. It never reads candidates, renders or sends messages, trades, writes configuration, changes IAM, or creates variables or secrets.

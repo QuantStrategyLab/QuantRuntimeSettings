@@ -2,8 +2,6 @@
 
 [Documentation index](docs/README.md) — architecture scope, dated design overview and console tasks.
 
-[Chinese README](README.zh-CN.md)
-
 > Investing involves risk. This project does not provide investment advice and is for education, research, and engineering review only.
 
 ## What this repository is
@@ -68,7 +66,7 @@ Only `regular.enabled` defaults to `true`; all extended sessions default to `fal
 
 Experimental. This repository stores versioned runtime settings for the platform repositories. It does not place orders or authorize trading: settings such as `default_execution_mode`, `live_configured`, strategy lifecycle labels, and green CI results describe configuration only. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how settings reach a runtime.
 
-AI and monitoring systems can create only an immutable, no-order `qsl.research_task.v1` request for offline research; it binds evidence digests without activating a candidate. See the [research task contract](docs/qsl-research-task-v1.zh-CN.md).
+AI and monitoring systems can create only an immutable, no-order `qsl.research_task.v1` request for offline research; it binds evidence digests without activating a candidate. See the [research task contract](docs/qsl-research-task-v1.md).
 
 ## Current account asset totals
 
@@ -150,10 +148,10 @@ Notes:
 - [Pilot runtime control](docs/pilot-runtime-control.md) adds durable stops and versioned strict reads for the IBKR account selected by `RUNTIME_CONTROL_PILOT_ACCOUNT_KEY`. The strict permit endpoint supports only that LIVE account; Stage A PAPER uses a separate simulated identity and isolated permit, which is not covered until that wiring is complete. Ordinary reads retain their existing role defaults.
 - The Strategy Switch Console (`web/strategy-switch-console/`) provides a three-mode per-account observation/control switch (`snapshot_only` read-only / `paused` / `active`) backed by fail-closed `GET /api/internal/runtime-control-config`. Its Worker, Durable Object, and frontend presentation modules live under `application/worker/runtime_support/`, `application/runtime_instances/durable_object/`, and `frontend/src/presentation/` with thin facade barrels at `runtime_support.js`, `durable_object.js`, and `presentation.ts`.
 - QMT remains dry-run only and has no live deployment configuration. Its generated target can stage repository variables, but `trigger_platform_sync=true` is rejected.
-- Every strategy must retain a domain-matched, no-order `dry_run` route. The health report separately proves declared and default-buildable routes, parking profiles with missing required runtime artifacts instead of fabricating inputs; this is not paper trading. See [Universal Dry-run Coverage V1](docs/qsl-universal-dry-run-coverage-v1.zh-CN.md).
-- `plugin_mode=none` is the safe default. `auto` remains only as a compatibility alias for `none`; strategy names must not auto-mount a `latest_signal.json` artifact. Legacy `custom` mounts are disabled and cannot bypass strategy-binding and candidate-verification checks through the manual form. A future runtime plugin must be referenced by a frozen candidate artifact and recomputable at runtime; see the [Strategy Plugin Contract V2](docs/qsl-strategy-plugin-contract-v2.zh-CN.md).
+- Every strategy must retain a domain-matched, no-order `dry_run` route. The health report separately proves declared and default-buildable routes, parking profiles with missing required runtime artifacts instead of fabricating inputs; this is not paper trading. See [Universal Dry-run Coverage V1](docs/qsl-universal-dry-run-coverage-v1.md).
+- `plugin_mode=none` is the safe default. `auto` remains only as a compatibility alias for `none`; strategy names must not auto-mount a `latest_signal.json` artifact. Legacy `custom` mounts are disabled and cannot bypass strategy-binding and candidate-verification checks through the manual form. A future runtime plugin must be referenced by a frozen candidate artifact and recomputable at runtime; see the [Strategy Plugin Contract V2](docs/qsl-strategy-plugin-contract-v2.md).
 - The workflow is bound to the `runtime-strategy-switch` GitHub Environment. For a personal system, required reviewers are optional; prefer storing `RUNTIME_SETTINGS_GH_TOKEN` as an Environment secret and rely on preview, confirmation text, and a least-privilege token for day-to-day safety.
-- Follow the simplified permission-control plan before enabling real switches: [docs/manual-strategy-switch-permission-control.zh-CN.md](docs/manual-strategy-switch-permission-control.zh-CN.md).
+- Follow the simplified permission-control plan before enabling real switches: [docs/manual-strategy-switch-permission-control.md](docs/manual-strategy-switch-permission-control.md).
 
 ## Useful docs
 
@@ -161,7 +159,7 @@ Notes:
 - [Fork guide for the strategy switch console](docs/strategy-switch-fork-guide.md)
 - [Strategy switch console Worker](web/strategy-switch-console/README.md)
 - [Strategy switch admin backend](docs/strategy-switch-admin-backend.md)
-- [Manual strategy switch permission-control plan](docs/manual-strategy-switch-permission-control.zh-CN.md)
+- [Manual strategy switch permission-control plan](docs/manual-strategy-switch-permission-control.md)
 
 ## Community and security
 

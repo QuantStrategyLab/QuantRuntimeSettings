@@ -1,7 +1,5 @@
 # QuantStrategyLab P0–P6 Architecture and Operational Boundaries
 
-English | [简体中文](qsl-p0-p6-current-state-and-driver-policy.zh-CN.md)
-
 > Status: `ARCHITECTURE_AND_DATED_EVIDENCE_REFERENCE`
 >
 > Scope: P0–P6 candidate lifecycle and operational boundaries across `QuantStrategyLab`; does not replace live facts from strategy, broker, or deployment repositories.

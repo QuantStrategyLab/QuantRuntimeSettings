@@ -1,7 +1,5 @@
 # QSL Deterministic Execution Gateway V1: Design Contract
 
-English | [简体中文](qsl-deterministic-execution-gateway-v1.zh-CN.md)
-
 > Status: `P0_RECONCILE_ONLY_GATE_IMPLEMENTED_NOT_WIRED`
 >
 > This document does not enable any account, broker, `paper`, `shadow`, `live`, order, or funds operation, and assigns no scope or completion status to P4–P6.

@@ -53,7 +53,7 @@ Neither pilot strategy has a single obvious version in the repository. The candi
 | `TQQQ` | Tag `SRC-T2` (commit `SRC-C4`) | Research adapter | No. What this tag freezes was not established in this batch. |
 | `TQQQ`+`SOXL` | `us_equity_combo_leveraged_shadow_352045`, `..._402040` | `shadow_candidate`; combined weights, not a per-strategy body | No |
 | `SOXL` | `soxl_soxx_trend_income` (`strategies/soxl_soxx_trend_income.py`) | `runtime_enabled`; handbook role "SOXL/SOXX semiconductor trend + income" | **Yes** |
-| `SOXL` | `soxl_soxx_core_only_p2_v7_longterm_compounding_cash_reserve` ("V7", `v7_soxl_profile.py`, recorded configuration identity `CFG-V7`) | `runtime_enabled=false` research/shadow candidate; the repository states it is **not** the live `SOXL` and that the earlier real-data studies (`R6`–`R9`) used V7, "cannot be used as the live SOXL return series" (`docs/research/fractional-kelly-preregistration.zh-CN.md`) | No |
+| `SOXL` | `soxl_soxx_core_only_p2_v7_longterm_compounding_cash_reserve` ("V7", `v7_soxl_profile.py`, recorded configuration identity `CFG-V7`) | `runtime_enabled=false` research/shadow candidate; the repository states it is **not** the live `SOXL` and that the earlier real-data studies (`R6`–`R9`) used V7, "cannot be used as the live SOXL return series" (`docs/research/fractional-kelly-preregistration.md`) | No |
 | `SOXL` | `soxl_v7_strict_derisk_only_v1` (candidate commit `SRC-C5`) | Pre-registered 20-session forward observation, collection not activated | No |
 | `SOXL` | `soxl_soxx_typed_baseline_result.py` | Offline typed baseline | No (same reason as the `TQQQ` typed baseline; not inspected beyond its header and tests) |
 
@@ -112,8 +112,8 @@ Instruments in the defaults: leveraged `TQQQ`, unlevered `QQQM`, parking `BOXX`,
 
 | ID | Recorded target | Where recorded |
 | --- | --- | --- |
-| `T-A` | Default allocation in a risk-on state: `45%` leveraged `TQQQ`, `45%` unlevered `QQQM`, `8%` `BOXX`, `2%` cash. | `docs/us-equity-strategy-status.zh-CN.md` (profile table, row `tqqq_growth_income`); code constants `dual_drive_tqqq_weight = 0.45`, `dual_drive_qqq_weight = 0.45`, `dual_drive_cash_reserve_ratio = 0.02`. |
-| `T-B` | Performance record for the "executable approximation" `video_like_pullback_next_close` over `2017-01-03` to `2026-04-10` at `5` bps one-way: CAGR `33.96%`, maximum drawdown `-31.48%`. The handbook states that the current default adds a dynamic volatility threshold to that approximation, so the figure is "approximate evidence". **Status: performance-unverified** (owner exception of `2026-11-17`, finding `F1`). | `docs/us-equity-strategy-status.zh-CN.md` (evidence table); artifact named there: `InteractiveBrokersPlatform/research/results/video_qqq_tqqq_dual_drive_comparison.csv` (another repository, not in the clone). |
+| `T-A` | Default allocation in a risk-on state: `45%` leveraged `TQQQ`, `45%` unlevered `QQQM`, `8%` `BOXX`, `2%` cash. | `docs/us-equity-strategy-status.md` (profile table, row `tqqq_growth_income`); code constants `dual_drive_tqqq_weight = 0.45`, `dual_drive_qqq_weight = 0.45`, `dual_drive_cash_reserve_ratio = 0.02`. |
+| `T-B` | Performance record for the "executable approximation" `video_like_pullback_next_close` over `2017-01-03` to `2026-04-10` at `5` bps one-way: CAGR `33.96%`, maximum drawdown `-31.48%`. The handbook states that the current default adds a dynamic volatility threshold to that approximation, so the figure is "approximate evidence". **Status: performance-unverified** (owner exception of `2026-11-17`, finding `F1`). | `docs/us-equity-strategy-status.md` (evidence table); artifact named there: `InteractiveBrokersPlatform/research/results/video_qqq_tqqq_dual_drive_comparison.csv` (another repository, not in the clone). |
 
 ## 4. Baseline B-SOXL: `soxl_soxx_trend_income`
 
@@ -156,8 +156,8 @@ Instruments in the defaults: leveraged `SOXL`, unlevered `SOXX`, parking `BOXX`,
 
 | ID | Recorded target | Where recorded |
 | --- | --- | --- |
-| `S-A` | Core tier weights: `SOXL 0.70` (full) / `0.65` (mid), active `SOXX 0.20`, defensive `SOXX 0.15`, reserve `3%`, volatility trigger redirects to `SOXX`. | `docs/research/fractional-kelly-preregistration.zh-CN.md` (live-versus-V7 comparison); code constants in `catalog.py`. |
-| `S-B` | Daily replay of the profile, `100k` initial equity, `5` bps, `2024-01-31` to `2026-05-04`: CAGR `98.03%`, maximum drawdown `-39.29%`; "the income layer participates gradually once equity passes `150k`". **Status: performance-unverified** (owner exception of `2026-11-17`, finding `F2`). | `docs/us-equity-strategy-status.zh-CN.md` (evidence table); artifact named there: `UsEquitySnapshotPipelines/data/output/soxl_soxx_trend_income_archive_2026-05-04/summary.csv` (another repository, not in the clone). |
+| `S-A` | Core tier weights: `SOXL 0.70` (full) / `0.65` (mid), active `SOXX 0.20`, defensive `SOXX 0.15`, reserve `3%`, volatility trigger redirects to `SOXX`. | `docs/research/fractional-kelly-preregistration.md` (live-versus-V7 comparison); code constants in `catalog.py`. |
+| `S-B` | Daily replay of the profile, `100k` initial equity, `5` bps, `2024-01-31` to `2026-05-04`: CAGR `98.03%`, maximum drawdown `-39.29%`; "the income layer participates gradually once equity passes `150k`". **Status: performance-unverified** (owner exception of `2026-11-17`, finding `F2`). | `docs/us-equity-strategy-status.md` (evidence table); artifact named there: `UsEquitySnapshotPipelines/data/output/soxl_soxx_trend_income_archive_2026-05-04/summary.csv` (another repository, not in the clone). |
 
 ## 5. Replay evidence
 
@@ -215,4 +215,4 @@ The Y2 dataset holds no `QQQ`, `QQQM`, `SOXX`, `BOXX` or `TQQQ`/`SOXL` open pric
 - `PART-B.md` §2.6 item 5 and §2.3; `PART-C.md` §2.6 / Phase 2 scope item 4, §3.4, §4.2 step 1 (`~/workspace/quant-s2/fable-roadmap/`).
 - [definitions-contract.md](definitions-contract.md) (signed 2026-11-16) and [cost-model.md](cost-model.md).
 - [dataset.md](dataset.md), [validation.md](validation.md) and the data files under `~/workspace/quant-s2/yardstick/y2/` (data stay outside Git).
-- Protected strategy-source manifest, entry `SRC-C1`: `docs/us-equity-strategy-status.md`, `docs/us-equity-strategy-status.zh-CN.md`, `docs/research/fractional-kelly-preregistration.zh-CN.md`, `docs/research/soxl-derisk-only-202610-forward-preregistration.md`, and the files in §3.1 and §4.1.
+- Protected strategy-source manifest, entry `SRC-C1`: `docs/us-equity-strategy-status.md`, `docs/us-equity-strategy-status.md`, `docs/research/fractional-kelly-preregistration.md`, `docs/research/soxl-derisk-only-202610-forward-preregistration.md`, and the files in §3.1 and §4.1.

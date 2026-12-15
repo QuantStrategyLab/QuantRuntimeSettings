@@ -1,7 +1,5 @@
 # QSL P4/P5 Unattended Delivery V1
 
-English | [简体中文](qsl-p4-p5-autonomy-delivery-v1.zh-CN.md)
-
 > Status: `CONTROL_CONTRACT_IMPLEMENTED_EXECUTOR_NOT_WIRED`
 >
 > This design splits paper (`P4`) and shadow (`P5`) into two independent lanes for unattended operation; it does not enable accounts, brokers, orders, funds, or `P6`.

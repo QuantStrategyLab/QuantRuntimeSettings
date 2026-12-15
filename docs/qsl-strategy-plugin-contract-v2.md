@@ -1,7 +1,5 @@
 # Strategy Plugin Contract V2 (Design Boundary)
 
-English | [简体中文](qsl-strategy-plugin-contract-v2.zh-CN.md)
-
 > Status: `DESIGN_ONLY_NOT_RUNTIME`
 > This contract creates no `P4`, `P5`, or `P6` permissions and alters no strategy parameters, data inputs, broker settings, or order capability.
 

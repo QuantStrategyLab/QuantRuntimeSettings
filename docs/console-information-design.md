@@ -1,7 +1,5 @@
 # Strategy Switch Console Information Design
 
-English | [简体中文](console-information-design.zh-CN.md)
-
 This document defines the information architecture, display boundaries, and design rules for the operations console. All existing account permissions, strategy gates, and confirmation flows remain unchanged, with no new services, dependencies, or charges.
 
 ## Frontend design rules

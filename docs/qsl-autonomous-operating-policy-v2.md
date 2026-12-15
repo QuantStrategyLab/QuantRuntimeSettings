@@ -1,7 +1,5 @@
 # QSL Autonomous Operating Policy V2
 
-English | [简体中文](qsl-autonomous-operating-policy-v2.zh-CN.md)
-
 > Status: `P0_CONTROL_PLANE_AND_VERIFICATION_GATE`
 >
 > Together with `qsl.activation.v2`, this document defines control boundaries for unattended operation; it does not enable `paper`, `shadow`, `live`, orders, funds, or deployments.

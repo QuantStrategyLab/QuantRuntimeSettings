@@ -1,9 +1,9 @@
 # R1 research batch pre-registration (improvement candidates outside V2)
 
-> English canonical copy of the frozen `QuantInternalOps` pre-registration (`2026-12-02`, including Amendment 1). Internal-repository links are plain-text references and the substance is unchanged. The Chinese source is kept as [r1-research-preregistration.zh-CN.md](r1-research-preregistration.zh-CN.md).
+> English canonical copy of the frozen `QuantInternalOps` pre-registration (`2026-12-02`, including Amendment 1). Internal-repository links are plain-text references and the substance is unchanged.
 
 - **Status:** **frozen** (Owner confirmed `2026-12-02`). Afterwards this file only gains result links; hypotheses, variants and gates do not change.
-- **Scope:** an independent research batch that **does not change V2**. V2 freezes at `V2-S0` and proceeds to `PAPER` / `PILOT_LIVE` as planned. R1 conclusions go to two places only: a bucket-D candidate (followed by a `12`-month forward observation and Owner sign-off), or a V3 proposal at the annual architecture review. Historical backtests do not promote a variant automatically (`quant-master-blueprint.zh-CN.md` chapter 5, item 3).
+- **Scope:** an independent research batch that **does not change V2**. V2 freezes at `V2-S0` and proceeds to `PAPER` / `PILOT_LIVE` as planned. R1 conclusions go to two places only: a bucket-D candidate (followed by a `12`-month forward observation and Owner sign-off), or a V3 proposal at the annual architecture review. Historical backtests do not promote a variant automatically (`quant-master-blueprint.md` chapter 5, item 3).
 - **Counting:** each variant counts once in `K_trials` (currently `>= 135`, per `experiment-ledger.md`), with results recorded as `R1-*` rows. No variants may be added after seeing results; an invalid run (program defect) is recorded with its reason and rerun.
 
 ## 1. Data and execution conventions (shared by every hypothesis)

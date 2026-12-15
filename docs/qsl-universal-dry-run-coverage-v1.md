@@ -1,7 +1,5 @@
 # QSL Universal Dry-Run Coverage V1
 
-English | [简体中文](qsl-universal-dry-run-coverage-v1.zh-CN.md)
-
 > Status: integrated into `QuantRuntimeSettings` config validation, health reporting, and the Strategy Switch Console.
 
 ## Problem addressed

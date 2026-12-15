@@ -1,7 +1,5 @@
 # QSL GCP P0 Control Root Deployment V1
 
-English | [简体中文](qsl-gcp-p0-control-root-deployment-v1.zh-CN.md)
-
 > Status: `P0_SIX_ROOTS_ALPACA_SHADOW_CONTROL_RETIRED_NOT_RUNTIME_WIRED`
 >
 > This document records public Cloud KMS verification root initialization (formerly including the retired standalone `AlpacaShadowControl` P5 shadow domain); it creates no order endpoints, reads no broker or market data, and alters no Cloud Run, GitHub Actions, account, or fund paths.
