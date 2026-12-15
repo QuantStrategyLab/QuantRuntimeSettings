@@ -22,6 +22,14 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from config_overlay import load_platform_config as load_platform_config_with_overlay  # noqa: E402
+from intent import require_tightening
+from repositories import (  # noqa: E402
+    PLATFORM_REPOSITORY_ENV as PLATFORM_REPOSITORY_ENV,
+    SUPPORTED_PLATFORMS,
+    is_repository_name as is_repository_name,
+    platform_repositories as platform_repositories,
+    platform_repository,
+)
 from runtime_control_ops import (  # noqa: E402
     _disabled_profile_expected_variables as _disabled_profile_expected_variables_impl,
     _disabled_profile_target_pair as _disabled_profile_target_pair_impl,
@@ -112,22 +120,6 @@ LOCAL_POLICY_PATH = ROOT / "local" / "policy.json"
 PLATFORM_CONFIG_PATH = ROOT / "platform-config.json"
 DISPLAY_NAMES_PATH = ROOT / "python" / "scripts" / "display_names.json"
 
-SUPPORTED_PLATFORMS = {
-    "schwab": {"plugin_mounts_prefix": "SCHWAB_", "repository": "QuantStrategyLab/CharlesSchwabPlatform"},
-    "longbridge": {"plugin_mounts_prefix": "LONGBRIDGE_", "repository": "QuantStrategyLab/LongBridgePlatform"},
-    "ibkr": {"plugin_mounts_prefix": "IBKR_", "repository": "QuantStrategyLab/InteractiveBrokersPlatform"},
-    "firstrade": {"plugin_mounts_prefix": "FIRSTRADE_", "repository": "QuantStrategyLab/FirstradePlatform"},
-    "qmt": {"plugin_mounts_prefix": "QMT_", "repository": "QuantStrategyLab/QmtPlatform"},
-    "binance": {"plugin_mounts_prefix": "BINANCE_", "repository": "QuantStrategyLab/BinancePlatform"},
-}
-PLATFORM_REPOSITORY_ENV = {
-    "schwab": "RUNTIME_SETTINGS_SCHWAB_REPO",
-    "longbridge": "RUNTIME_SETTINGS_LONGBRIDGE_REPO",
-    "ibkr": "RUNTIME_SETTINGS_IBKR_REPO",
-    "firstrade": "RUNTIME_SETTINGS_FIRSTRADE_REPO",
-    "qmt": "RUNTIME_SETTINGS_QMT_REPO",
-    "binance": "RUNTIME_SETTINGS_BINANCE_REPO",
-}
 PRODUCTION_WRITER_REF = "refs/heads/main"
 
 
@@ -265,49 +257,6 @@ def env_string(value: Any) -> str:
     return str(value)
 
 
-def is_repository_name(value: str) -> bool:
-    if not isinstance(value, str) or "/" not in value or len(value) > 160:
-        return False
-    allowed = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")
-    parts = value.split("/", 1)
-    return all(part and set(part) <= allowed for part in parts)
-
-
-def platform_repositories(env: dict[str, str] | None = None) -> dict[str, str]:
-    env = env or os.environ
-    repositories = {platform: config["repository"] for platform, config in SUPPORTED_PLATFORMS.items()}
-    raw_json = str(env.get("RUNTIME_SETTINGS_PLATFORM_REPOSITORIES_JSON") or "").strip()
-    if raw_json:
-        try:
-            payload = json.loads(raw_json)
-        except json.JSONDecodeError as exc:
-            raise ValueError("RUNTIME_SETTINGS_PLATFORM_REPOSITORIES_JSON must be valid JSON") from exc
-        if not isinstance(payload, dict):
-            raise ValueError("RUNTIME_SETTINGS_PLATFORM_REPOSITORIES_JSON must be a JSON object")
-        for platform, repository in payload.items():
-            if platform not in SUPPORTED_PLATFORMS:
-                raise ValueError(f"unsupported platform repository override: {platform}")
-            repository = str(repository or "").strip()
-            if not is_repository_name(repository):
-                raise ValueError(f"repository override for {platform} must be owner/repo")
-            repositories[platform] = repository
-
-    for platform, env_name in PLATFORM_REPOSITORY_ENV.items():
-        repository = str(env.get(env_name) or "").strip()
-        if not repository:
-            continue
-        if not is_repository_name(repository):
-            raise ValueError(f"{env_name} must be owner/repo")
-        repositories[platform] = repository
-    return repositories
-
-
-def platform_repository(platform: str, env: dict[str, str] | None = None) -> str:
-    if platform not in SUPPORTED_PLATFORMS:
-        raise ValueError(f"unsupported platform: {platform}")
-    return platform_repositories(env)[platform]
-
-
 def platform_settings_activation(platform: str) -> str:
     if platform not in SUPPORTED_PLATFORMS:
         raise ValueError(f"unsupported platform: {platform}")
@@ -356,8 +305,7 @@ def load_local_policy() -> dict[str, Any]:
 def load_platform_config() -> dict[str, Any]:
     if not PLATFORM_CONFIG_PATH.exists():
         return {}
-    config = load_platform_config_with_overlay(PLATFORM_CONFIG_PATH)
-    return config if isinstance(config, dict) else {}
+    return load_platform_config_with_overlay(PLATFORM_CONFIG_PATH)
 
 
 def strategy_aliases() -> dict[str, str]:
@@ -786,13 +734,13 @@ def command_render(args: argparse.Namespace) -> int:
 
 
 def command_apply(args: argparse.Namespace) -> int:
-    all_assignments = []
-    for _, target in load_targets(args.targets):
-        all_assignments.extend(build_assignments(target))
+    targets = [target for _, target in load_targets(args.targets)]
+    all_assignments = [assignment for target in targets for assignment in build_assignments(target)]
+    if args.yes:
+        require_tightening(targets, all_assignments)
 
     for assignment in all_assignments:
-        redact_preview = not args.show_values
-        print(assignment.shell_command(redact_body=redact_preview, redact_metadata=redact_preview))
+        print(assignment.shell_command(redact_body=not args.show_values, redact_metadata=not args.show_values))
 
     if not args.yes:
         print("\nDry run only. Re-run with --yes to apply these GitHub variables.")
@@ -894,8 +842,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    args = build_parser().parse_args(argv)
     return args.func(args)
 
 

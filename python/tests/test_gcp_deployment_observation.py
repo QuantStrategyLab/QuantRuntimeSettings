@@ -15,13 +15,13 @@ lifecycle = importlib.util.module_from_spec(LIFECYCLE_SPEC)
 LIFECYCLE_SPEC.loader.exec_module(lifecycle)
 
 class GcpObservationTest(unittest.TestCase):
-    def run_observation(self, jobs, *, traffic=None, env=None, clock=None):
+    def run_observation(self, jobs, *, traffic=None, env=None, clock=None, **kwargs):
         service = {'status': {'url':'https://example.run.app', 'traffic':traffic if traffic is not None else [{'revisionName':'example-001','percent':100}]}}
         revision = {'spec':{'containers':[{'env':env if env is not None else [{'name':'RUNTIME_TARGET_ENABLED','value':'false'},{'name':'RUNTIME_TARGET_JSON','value':json.dumps({'strategy_profile':'example','execution_mode':'live'})}]}]}}
         runner = Mock(side_effect=[Mock(returncode=0,stdout=json.dumps(x)) for x in [service,revision,jobs]])
         if clock is None:
             clock = lambda: datetime(2026, 9, 30, 12, 0, tzinfo=timezone.utc)
-        result=observer.observe('example-project','example-region','example-service',run=runner,clock=clock)
+        result=observer.observe('example-project','example-region','example-service',run=runner,clock=clock,**kwargs)
         return result,runner
 
     def test_paused_jobs_and_deployed_revision_are_used(self):
@@ -83,3 +83,33 @@ class GcpObservationTest(unittest.TestCase):
         result = observer.observe('example-project','example-region','example-service',run=runner,clock=clock)
         self.assertNotIn('observed_at',result)
         clock.assert_not_called()
+
+    def test_prefixed_gates_win_and_conflict_is_reported_without_raw_values(self):
+        target = dict(platform_id="schwab", service_name="example-service", execution_mode="live")
+        env = {"RUNTIME_TARGET_ENABLED": "false", "QSL_RUNTIME_TARGET_ENABLED": "true",
+               "SCHWAB_DRY_RUN_ONLY": "true", "QSL_SCHWAB_DRY_RUN_ONLY": "false",
+               "RUNTIME_TARGET_JSON": json.dumps({**target, "execution_mode": "paper"}),
+               "QSL_RUNTIME_TARGET_JSON": json.dumps(target)}
+        jobs = [{"httpTarget": {"uri": "https://example.run.app/run"}, "state": "ENABLED"}]
+        result, _ = self.run_observation(jobs, platform="schwab", target_id="schwab.primary",
+                                         env=[{"name": k, "value": v} for k, v in env.items()])
+        self.assertEqual(lifecycle.normalize_deployment(result), result)
+        self.assertEqual(result["gate_sources"], "both_conflicting")
+        self.assertTrue(result["effective_runtime_enabled"])
+        self.assertFalse(result["effective_dry_run_only"])
+        self.assertEqual(result["execution_mode"], "live")
+        self.assertEqual(result["execution_jobs"], [{"role": "main", "state": "enabled"}])
+        self.assertFalse(result["coverage"]["jobs_complete"])
+        self.assertTrue(result["coverage"]["identity_verified"])
+        self.assertNotIn("example-service", json.dumps(result))
+
+    def test_failed_scheduler_keeps_timestamped_gate_violation_for_bound_publisher(self):
+        target = {"platform_id": "schwab", "service_name": "example-service"}
+        env = [{"name": "QSL_RUNTIME_TARGET_ENABLED", "value": "true"},
+               {"name": "RUNTIME_TARGET_JSON", "value": json.dumps(target)}]
+        result, _ = self.run_observation(None, platform="schwab", target_id="schwab.primary", env=env)
+        self.assertEqual(result["gate_sources"], "qsl_prefixed")
+        self.assertTrue(result["effective_runtime_enabled"])
+        self.assertIsNone(result["effective_dry_run_only"])
+        self.assertEqual(result["scheduler_state"], "unknown")
+        self.assertIn("observed_at", result)

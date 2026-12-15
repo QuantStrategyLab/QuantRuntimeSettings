@@ -160,6 +160,9 @@ const isReadback9ASummary = (value: unknown) => closed(value, {
 });
 /** 8A per-book runtime observation fields (n1-overview book row). */
 const BOOK_RUNTIME_FIELDS: Record<string, Check> = {
+  desired_state: nullable(oneOf("dormant")),
+  observed_state: oneOf("unknown", "drift", "dormant", "no_runtime", "dry_run", "paper", "live"),
+  observed_reason: nullable(isString),
   execution_mode: nullable(MODE),
   runtime_enabled: nullable(isBool),
   scheduler_state: nullable(isString),

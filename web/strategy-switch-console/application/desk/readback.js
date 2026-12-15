@@ -381,7 +381,7 @@ export function createDeskTargetReadback(deps) {
               (Array.isArray(rows) ? rows : []).map(row => ({ ...row, platform: p }))
             );
             deployment = runtimeReadbackProjection(
-              { platform: target.platform, key: target.key, runtime_status_target_id: config?.runtime_status_target_id || null },
+              { ...config, platform: target.platform, key: target.key },
               configured,
               snapshot,
               nowMs,

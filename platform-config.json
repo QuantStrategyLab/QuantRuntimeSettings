@@ -265,6 +265,16 @@
       }
     }
   },
+  "targets": {
+    "schwab.primary": {"desired_state": "dormant"},
+    "firstrade.primary": {"desired_state": "dormant"},
+    "longbridge.sg": {"desired_state": "dormant"},
+    "longbridge.hk": {"desired_state": "dormant"},
+    "longbridge.paper": {"desired_state": "dormant"},
+    "qmt.industry_etf_dry_run": {"desired_state": "dormant", "no_runtime": true},
+    "alpaca.primary": {"desired_state": "dormant", "no_runtime": true},
+    "binance.live": {"desired_state": "dormant", "no_runtime": true}
+  },
   "platforms": {
     "longbridge": {
       "label": "LongBridge",
@@ -297,10 +307,7 @@
       },
       "deployment": {
         "default_execution_mode": "live",
-        "supported_execution_modes": [
-          "live",
-          "dry_run"
-        ],
+        "supported_execution_modes": ["live", "dry_run"],
         "dry_run_only": false,
         "runtime_model": "cloud_run",
         "settings_activation": "cloud_run_sync_workflow",
@@ -343,10 +350,7 @@
       },
       "deployment": {
         "default_execution_mode": "live",
-        "supported_execution_modes": [
-          "live",
-          "dry_run"
-        ],
+        "supported_execution_modes": ["live", "dry_run"],
         "dry_run_only": false,
         "runtime_model": "cloud_run",
         "settings_activation": "cloud_run_sync_workflow",
@@ -387,10 +391,7 @@
       },
       "deployment": {
         "default_execution_mode": "live",
-        "supported_execution_modes": [
-          "live",
-          "dry_run"
-        ],
+        "supported_execution_modes": ["live", "dry_run"],
         "dry_run_only": false,
         "runtime_model": "cloud_run",
         "settings_activation": "cloud_run_sync_workflow",
@@ -431,10 +432,7 @@
       },
       "deployment": {
         "default_execution_mode": "live",
-        "supported_execution_modes": [
-          "live",
-          "dry_run"
-        ],
+        "supported_execution_modes": ["live", "dry_run"],
         "dry_run_only": false,
         "runtime_model": "cloud_run",
         "settings_activation": "cloud_run_sync_workflow",
@@ -474,9 +472,7 @@
       },
       "deployment": {
         "default_execution_mode": "dry_run",
-        "supported_execution_modes": [
-          "dry_run"
-        ],
+        "supported_execution_modes": ["dry_run"],
         "dry_run_only": true,
         "runtime_model": "not_configured",
         "settings_activation": "not_wired",
@@ -516,10 +512,7 @@
       },
       "deployment": {
         "default_execution_mode": "live",
-        "supported_execution_modes": [
-          "live",
-          "dry_run"
-        ],
+        "supported_execution_modes": ["live", "dry_run"],
         "dry_run_only": false,
         "runtime_model": "oracle_vps_self_hosted",
         "settings_activation": "next_runtime_workflow_dispatch",

@@ -1,3 +1,4 @@
+import { RuntimeObservation } from "../RuntimeObservation";
 import type { N1BookRow } from "../contract/n1";
 import { coverageText, n1ReasonKey, readValue } from "../api/n1.ts";
 import { formatAge } from "../format.ts";
@@ -154,6 +155,7 @@ export function BookCard({ row, displayCurrency, usdRates, hideAmounts, selected
           {t("overview.book.open_detail")}
         </button>
       </header>
+      <RuntimeObservation row={row} />
       {tag ? <span className="mrd-ov-book-tag" data-tone={group === "observe" ? "observe" : "unknown"}>{tag}</span> : null}
       <div className="mrd-ov-book-figures">
         <span className="mrd-ov-book-nav" data-read={row.nav.status}>{nav ?? UNKNOWN}</span>

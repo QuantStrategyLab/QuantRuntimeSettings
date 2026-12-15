@@ -85,6 +85,17 @@ for (const [stop, valid] of [
   assert.equal(schemaOk("overview", overview), valid);
   assert.equal(isN1Overview(overview), valid);
 }
+for (const [fields, valid] of [
+  [{ desired_state: "dormant", observed_state: "drift", observed_reason: "execution_job_enabled" }, true],
+  [{ desired_state: null, observed_state: "unknown", observed_reason: "runtime_binding_missing" }, true],
+  [{ desired_state: "dormant", observed_state: "no_runtime" }, true],
+  [{ desired_state: "live" }, false], [{ observed_state: "confirmed" }, false], [{ observed_reason: 1 }, false],
+]) {
+  const overview = golden("overview", "ok");
+  Object.assign(overview.book.value[0], fields);
+  assert.equal(schemaOk("overview", overview), valid);
+  assert.equal(isN1Overview(overview), valid);
+}
 const money = golden("overview", "ok"); money.totals.nav = 2000;
 assert.equal(isN1Overview(money), false, "numeric money rejected");
 assert.equal(schemaOk("overview", money), false);

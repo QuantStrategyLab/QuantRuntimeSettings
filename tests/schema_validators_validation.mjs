@@ -1,4 +1,6 @@
 import test from "node:test";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 import {
@@ -102,4 +104,21 @@ test("snapshot envelope and aggregation helpers normalize sources deterministica
     uniqueStrings: (items) => [...new Set(items)],
   });
   assert.equal(summary.data_status, "ready");
+});
+
+test("Owner transition artifact is closed and requires all bindings", () => {
+  const require = createRequire(new URL("../web/strategy-switch-console/package.json", import.meta.url));
+  const Ajv = require("ajv/dist/2020").default;
+  const schema = JSON.parse(readFileSync(new URL("../schemas/owner-runtime-authorization.json", import.meta.url)));
+  const valid = new Ajv().compile(schema);
+  const example = { target_id: "synthetic.demo", from: "dormant", to: null, config_commit: "a".repeat(40), nonce: "demo" };
+  assert.equal(valid(example), true);
+  for (const key of Object.keys(example)) {
+    const incomplete = { ...example };
+    delete incomplete[key];
+    assert.equal(valid(incomplete), false);
+  }
+  for (const change of [{ from: "live" }, { to: "live" }, { config_commit: "main" }, { nonce: "" }, { approved: true }]) {
+    assert.equal(valid({ ...example, ...change }), false);
+  }
 });

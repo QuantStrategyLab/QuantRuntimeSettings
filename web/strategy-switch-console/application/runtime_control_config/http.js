@@ -1,6 +1,7 @@
 import { pilotRoleMatches } from "../runtime_control/helpers.js";
 import { json } from "../http_response.js";
 import { targetObservationRole } from "../desk/readback.js";
+import { dormantAccount } from "./helpers.js";
 import { PLATFORM_CONFIG } from "../../config.js";
 import { isPlatformPaperAccountId } from "../../platform_adapters.js";
 
@@ -167,9 +168,8 @@ export function resolveRuntimeControlConfig({ platform, account, accountOptions,
   const isSnapshotStrategy = strategyProfile !== null && strategyProfile.toLowerCase() === "snapshot_only";
 
   let executionMode = "paused";
-  if (observationRole === "paused") {
-    // Paused is an explicit operator stop and must not read back as the
-    // read-only snapshot mode, even when the default strategy is snapshot_only.
+  if (dormantAccount(platform, entry.key) || observationRole === "paused") {
+    // A stop takes precedence even over the read-only snapshot mode.
     executionMode = "paused";
   } else if (observationRole === "snapshot_only" || isSnapshotStrategy) {
     executionMode = "snapshot_only";

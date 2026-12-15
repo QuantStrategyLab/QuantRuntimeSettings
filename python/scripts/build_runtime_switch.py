@@ -18,10 +18,11 @@ ROOT = SCRIPT_DIR.parents[1]
 
 from cloud_run_name_budget import validate_service_inventory, validate_service_name  # noqa: E402
 from config_overlay import load_platform_config  # noqa: E402
-
+from intent import require_tightening
 from runtime_settings import (  # noqa: E402
     LIVE_CONTINUITY_STATES,
     SUPPORTED_PLATFORMS,
+    build_assignments,
     compact_json,
     env_string,
     platform_repository,
@@ -896,10 +897,7 @@ def _build_target_entry(
     extra_variables: dict[str, Any],
 ) -> dict[str, Any]:
     service_name = str(runtime_target["service_name"])
-    entry: dict[str, Any] = {
-        "service": service_name,
-        "runtime_target": dict(runtime_target),
-    }
+    entry: dict[str, Any] = {"service": service_name, "runtime_target": dict(runtime_target)}
     if platform == "ibkr":
         entry["ACCOUNT_GROUP"] = runtime_target["account_scope"]
     dry_run_variable = PLATFORM_DRY_RUN_VARIABLES.get(platform)
@@ -1007,14 +1005,7 @@ def _patch_service_targets(
     return payload
 
 
-def build_switch_target(args: argparse.Namespace) -> dict[str, Any]:
-    platform = _normalize_platform(args.platform)
-    target_name = _normalize_target_name(args.target_name)
-    variable_scope = args.variable_scope or DEFAULT_VARIABLE_SCOPE[platform]
-    if variable_scope not in {"repository", "environment"}:
-        raise ValueError("variable_scope must be repository or environment")
-    github_environment = args.github_environment or _default_github_environment(platform, target_name, variable_scope)
-    runtime_target = _build_runtime_target(args)
+def _switch_variables(args, platform, runtime_target):
     extra_variables = _parse_extra_variables(args.extra_variable, args.extra_variables_json)
     cash_only_controls = _extract_cash_only_control_fields(extra_variables)
     dca_controls = _extract_dca_control_fields(extra_variables)
@@ -1028,13 +1019,7 @@ def build_switch_target(args: argparse.Namespace) -> dict[str, Any]:
     _reject_direct_dca_extra_variables(extra_variables)
     _reject_direct_ibit_zscore_exit_extra_variables(extra_variables)
     _reject_research_only_extra_variables(extra_variables)
-    extra_variables.update(
-        _feature_snapshot_extra_variables(
-            platform,
-            runtime_target["strategy_profile"],
-            extra_variables,
-        )
-    )
+    extra_variables.update(_feature_snapshot_extra_variables(platform, runtime_target["strategy_profile"], extra_variables))
 
     if args.set_platform_dry_run_variable:
         extra_variables[PLATFORM_DRY_RUN_VARIABLES[platform]] = env_string(runtime_target["dry_run_only"])
@@ -1060,7 +1045,18 @@ def build_switch_target(args: argparse.Namespace) -> dict[str, Any]:
             effective_dca_mode,
         )
     )
+    return extra_variables, mounts, mounts_variable
 
+
+def build_switch_target(args: argparse.Namespace) -> dict[str, Any]:
+    platform = _normalize_platform(args.platform)
+    target_name = _normalize_target_name(args.target_name)
+    variable_scope = args.variable_scope or DEFAULT_VARIABLE_SCOPE[platform]
+    if variable_scope not in {"repository", "environment"}:
+        raise ValueError("variable_scope must be repository or environment")
+    github_environment = args.github_environment or _default_github_environment(platform, target_name, variable_scope)
+    runtime_target = _build_runtime_target(args)
+    extra_variables, mounts, mounts_variable = _switch_variables(args, platform, runtime_target)
     top_level_mounts = mounts
     plugin_mounts_variable: str | None = mounts_variable
     repository_variables: dict[str, Any] = {}
@@ -1108,9 +1104,12 @@ def build_switch_target(args: argparse.Namespace) -> dict[str, Any]:
     for variables in (extra_variables, repository_variables):
         if "CLOUD_RUN_SERVICE_TARGETS_JSON" in variables:
             validate_service_inventory(variables["CLOUD_RUN_SERVICE_TARGETS_JSON"])
-    errors = validate_target(target)
-    if errors:
-        raise ValueError("; ".join(errors))
+    if os.environ.get("APPLY_SWITCH") == "true":
+        require_tightening([target], build_assignments(target))
+    else:
+        errors = validate_target(target)
+        if errors:
+            raise ValueError("; ".join(errors))
     return target
 
 

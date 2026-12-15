@@ -1,3 +1,4 @@
+import { RuntimeObservation } from "../RuntimeObservation";
 import type { N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
@@ -72,6 +73,7 @@ export function AccountsList({ asOf = null, timeZone, book, credentials, credent
                   {credential && credDays !== null ? <> · <em className="mrd-v5warn">{credDays < 0 || credential.phase === "expired" ? "Token expired" : `Token in ${credDays} d`}</em></> : null}
                   {drift ? <> · <em className="mrd-v5warn">Settings differ from broker</em></> : null}
                 </small>
+                <RuntimeObservation row={row} />
               </span>
               <span className="mrd-v5value" title={!hideAmounts && usdText && nativeText ? fxConversionTitle(nativeText) : undefined}>
                 {hideAmounts ? "••••" : usdText ? (
