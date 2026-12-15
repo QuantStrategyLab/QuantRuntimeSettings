@@ -460,7 +460,7 @@ export async function ribbonProjection(request, env, deps, { date, now, config, 
   return {
     date,
     date_basis: "utc_day",
-    freshness: freshness(result.observed, { now, ttlSeconds: RIBBON_STALE_SECONDS, staleKnown: result.stale }),
+    freshness: freshness(result.observed, { now, ttlSeconds: RIBBON_STALE_SECONDS, staleKnown: result.stale, sessionAware: true }),
     console_state: {
       // Keep console_state.mode as not_supported in this plane-split PR; promoting it
       // alongside frontend rendering and contract docs lands in Wave 2 capability-UI.

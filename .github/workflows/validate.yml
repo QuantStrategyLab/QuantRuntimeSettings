@@ -210,8 +210,10 @@ jobs:
           node tests/ibkr_daily_transport_validation.mjs
           node tests/strategy_profiles_consumer_freeze_validation.mjs
           node tests/console_synthetic_development_validation.mjs
+          node --experimental-strip-types tests/console_desk_synthetic_contract_validation.mjs
           node --experimental-strip-types tests/market_benchmark_validation.mjs
           node tests/market_benchmark_revision_policy_validation.mjs
+          node tests/market_data_freshness_validation.mjs
           node tests/market_benchmark_revision_apply_validation.mjs
           node tests/account_facts_readonly_extract_validation.mjs
           node tests/account_facts_sync_extract_validation.mjs
@@ -220,6 +222,7 @@ jobs:
           node tests/hk_stop_extract_validation.mjs
           node tests/telegram_bot_extract_validation.mjs
           node tests/telegram_bot_worker_validation.mjs
+          node tests/telegram_assistant_validation.mjs
           node tests/desk_leftovers_extract_validation.mjs
           node tests/runtime_control_extract_validation.mjs
           node tests/research_task_extract_validation.mjs

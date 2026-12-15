@@ -26,6 +26,10 @@ placement = { mode = "off" }
 # - TELEGRAM_WEBHOOK_SECRET   # QSL Telegram bot webhook secret header value; dedicated, never reuse another token
 # - OWNER_TELEGRAM_USER_ID     # Owner Telegram user id the bot answers; the chat id comes from QSL_GLOBAL_TELEGRAM_CHAT_ID
 # - QSL_GLOBAL_TELEGRAM_CHAT_ID # Owner chat id, same value the digest uses; set with `wrangler secret put` (the deploy workflow does not map it)
+# - AI_GATEWAY_URL            # assistant: one https OpenAI-compatible chat-completions URL (set with `wrangler secret put`)
+# - AI_GATEWAY_TOKEN          # assistant: bearer token for that gateway
+# - TELEGRAM_BOT_TOKEN        # assistant: needed for sendMessage; the same bot as the webhook
+# - ASSISTANT_GITHUB_READ_TOKEN # optional read-only GitHub token for the pending-PR tool
 # - ALLOWED_GITHUB_LOGINS
 # - ALLOWED_GITHUB_ORGS
 # - STRATEGY_SWITCH_ADMIN_LOGINS

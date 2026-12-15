@@ -6,7 +6,6 @@
  * Only 7, 1 and expired create a "Needs you" item; 30 is an alert only and
  * unknown never becomes an action.
  */
-import type { Language } from "../../lib/prefs";
 import type { CredentialExpiry, CredentialItem, CredentialPhase, NeedsYouItem } from "../contract/types";
 import { formatUtcDayLabel, formatUtcHm } from "../format.ts";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
@@ -58,8 +57,8 @@ export function phaseLabel(phase: CredentialPhase, t: DeskTranslate): string {
   return t(`credential.phase.${phase}` as DeskKey);
 }
 
-export function formatCredentialAt(at: string, language: Language): string | null {
-  const day = formatUtcDayLabel(at, language);
+export function formatCredentialAt(at: string): string | null {
+  const day = formatUtcDayLabel(at);
   const hm = formatUtcHm(at);
   return day && hm ? `${day} ${hm} UTC` : null;
 }
@@ -68,7 +67,6 @@ export function credentialExpiryView(
   expiry: CredentialExpiry,
   phaseValue: string,
   t: DeskTranslate,
-  language: Language,
 ): CredentialExpiryView {
   const phase = normalizeCredentialPhase(phaseValue);
   const base = {
@@ -89,15 +87,15 @@ export function credentialExpiryView(
       unknown: true,
     };
   }
-  const mark = formatCredentialAt(expiry.at, language) ?? t("read.unknown");
+  const mark = formatCredentialAt(expiry.at) ?? t("read.unknown");
   const detail = `${phaseLabel(phase, t)} · ${t("credential.expiry.source", { source: expiry.source })}`;
   return { ...base, mark, detail, unknown: false };
 }
 
-export function credentialNeed(item: CredentialItem, t: DeskTranslate, language: Language): NeedsYouItem | null {
+export function credentialNeed(item: CredentialItem, t: DeskTranslate): NeedsYouItem | null {
   const phase = normalizeCredentialPhase(item.phase);
   if (phase !== "7" && phase !== "1" && phase !== "expired") return null;
-  const view = credentialExpiryView(item.expiry, phase, t, language);
+  const view = credentialExpiryView(item.expiry, phase, t);
   const expired = phase === "expired";
   return {
     id: `credential:${item.id}`,
@@ -111,6 +109,6 @@ export function credentialNeed(item: CredentialItem, t: DeskTranslate, language:
 }
 
 /** Input order is preserved; the card never re-ranks backend items. */
-export function credentialNeeds(items: readonly CredentialItem[], t: DeskTranslate, language: Language): NeedsYouItem[] {
-  return items.map(item => credentialNeed(item, t, language)).filter((item): item is NeedsYouItem => item !== null);
+export function credentialNeeds(items: readonly CredentialItem[], t: DeskTranslate): NeedsYouItem[] {
+  return items.map(item => credentialNeed(item, t)).filter((item): item is NeedsYouItem => item !== null);
 }

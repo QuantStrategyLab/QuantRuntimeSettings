@@ -26,7 +26,7 @@ The current package retains configuration and compatibility ownership. Broker cr
 
 ## Console by task
 
-- [QSL Telegram bot, phase 1](telegram-bot-readonly.md): read-only owner commands, webhook setup and the secret-name unification.
+- [QSL Telegram bot](telegram-bot-readonly.md): read-only owner commands and natural-language assistant, webhook setup and the secret-name unification.
 - [Read-only preflight baseline](console-readonly-baseline.md): pinned repository build, exact reconstruction command and pending live verification.
 - [English operator guide](../web/strategy-switch-console/README.md#reading-by-task) · [中文操作入口](../web/strategy-switch-console/README.zh-CN.md#按任务阅读): installation/configuration, interfaces and operations grouped without moving contract text.
 - [Console API](console-api.md): interface details.

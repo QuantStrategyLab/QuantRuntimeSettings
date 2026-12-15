@@ -80,23 +80,24 @@ const live = data => ({ data, source: "live", scenario: null });
 const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
 
 /** A page session: render, run effects, settle async work, and re-render until nothing changes. */
-function session({ overview, fx = {}, language = "en", settings = {}, post = async () => {}, drawer = null, drawerAccount = null }) {
+function session({ overview, fx = {}, settings = {}, post = async () => {}, drawer = null, drawerAccount = null }) {
   const state = { drawer, drawerAccount, approvals: [] };
   globalThis.__hooks = { i: 0, vals: [], effects: [], dirty: false, deps: [] };
   globalThis.__captured = {};
   globalThis.__deskResults = {
     overview: live(overview), credentials: live({ ok: true, schema_version: "qsl.desk.credentials.v1", generated_at: NOW, items: [] }),
     performance: live(fixture("n1-performance.ok")), ribbon: live(fixture("n1-ribbon.ok")), alertDelivery: live({ ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: NOW, channel: { name: "Telegram", status: { status: "unknown", reason: "never_read", observed_at: null } }, last_delivery: null, digest: null }),
+    accounts: live(fixture("n1-accounts.ok")),
     overviewFx: fx,
   };
   globalThis.__api = { loadAccountSettings: async (platform, key) => { const value = settings[`${platform}/${key}`]; if (typeof value === "function") return value(); return structuredClone(value); }, postJson: post };
   const probe = Object.fromEntries(Object.keys(globalThis.__deskResults).map(name => [name, () => name]));
   globalThis.document = { documentElement: { dataset: {} } };
   const props = () => ({
-    api: probe, t: key => key, language, masked: false, theme: "light", drawer: state.drawer, drawerAccount: state.drawerAccount, timeZone: "UTC", nowIso: NOW,
+    api: probe, t: key => key, masked: false, theme: "light", drawer: state.drawer, drawerAccount: state.drawerAccount, timeZone: "UTC", nowIso: NOW,
     onDrawer: (next, account = null) => { state.drawer = next; state.drawerAccount = account; globalThis.__hooks.dirty = true; },
     onCloseDrawer: () => { state.drawer = null; state.drawerAccount = null; globalThis.__hooks.dirty = true; },
-    onTheme() {}, onLanguage(next) { state.language = next; }, onApprovals: count => state.approvals.push(count),
+    onTheme() {}, onApprovals: count => state.approvals.push(count),
   });
   const api = {
     state,
@@ -105,7 +106,7 @@ function session({ overview, fx = {}, language = "en", settings = {}, post = asy
       for (let pass = 0; pass < 10; pass += 1) {
         const hooks = globalThis.__hooks;
         hooks.i = 0; hooks.effects = []; hooks.dirty = false;
-        html = renderToStaticMarkup(h(HomePage, { ...props(), language: state.language ?? language }));
+        html = renderToStaticMarkup(h(HomePage, props()));
         let ran = false;
         for (const effect of hooks.effects) {
           const prev = hooks.deps[effect.i];
@@ -169,23 +170,23 @@ function findElement(node, matches) {
   return null;
 }
 for (const [role, stop, selected, label] of [
-  ["paused", null, false, "暂停未确认"],
+  ["paused", null, false, "Stop unconfirmed"],
   // Both the stale KV and transient read failure cases in pilot_stop_validation produce this row.
-  ["paused", { halted: false, reason: "resume", stop_revision: 2 }, false, "持久化停止已解除 · 版本 2"],
-  ["active", { halted: true, reason: "paused", stop_revision: 3 }, false, "暂停未确认 · 持久化停止已生效 · 版本 3"],
-  ["paused", { halted: true, reason: "snapshot_only", stop_revision: 4 }, false, "暂停未确认 · 持久化停止已生效 · 版本 4"],
-  ["paused", { halted: true, reason: "paused", stop_revision: 3 }, true, "持久化停止已生效 · 版本 3"],
+  ["paused", { halted: false, reason: "resume", stop_revision: 2 }, false, "Durable stop cleared · revision 2"],
+  ["active", { halted: true, reason: "paused", stop_revision: 3 }, false, "Stop unconfirmed · Durable stop active · revision 3"],
+  ["paused", { halted: true, reason: "snapshot_only", stop_revision: 4 }, false, "Stop unconfirmed · Durable stop active · revision 4"],
+  ["paused", { halted: true, reason: "paused", stop_revision: 3 }, true, "Durable stop active · revision 3"],
 ]) {
   const overview = structuredClone(base);
   const target = "ibkr/synthetic-target";
   Object.assign(overview.book.value[0], { target_id: target, platform: "ibkr", observation_role: role, pilot_stop: stop });
   const posts = [];
-  const ui = session({ overview, language: "zh", drawer: "pref", post: async (path, body) => posts.push({ path, body }) });
+  const ui = session({ overview, drawer: "pref", post: async (path, body) => posts.push({ path, body }) });
   const html = plain(await ui.render());
   assert.ok(html.split(label).length >= 3, `Account list and switch both show ${label}`);
-  if (!selected) assert.match(html, /暂停未确认.*紧急停止流程/);
+  if (!selected) assert.match(html, /Stop unconfirmed.*emergency stop procedure/);
   const row = findElement(globalThis.__captured.settingsTree, el => el.props?.["data-switch-target"] === target);
-  const button = findElement(row, el => el.type === "button" && el.props.children === "暂停");
+  const button = findElement(row, el => el.type === "button" && el.props.children === "Paused");
   assert.equal(button.props["aria-pressed"], selected);
   assert.equal(button.props.disabled, false);
   button.props.onClick();
@@ -281,14 +282,11 @@ for (const stop_revision of [undefined, 0, -1, 1.5]) {
   assert.equal(ui.state.drawer, null, "the drawer closed after the save");
   assert.equal(globalThis.__captured.card.notice, "saved_unread", "the page passes the notice to the risk card");
   assert.ok(html.includes("Saved, but the account settings could not be re-read; changes are paused"), "the page still shows the notice after the drawer closed");
-  // Another account shows no notice, and the language switch re-renders it.
+  // Another account shows no notice.
   globalThis.__captured.hero.onSelect(second);
   html = await ui.render();
   assert.equal(html.includes("Saved, but"), false, "the other account shows no notice");
   globalThis.__captured.hero.onSelect(first);
-  ui.state.language = "zh";
-  html = await ui.render();
-  assert.ok(html.includes("已保存，但未能重新读取账户设置，暂不能再次修改") && !html.includes("Saved, but"), "after a language switch the notice is in zh");
   await globalThis.__captured.card.onPick("CAPITAL_PRESERVATION", first);
   assert.equal(posts.length, 1, "no second request while the account is paused");
 }

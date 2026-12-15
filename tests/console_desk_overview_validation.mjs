@@ -18,12 +18,12 @@ assert.equal(formatSignedPercent("not-a-number"), null);
 assert.equal(formatMultiple("0.964"), "0.96×");
 assert.equal(formatMultiple(null), null);
 
-assert.equal(formatMoney("1189800.00", "USD", "en"), "$1,189,800");
-assert.equal(formatMoney("1113000.00", "HKD", "en"), "1,113,000 HKD");
-assert.equal(formatMoney(null, "USD", "en"), null);
-assert.equal(formatSignedMoney("6976.00", "USD", "en"), "+$6,976");
-assert.equal(formatSignedMoney("-1256.00", "USD", "zh"), "−$1,256");
-assert.equal(formatSignedMoney(null, "USD", "zh"), null);
+assert.equal(formatMoney("1189800.00", "USD"), "$1,189,800");
+assert.equal(formatMoney("1113000.00", "HKD"), "1,113,000 HKD");
+assert.equal(formatMoney(null, "USD"), null);
+assert.equal(formatSignedMoney("6976.00", "USD"), "+$6,976");
+assert.equal(formatSignedMoney("-1256.00", "USD"), "−$1,256");
+assert.equal(formatSignedMoney(null, "USD"), null);
 
 // ---------------------------------------------------------------- headline counts
 // HK reports identity_unverified, so it is not running; its drift stays visible through
@@ -102,9 +102,8 @@ assert.deepEqual(sparkPaths(["100", "104"], [], "2026-10-10", "2026-10-12", 120,
 const misaligned = sparkPaths(["100", "101", "102"], ["2026-10-11"], "2026-10-10", "2026-10-14", 120, 32);
 assert.equal(misaligned.length, 1);
 
-// Synthetic alert copy is bilingual: fixtures carry a key, live text passes through untouched.
-assert.equal(deskText("zh", "alerts.mock.config_drift.title"), "港股 ETF 轮动：保存值 ≠ 平台值");
-assert.match(deskText("en", "alerts.mock.config_drift.title"), /HK ETF rotation/);
-assert.equal(deskText("en", "Saved value differs"), "Saved value differs", "server text is never treated as a key");
+// Synthetic alert copy: fixtures carry a key, live text passes through untouched.
+assert.match(deskText("alerts.mock.config_drift.title"), /HK ETF rotation/);
+assert.equal(deskText("Saved value differs"), "Saved value differs", "server text is never treated as a key");
 
 console.log("console_desk_overview_validation: PASS");

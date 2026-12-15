@@ -24,8 +24,9 @@ import type { DeskPage } from "../router.ts";
 
 export type DeskSource = "live" | "mock" | "not_connected";
 
-/** Session is live (server_time landed in #1051); credentials, switch targets and alert
-    delivery are live. Ribbon, overview, accounts, switch strategies and performance are
+/** Live mode never renders fixtures: a "mock" source is only legal while a fixture preview is forced
+    with `?mock=`, so no endpoint below may be "mock". Session is live (server_time landed in #1051);
+    credentials, switch targets and alert delivery are live. Ribbon, overview, accounts, switch strategies and performance are
     live N1 read projections (qsl.desk.*.v2, strict guard in ./n1.ts); their v1 fixtures
     are normalised to N1 only under source=mock (`?mock=`). Alerts and logs have no backend
     route yet: they are "not_connected" and never render fixtures unless `?mock=` forces a preview. */
@@ -146,6 +147,7 @@ export function createDeskApi(options: DeskApiOptions): DeskApi {
       guard first and is then normalised. A live v1 payload is a contract mismatch. */
   async function readN1<V1, T>(endpoint: MockEndpoint, path: string, v1Guard: (value: unknown) => value is V1,
     normalise: (value: V1) => T, guard: (value: unknown) => value is T): Promise<DeskResult<T>> {
+    if (!options.forcedScenario && sources[endpoint] === "not_connected") throw new DeskNotConnectedError(endpoint);
     const scenario = options.forcedScenario ?? (sources[endpoint] === "mock" ? "ok" : null);
     if (scenario) {
       const payload = await loadMock(endpoint, scenario, delayMs);
@@ -172,6 +174,7 @@ export function createDeskApi(options: DeskApiOptions): DeskApi {
     switchTargets: () => read("switchTargets", "/api/desk/switch/targets", isSwitchTargets),
     // N1 read like the other four; only the mock fixture is chosen per target.
     async switchStrategies(targetId) {
+      if (!options.forcedScenario && sources.switchStrategies === "not_connected") throw new DeskNotConnectedError("switchStrategies");
       const scenario = options.forcedScenario ?? (sources.switchStrategies === "mock" ? "ok" : null);
       if (scenario) {
         // The mock catalog follows the selected target; the request still goes through

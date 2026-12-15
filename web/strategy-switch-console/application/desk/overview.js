@@ -407,7 +407,7 @@ export function overviewProjection({ config, facts, credential, summary, busines
   // mixed-currency cohort or an uninitialized management policy keeps strict totals
   // unavailable while displayed bound facts retain their observed age.
   const fresh = shownRows.length > 0 && includedTimes.length > 0
-    ? freshness(includedTimes, { now, ttlSeconds: FACTS_STALE_SECONDS, staleKnown: shownRows.some(row => row.data_status === "stale") })
+    ? freshness(includedTimes, { now, ttlSeconds: FACTS_STALE_SECONDS, staleKnown: shownRows.some(row => row.data_status === "stale"), sessionAware: true })
     : { data_status: "unavailable", age_seconds: null };
   const rows = targets.map(target => {
     const label = platformLabel(target.platform);

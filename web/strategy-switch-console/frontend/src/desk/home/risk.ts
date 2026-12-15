@@ -7,8 +7,8 @@ import { readRiskSettings, type AccountAdvancedSettings } from "./model";
 /** A status that outlives the drawer, kept as a code so the page renders it in the current language. */
 export type RiskNotice = "saved_unread" | "save_failed";
 
-export function riskNoticeText(notice: RiskNotice, zh: boolean): string {
-  return notice === "saved_unread" ? savedButUnreadReason(zh) : saveFailedReason(zh);
+export function riskNoticeText(notice: RiskNotice): string {
+  return notice === "saved_unread" ? savedButUnreadReason() : saveFailedReason();
 }
 
 export type RiskState = {
@@ -33,20 +33,20 @@ type Settings = Record<string, any>;
 export type LoadSettings = (platform: string, key: string) => Promise<Record<string, unknown>>;
 export type PostJson = (path: string, body: unknown) => Promise<unknown>;
 
-export function sampleReason(zh: boolean): string {
-  return zh ? "示例数据 / Sample data" : "Sample data";
+export function sampleReason(): string {
+  return "Sample data";
 }
 
-export function savedButUnreadReason(zh: boolean): string {
-  return zh ? "已保存，但未能重新读取账户设置，暂不能再次修改" : "Saved, but the account settings could not be re-read; changes are paused";
+export function savedButUnreadReason(): string {
+  return "Saved, but the account settings could not be re-read; changes are paused";
 }
 
-export function saveFailedReason(zh: boolean): string {
-  return zh ? "没有保存成功，请再试一次。" : "The change was not saved; try again.";
+export function saveFailedReason(): string {
+  return "The change was not saved; try again.";
 }
 
-export function notAllowedReason(zh: boolean): string {
-  return zh ? "该账户不允许修改风险等级" : "Risk level changes are not allowed for this account";
+export function notAllowedReason(): string {
+  return "Risk level changes are not allowed for this account";
 }
 
 /** Sample data has no saved level and no account that can save one; otherwise each account is read on its own. */
@@ -63,16 +63,16 @@ export async function loadRiskState(targets: readonly string[], mock: boolean, l
   return { ...readRiskSettings(results), loading: false, error: null, notices: {} };
 }
 
-export function loadingReason(zh: boolean): string {
-  return zh ? "正在读取账户设置" : "Loading account settings";
+export function loadingReason(): string {
+  return "Loading account settings";
 }
 
 /** Why `target` cannot change its level right now, or null when it can. Fails closed while settings load. */
-export function riskBlockedReason(input: { mock: boolean; target: string | null; allowed: Readonly<Record<string, boolean>>; loading: boolean; zh: boolean }): string | null {
-  if (input.mock) return sampleReason(input.zh);
+export function riskBlockedReason(input: { mock: boolean; target: string | null; allowed: Readonly<Record<string, boolean>>; loading: boolean; }): string | null {
+  if (input.mock) return sampleReason();
   if (!input.target) return null;
-  if (input.loading) return loadingReason(input.zh);
-  return input.allowed[input.target] ? null : notAllowedReason(input.zh);
+  if (input.loading) return loadingReason();
+  return input.allowed[input.target] ? null : notAllowedReason();
 }
 
 /**
@@ -80,15 +80,15 @@ export function riskBlockedReason(input: { mock: boolean; target: string | null;
  * re-reads the account so the next save carries its new revision, identity and permission.
  */
 export async function saveRiskTier(input: {
-  target: string | null; tier: string; risk: RiskState; mock: boolean; zh: boolean; post: PostJson; loadSettings: LoadSettings;
+  target: string | null; tier: string; risk: RiskState; mock: boolean; post: PostJson; loadSettings: LoadSettings;
 }): Promise<{ ok: boolean; risk: RiskState }> {
-  const { target, tier, risk, mock, zh } = input;
+  const { target, tier, risk, mock } = input;
   const fail = (error: string) => ({ ok: false, risk: { ...risk, error } });
-  if (!target) return fail(zh ? "请先在上方选择一个账户。" : "Choose an account above first.");
-  if (mock || !risk.allowed[target]) return fail(mock ? sampleReason(zh) : `${notAllowedReason(zh)}${zh ? "。" : "."}`);
+  if (!target) return fail("Choose an account above first.");
+  if (mock || !risk.allowed[target]) return fail(mock ? sampleReason() : `${notAllowedReason()}.`);
   const [platform, key] = target.split("/");
   if (!risk.identity[target] || risk.revision[target] === undefined) {
-    return fail(zh ? "这个账户的设置还没读到，暂时不能修改。" : "This account's settings have not loaded yet.");
+    return fail("This account's settings have not loaded yet.");
   }
   try {
     await input.post("/api/account-settings", {
@@ -96,7 +96,7 @@ export async function saveRiskTier(input: {
     });
   } catch {
     // The save did not happen: nothing changed, and the operator may try again.
-    return { ok: false, risk: { ...risk, error: saveFailedReason(zh), notices: { ...risk.notices, [target]: "save_failed" } } };
+    return { ok: false, risk: { ...risk, error: saveFailedReason(), notices: { ...risk.notices, [target]: "save_failed" } } };
   }
   // From here the save is done. Anything that goes wrong now is a failed re-read, never a failed save.
   let read: ReturnType<typeof readRiskSettings> | null = null;
@@ -143,6 +143,6 @@ export async function saveRiskTierSafely(input: Parameters<typeof saveRiskTier>[
     return await saveRiskTier(input);
   } catch {
     const target = input.target;
-    return { ok: false, risk: { ...input.risk, error: saveFailedReason(input.zh), notices: target ? { ...input.risk.notices, [target]: "save_failed" } : input.risk.notices } };
+    return { ok: false, risk: { ...input.risk, error: saveFailedReason(), notices: target ? { ...input.risk.notices, [target]: "save_failed" } : input.risk.notices } };
   }
 }

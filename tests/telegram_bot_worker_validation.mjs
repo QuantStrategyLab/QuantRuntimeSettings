@@ -90,11 +90,11 @@ try {
   // Every command answers in Chinese, carries "data as of", and only issues GET reads.
   const expect = {
     help: { reads: [], has: ["/status", "/positions", "/performance", "/approvals", "/alerts", "/help"] },
-    status: { reads: ["overview", "ribbon"], has: ["【总体状态】", "当日净值变化：1.23%", "当前回撤：-3.45%", "近期失败运行：1"] },
-    positions: { reads: ["overview", "targets", "accounts"], has: ["【账户概览】", "Firstrade #1", "策略 TQQQ Growth Income", "当日 1.49%", "已配置切换目标"] },
-    performance: { reads: ["performance"], has: ["【收益与回撤】", "区间收益：12.34%", "最大回撤：-5.67%", "最佳单日：2.00%", "最差单日：-3.00%"] },
-    approvals: { reads: [], has: ["【待处理审批】", "不读取审批队列", "https://console.example.invalid/?page=decisions", "数据截至：本机器人未读取数据"] },
-    alerts: { reads: ["overview", "ribbon"], has: ["【近期告警】", "失败运行：1 次", "Firstrade 于 2030-01-08 14:40 UTC 失败"] },
+    status: { reads: ["overview", "ribbon"], has: ["[Status]", "Day NAV change: 1.23%", "Current drawdown: -3.45%", "Recent failed runs: 1"] },
+    positions: { reads: ["overview", "targets", "accounts"], has: ["[Accounts]", "Firstrade #1", "strategy TQQQ Growth Income", "day 1.49%", "Configured switch targets"] },
+    performance: { reads: ["performance"], has: ["[Performance]", "Range return: 12.34%", "Max drawdown: -5.67%", "Best day: 2.00%", "Worst day: -3.00%"] },
+    approvals: { reads: [], has: ["[Approvals]", "does not read the approval queue", "https://console.example.invalid/?page=decisions", "Data as of: not read by this bot"] },
+    alerts: { reads: ["overview", "ribbon"], has: ["[Alerts]", "Failed runs: 1", "Firstrade failed at 2030-01-08 14:40 UTC"] },
   };
   for (const [command, rule] of Object.entries(expect)) {
     const response = await run(post(update(`/${command}`)));
@@ -103,29 +103,29 @@ try {
     assert.equal(body.method, "sendMessage");
     assert.equal(body.chat_id, "2002", "the reply goes to the configured chat, never to a chat taken from the update");
     for (const needle of rule.has) assert.ok(body.text.includes(needle), `${command}: missing ${needle}\n${body.text}`);
-    assert.match(body.text, /\n数据截至：[^\n]+$/, `${command}: data-as-of must be the last line`);
+    assert.match(body.text, /\nData as of: [^\n]+$/, `${command}: data-as-of must be the last line`);
     assert.ok(body.text.length <= 1500);
     assert.deepEqual(calls.map((c) => c.name).sort(), [...rule.reads].sort(), `${command}: unexpected reads`);
     assert.ok(calls.every((c) => c.method === "GET" && /^\/api\/desk\//.test(c.path)), `${command}: non-GET or non-desk read`);
     assert.ok(!/[0-9]{4,}\.\d{2}|firstrade\/target|fake-native|ault\b|U1234567|12345678|tqqq_growth/.test(body.text), `${command}: amount, id or raw label leaked\n${body.text}`);
   }
   // /command@botname and arguments are accepted; unknown text and non-text get one fixed hint and are never echoed.
-  assert.ok((await text(await run(post(update("/help@qsl_bot extra"))))).includes("可用命令"));
+  assert.ok((await text(await run(post(update("/help@qsl_bot extra"))))).includes("Available commands"));
   for (const odd of ["hello", "/start", "/status; DROP TABLE", "/unknownzzz", "<script>x</script>"]) {
     const hint = await text(await run(post(update(odd))));
-    assert.equal(hint, "无法识别的内容。发送 /help 查看可用命令。\n数据截至：本机器人未读取数据");
+    assert.equal(hint, "Unrecognized input. Send /help for the available commands.\nData as of: not read by this bot");
     assert.equal(calls.length, 0);
   }
   const sticker = await run(post(update(undefined, { extra: { text: undefined, sticker: { file_id: "zzz" } } })));
-  assert.equal(await text(sticker), "无法识别的内容。发送 /help 查看可用命令。\n数据截至：本机器人未读取数据");
+  assert.equal(await text(sticker), "Unrecognized input. Send /help for the available commands.\nData as of: not read by this bot");
 
   // A failing projection degrades to a fixed message, with no error text.
   const failing = { ...handlers, overview: async () => { throw new Error("secret-internal-detail"); } };
   const degraded = await text(await run(post(update("/status")), ENV, { handlers: failing }));
-  assert.ok(degraded.includes("数据暂时不可用") && !degraded.includes("secret-internal-detail"));
+  assert.ok(degraded.includes("temporarily unavailable") && !degraded.includes("secret-internal-detail"));
   // Unsafe labels never reach a reply; unknown ones become fixed text.
   const positions = await text(await run(post(update("/positions"))));
-  assert.ok(positions.includes("账户 #1") && positions.includes("策略 未知"), positions);
+  assert.ok(positions.includes("Account #1") && positions.includes("strategy unknown"), positions);
   // A real overview projection back-fills an unknown strategy label with the raw profile id; the bot never shows it.
   const projectionFor = (profile) => {
     const option = { key: "fake-0", target_name: "target0", service_name: "fake-0-service", deployment_selector: "fake-0", account_selector: "default",
@@ -141,14 +141,14 @@ try {
   assert.equal(real.book.value[0].strategy.value.label, "fake_growth", "the Desk really back-fills the raw profile id");
   const withReal = { ...handlers, overview: record("overview", { ok: true, ...real }) };
   const realText = await text(await run(post(update("/positions")), ENV, { handlers: withReal }));
-  assert.ok(!/fake_growth|fake growth|fakegrowth/i.test(realText) && realText.includes("策略 未知"), realText);
+  assert.ok(!/fake_growth|fake growth|fakegrowth/i.test(realText) && realText.includes("strategy unknown"), realText);
   // A configured display name is shown, even when it looks like the profile id.
   const named = { ...real, book: { ...real.book, value: [{ ...real.book.value[0], strategy: { status: "known", value: { profile: "fake_growth", label: "Fake Growth Plan" }, observed_at: "2030-01-08T14:50:00Z" } }] } };
   const namedText = await text(await run(post(update("/positions")), ENV, { handlers: { ...handlers, overview: record("overview", { ok: true, ...named }) } }));
-  assert.ok(namedText.includes("策略 Fake Growth Plan") && !namedText.includes("fake_growth"), namedText);
+  assert.ok(namedText.includes("strategy Fake Growth Plan") && !namedText.includes("fake_growth"), namedText);
   const cased = { ...named, book: { ...named.book, value: [{ ...named.book.value[0], strategy: { status: "known", value: { profile: "fake_growth", label: "FAKE_GROWTH" }, observed_at: "2030-01-08T14:50:00Z" } }] } };
   const casedText = await text(await run(post(update("/positions")), ENV, { handlers: { ...handlers, overview: record("overview", { ok: true, ...cased }) } }));
-  assert.ok(!/fake_growth/i.test(casedText) && casedText.includes("策略 未知"), casedText);
+  assert.ok(!/fake_growth/i.test(casedText) && casedText.includes("strategy unknown"), casedText);
 
   // Body-read failures take the silent path with a fixed audit code.
   const broken = new Request(URL_BASE, { method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": SECRET },
@@ -158,7 +158,7 @@ try {
   // A long reply keeps its data-as-of line.
   const many = { ...handlers, ribbon: record("ribbon", { ...ribbon, tape: { ...ribbon.tape, value: Array.from({ length: 200 }, (_, i) => ({ id: `e${i}`, at: "2030-01-08T14:40:00Z", label: "Firstrade", outcome: "error" })) } }) };
   const alerts = await text(await run(post(update("/alerts")), ENV, { handlers: many }));
-  assert.ok(alerts.length <= 1500 && /\n数据截至：[^\n]+$/.test(alerts));
+  assert.ok(alerts.length <= 1500 && /\nData as of: [^\n]+$/.test(alerts));
 
   // /approvals performs no read, and the bot dependency object holds no session reader.
   const botDeps = __test.deskN1Deps(BOT_READ_SESSION);
@@ -184,13 +184,13 @@ try {
   calls.length = 0;
   const viaWorker = await worker.fetch(post(update("/help")), ENV, { waitUntil() {} });
   assert.equal(viaWorker.status, 200);
-  assert.ok((await viaWorker.json()).text.includes("可用命令"));
+  assert.ok((await viaWorker.json()).text.includes("Available commands"));
   const workerBad = await worker.fetch(post(update("/help"), { secret: "nope-nope-nope-nope" }), ENV, { waitUntil() {} });
   assert.equal(workerBad.status, 200);
   assert.equal(await workerBad.text(), "");
   const workerStatus = await worker.fetch(post(update("/status")), ENV, { waitUntil() {} });
   const statusBody = await workerStatus.json();
-  assert.match(statusBody.text, /数据截至：/);
+  assert.match(statusBody.text, /Data as of: /);
   assert.ok(!/login required|Error|stack/i.test(statusBody.text));
   console.log = realLog;
   console.log("telegram_bot_worker_validation: OK");

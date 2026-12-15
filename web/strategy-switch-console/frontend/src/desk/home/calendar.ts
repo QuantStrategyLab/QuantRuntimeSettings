@@ -4,7 +4,6 @@
  * credentials read; when it is absent, empty or malformed the legacy `items`
  * list stays authoritative.
  */
-import type { Language } from "../../lib/prefs";
 import type {
   CredentialCalendar, CredentialCalendarRecord, CredentialItem, CredentialPhase,
   Credentials,
@@ -209,7 +208,7 @@ export interface CalendarState {
 }
 
 /** `not_applicable`, `unsupported` and unobserved records never look like a day count. */
-export function calendarState(item: CredentialItem, t: DeskTranslate, language: Language): CalendarState | null {
+export function calendarState(item: CredentialItem, t: DeskTranslate): CalendarState | null {
   const calendar = item.calendar;
   if (!calendar) return null;
   if (calendar.applicability === "not_applicable") {
@@ -221,7 +220,7 @@ export function calendarState(item: CredentialItem, t: DeskTranslate, language: 
     return { label: t("credentials.calendar.expiry_unavailable"), note: t(reason as DeskKey), tone: "unknown" };
   }
   if (calendar.evidence_source === "unobserved") {
-    const at = item.expiry.status === "known" ? formatCredentialAt(item.expiry.at, language) : null;
+    const at = item.expiry.status === "known" ? formatCredentialAt(item.expiry.at) : null;
     return { label: t("credentials.calendar.not_read"), note: at, tone: "unknown" };
   }
   return null;
@@ -235,11 +234,11 @@ export interface RenewalLine {
 }
 
 /** Automatic renewal is one quiet line; a failure is plain copy, never the raw server text. */
-export function renewalLine(item: CredentialItem, t: DeskTranslate, language: Language, format?: (iso: string) => string): RenewalLine | null {
+export function renewalLine(item: CredentialItem, t: DeskTranslate, format?: (iso: string) => string): RenewalLine | null {
   const renewal = item.renewal;
   if (!renewal || renewal.mode !== "auto") return null;
   if (renewal.last_error) return { tone: "error", text: t("credentials.renewal.failed"), manual: true };
-  const at = renewal.last_success_at ? (format ? format(renewal.last_success_at) : formatCredentialAt(renewal.last_success_at, language)) : null;
+  const at = renewal.last_success_at ? (format ? format(renewal.last_success_at) : formatCredentialAt(renewal.last_success_at)) : null;
   return { tone: "ok", text: at ? t("credentials.renewal.auto", { at }) : t("credentials.renewal.auto_unknown"), manual: false };
 }
 
@@ -251,6 +250,6 @@ export function renewalHidesControls(item: CredentialItem, nowMs: number = Date.
 }
 
 /** Convenience for components that only hold a language. */
-export function calendarText(language: Language, key: DeskKey, params?: Record<string, string | number>): string {
-  return deskTranslate(language, key, params);
+export function calendarText(key: DeskKey, params?: Record<string, string | number>): string {
+  return deskTranslate(key, params);
 }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DeskContractError } from "../api/endpoints.ts";
 
 export type Loadable<T> =
   | { state: "loading"; startedAt: number }
-  | { state: "failed" }
+  | { state: "failed"; kind: "contract" | "other" }
   | { state: "ready"; result: T };
 
 /**
@@ -21,7 +22,7 @@ export function useDeskLoad<T>(loader: () => Promise<T>, deps: readonly unknown[
     setLoad({ state: "loading", startedAt: Date.now() });
     loaderRef.current().then(
       result => { if (alive) setLoad({ state: "ready", result }); },
-      () => { if (alive) setLoad({ state: "failed" }); },
+      error => { if (alive) setLoad({ state: "failed", kind: error instanceof DeskContractError ? "contract" : "other" }); },
     );
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -47,9 +47,9 @@ export const degraded = {
 } satisfies Performance;
 
 const drift: Record<string, [number, number, number]> = { SPY: [100, 118.2, 0.9], QQQ: [100, 126.5, 1.4], IWM: [100, 109.3, 1.7], DIA: [100, 112.8, 0.8] };
-const NAMES: Record<string, [string, string, string]> = {
-  SPY: ["sp500", "S&P 500", "标普 500"], QQQ: ["nasdaq100", "Nasdaq-100", "纳斯达克 100"],
-  IWM: ["russell2000", "Russell 2000", "罗素 2000"], DIA: ["djia", "Dow Jones", "道琼斯"],
+const NAMES: Record<string, [string, string]> = {
+  SPY: ["sp500", "S&P 500"], QQQ: ["nasdaq100", "Nasdaq-100"],
+  IWM: ["russell2000", "Russell 2000"], DIA: ["djia", "Dow Jones"],
 };
 
 /**
@@ -59,10 +59,10 @@ const NAMES: Record<string, [string, string, string]> = {
  */
 export function benchmarkResponse(start: string, end: string, scenario: "ok" | "degraded" = "ok"): unknown {
   const series = Object.entries(drift).map(([symbol, [from, to, wobble]], index) => {
-    const [id, label_en, label_zh] = NAMES[symbol];
+    const [id, label_en] = NAMES[symbol];
     const dates = PERF_DATES.filter(date => date >= start && date <= end);
     const levels = navPath(from, to, PERF_DATES.length, wobble, index + 1);
-    const base = { id, symbol, label_en, label_zh };
+    const base = { id, symbol, label_en, label_zh: label_en };
     if (scenario === "degraded" && symbol === "DIA") {
       return { ...base, status: "unavailable", unavailable_reason: "benchmark_history_missing", base_date: null, last_date: null, points: [] };
     }

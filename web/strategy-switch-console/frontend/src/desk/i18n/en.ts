@@ -1,7 +1,7 @@
-import type { DeskKey } from "./zh-CN";
-
-/** Desk copy, en (secondary). The Record type makes a missing key a compile error. */
-export const en: Record<DeskKey, string> = {
+import { enStatus } from "./en-status.ts";
+/** Desk copy (English only). Keys are the source of truth for DeskKey. */
+export const en = {
+  ...enStatus,
   "age.s": "{s} s",
   "age.m": "{m} min",
   "age.hm": "{h} h {m} m",
@@ -90,7 +90,6 @@ export const en: Record<DeskKey, string> = {
   "gateway.loading": "Reading runtime state",
   "gateway.failed": "Runtime state read failed",
   "clock.local": "{time} UTC · local clock",
-  "lang.label": "Interface language",
   "theme.to_dark": "Switch to dark",
   "theme.to_light": "Switch to light",
   "mock.scenario": "Mock data · {scenario}",
@@ -723,5 +722,6 @@ export const en: Record<DeskKey, string> = {
   "cmd.open_settings": "Open settings & preferences",
   "cmd.toggle_mask": "Toggle privacy mask",
   "cmd.switch_theme": "Switch light / dark theme",
-  "cmd.switch_language": "Switch language (Chinese / EN)",
 } as const;
+
+export type DeskKey = keyof typeof en;

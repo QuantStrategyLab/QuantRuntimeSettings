@@ -8,12 +8,12 @@ This document defines the information architecture, display boundaries, and desi
 
 Only two frontend design requirements are mandatory for all plans and implementations:
 
-1. **Bilingual:** `zh-CN` is the primary language, with `en` alongside it.
+1. **English UI:** English is the only language; the console has no language switch.
 2. **Light and dark mode:** every screen works in both.
 
 All other visual choices (layout, colour, shadows, gradients, borders, radius, grids, charts, components, and token usage) are flexible. Hardcoded colours are reported only as warnings by `npm run check:style-guards` in `web/strategy-switch-console/frontend`, which never blocks.
 
-Blocking design checks cover only the two mandatory requirements: `tests/console_desk_shell_validation.mjs` for `zh-CN` and `en`, and `tests/console_tokens_css_validation.mjs` plus the theme section of `tests/console_credential_rotation_ui_validation.mjs` for light and dark colour tokens. `tests/console_tokens_css_validation.mjs` also requires `tokens.css` to remain the only stylesheet declaring `:root` tokens and every `var()` in it to resolve.
+Blocking design checks cover only the two mandatory requirements: `tests/console_desk_shell_validation.mjs` for English-only copy, and `tests/console_tokens_css_validation.mjs` plus the theme section of `tests/console_credential_rotation_ui_validation.mjs` for light and dark colour tokens. `tests/console_tokens_css_validation.mjs` also requires `tokens.css` to remain the only stylesheet declaring `:root` tokens and every `var()` in it to resolve.
 
 The flat design specification adopted on 2026-11-01 was revoked on 2026-11-02 and no longer applies; existing pages do not need migration.
 
@@ -42,7 +42,7 @@ Viewing, searching, filtering, and refreshing are read-only. Existing live resum
 - Desktop: fixed narrow sidebar, ~1120 px main content area, four summary stats, compact status banner, and account list.
 - Mobile: three-item top navigation, two-column summary stats, and vertical account blocks without horizontal scroll; account details also stack vertically.
 - Navigation labels: Operations overview, Account management, Research and confirmation. Overview title and subtitle clarify that saved configuration, actual readback, and recent runtime records are shown.
-- All states and actions provide both Chinese and English copy, semantic buttons, visible focus indicators, and primary touch targets of at least 44 px.
+- All states and actions provide English copy, semantic buttons, visible focus indicators, and primary touch targets of at least 44 px.
 - Palette: background `#f6f7f9`, primary text `#172d35`, secondary text `#667680`, accent `#10766a`, border `#dfe6ea`; pending confirmation uses neutral tones rather than error red; config mismatch uses light amber.
 - System sans-serif typography; desktop H1 ~32 px, mobile H1 26 px, body 14–15 px, 8 px spacing scale, ~8 px corner radius, no decorative charts.
 
@@ -64,7 +64,7 @@ The sections below define acceptance contracts and boundaries; they do not claim
 
 ### Strategy names vs. technical identity (UI-01)
 
-- Human-readable primary names belong in bilingual `label_zh` / `label_en` fields read by `strategyDisplayName`; technical profiles/keys, immutable candidate IDs, artifact paths, and evidence digests stay immutable.
+- Human-readable primary names belong in the display-name map read by `strategyDisplayName` (English labels); technical profiles/keys, immutable candidate IDs, artifact paths, and evidence digests stay immutable.
 - Display names summarize instrument and approach; candidate version, source revision, parameter/config hash, role, execution lane, and evidence timestamp are displayed separately, with full technical identity placed in collapsed details. Duplicate display names must remain disambiguated while preserving access to older records.
 - `candidate`, `challenger`, and `champion` are research/adoption roles; `research`, `shadow`, `paper`, and `live` are evidence or execution lanes. Selectability, saved config, and observed execution are independent facts.
 - SOXL V7 is a frozen source-correctness candidate retaining a 3% cash reserve and V6 pre-registered parameters (`v7` does not imply repeated AI tuning rounds). AI authorship cannot be inferred from version numbers or `ai_extensions=disabled`.
