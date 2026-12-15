@@ -1,4 +1,5 @@
 // Binance private-scope, account-facts and wallet history response helpers extracted from runtime_support.js.
+import { throwIfKvLimit } from "../../kv-read-error.js";
 import { accountFactsReadModelEnabled } from "../../../account_facts.js";
 import { assertBinanceFactsHistoryBindings, assertBinanceFactsSourceBinding, BINANCE_FACTS_KEY, BINANCE_FACTS_MAX_BYTES, BinanceFactsError, binanceFactsOptionMatches, binanceWalletHistoryEntry, binanceWalletHistoryStorageKey, filterBinanceDigestAssets, normalizeBinanceAccountFacts, normalizeBinanceFactsBinding, projectBinanceAccountFacts, projectBinanceWalletHistoryFromSources } from "../../../binance_account_facts.js";
 import { canonicalJson } from "../../../ux1_research_contract.js";
@@ -29,7 +30,8 @@ export async function trustedBinanceFactsBinding(env, readiness = null) {
   if (readiness) readiness.binding_valid = true;
   let config;
   try { config = await loadAccountOptionsConfig(env); }
-  catch {
+  catch (error) {
+    throwIfKvLimit(error);
     throw new BinanceFactsError("binance_account_facts_account_options_unavailable", 503);
   }
   if (readiness) readiness.account_options_readable = true;

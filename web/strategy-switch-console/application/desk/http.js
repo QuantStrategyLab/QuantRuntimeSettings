@@ -1,3 +1,4 @@
+import { kvReadReason, KV_DAILY_LIMIT } from "../kv-read-error.js";
 import { isReadonlyVerifyMutation, READONLY_VERIFY_MUTATION_ERROR } from "../auth/session.js";
 
 const statuses = new Set([400, 401, 403, 404, 409, 422, 429, 502, 503]);
@@ -25,6 +26,7 @@ export function deskResponse(name, payload, { now = Date.now(), status = 200, he
 export function deskErrorResponse(error) {
   // Only deliberately constructed desk errors are public. Legacy/upstream
   // exceptions can contain private URLs, response bodies or stack traces.
+  if (kvReadReason(error) === KV_DAILY_LIMIT) return deskJson({ ok: false, error: KV_DAILY_LIMIT, reason_code: KV_DAILY_LIMIT }, 503);
   if (!(error instanceof DeskError)) return deskJson({ ok: false, error: "read_failed", reason_code: "read_failed" }, 502);
   const code = error.message;
   const authCopy = {

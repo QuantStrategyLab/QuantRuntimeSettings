@@ -8,11 +8,11 @@
  * mismatch, and every other failure (network, 5xx) is a read failure. The four are
  * deliberately not collapsed into one state.
  */
-import { AccessError } from "../../api/client.ts";
+import { AccessError, HttpError } from "../../api/client.ts";
 import { DeskContractError } from "../api/endpoints.ts";
 
 export type AccessState = "loading" | "open" | "login" | "denied" | "contract" | "error";
-export type SessionFailure = "unauthorized" | "forbidden" | "contract" | "network";
+export type SessionFailure = "unauthorized" | "forbidden" | "contract" | "network" | "kv_daily_limit";
 
 export type SessionLoad =
   | { state: "loading" }
@@ -42,6 +42,7 @@ export function classifySessionFailure(error: unknown): SessionFailure {
     : (error as { status?: unknown } | null)?.status;
   if (status === 401) return "unauthorized";
   if (status === 403) return "forbidden";
+  if (error instanceof HttpError && error.message === "kv_daily_limit") return "kv_daily_limit";
   if (error instanceof DeskContractError) return "contract";
   return "network";
 }

@@ -10,7 +10,7 @@
     "TargetId": {"type": "string", "pattern": "^[a-z0-9_-]+/[a-z0-9_-]+$"},
     "ReadReason": {
       "type": "string",
-      "enum": ["never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported"]
+      "enum": ["never_read", "read_failed", "kv_daily_limit", "source_unavailable", "identity_unverified", "not_supported"]
     },
     "RuntimeState": {"type": "string", "enum": ["running", "stopped", "unknown"]},
     "PreflightState": {"type": "string", "enum": ["pass", "warn", "block", "unknown"]},
@@ -86,7 +86,7 @@
               "type": "string",
               "enum": [
                 "never_read",
-                "read_failed",
+                "read_failed", "kv_daily_limit",
                 "source_unavailable",
                 "identity_unverified",
                 "not_supported",

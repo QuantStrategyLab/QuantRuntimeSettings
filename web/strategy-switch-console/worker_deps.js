@@ -225,14 +225,23 @@ export function digestPortfolioContextDeps(buildDeskDeps) {
 // The runtime-daily reads behind the Desk summary. `botSession` runs them under the fixed Telegram bot
 // identity instead of a console session.
 function buildDailyDeps(options, botSession) {
+  let registered, bindings;
+  const readRegistered = e => registered ??= options(e).then(config => runtimeDailyRegisteredBindings(e, config.options));
   return {
-    dailyBindings: async e => runtimeDailyReadModelEnabled(e) ? runtimeDailyPublicBindings(e, (await options(e)).options) : [],
-    daily: (req, e) => runtimeDailyResponse(req, e, new URL(req.url), botSession ? { readSession: async () => botSession, readOptions: () => options(e), readRegistered: async () => runtimeDailyRegisteredBindings(e, (await options(e)).options) } : undefined),
+    dailyBindings: async e => {
+      if (!runtimeDailyReadModelEnabled(e)) return [];
+      return bindings ??= options(e).then(config => runtimeDailyPublicBindings(e, config.options, () => readRegistered(e)));
+    },
+    daily: (req, e) => runtimeDailyResponse(req, e, new URL(req.url), {
+      readSession: botSession ? async () => botSession : undefined,
+      readOptions: () => options(e),
+      readRegistered: () => readRegistered(e),
+    }),
   };
 }
 
 export function buildDeskN1Deps(botSession) {
-  let cachedOptionsPromise = null;
+  let cachedOptionsPromise;
   const options = (e) => (cachedOptionsPromise ??= loadAccountOptionsConfig(e));
   const dailyDeps = buildDailyDeps(options, botSession);
   return {

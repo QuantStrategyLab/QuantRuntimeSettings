@@ -49,11 +49,11 @@ function closed(value: unknown, required: Record<string, Check>, optional: Recor
 }
 
 export const N1_REASONS: readonly N1Reason[] = [
-  "never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported",
+  "never_read", "read_failed", "kv_daily_limit", "source_unavailable", "identity_unverified", "not_supported",
   "insufficient_history", "coverage_incomplete", "mixed_currency", "time_basis_unavailable",
 ];
 const isReason = oneOf(...N1_REASONS);
-const V1_REASONS = oneOf("never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported");
+const V1_REASONS = oneOf("never_read", "read_failed", "kv_daily_limit", "source_unavailable", "identity_unverified", "not_supported");
 
 function isCoverage(value: unknown, states: string[]): value is N1Coverage {
   if (!closed(value, { state: oneOf(...states), included: isCount, total: nullable(isCount), reasons: arrayOf(isReason) })) return false;

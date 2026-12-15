@@ -265,7 +265,7 @@ const calledIn = (fn) => { const names = new Set(); (function v(n) { if (ts.isCa
 const STORAGE_READS = new Set(["loadAccountOptionsConfig", "loadStrategyProfilesConfig", "loadAccountFactsBindings", "loadStoredAccountFactsMap",
   "loadStoredBinanceAccountFacts", "aggregateRuntimeTargetLifecycleSources", "readAccountCashFlows", "deskN1ReadCommand", "readConfigJson",
   "readConfigJsonBatch", "readOwnerQueueSources12A", "deskReadbackSessionOwner", "supportedDomainsForAccount", "runtimeDailyReadModelEnabled",
-  "runtimeDailyPublicBindings", "runtimeDailyRegisteredBindings", "runtimeDailyResponse", "todaySummary", "buildDeskN1BaseDeps", "buildDailyDeps", "loadAccountOptionsConfig"]);
+  "runtimeDailyPublicBindings", "runtimeDailyRegisteredBindings", "runtimeDailyResponse", "todaySummary", "buildDeskN1BaseDeps", "buildDailyDeps", "readRegistered"]);
 for (const name of ["buildDeskN1BaseDeps", "buildDailyDeps", "buildDeskN1Deps"]) {
   for (const callee of calledIn(fnBody(name))) {
     assert.ok(STORAGE_READS.has(callee) || /^[a-z]+$/.test(callee) && ["options", "daily", "dailyBindings"].includes(callee) || callee === "Date", `${name} calls ${callee}`);

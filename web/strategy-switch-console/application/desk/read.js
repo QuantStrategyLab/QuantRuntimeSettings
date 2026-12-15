@@ -1,6 +1,7 @@
+import { kvReadReason } from "../kv-read-error.js";
 import { ACCOUNT_FACTS_STALE_MS, ACCOUNT_FACTS_FUTURE_SKEW_MS } from "../../account_facts.js";
 
-const reasons = new Set(["never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported"]);
+const reasons = new Set(["never_read", "read_failed", "kv_daily_limit", "source_unavailable", "identity_unverified", "not_supported"]);
 const millis = (value) => value instanceof Date ? value.getTime()
   : typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : NaN;
 
@@ -39,7 +40,7 @@ export async function readSource(source, { ttlSeconds = ACCOUNT_FACTS_STALE_MS /
     const age = classifyAge(result?.observed_at, ttlSeconds, now);
     if (age.status === "unknown") return age;
     return age.status === "stale" ? stale(result.value, result.observed_at, now) : known(result.value, result.observed_at);
-  } catch {
-    return unknown("read_failed");
+  } catch (error) {
+    return unknown(kvReadReason(error));
   }
 }

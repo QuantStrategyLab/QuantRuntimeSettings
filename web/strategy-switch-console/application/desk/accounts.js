@@ -20,7 +20,7 @@ import {
   platformUsesBrokerAccountId,
 } from "../../platform_adapters.js";
 import {
-  coverage, freshness, known, n1Response, n1Route, notSupported, partial, readOnce, timeBasis, unknown, utcInstant,
+  coverage, failedRead, freshness, known, n1Response, n1Route, notSupported, partial, readOnce, timeBasis, unknown, utcInstant,
 } from "./n1.js";
 
 export const FACTS_STALE_SECONDS = 36 * 60 * 60;
@@ -309,7 +309,7 @@ function brokerReadback9aSummary(ownTargets, readbacks9a, now) {
 }
 
 export function accountsProjection({ config, facts, credential, now, readbacks9a = null }) {
-  if (!config.ok) return { brokers: unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"])) };
+  if (!config.ok) return { brokers: failedRead(config.reason) };
   const targets = readbackTargets(config.value);
   const platforms = [...new Set(targets.map(target => target.platform))].sort();
   const brokers = platforms.map(platform => {
@@ -339,7 +339,7 @@ export function accountsProjection({ config, facts, credential, now, readbacks9a
 export async function readConfig(env, deps) {
   const config = await readOnce(() => deps.options(env));
   const ok = config.ok && config.value?.options && typeof config.value.options === "object" && !Array.isArray(config.value.options);
-  return ok ? { ok: true, value: config.value } : { ok: false };
+  return ok ? config : { ok: false, reason: config.reason };
 }
 
 /**
@@ -375,7 +375,7 @@ export async function readFactsModel(env, deps, config, now) {
       }),
     };
   });
-  return read.ok && Array.isArray(read.value.model?.accounts) ? { ok: true, ...read.value } : { ok: false };
+  return read.ok && Array.isArray(read.value.model?.accounts) ? { ok: true, ...read.value } : { ok: false, reason: read.reason };
 }
 
 /** The stored credential-maintenance record (`credential_maintenance_read`). */
@@ -392,7 +392,7 @@ export async function readAccountsSources(env, deps, now) {
 }
 
 export async function deskAccountsResponse(request, env, deps) {
-  return n1Route(request, env, deps, async (url, session) => {
+  return n1Route(request, env, deps, async (url, session, env) => {
     if ([...url.searchParams.keys()].length) throw new DeskError("invalid_query", 400);
     const now = deps.now();
     const sources = await readAccountsSources(env, deps, now);

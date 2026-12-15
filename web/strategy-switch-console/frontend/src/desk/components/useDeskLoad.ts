@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { HttpError } from "../../api/client.ts";
 import { DeskContractError } from "../api/endpoints.ts";
 
 export type Loadable<T> =
   | { state: "loading"; startedAt: number }
-  | { state: "failed"; kind: "contract" | "other" }
+  | { state: "failed"; kind: "contract" | "other" | "kv_daily_limit" }
   | { state: "ready"; result: T };
 
 /**
@@ -22,7 +23,11 @@ export function useDeskLoad<T>(loader: () => Promise<T>, deps: readonly unknown[
     setLoad({ state: "loading", startedAt: Date.now() });
     loaderRef.current().then(
       result => { if (alive) setLoad({ state: "ready", result }); },
-      error => { if (alive) setLoad({ state: "failed", kind: error instanceof DeskContractError ? "contract" : "other" }); },
+      error => {
+        const kind = error instanceof HttpError && error.message === "kv_daily_limit"
+          ? "kv_daily_limit" : error instanceof DeskContractError ? "contract" : "other";
+        if (alive) setLoad({ state: "failed", kind });
+      },
     );
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

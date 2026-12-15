@@ -1,4 +1,5 @@
 // Runtime daily read model response helpers extracted from runtime_support.js.
+import { kvReadReason, throwIfKvLimit } from "../../kv-read-error.js";
 import { accountFactsOptionMatchesBinding, resolveTrustedAccountFactsBinding } from "../../../account_facts.js";
 import { binanceFactsOptionMatches } from "../../../binance_account_facts.js";
 import { parseRuntimeDailyTargetKey, RUNTIME_DAILY_TARGET, RUNTIME_DAILY_TARGETS, RUNTIME_DAILY_TIMEZONE, runtimeDailyBoundAccountKey, runtimeDailyTarget } from "../../../runtime_daily_contract.js";
@@ -40,7 +41,7 @@ export async function runtimeDailyRegisteredBindings(env, accountOptions) {
   let binance = null, binanceReadFailed = false;
   if (entries.some(entry => entry.platform === "binance")) {
     try { binance = await trustedBinanceFactsBinding(env); }
-    catch { binanceReadFailed = true; }
+    catch (error) { throwIfKvLimit(error); binanceReadFailed = true; }
   }
   return Promise.all(entries.map(async ({ item, target, platform }) => {
     if (platform === "binance" && binanceReadFailed) return { platform, target_key: item.target_key, account_key: item.account_key, status: "read_failed" };
@@ -73,14 +74,16 @@ export async function runtimeDailyPublicBindings(env, accountOptions, readRegist
       const binding = await runtimeDailyTrustedBinding(env, target, accountOptions);
       return { platform: target.platform, target_key: target.target_key, account_key: binding?.accountKey || null,
         status: binding ? "bound" : "unresolved" };
-    } catch {
+    } catch (error) {
+      throwIfKvLimit(error);
       return { platform: target.platform, target_key: target.target_key, account_key: null, status: "read_failed" };
     }
   }));
   try {
     const registered = await readRegistered();
     return [...legacy, ...registered.map(({ platform, target_key, account_key, status }) => ({ platform, target_key, account_key, status }))];
-  } catch {
+  } catch (error) {
+    throwIfKvLimit(error);
     return [...legacy, { platform: "ibkr", target_key: "", account_key: null, status: "read_failed" }];
   }
 }
@@ -206,7 +209,7 @@ export async function syncRuntimeDailyResponse(request, env) {
 
 export async function runtimeDailyResponse(request, env, url, context = null) {
   if (!runtimeDailyReadModelEnabled(env)) return runtimeDailyDisabledResponse();
-  const session = await (context ? context.readSession() : readSession(request, env));
+  const session = await (context?.readSession ? context.readSession() : readSession(request, env));
   if (!session?.allowed) return json({ ok: false, error: "login required" }, 401);
   if (!hasConfigStore(env)) return json({ ok: false, error: "runtime daily KV is not configured" }, 503);
   const platforms = url.searchParams.getAll("platform");
@@ -234,15 +237,15 @@ export async function runtimeDailyResponse(request, env, url, context = null) {
     } else if (platforms[0] === "ibkr" || !target) return runtimeDailyUnattributedResponse();
     else binding = await runtimeDailyTrustedBinding(env, target, config.options);
   }
-  catch { return json({ ok: false, error: "runtime_daily_read_failed" }, 503); }
+  catch (error) { return json({ ok: false, error: kvReadReason(error, "runtime_daily_read_failed") }, 503); }
   if (!binding || (accounts.length && accounts[0] !== binding.accountKey)) return runtimeDailyUnattributedResponse();
   const accountKey = binding.accountKey;
   let stored;
   try {
     stored = await readConfigJson(env, runtimeDailyKey(businessDate, target));
-  } catch {
-    return json({ ok: false, error: "runtime_daily_read_failed",
-      read_summary: runtimeDailyReadSummary("read_failed", "runtime_daily_read_failed") }, 503);
+  } catch (error) {
+    const reason = kvReadReason(error, "runtime_daily_read_failed");
+    return json({ ok: false, error: reason, read_summary: runtimeDailyReadSummary("read_failed", reason) }, 503);
   }
   const base = {
     ok: true,

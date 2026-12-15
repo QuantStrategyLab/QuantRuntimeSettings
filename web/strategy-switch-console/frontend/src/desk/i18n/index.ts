@@ -18,7 +18,7 @@ export function deskText(value: string): string {
   return Object.prototype.hasOwnProperty.call(en, value) ? en[value as DeskKey] : value;
 }
 
-const READ_REASONS = new Set(["never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported", "insufficient_history"]);
+const READ_REASONS = new Set(["never_read", "read_failed", "kv_daily_limit", "source_unavailable", "identity_unverified", "not_supported", "insufficient_history"]);
 
 /** Reason codes from newer backends fall back to a generic label instead of a raw code. */
 export function readReasonKey(reason: string): DeskKey {

@@ -85,7 +85,7 @@ const app = src("desk/DeskApp.tsx");
 assert.match(app, /access === "open" \? \(/, "page content renders only when the gate is open");
 assert.match(app, /<HomePage api=\{api\}/, "the home page is the only page");
 // A failed ribbon refresh must not keep an old gateway/alert read on screen.
-assert.match(app, /\(\) => alive && setRibbon\(\{ state: "failed" \}\)/, "failed ribbon refresh drops the stale read");
+assert.match(app, /error => alive && setRibbon\(\{ state: "failed", failure: classifySessionFailure\(error\) \}\)/, "failed ribbon refresh drops the stale read");
 assert.doesNotMatch(app, /previous\.state === "ready" \? previous/, "no keep-last-good fallback for the ribbon");
 
 // 4b. Desk locks cleanly on runtime session invalidation and drops the ribbon; api/client.ts dispatches it on window.

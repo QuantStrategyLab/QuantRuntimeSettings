@@ -14,7 +14,7 @@ import type {
 } from "./types";
 
 export type N1Reason =
-  | "never_read" | "read_failed" | "source_unavailable" | "identity_unverified" | "not_supported"
+  | "never_read" | "read_failed" | "kv_daily_limit" | "source_unavailable" | "identity_unverified" | "not_supported"
   | "insufficient_history" | "coverage_incomplete" | "mixed_currency" | "time_basis_unavailable";
 
 /** Evidenced source/identity counts; an unknown total stays null. */
