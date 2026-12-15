@@ -2,7 +2,7 @@
 // Replies are built only from fixed strings and projection fields. User input is
 // never echoed, amounts are never printed and account identifiers are never shown.
 import {
-  COMMANDS, DEFAULT_TIME_ZONE, LIST_LIMIT, MAX_COMMAND_CHARS, NOT_READ, REPLY_MAX_CHARS,
+  COMMANDS, DEFAULT_TIME_ZONE, LIST_LIMIT, MAX_COMMAND_CHARS, NOT_READ, REPLY_MAX_CHARS, timeZoneLabel,
 } from "./constants.js";
 
 const OK = new Set(["known", "stale", "partial"]);
@@ -97,6 +97,13 @@ export function oldestInstant(candidates) {
   return times.length ? Math.min(...times) : null;
 }
 
+const validZone = (zone) => { try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; } };
+/** Owner display zone: the configured value when it is a valid IANA name, else America/New_York. */
+export function resolveDisplayTimeZone(configured) {
+  const raw = typeof configured === "string" ? configured.trim() : "";
+  return raw && raw.length <= 64 && validZone(raw) ? raw : DEFAULT_TIME_ZONE;
+}
+
 export function formatAsOf(ms, timeZone = DEFAULT_TIME_ZONE) {
   if (!Number.isFinite(ms)) return "Data as of: unknown";
   let zone = timeZone;
@@ -104,7 +111,7 @@ export function formatAsOf(ms, timeZone = DEFAULT_TIME_ZONE) {
   const text = new Intl.DateTimeFormat("sv-SE", {
     timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
   }).format(new Date(ms));
-  return `Data as of: ${text} (${zone})`;
+  return `Data as of: ${text} (${timeZoneLabel(zone)})`;
 }
 
 /** The one reply formatter: the data-as-of line is always last and its length is reserved. */
@@ -173,7 +180,7 @@ export function renderPositions(overview, targets) {
       `day ${percent(row.day_change?.ratio)}`,
       `last run ${OUTCOME[outcome] || "unknown"}`,
     ];
-    lines.push(`${labels[index]}: ${parts.join("，")}`);
+    lines.push(`${labels[index]}: ${parts.join(", ")}`);
   });
   if (rows.length > LIST_LIMIT) lines.push(`${rows.length - LIST_LIMIT} more accounts not listed`);
   if (!rows.length) lines.push("No readable accounts.");

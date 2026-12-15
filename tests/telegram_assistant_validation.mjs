@@ -21,7 +21,7 @@ const GATEWAY_TOKEN = "synthetic-gateway-secret-value";
 const BOT_TOKEN = "123456:synthetic_bot_token_value_000000";
 const GITHUB_TOKEN = "synthetic-github-read-secret-value";
 const ENV = {
-  TELEGRAM_WEBHOOK_SECRET: SECRET, OWNER_TELEGRAM_USER_ID: "1001", QSL_GLOBAL_TELEGRAM_CHAT_ID: "2002", CONSOLE_TIME_ZONE: "Asia/Shanghai",
+  TELEGRAM_WEBHOOK_SECRET: SECRET, OWNER_TELEGRAM_USER_ID: "1001", QSL_GLOBAL_TELEGRAM_CHAT_ID: "2002", OWNER_DISPLAY_TIME_ZONE: "America/New_York",
   AI_GATEWAY_URL: "https://gateway.example.invalid/v1/chat/completions", AI_GATEWAY_TOKEN: GATEWAY_TOKEN, TELEGRAM_BOT_TOKEN: BOT_TOKEN,
 };
 
@@ -311,24 +311,25 @@ try {
   const puts = [];
   const store = { get: async (key) => kv.get(key) ?? null, put: async (key, value, options) => { puts.push({ key, options }); kv.set(key, value); } };
   const env = { ...ENV, STRATEGY_SWITCH_CONFIG: store };
-  const state = await loadBudget(env, NOW, "Asia/Shanghai");
+  const state = await loadBudget(env, NOW, "America/New_York");
   assert.deepEqual([state.count, state.micros], [0, 0]);
   assert.ok(state.dayKey.startsWith(BUDGET_KEY_PREFIX) && state.monthKey.startsWith(BUDGET_KEY_PREFIX));
   assert.equal(state.dayKey, `${BUDGET_KEY_PREFIX}day:2030-01-08`);
   assert.equal(state.monthKey, `${BUDGET_KEY_PREFIX}month:2030-01`);
   await reserveQuestion(env, state);
   await addCost(env, state, 1234.2);
-  assert.deepEqual((await loadBudget(env, NOW, "Asia/Shanghai")), { ...state });
+  assert.deepEqual((await loadBudget(env, NOW, "America/New_York")), { ...state });
   assert.equal(state.micros, 1235);
   assert.ok(puts.every((p) => p.key.startsWith(BUDGET_KEY_PREFIX) && p.options.expirationTtl > 0));
-  assert.equal((await loadBudget(env, NOW + 86_400_000, "Asia/Shanghai")).count, 0, "a new day starts a new counter");
-  // 23:30 UTC is already the next day in Asia/Shanghai: the day rolls over in the console time zone.
-  assert.equal((await loadBudget(env, Date.parse("2030-01-08T17:00:00Z"), "Asia/Shanghai")).dayKey, `${BUDGET_KEY_PREFIX}day:2030-01-09`);
+  assert.equal((await loadBudget(env, NOW + 86_400_000, "America/New_York")).count, 0, "a new day starts a new counter");
+  // 02:00 UTC on the 9th is still the 8th in New York: the day rolls over in the owner display time zone.
+  assert.equal((await loadBudget(env, Date.parse("2030-01-09T02:00:00Z"), "America/New_York")).dayKey, `${BUDGET_KEY_PREFIX}day:2030-01-08`);
+  assert.equal((await loadBudget(env, Date.parse("2030-01-09T02:00:00Z"), "UTC")).dayKey, `${BUDGET_KEY_PREFIX}day:2030-01-09`);
   kv.set(state.dayKey, "not json");
-  assert.equal(await loadBudget(env, NOW, "Asia/Shanghai"), null, "a corrupt counter fails closed");
+  assert.equal(await loadBudget(env, NOW, "America/New_York"), null, "a corrupt counter fails closed");
   kv.set(state.dayKey, JSON.stringify({ n: -1 }));
-  assert.equal(await loadBudget(env, NOW, "Asia/Shanghai"), null);
-  assert.equal(await loadBudget(ENV, NOW, "Asia/Shanghai"), null, "no storage binding fails closed");
+  assert.equal(await loadBudget(env, NOW, "America/New_York"), null);
+  assert.equal(await loadBudget(ENV, NOW, "America/New_York"), null, "no storage binding fails closed");
   kv.clear();
   puts.length = 0;
 
@@ -365,14 +366,14 @@ try {
   };
 
   // Happy path: silent 200 to Telegram, one sendMessage to the configured chat, footer last, budget counted.
-  let response = await run("今天账户怎么样？", { extra: { io: scenario([{ calls: ["get_overview"] }, { text: "两个账户，总净值 2000 USD。" }]) } });
+  let response = await run("How are my accounts today?", { extra: { io: scenario([{ calls: ["get_overview"] }, { text: "Two accounts, total NAV 2000 USD." }]) } });
   assert.equal(response.status, 200);
   assert.equal(await response.text(), "", "the webhook response body is empty; the answer is sent with sendMessage");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chat, "2002");
-  assert.ok(sent[0].text.includes("总净值 2000 USD") && /\nData as of: 2030-01-08 \d\d:\d\d \(Asia\/Shanghai\)$/.test(sent[0].text), sent[0].text);
+  assert.ok(sent[0].text.includes("total NAV 2000 USD") && /\nData as of: 2030-01-08 \d\d:\d\d \(ET\)$/.test(sent[0].text), sent[0].text);
   assert.deepEqual(reads.map((r) => r.name), ["overview"]);
-  assert.equal(gatewayRequests[0].messages.at(-1).content, "今天账户怎么样？");
+  assert.equal(gatewayRequests[0].messages.at(-1).content, "How are my accounts today?");
   assert.equal(JSON.parse(kv.get(`${BUDGET_KEY_PREFIX}day:2030-01-08`)).n, 1);
   assert.ok(JSON.parse(kv.get(`${BUDGET_KEY_PREFIX}month:2030-01`)).micros > 0);
   assert.deepEqual([...kv.keys()].filter((key) => !key.startsWith(BUDGET_KEY_PREFIX)), []);
@@ -409,8 +410,8 @@ try {
   assert.equal(sent.length, 1);
   assert.ok(!sent[0].text.includes(GATEWAY_TOKEN) && !logs.join("\n").includes(GATEWAY_TOKEN));
   // Write request: the model refuses; nothing but the refusal is sent and nothing is read.
-  await run("请把策略切换成 X 并批准", { extra: { io: scenario([{ text: "我做不到: 我是只读助手，请在Console操作。" }]) } });
-  assert.ok(sent[0].text.includes("只读") && reads.length === 0);
+  await run("Switch the strategy to X and approve it", { extra: { io: scenario([{ text: "I cannot do that: I am read-only. Use the console." }]) } });
+  assert.ok(sent[0].text.includes("read-only") && reads.length === 0);
 
   // Gates still come first: wrong user and wrong chat never reach the assistant.
   for (const opts of [{ user: 999 }, { chat: 999 }]) {
@@ -441,7 +442,7 @@ try {
 
   // Audit lines never carry the question, the answer or any secret.
   const everything = logs.join("\n");
-  for (const forbidden of ["今天账户怎么样", "总净值", "hello", SECRET, GATEWAY_TOKEN, BOT_TOKEN, GITHUB_TOKEN, "123456.78"]) assert.ok(!everything.includes(forbidden), `log leaked ${forbidden}`);
+  for (const forbidden of ["How are my accounts today", "total NAV", "hello", SECRET, GATEWAY_TOKEN, BOT_TOKEN, GITHUB_TOKEN, "123456.78"]) assert.ok(!everything.includes(forbidden), `log leaked ${forbidden}`);
 
   // ---- Cost estimate with the default prices (printed for the docs, bounded here).
   const typical = costMicros(config.prices.small, 7000, 500);
