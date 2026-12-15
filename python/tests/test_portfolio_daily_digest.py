@@ -825,10 +825,36 @@ class PortfolioDigestTruthfulnessTests(unittest.TestCase):
 
     def test_non_trading_day_shows_last_session_return(self):
         ctx = {'return_1d_pct': -1.42, 'return_1d_as_of': '2026-12-11'}
+        ctx = dict(ctx, business_day_is_session=False)
         self.assertIn('1D Market closed (last session 12-11: -1.42%)', digest._portfolio_return_line(ctx, '2026-12-12'))
         self.assertIn('1D -1.42% (12-11)', digest._portfolio_return_line(ctx, '2026-12-11'))
         self.assertIn('1D -1.42% (12-11)', digest._portfolio_return_line(ctx))
         self.assertIn('Market closed (last session 12-11', self._render(ctx, business_day='2026-12-13'))
+
+    def test_closed_versus_delayed_depends_on_the_trading_calendar(self):
+        base = {'return_1d_pct': -1.42, 'return_1d_as_of': '2026-12-11', 'stale_accounts': 2,
+                'total_equity': 100.0, 'currency': 'USD', 'covered_accounts': 3, 'total_accounts': 3}
+        cases = (
+            ('2026-12-13', False, 'Market closed (last session 12-11: -1.42%)'),   # weekend
+            ('2026-12-25', False, 'Market closed (last session 12-11: -1.42%)'),   # XNYS holiday
+            ('2026-12-14', True, 'Data delayed (last session 12-11: -1.42%)'),      # stale weekday
+        )
+        for day, is_session, needle in cases:
+            with self.subTest(day=day):
+                text = self._render(dict(base, business_day_is_session=is_session), business_day=day)
+                self.assertIn(needle, text)
+                delayed_item = '2 account(s) not updated for over 36 h' in text and 'Data delayed:' in text
+                self.assertEqual(delayed_item, is_session)
+                self.assertEqual('Market closed (last' in text, not is_session)
+        # No calendar answer: the return is shown without a market claim.
+        text = self._render(base, business_day='2026-12-14')
+        self.assertIn('1D -1.42% (12-11)', text)
+        self.assertNotIn('Market closed (last', text)
+        self.assertNotIn('Data delayed', text)
+        # Delayed without a stale count still tells the reader.
+        text = self._render({k: v for k, v in dict(base, business_day_is_session=True).items() if k != 'stale_accounts'},
+                            business_day='2026-12-14')
+        self.assertIn('Data delayed: latest observation 12-11', text)
 
     def test_multi_session_return_is_labelled_with_its_start(self):
         ctx = {'return_1d_pct': -0.63, 'return_1d_as_of': '2026-12-14', 'return_1d_from': '2026-12-11'}
@@ -852,7 +878,7 @@ class PortfolioDigestTruthfulnessTests(unittest.TestCase):
         ctx = {'total_equity': 100.0, 'currency': 'USD', 'covered_accounts': 6, 'total_accounts': 8,
                'fx_missing_accounts': 2, 'stale_accounts': 2, 'return_1d_pct': -1.42,
                'return_1d_as_of': '2026-12-11', 'history_start': '2026-12-03', 'drawdown_pct': -13.0,
-               'drawdown_flow_incomplete': True}
+               'drawdown_flow_incomplete': True, 'business_day_is_session': False}
         text = self._render(ctx, business_day='2026-12-13', accounts=8)
         for needle in ('6/8 covered, 2 of them not updated for over 36 h', '2 non-USD account(s) excluded: FX rate unavailable',
                        'Market closed (last session 12-11: -1.42%)', 'History under 30 days (since 12-03)',

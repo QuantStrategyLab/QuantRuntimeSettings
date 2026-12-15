@@ -14,6 +14,7 @@ from display_names import broker_account_identity, display_name, safe_display_te
 from notification_approved_gates import render_reasons
 from portfolio_digest_text import (
     coverage_suffix as _coverage_suffix,
+    delayed_data_text as _delayed_data_text,
     fx_missing_count as _fx_missing_count,
     fx_missing_text as _fx_missing_text,
     portfolio_return_line as _portfolio_return_line,
@@ -931,7 +932,8 @@ def _portfolio_trading_summary(groups, payload, facts):
     return text, blocked_count, unconfirmed_count
 
 
-def _portfolio_attention_items(missing_snapshots, blocked_count, unconfirmed_count, portfolio_context):
+def _portfolio_attention_items(missing_snapshots, blocked_count, unconfirmed_count, portfolio_context,
+                               business_day=None):
     items = []
     if blocked_count > 0:
         items.append(
@@ -942,6 +944,9 @@ def _portfolio_attention_items(missing_snapshots, blocked_count, unconfirmed_cou
             f'{unconfirmed_count} execution status(es) unconfirmed'
         )
     ctx = portfolio_context if isinstance(portfolio_context, Mapping) else {}
+    delayed = _delayed_data_text(ctx, business_day)
+    if delayed:
+        items.append(delayed)
     fx_missing = min(_fx_missing_count(ctx), missing_snapshots)
     if fx_missing > 0:
         items.append(_fx_missing_text(fx_missing))
@@ -991,7 +996,8 @@ def render_portfolio_daily(payload, expected, outcomes, *, facts=None, portfolio
 
     lines = [title, '', risk_line, equity_line, return_line, trading_line]
     attention = _portfolio_attention_items(
-        missing_snapshots, blocked_count, unconfirmed_count, portfolio_context
+        missing_snapshots, blocked_count, unconfirmed_count, portfolio_context,
+        getattr(payload, 'business_day', None),
     )
     if attention:
         header = '⚠️ Attention'

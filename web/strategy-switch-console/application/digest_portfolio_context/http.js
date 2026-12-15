@@ -1,4 +1,5 @@
 import { json } from "../http_response.js";
+import { SUPPORTED_EXCHANGE, resolveSession } from "../market_sessions/xnys_calendar.js";
 
 export const DIGEST_PORTFOLIO_CONTEXT_PATH = "/api/internal/digest-portfolio-context";
 export const DIGEST_PORTFOLIO_CONTEXT_SCHEMA = "qsl.digest_portfolio_context.v1";
@@ -147,7 +148,14 @@ function flowAttentionItems({ missingFlowFx, mismatchedFlows }) {
   return items;
 }
 
-export function buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, mismatchedFlows, credentialExpiryDays } = {}) {
+// The XNYS calendar decides whether the business day is a session; an unresolved day sends no claim.
+function businessDaySessionFlag(businessDay) {
+  if (typeof businessDay !== "string" || !DATE_PATTERN.test(businessDay)) return {};
+  const session = resolveSession(SUPPORTED_EXCHANGE, businessDay);
+  return session.session_state === "unknown" ? {} : { business_day_is_session: session.is_trading_day === true };
+}
+
+export function buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay } = {}) {
   const context = {};
   const riskSource = record(risk);
 
@@ -159,6 +167,7 @@ export function buildPortfolioContext({ risk, performance, fx, equity, missingFl
   if (state) context.risk_state = state;
 
   Object.assign(context, equityContext(record(equity)), performanceContext(record(performance)));
+  if (context.return_1d_as_of !== undefined) Object.assign(context, businessDaySessionFlag(businessDay));
 
   // Drawdown is only indicative when flow adjustment may be incomplete (unconverted or unapplied flows,
   // or accounts missing from the total).
@@ -242,7 +251,7 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
     schema_version: DIGEST_PORTFOLIO_CONTEXT_SCHEMA,
     business_day: day,
     as_of: new Date(nowMs).toISOString(),
-    portfolio_context: buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, mismatchedFlows, credentialExpiryDays }),
+    portfolio_context: buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay: day }),
   };
   // Opt-in read-only diagnostics (dates, counts and percentages only; no balances or account numbers).
   if (url.searchParams.get("diagnostics") === "1") {
