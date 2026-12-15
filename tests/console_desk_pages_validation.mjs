@@ -7,11 +7,12 @@ import { classifySessionFailure, deskAccess, isOpenSession } from "../web/strate
 import {
   REMINDER_PHASES, credentialNeed, credentialNeeds, normalizeCredentialPhase, reminderCounts,
 } from "../web/strategy-switch-console/frontend/src/desk/credentials/model.ts";
-import { DESK_MESSAGES, deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { en as messages } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
 import { deskRoute } from "../web/strategy-switch-console/frontend/src/desk/components/stateModel.ts";
 
 const source = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${path}`, import.meta.url), "utf8");
-const en = (key, params) => deskTranslate("en", key, params);
+const en = (key, params) => deskTranslate(key, params);
 
 // ------------------------------------------------------- 401 vs 403 vs network
 const failures = [
@@ -85,12 +86,12 @@ const t = en;
 const expiry = { status: "known", at: "2026-11-09T14:00:00Z", source: "manual" };
 const item = (id, phase) => ({ id, label: `Credential ${id}`, phase, expiry });
 const quiet = [item("c30", "30"), item("cunknown", "unknown"), item("cnotdue", "not_due"), item("c14", "14")];
-assert.deepEqual(credentialNeeds(quiet, t, "en"), [], "30, unknown, not_due and legacy 14 create no Needs-you item");
-assert.equal(credentialNeed(item("c30", "30"), t, "en"), null);
-assert.equal(credentialNeed(item("cunknown", "unknown"), t, "en"), null);
-assert.equal(credentialNeed(item("c14", "14"), t, "en"), null, "14 maps to 30, not to a reminder phase");
+assert.deepEqual(credentialNeeds(quiet, t), [], "30, unknown, not_due and legacy 14 create no Needs-you item");
+assert.equal(credentialNeed(item("c30", "30"), t), null);
+assert.equal(credentialNeed(item("cunknown", "unknown"), t), null);
+assert.equal(credentialNeed(item("c14", "14"), t), null, "14 maps to 30, not to a reminder phase");
 
-const due = credentialNeeds([item("c7", "7"), item("c1", "1"), item("cexp", "expired")], t, "en");
+const due = credentialNeeds([item("c7", "7"), item("c1", "1"), item("cexp", "expired")], t);
 assert.deepEqual(due.map(entry => entry.id), ["credential:c7", "credential:c1", "credential:cexp"]);
 assert.deepEqual(due.map(entry => entry.kind), ["credential_expiring", "credential_expiring", "credential_expiring"]);
 assert.deepEqual(due.map(entry => entry.severity), ["warning", "warning", "critical"]);
@@ -99,7 +100,7 @@ assert.equal(due[0].target_id, null);
 for (const entry of due) assert.match(entry.title, /Credential c/);
 
 // Input order is kept, and only the due phases survive a mixed list.
-const mixed = credentialNeeds([item("a", "expired"), item("b", "30"), item("c", "1"), item("d", "unknown"), item("e", "7")], t, "en");
+const mixed = credentialNeeds([item("a", "expired"), item("b", "30"), item("c", "1"), item("d", "unknown"), item("e", "7")], t);
 assert.deepEqual(mixed.map(entry => entry.id), ["credential:a", "credential:c", "credential:e"]);
 
 // ------------------------------------------------------ reminder strip has no 14
@@ -110,9 +111,7 @@ assert.equal(normalizeCredentialPhase("14"), "30");
 assert.equal(normalizeCredentialPhase("15"), "unknown");
 const homeCards = source("home/SideCards.tsx");
 assert.doesNotMatch(homeCards, /["'`]14["'`]/, "the single page has no 14-day segment");
-for (const language of ["zh", "en"]) {
-  assert.equal(Object.keys(DESK_MESSAGES[language]).includes("credentials.reminder.14"), false, language);
-}
+assert.equal(Object.keys(messages).includes("credentials.reminder.14"), false);
 
 // Needs-you mock routes are old console paths and must land on the desk hash routes.
 assert.equal(deskRoute("/accounts?tab=credentials&credential=cred_schwab_oauth"), "#/desk/accounts?tab=credentials&credential=cred_schwab_oauth");
@@ -121,16 +120,12 @@ assert.equal(deskRoute("#/desk/switch?target=schwab/core"), "#/desk/switch?targe
 assert.equal(deskRoute("/nope"), "#/desk/overview");
 
 // ------------------------------------------------------------ 403 never "account"
-for (const language of ["zh", "en"]) {
-  for (const [key, value] of Object.entries(DESK_MESSAGES[language])) {
-    assert.doesNotMatch(value, /this account/i, `${language} ${key}`);
-  }
+for (const [key, value] of Object.entries(messages)) {
+  assert.doesNotMatch(value, /this account/i, key);
+  assert.doesNotMatch(value, /[\u3400-\u9fff]/, `${key} has no Chinese copy`);
 }
-assert.equal(DESK_MESSAGES.zh["access.denied"], "当前登录身份没有访问权限。");
-assert.equal(DESK_MESSAGES.en["access.denied"], "This sign-in does not have access.");
-assert.match(DESK_MESSAGES.zh["access.denied"], /当前登录身份/);
-assert.doesNotMatch(DESK_MESSAGES.zh["access.denied"], /这个账号|此账户|该账户|该帐号|此账号/);
-assert.match(DESK_MESSAGES.en["access.denied"], /sign-in/);
+assert.equal(messages["access.denied"], "This sign-in does not have access.");
+assert.match(messages["access.denied"], /sign-in/);
 for (const file of ["pages/AuthPage.tsx", "DeskApp.tsx", "shell/DeskShell.tsx"]) {
   assert.doesNotMatch(source(file), /this account/i, file);
 }

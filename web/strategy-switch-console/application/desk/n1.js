@@ -3,6 +3,7 @@
 // v2 responses: the global v1 Read/Mode definitions and deskResponse() stay
 // untouched, and nothing here reads a source, writes state or calls a provider.
 import { DeskError, deskJson, deskErrorResponse } from "./http.js";
+import { sessionDataDeadlineMs } from "../market_sessions/data_freshness.js";
 
 export const N1_REASONS = Object.freeze([
   "never_read", "read_failed", "source_unavailable", "identity_unverified", "not_supported",
@@ -95,14 +96,20 @@ export function timeBasis(viewTimezone, domains) {
   return { view_timezone: viewTimezone, source_domains: [...seen].sort(([a], [b]) => a.localeCompare(b)).map(([source_key, timezone]) => ({ source_key, timezone })) };
 }
 
-/** Freshness from the oldest displayed source observation, never generated_at. */
-export function freshness(observedTimes, { now, ttlSeconds, staleKnown = false }) {
+/**
+ * Freshness from the oldest displayed source observation, never generated_at. With `sessionAware`
+ * the observation is current until the next expected XNYS session close plus a grace period, so a
+ * weekend does not turn Friday's data stale; where the calendar has no answer, `ttlSeconds` applies.
+ */
+export function freshness(observedTimes, { now, ttlSeconds, staleKnown = false, sessionAware = false }) {
   const times = observedTimes.map(utcInstant);
   if (!times.length || times.some(time => time === null)) return { data_status: "unavailable", age_seconds: null };
   const oldest = Math.min(...times.map(time => Date.parse(time)));
   if (oldest > Number(now) + 300_000) return { data_status: "unavailable", age_seconds: null };
   const age = Math.max(0, Math.floor((Number(now) - oldest) / 1000));
-  return { data_status: staleKnown || age > ttlSeconds ? "stale" : "ready", age_seconds: age };
+  const deadline = sessionAware ? sessionDataDeadlineMs(oldest) : null;
+  const expired = deadline === null ? age > ttlSeconds : Number(now) > deadline;
+  return { data_status: staleKnown || expired ? "stale" : "ready", age_seconds: age };
 }
 
 export function canonicalJson(value) {

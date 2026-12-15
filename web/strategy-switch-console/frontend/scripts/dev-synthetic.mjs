@@ -48,14 +48,14 @@ async function deskFixture(vite, pathname, name) {
 }
 const account = { key: 'demo-paper', label: 'Synthetic paper account', target_name: 'demo-target', broker_environment: 'paper', supported_domains: ['us_equity'], default_strategy_profile: 'demo-profile-1' };
 const ticket = index => ({ ticket_id: `synthetic-proposal-${index}`, state: 'awaiting_human', strategy_profile: `demo-profile-${index}`, domain: 'us_equity', proposed_params: {}, shadow_passed: true, shadow_evidence_kind: 'synthetic', research_summary: { comparison: { status: 'comparable' }, limitations: ['Synthetic UI fixture; no investment evidence.'] }, live_authority_granted: false, no_order: true });
-const config = { accountOptions: { longbridge: [account] }, platformMeta: { longbridge: { label: 'LongBridge', console_visible: true } }, currentStrategies: { longbridge: { 'demo-paper': { strategy_profile: 'demo-profile-1', runtime_target_enabled: false } } }, strategyProfiles: Array.from({ length: 12 }, (_, i) => ({ profile: `demo-profile-${i + 1}`, label_zh: `合成方案 ${i + 1}`, label_en: `Synthetic proposal ${i + 1}`, domain: 'us_equity' })) };
+const config = { accountOptions: { longbridge: [account] }, platformMeta: { longbridge: { label: 'LongBridge', console_visible: true } }, currentStrategies: { longbridge: { 'demo-paper': { strategy_profile: 'demo-profile-1', runtime_target_enabled: false } } }, strategyProfiles: Array.from({ length: 12 }, (_, i) => ({ profile: `demo-profile-${i + 1}`, label_zh: `Synthetic proposal ${i + 1}`, label_en: `Synthetic proposal ${i + 1}`, domain: 'us_equity' })) };
 const vite = await createServer({ root, envDir: false, server: { host: '127.0.0.1', port, strictPort: true, cors: false }, plugins: [{ name: 'synthetic-only-audit', configureServer(server) {
   server.middlewares.use(async (req, res, next) => {
     const url = new URL(req.url, 'http://127.0.0.1:4173');
     if (url.searchParams.has('qa')) scenario = url.searchParams.get('qa');
     if (url.pathname === '/__qa/requests') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(requests)); return; }
     if (url.pathname === '/v2/assets/qsl-brand-icon.svg') { res.setHeader('Content-Type', 'image/svg+xml'); res.end(await readFile(root + 'public/qsl-brand-icon.svg')); return; }
-    if (url.pathname === '/login') { res.statusCode = 503; res.end('Synthetic demo: sign-in is unavailable.'); return; }
+    if (url.pathname === '/login') { res.statusCode = 503; res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end('<!doctype html><meta name="color-scheme" content="light dark"><title>Synthetic demo</title><style>body{margin:2rem;font:16px system-ui;background:#fff;color:#111}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}</style><p>Synthetic demo: sign-in is unavailable.</p>'); return; }
     if (url.pathname.startsWith('/api/')) {
       requests.push({ path: url.pathname, method: req.method, scenario });
       res.setHeader('Content-Type', 'application/json');

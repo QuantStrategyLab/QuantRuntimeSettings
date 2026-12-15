@@ -1,4 +1,3 @@
-import type { Language } from "../../lib/prefs";
 
 const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -17,22 +16,21 @@ export function formatPts(value: number | null, digits = 1): string {
   return `${Number(text) === 0 ? "" : value < 0 ? "−" : "+"}${text}`;
 }
 
-/** en "31 Oct 2025", zh "2025-10-31". */
-export function formatDate(date: string, language: Language): string {
-  if (language === "zh") return date;
+/** "31 Oct 2025". */
+export function formatDate(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
   return `${day} ${MONTHS_EN[month - 1]} ${year}`;
 }
 
-/** Axis month: en "Nov 23", zh "23年11月". */
-export function formatMonth(date: string, language: Language): string {
+/** Axis month: "Nov 23". */
+export function formatMonth(date: string): string {
   const [year, month] = date.split("-").map(Number);
   const yy = String(year % 100).padStart(2, "0");
-  return language === "zh" ? `${yy}年${month}月` : `${MONTHS_EN[month - 1]} ${yy}`;
+  return `${MONTHS_EN[month - 1]} ${yy}`;
 }
 
-/** Short axis day for windows under two months: en "3 Nov", zh "11-03". */
-export function formatDay(date: string, language: Language): string {
+/** Short axis day for windows under two months: "3 Nov". */
+export function formatDay(date: string): string {
   const [, month, day] = date.split("-").map(Number);
-  return language === "zh" ? `${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` : `${day} ${MONTHS_EN[month - 1]}`;
+  return `${day} ${MONTHS_EN[month - 1]}`;
 }

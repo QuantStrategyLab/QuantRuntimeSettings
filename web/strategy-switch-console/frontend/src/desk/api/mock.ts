@@ -6,13 +6,13 @@ import { HttpError } from "../../api/client.ts";
 import type { DeskErrorBody } from "../contract/types";
 
 export type MockScenario = "ok" | "degraded" | "fail";
-export const MOCK_STORAGE_KEY = "qslDeskMock";
 
 /**
- * `?mock=1|ok|degraded|fail` wins over localStorage.qslDeskMock; `?mock=0` turns it off.
+ * Fixtures are shown only for an explicit `?mock=1|ok|degraded|fail` in the URL. Nothing stored
+ * (localStorage, cookies) can switch them on, so a live session never renders fixtures by accident.
  * Returns null when mocks are not forced.
  */
-export function resolveMockScenario(search: string, stored: string | null): MockScenario | null {
+export function resolveMockScenario(search: string): MockScenario | null {
   const query = new URLSearchParams(search).get("mock");
   const pick = (value: string | null): MockScenario | null | undefined => {
     if (value === null) return undefined;
@@ -20,9 +20,7 @@ export function resolveMockScenario(search: string, stored: string | null): Mock
     if (value === "degraded" || value === "fail") return value;
     return null;
   };
-  const fromQuery = pick(query);
-  if (fromQuery !== undefined) return fromQuery;
-  return pick(stored) ?? null;
+  return pick(query) ?? null;
 }
 
 export const MOCK_FAILURE: DeskErrorBody = {
