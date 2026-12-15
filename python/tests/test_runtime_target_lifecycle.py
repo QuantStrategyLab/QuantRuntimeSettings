@@ -32,20 +32,15 @@ def _snapshot(**overrides: object) -> dict[str, object]:
 
 class RuntimeTargetLifecycleTest(unittest.TestCase):
     def test_console_runtime_status_board_uses_only_the_read_only_central_api(self) -> None:
-        console = (ROOT / "web" / "strategy-switch-console" / "frontend" / "src" / "app" / "App.tsx").read_text(encoding="utf-8")
-        page = (ROOT / "web" / "strategy-switch-console" / "frontend" / "src" / "pages" / "overview" / "OverviewPage.tsx").read_text(encoding="utf-8")
-        self.assertNotIn('id="runtime-target-lifecycle-list"', page)
-        self.assertNotIn('requestJson("/api/runtime-target-lifecycle")', console)
-        self.assertNotIn("function renderRuntimeTargetLifecycle()", console)
-        self.assertNotIn("/api/runtime-target-lifecycle", console)
-        self.assertNotIn("/api/runtime-target-lifecycle", page)
         src_root = ROOT / "web" / "strategy-switch-console" / "frontend" / "src"
-        presentation = "\n".join(
+        sources = "\n".join(
             path.read_text(encoding="utf-8")
-            for path in [src_root / "presentation.ts", *sorted((src_root / "presentation").glob("*.ts"))]
+            for path in sorted(src_root.rglob("*"))
+            if path.suffix in {".ts", ".tsx"}
         )
-        self.assertIn("export function accountStatusView(", presentation)
-        self.assertIn("export function overviewActivationLabelFromProjection(", presentation)
+        self.assertNotIn('id="runtime-target-lifecycle-list"', sources)
+        self.assertNotIn("function renderRuntimeTargetLifecycle()", sources)
+        self.assertNotIn("/api/runtime-target-lifecycle", sources)
 
     def test_disabled_target_remains_in_no_order_validation_lane(self) -> None:
         snapshot = _snapshot()

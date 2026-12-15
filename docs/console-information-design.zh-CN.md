@@ -13,9 +13,9 @@ Only two frontend design requirements are hard, for all plans and implementation
 
 All other design choices are free: layout, colour, shadows, gradients, borders, radius, grids, charts, components and tokens usage. Hardcoded colours are reported only by `npm run check:style-guards` (in `web/strategy-switch-console/frontend`, added by #1046), which is advisory and warn-only and never blocks.
 
-Blocking design checks cover only the two hard requirements: `tests/console_frontend_i18n_validation.mjs` for zh-CN and en, and `tests/console_tokens_css_validation.mjs` plus the theme section of `tests/console_credential_rotation_ui_validation.mjs` for light and dark colour tokens. To keep that light/dark check reliable, `tests/console_tokens_css_validation.mjs` also requires `tokens.css` to stay the only stylesheet that declares `:root` tokens and every `var()` in it to resolve.
+Blocking design checks cover only the two hard requirements: `tests/console_desk_shell_validation.mjs` for zh-CN and en, and `tests/console_tokens_css_validation.mjs` plus the theme section of `tests/console_credential_rotation_ui_validation.mjs` for light and dark colour tokens. To keep that light/dark check reliable, `tests/console_tokens_css_validation.mjs` also requires `tokens.css` to stay the only stylesheet that declares `:root` tokens and every `var()` in it to resolve.
 
-History: the owner adopted a flat design spec on 2026-11-01 (#1034) and revoked it on 2026-11-02. It no longer applies, and existing pages need no migration for it. Its last assertions (fixed grid, hairline borders, paddings, control heights, no shadows and a ban on literal colours) lived in `tests/console_credential_rotation_ui_validation.mjs`; #1046 removes them. Until #1046 merges, that test on `main` still enforces them.
+History: the owner adopted a flat design spec on 2026-11-01 (#1034) and revoked it on 2026-11-02. It no longer applies, and existing pages need no migration for it. Its last assertions (fixed grid, hairline borders, paddings, control heights, no shadows and a ban on literal colours) lived in `tests/console_credential_rotation_ui_validation.mjs`, which was deleted with the legacy console.
 
 ## IBKR 账户名称（2026-11-14 兼容说明）
 

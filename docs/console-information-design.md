@@ -13,7 +13,7 @@ Only two frontend design requirements are mandatory for all plans and implementa
 
 All other visual choices (layout, colour, shadows, gradients, borders, radius, grids, charts, components, and token usage) are flexible. Hardcoded colours are reported only as warnings by `npm run check:style-guards` in `web/strategy-switch-console/frontend`, which never blocks.
 
-Blocking design checks cover only the two mandatory requirements: `tests/console_frontend_i18n_validation.mjs` for `zh-CN` and `en`, and `tests/console_tokens_css_validation.mjs` plus the theme section of `tests/console_credential_rotation_ui_validation.mjs` for light and dark colour tokens. `tests/console_tokens_css_validation.mjs` also requires `tokens.css` to remain the only stylesheet declaring `:root` tokens and every `var()` in it to resolve.
+Blocking design checks cover only the two mandatory requirements: `tests/console_desk_shell_validation.mjs` for `zh-CN` and `en`, and `tests/console_tokens_css_validation.mjs` plus the theme section of `tests/console_credential_rotation_ui_validation.mjs` for light and dark colour tokens. `tests/console_tokens_css_validation.mjs` also requires `tokens.css` to remain the only stylesheet declaring `:root` tokens and every `var()` in it to resolve.
 
 The flat design specification adopted on 2026-11-01 was revoked on 2026-11-02 and no longer applies; existing pages do not need migration.
 

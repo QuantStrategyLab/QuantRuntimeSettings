@@ -14,7 +14,6 @@ import {
   parseYahooChartDailyCloses,
   publicMarketBenchmarkReadModel,
 } from "../web/strategy-switch-console/infrastructure/market_benchmark/market_benchmark.js";
-import { MARKET_BENCHMARK_API_URL, loadMarketBenchmarkPoints } from "../web/strategy-switch-console/frontend/src/marketBenchmark.ts";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
 import { benchmarkHistoryWindow, buildUpstreamRevisionPayload, closedSessionPoints, diagnoseBenchmarkPoints, newYorkDate } from "../scripts/sync_market_benchmark_closes.mjs";
 import { createHash } from "node:crypto";
@@ -42,7 +41,6 @@ import {
 }
 
 assert.equal(MARKET_BENCHMARK_MAX_POINTS, 64);
-assert.equal(MARKET_BENCHMARK_API_URL, "/api/market-benchmark");
 assert.equal(__test.MARKET_BENCHMARK_API_PATH, "/api/market-benchmark");
 assert.equal(__test.MARKET_BENCHMARK_SYNC_PATH, "/api/market-benchmark/sync");
 // Cloudflare reports the published object's properties as named handlers. Keep
@@ -124,16 +122,6 @@ const parsedInception = parseYahooChartDailyCloses(yahooInception, { seriesId: "
 assert.equal(parsedInception.length, 1);
 assert.equal(parsedInception[0].observationDate >= "2026-10-09", true);
 assert.equal(parsedInception[0].close.includes("5800"), true);
-
-const emptyLoad = await loadMarketBenchmarkPoints(async () => new Response("nope", { status: 503 }));
-assert.deepEqual(emptyLoad, []);
-
-const okLoad = await loadMarketBenchmarkPoints(async () => new Response(JSON.stringify({
-  ok: true,
-  inception_date: "2026-10-09",
-  points: [{ seriesId: "标普500", observationDate: "2026-10-09", close: "5710" }],
-}), { status: 200 }));
-assert.equal(okLoad.length, 1);
 
 const routedGet = await worker.fetch(new Request("https://console.example/api/market-benchmark"), {});
 assert.notEqual(routedGet.status, 404);
@@ -566,5 +554,3 @@ console.log("market_benchmark_historical_sqlite_validation ok");
 
 // Exercise the additive ETF contract in the existing CI benchmark check.
 await import("./performance_benchmarks_validation.mjs");
-
-await import("./market_benchmark_compatibility_validation.mjs");

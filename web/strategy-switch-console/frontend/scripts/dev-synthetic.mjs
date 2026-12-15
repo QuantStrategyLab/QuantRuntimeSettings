@@ -20,6 +20,32 @@ const syntheticSettings = key => {
     declaration:syntheticDeclarations.get(key) || {status:"empty",revision:0,environment:null,account_type:null,source:"user_declared"},
     risk:syntheticRisks.get(key) || {revision:4,preference:'BALANCED_COMPOUNDING',scope_id:`longbridge--${key}`}, operations:{save_risk_preference:true,save_declaration:true}, no_order:true,execution_authority_granted:false };
 };
+
+// Desk read projections come from the same fixtures the Desk's own ?mock= mode uses, passed through the
+// same N1 normalisers, so the runtime guards in src/desk/api/guards.ts and n1.ts accept them.
+// qa= maps onto the three fixture scenarios; alerts and logs have no backend route, so they stay unavailable.
+const deskScenario = name => ['source-stale', 'api-stale', 'degraded'].includes(name) ? 'degraded'
+  : ['source-error', 'desk-fail'].includes(name) ? 'fail' : 'ok';
+// The fixtures are pinned to a fixed synthetic "now"; the session clock starts there and keeps ticking.
+const syntheticServerClock = Date.parse('2026-11-02T14:32:07Z') - Date.now();
+const serverTime = () => new Date(Date.now() + syntheticServerClock).toISOString();
+async function deskFixture(vite, pathname, name) {
+  const load = file => vite.ssrLoadModule(`/src/desk/api/fixtures/${file}.ts`);
+  const n1 = await vite.ssrLoadModule('/src/desk/api/n1.ts');
+  const kind = deskScenario(name);
+  if (kind === 'fail') return { status: 503, body: { ok: false, error: 'store_unavailable', reason_code: 'store_unavailable', reason: 'Synthetic failure scenario.' } };
+  const pick = async file => (await load(file))[kind];
+  if (pathname === '/api/desk/ribbon') return { body: n1.ribbonFromMock(await pick('ribbon')) };
+  if (pathname === '/api/desk/overview') return { body: n1.overviewFromMock(await pick('overview')) };
+  if (pathname === '/api/desk/accounts') return { body: n1.accountsFromMock(await pick('accounts')) };
+  if (pathname === '/api/desk/performance') return { body: n1.performanceFromMock(await pick('performance')) };
+  if (pathname === '/api/desk/credentials') return { body: await pick('credentials') };
+  if (pathname === '/api/desk/switch/targets') return { body: await pick('switchTargets') };
+  if (pathname === '/api/desk/alerts/delivery') return { body: await pick('alertDelivery') };
+  const strategies = pathname.match(/^\/api\/desk\/switch\/targets\/([^/]+)\/strategies$/);
+  if (strategies) return { body: n1.switchStrategiesFromMock((await load('switchStrategies')).forTarget(decodeURIComponent(strategies[1]), kind)) };
+  return { status: 503, body: { error: 'synthetic_endpoint_unavailable' } };
+}
 const account = { key: 'demo-paper', label: 'Synthetic paper account', target_name: 'demo-target', broker_environment: 'paper', supported_domains: ['us_equity'], default_strategy_profile: 'demo-profile-1' };
 const ticket = index => ({ ticket_id: `synthetic-proposal-${index}`, state: 'awaiting_human', strategy_profile: `demo-profile-${index}`, domain: 'us_equity', proposed_params: {}, shadow_passed: true, shadow_evidence_kind: 'synthetic', research_summary: { comparison: { status: 'comparable' }, limitations: ['Synthetic UI fixture; no investment evidence.'] }, live_authority_granted: false, no_order: true });
 const config = { accountOptions: { longbridge: [account] }, platformMeta: { longbridge: { label: 'LongBridge', console_visible: true } }, currentStrategies: { longbridge: { 'demo-paper': { strategy_profile: 'demo-profile-1', runtime_target_enabled: false } } }, strategyProfiles: Array.from({ length: 12 }, (_, i) => ({ profile: `demo-profile-${i + 1}`, label_zh: `合成方案 ${i + 1}`, label_en: `Synthetic proposal ${i + 1}`, domain: 'us_equity' })) };
@@ -67,6 +93,20 @@ const vite = await createServer({ root, envDir: false, server: { host: '127.0.0.
           res.end(JSON.stringify(syntheticSettings(body.key))); return;
         }
       }
+      if (url.pathname.startsWith('/api/desk/')) {
+        if (req.method !== 'GET') { res.statusCode = 405; res.end(JSON.stringify({ error: 'synthetic_audit_read_only' })); return; }
+        const desk = await deskFixture(vite, url.pathname, scenario);
+        res.statusCode = desk.status || 200; res.end(JSON.stringify(desk.body)); return;
+      }
+      // The Desk reads these on the home view (risk tiers per target, reference FX); both are read-only here.
+      if (url.pathname === '/api/overview-fx' && req.method === 'GET') { res.end(JSON.stringify({ base: 'USD', rates: { HKD: 8, SGD: 1.5 } })); return; }
+      if (url.pathname === '/api/account-settings' && req.method === 'GET' && !['api-ready','risk-late','risk-readback-failed','declaration-demo'].includes(scenario) && deskScenario(scenario) !== 'fail') {
+        res.end(JSON.stringify(syntheticSettings(url.searchParams.get('key')))); return;
+      }
+      if (url.pathname === '/api/market-benchmark/performance' && req.method === 'GET') {
+        const fixtures = await vite.ssrLoadModule('/src/desk/api/fixtures/performance.ts');
+        res.end(JSON.stringify(fixtures.benchmarkResponse(url.searchParams.get('start'), url.searchParams.get('end'), deskScenario(scenario) === 'degraded' ? 'degraded' : 'ok'))); return;
+      }
       const apiFixture = consoleApiFixture(url.pathname, url.searchParams, scenario.startsWith('control-demo') ? 'api-ready' : scenario, req.method);
       if (apiFixture !== undefined) { res.statusCode = apiFixture.status || 200; let fixture=apiFixture.body; if (scenario.startsWith('control-demo') && url.pathname === '/api/accounts' && fixture.accounts?.length) fixture={...fixture,accounts:[...fixture.accounts,{...fixture.accounts[0],account_alias:'synthetic-beta'}]}; const body=JSON.stringify(fixture); res.end(scenario.startsWith('control-demo') ? body.replaceAll('longbridge','ibkr') : body); return; }
       if (req.method !== 'GET') { res.statusCode = 405; res.end(JSON.stringify({ error: 'synthetic_audit_read_only' })); return; }
@@ -80,7 +120,7 @@ const vite = await createServer({ root, envDir: false, server: { host: '127.0.0.
         || scenario === 'session-error' && url.pathname === '/api/session';
       if (fail) { res.statusCode = 503; res.end(JSON.stringify({ error: 'synthetic_unavailable' })); return; }
       const data = {
-        '/api/session': { authenticated: scenario !== 'anonymous', allowed: scenario !== 'anonymous', admin: scenario !== 'reader', login: 'synthetic-qa', synthetic: true },
+        '/api/session': { authenticated: scenario !== 'anonymous', allowed: scenario !== 'anonymous', admin: scenario !== 'reader', login: 'synthetic-qa', synthetic: true, server_time: serverTime(), time_zone: 'America/New_York' },
         '/api/config': scenario.startsWith('control-demo') ? { ...config, accountOptions:{ibkr:[{...account,key:'synthetic-alpha',target_name:'synthetic-alpha'},{...account,key:'synthetic-beta',target_name:'synthetic-beta'}]}, platformMeta:{ibkr:{label:'IBKR',console_visible:true}}, currentStrategies:{} } : scenario === 'declaration-demo' ? { ...config, accountOptions:{longbridge:[{key:'synthetic-alpha',label:'Synthetic alpha'}]}, currentStrategies:{} } : scenario === 'no-accounts' ? { ...config, accountOptions: {} } : config,
         '/api/runtime-target-lifecycle': { data_status: 'unavailable', targets: [] },
         '/api/control-plane': { data_status: 'ready', candidates: [] },

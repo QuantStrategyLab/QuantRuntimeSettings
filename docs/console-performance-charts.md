@@ -138,15 +138,6 @@ The mobile holdings view preserves whole symbols and quantities in a horizontall
 scrollable table. Ranking excludes non-renderable rows and distinguishes missing
 valuation/cost fields from a confirmed zero gain/loss.
 
-## Regression checks
-
-`node --experimental-strip-types tests/console_performance_math_validation.mjs`
-covers range boundaries (including month-end/leap-year), differing series
-starts, missing benchmark days, rebasing, deposits/withdrawals, capital-weighted
-multi-account TWR, unknown flows, incomplete cohorts, empty/single observations
-and invalid values. All fixtures are synthetic. Loader, render and refresh
-tests exercise the production components without live account data.
-
 ## Performance API statistics
 
 The [console API](console-api.md) exposes calendar, summary, return, asset and

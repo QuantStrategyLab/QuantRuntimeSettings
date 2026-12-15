@@ -1,48 +1,57 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": [
-    "worker.js",
-    "frontend/src/main.tsx",
-    "frontend/src/app/App.tsx",
-    "../../tests/**/*.{js,mjs}",
-    "../../scripts/**/*.mjs",
-    "backup_ibkr_primary_binding.mjs",
-    "binance_daily_binding.mjs",
-    "binance_daily_source_reader.mjs",
-    "compare_ibkr_daily_binding.mjs",
-    "configure_ibkr_period_return.mjs",
-    "execute_ibkr_daily_setup.mjs",
-    "ibkr_daily_setup_checks.mjs",
-    "ibkr_daily_setup_transport.mjs",
-    "inspect_account_identity_inventory.mjs",
-    "inspect_ibkr_account_facts_configuration.mjs",
-    "inspect_ibkr_runtime_lifecycle.mjs",
-    "prepare_execution_daily_registration.mjs",
-    "prepare_firstrade_account_facts_binding.mjs",
-    "prepare_ibkr_account_facts_bindings.mjs",
-    "prepare_ibkr_daily_version.mjs",
-    "prepare_ibkr_stable_rotation.mjs",
-    "ux1_local_demo.mjs",
-    "frontend/scripts/check-budget.mjs",
-    "frontend/scripts/check-style-guards.mjs",
-    "frontend/scripts/console-api-synthetic.mjs",
-    "frontend/scripts/dev-synthetic.mjs",
-    "frontend/scripts/per-account-returns-fixture.mjs",
-    "frontend/scripts/performance-synthetic.mjs",
-    "frontend/scripts/shoot-desk.mjs",
-    "frontend/scripts/sync-v2-asset-map.mjs",
-    "frontend/scripts/validate-v2-assets.mjs"
-  ],
-  "project": [
-    "application/**/*.js",
-    "frontend/src/**/*.{ts,tsx,js,jsx}",
-    "frontend/scripts/**/*.mjs",
-    "*.{js,mjs}",
-    "../../tests/**/*.{js,mjs}",
-    "../../scripts/**/*.mjs"
-  ],
-  "ignore": [
-    "frontend/src/**/*.d.ts",
-    "v2_asset_map.js"
-  ]
+  "workspaces": {
+    ".": {
+      "entry": [
+        "worker.js",
+        "../../tests/**/*.{js,mjs}",
+        "../../scripts/**/*.mjs",
+        "backup_ibkr_primary_binding.mjs",
+        "binance_daily_binding.mjs",
+        "binance_daily_source_reader.mjs",
+        "compare_ibkr_daily_binding.mjs",
+        "configure_ibkr_period_return.mjs",
+        "execute_ibkr_daily_setup.mjs",
+        "ibkr_daily_setup_checks.mjs",
+        "ibkr_daily_setup_transport.mjs",
+        "inspect_account_identity_inventory.mjs",
+        "inspect_ibkr_account_facts_configuration.mjs",
+        "inspect_ibkr_runtime_lifecycle.mjs",
+        "prepare_execution_daily_registration.mjs",
+        "prepare_firstrade_account_facts_binding.mjs",
+        "prepare_ibkr_account_facts_bindings.mjs",
+        "prepare_ibkr_daily_version.mjs",
+        "prepare_ibkr_stable_rotation.mjs",
+        "ux1_local_demo.mjs",
+        "application/runtime_instances/account_management_text.js"
+      ],
+      "project": [
+        "application/**/*.js",
+        "*.{js,mjs}",
+        "../../tests/**/*.{js,mjs}",
+        "../../scripts/**/*.mjs"
+      ],
+      "ignore": [],
+      "ignoreDependencies": [
+        "ajv",
+        "ajv-formats"
+      ]
+    },
+    "frontend": {
+      "entry": [
+        "scripts/console-api-synthetic.mjs",
+        "scripts/per-account-returns-fixture.mjs",
+        "scripts/performance-synthetic.mjs",
+        "scripts/shoot-desk.mjs",
+        "scripts/validate-v2-assets.mjs"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,js,jsx}",
+        "scripts/**/*.mjs"
+      ],
+      "ignoreDependencies": [
+        "dependency-cruiser"
+      ]
+    }
+  }
 }

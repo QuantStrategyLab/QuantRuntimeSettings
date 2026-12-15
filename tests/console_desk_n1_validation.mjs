@@ -147,7 +147,7 @@ for (const scenario of ["ok", "degraded"]) {
 
 // The five N1 areas read their projections by default; alerts and logs stay fixtures.
 for (const endpoint of ["ribbon", "overview", "accounts", "switchStrategies", "performance"]) assert.equal(DESK_SOURCES[endpoint], "live");
-for (const endpoint of ["alerts", "logs"]) assert.equal(DESK_SOURCES[endpoint], "mock");
+for (const endpoint of ["alerts", "logs"]) assert.equal(DESK_SOURCES[endpoint], "not_connected");
 
 // 4. Reading helpers: unknown is null, partial is a subset, an unknown total is "?".
 assert.equal(readValue(golden("ribbon", "ok").alert_badge), null, "unknown badge has no value, not 0");
