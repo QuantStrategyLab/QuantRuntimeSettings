@@ -1,9 +1,7 @@
-import type { Language } from "../../lib/prefs";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
-export function Drawer({ open, title, subtitle, onClose, children, footer, language }: {
+export function Drawer({ open, title, subtitle, onClose, children, footer }: {
   open: boolean;
-  language: Language;
   title: string;
   subtitle?: string;
   onClose: () => void;
@@ -14,7 +12,7 @@ export function Drawer({ open, title, subtitle, onClose, children, footer, langu
   const openRef = useRef(open);
   openRef.current = open;
   const titleId = useId();
-  const closeLabel = language === "zh" ? "关闭" : "Close";
+  const closeLabel = "Close";
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;

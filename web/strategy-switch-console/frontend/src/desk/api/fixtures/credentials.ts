@@ -3,7 +3,7 @@ import { NOW } from "./shared.ts";
 
 const item = (value: CredentialItem): CredentialItem => value;
 
-const RUNBOOK_IBKR = "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.zh-CN.md";
+const RUNBOOK_IBKR = "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.md";
 
 /** The six registered credential types, with the fixture renewal policy beside each card. */
 const ITEMS: CredentialItem[] = [

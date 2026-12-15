@@ -17,7 +17,8 @@ import * as v1Overview from "../web/strategy-switch-console/frontend/src/desk/ap
 import * as v1Accounts from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/accounts.ts";
 import * as v1Performance from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/performance.ts";
 import { forTarget } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/switchStrategies.ts";
-import { DESK_MESSAGES, deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { en as DESK_EN } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 import { ribbonTape } from "../web/strategy-switch-console/application/desk/ribbon.js";
 import { formatAge, formatUtcDayLabel } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
 
@@ -159,7 +160,7 @@ for (const key of ["read.reason.coverage_incomplete", "read.reason.mixed_currenc
   "overview.needs.unavailable", "overview.book.unknown", "overview.book.run_unknown", "overview.curve.unknown", "overview.headline.unread", "accounts.brokers.unknown",
   "strategies.catalog.partial", "strategies.catalog.unknown", "strategies.card.eligibility_unknown", "perf.portfolio_unknown",
   "perf.history.truncated", "logs.runs.unknown", "logs.runs.partial", "logs.runs.utc_day"]) {
-  for (const language of ["zh", "en"]) assert.ok(DESK_MESSAGES[language][key], `missing ${language} ${key}`);
+  assert.ok(DESK_EN[key], `missing ${key}`);
 }
 
 // SA-4: the live ribbon, overview and accounts projections add optional 8A/9A/12A fields.

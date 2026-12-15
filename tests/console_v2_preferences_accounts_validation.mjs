@@ -6,12 +6,12 @@ import { strategyName, laneName, accountName } from '../web/strategy-switch-cons
 
 const storage = new Map();
 globalThis.window = { localStorage: {getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v)} };
-for (const [languages, expected] of [[['zh-CN'],'zh'],[['en-SG'],'en'],[['fr','zh-TW'],'zh'],[['fr'],'en']]) {
+for (const languages of [['zh-CN'],['en-SG'],['fr','zh-TW'],['fr']]) {
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{languages}});
-  assert.equal(loadPreferences().language,expected);
+  assert.equal(loadPreferences().language,undefined,'the UI has no language preference');
   assert.equal(loadPreferences().theme,'system');
 }
-const saved = {...loadPreferences(), language:'zh', theme:'light'};
+const saved = {...loadPreferences(), theme:'light'};
 assert.equal(savePreferences(saved), true);
 assert.deepEqual(loadPreferences(),saved);
 const storageSet = window.localStorage.setItem;
@@ -38,12 +38,12 @@ assert.equal(findAccount(rows,'firstrade:live'),rows[3]);assert.equal(findAccoun
 assert.notEqual(accountKey(rows[2]),accountKey(rows[3]));
 assert.deepEqual(performanceScope('firstrade:live'),{scope:'live',platform:'firstrade'});
 assert.deepEqual(performanceScope('all'),{scope:'all',platform:undefined});
-assert.equal(accountName('crypto_combo','binance','en'),'live');
-assert.equal(accountName('paper','longbridge','zh'),'模拟');
-assert.equal(laneName('paper','zh'),'模拟');
+assert.equal(accountName('crypto_combo','binance'),'live');
+assert.equal(accountName('paper','longbridge'),'paper');
+assert.equal(laneName('paper'),'paper');
 for(const id of ['russell_top50_leader_rotation','soxl_soxx_trend_income','tqqq_growth_income','global_etf_rotation','ibit_smart_dca','crypto_live_pool_rotation']) {
-  assert.match(strategyName(id,'zh'),/[\u3400-\u9fff]/);assert.doesNotMatch(strategyName(id,'en'),/[\u3400-\u9fff]/);
-  assert.notEqual(strategyName(id,'en'),id);
+  assert.doesNotMatch(strategyName(id),/[\u3400-\u9fff]/);
+  assert.notEqual(strategyName(id),id);
 }
 
 const root = new URL('../web/strategy-switch-console/frontend/src/',import.meta.url);

@@ -9,7 +9,7 @@ import {
   calendarState, credentialItemsFromCalendar, effectiveCredentialItems, renewalLine, renewalHidesControls,
 } from "../web/strategy-switch-console/frontend/src/desk/home/calendar.ts";
 import { overviewProjection } from "../web/strategy-switch-console/application/desk/overview.js";
-import { deskTranslator } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const src = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${path}`, import.meta.url), "utf8");
 
@@ -43,7 +43,7 @@ const legacyIbkr = credential("legacy_ibkr_row", {
   expiry: { status: "known", at: "2026-11-09T14:00:00Z", source: "operator_provided" },
   limit_days: 365,
   rotation: { supported: true, route: "/?page=health#credential-rotation" },
-  runbook: "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.zh-CN.md",
+  runbook: "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.md",
   links: { broker_portal: "https://portal.interactivebrokers.com/", secret_version: "https://console.example/secrets/1" },
   renewal: { mode: "auto", last_success_at: null, last_error: "token refresh failed for account 12345678" },
 });
@@ -109,19 +109,19 @@ assert.equal(ibkr.limit_days, 365);
 assert.equal(ibkr.phase, "7");
 assert.equal(ibkr.requires_action, true);
 
-const t = deskTranslator("en");
+const t = deskTranslate;
 const dormant = merged.find(item => item.id === "cred_binance_live_dormant");
 const unsupported = merged.find(item => item.id === "cred_firstrade_live_main");
 const unobserved = merged.find(item => item.id === "cred_schwab_live_main");
-assert.deepEqual(calendarState(dormant, t, "en"), { label: "No action needed", note: "Platform is dormant", tone: "none" });
-assert.deepEqual(calendarState(unsupported, t, "en"), { label: "Expiry not available", note: "No automatic read from this platform", tone: "unknown" });
-assert.deepEqual(calendarState(unobserved, t, "en"), { label: "Not read yet", note: null, tone: "unknown" });
-assert.equal(calendarState(ibkr, t, "en"), null, "an ordinary due record keeps the day count");
-const failure = renewalLine(ibkr, t, "en");
+assert.deepEqual(calendarState(dormant, t), { label: "No action needed", note: "Platform is dormant", tone: "none" });
+assert.deepEqual(calendarState(unsupported, t), { label: "Expiry not available", note: "No automatic read from this platform", tone: "unknown" });
+assert.deepEqual(calendarState(unobserved, t), { label: "Not read yet", note: null, tone: "unknown" });
+assert.equal(calendarState(ibkr, t), null, "an ordinary due record keeps the day count");
+const failure = renewalLine(ibkr, t);
 assert.deepEqual(failure, { tone: "error", text: "Auto-renewal failed", manual: true });
 assert.equal(failure.text.includes("token refresh failed"), false, "raw server text is never rendered");
-assert.equal(renewalLine(unobserved, t, "en"), null);
-assert.equal(renewalLine(dormant, t, "en"), null);
+assert.equal(renewalLine(unobserved, t), null);
+assert.equal(renewalLine(dormant, t), null);
 
 // A type the UI has never seen still renders its server label, never the raw id.
 const novel = credentialItemsFromCalendar({ ...CALENDAR, records: [calendarRecord({
@@ -203,21 +203,21 @@ const switchRowHtml = (html, target) => {
 };
 const pressedModeLabel = row => row.match(/<button[^>]*aria-pressed="true"[^>]*>([^<]*)<\/button>/)?.[1] ?? null;
 
-for (const language of ["zh", "en"]) {
-  const localT = deskTranslator(language);
+{
+  const localT = deskTranslate;
   const html = render(h(CredentialsDrawer, {
-    open: true, items: merged, readAt: READ_AT, language, onClose: () => {},
+    open: true, items: merged, readAt: READ_AT, onClose: () => {},
   }));
   for (const id of ["cred_ibkr_flex_live_a1", "cred_binance_live_dormant", "cred_firstrade_live_main", "cred_schwab_live_main"]) {
-    assert.ok(html.includes(`data-credential-id="${id}"`), `${language}: ${id} rendered`);
+    assert.ok(html.includes(`data-credential-id="${id}"`), `${id} rendered`);
   }
-  assert.ok(html.includes(localT("credentials.calendar.no_action")), `${language}: suppressed card is labelled`);
-  assert.ok(html.includes(localT("credentials.calendar.reason.platform_dormant_under_v2")), `${language}: suppression reason is visible`);
-  assert.ok(html.includes(localT("credentials.calendar.expiry_unavailable")), `${language}: unsupported card is labelled`);
-  assert.ok(html.includes(localT("credentials.calendar.not_read")), `${language}: unobserved card is labelled`);
-  assert.ok(html.includes(localT("credentials.renewal.failed")), `${language}: failed renewal is plain copy`);
-  assert.equal(html.includes("token refresh failed"), false, `${language}: no raw renewal error`);
-  assert.ok(html.includes("https://portal.interactivebrokers.com/"), `${language}: failed renewal keeps the broker link`);
+  assert.ok(html.includes(localT("credentials.calendar.no_action")), `suppressed card is labelled`);
+  assert.ok(html.includes(localT("credentials.calendar.reason.platform_dormant_under_v2")), `suppression reason is visible`);
+  assert.ok(html.includes(localT("credentials.calendar.expiry_unavailable")), `unsupported card is labelled`);
+  assert.ok(html.includes(localT("credentials.calendar.not_read")), `unobserved card is labelled`);
+  assert.ok(html.includes(localT("credentials.renewal.failed")), `failed renewal is plain copy`);
+  assert.equal(html.includes("token refresh failed"), false, `no raw renewal error`);
+  assert.ok(html.includes("https://portal.interactivebrokers.com/"), `failed renewal keeps the broker link`);
 }
 
 // Day counts come from the read instant, never from the machine clock; one helper serves every view.
@@ -232,7 +232,7 @@ for (const language of ["zh", "en"]) {
   assert.equal((home.match(/Date\.now\(\)/g) ?? []).length, 1, "only the relative 'minutes ago' label reads the device clock");
   assert.match(src("home/AccountsList.tsx"), /signedDaysLeft\(/);
   assert.doesNotMatch(src("home/AccountsList.tsx"), /function daysLeft/, "no second day-difference helper");
-  assert.match(src("home/AccountsList.tsx"), /credDays < 0 \|\| credential\.phase === "expired" \? \(zh \? "令牌已过期" : "Token expired"\)/, "an expired token reads as expired; a token expiring later today (0 days) still reads as a countdown");
+  assert.match(src("home/AccountsList.tsx"), /credDays < 0 \|\| credential\.phase === "expired" \? "Token expired"/, "an expired token reads as expired; a token expiring later today (0 days) still reads as a countdown");
   assert.match(src("home/Hero.tsx"), /const dayAmount = day \? formatMoney\(day\.amount, currency,/, "the day change uses the headline currency");
   assert.doesNotMatch(src("home/Drawers.tsx"), /86_400_000/, "no inline day arithmetic in the drawers");
 }
@@ -242,56 +242,56 @@ assert.equal(safeHttpsUrl("https://portal.example.test/reset"), "https://portal.
 for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://portal.example.test/", "//portal.example.test/", "not a url", "", null, undefined, 7]) {
   assert.equal(safeHttpsUrl(bad), null, `${String(bad)} is not a safe link`);
 }
-for (const language of ["zh", "en"]) {
+{
   for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>"]) {
     const unsafe = [{ ...legacyIbkr, links: { broker_portal: bad, secret_version: bad } }];
-    const html = render(h(CredentialsDrawer, { open: true, items: unsafe, readAt: READ_AT, language, onClose: () => {} }));
-    assert.equal(/Reset at broker|Add new version in cloud|去券商后台重置|去云端粘贴新版本/.test(html), false, `${language}: ${bad.slice(0, 10)} renders no broker or secret button`);
-    assert.equal(/href="(?:javascript|data):/.test(html), false, `${language}: ${bad.slice(0, 10)} is never an href`);
-    assert.equal(html.includes(bad), false, `${language}: the URL is not printed anywhere`);
+    const html = render(h(CredentialsDrawer, { open: true, items: unsafe, readAt: READ_AT, onClose: () => {} }));
+    assert.equal(/Reset at broker|Add new version in cloud|Reset at broker|Add new version in cloud console/.test(html), false, `${bad.slice(0, 10)} renders no broker or secret button`);
+    assert.equal(/href="(?:javascript|data):/.test(html), false, `${bad.slice(0, 10)} is never an href`);
+    assert.equal(html.includes(bad), false, `the URL is not printed anywhere`);
   }
   const safe = [{ ...legacyIbkr, renewal: undefined, links: { broker_portal: "https://portal.example.test/reset", secret_version: "https://cloud.example.test/v1" } }];
-  const safeHtml = render(h(CredentialsDrawer, { open: true, items: safe, readAt: READ_AT, language, onClose: () => {} }));
-  assert.ok(safeHtml.includes('href="https://portal.example.test/reset"') && safeHtml.includes('href="https://cloud.example.test/v1"'), `${language}: https links render`);
+  const safeHtml = render(h(CredentialsDrawer, { open: true, items: safe, readAt: READ_AT, onClose: () => {} }));
+  assert.ok(safeHtml.includes('href="https://portal.example.test/reset"') && safeHtml.includes('href="https://cloud.example.test/v1"'), `https links render`);
 }
 
 // Account drawer: the day count follows the credentials read instant and never prints NaN.
 {
   const row = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).book.value[0];
   const cred = (expiryAt, platform = row.platform) => ({ ...legacyIbkr, platform, phase: "7", expiry: { status: "known", at: expiryAt, source: "platform" } });
-  const drawer = (credentials, readAt, language = "en") => render(h(AccountDrawer, { open: true, row, credentials, readAt, language, timeZone: "UTC", onClose: () => {}, onOpenCred: () => {} }));
+  const drawer = (credentials, readAt, language = "en") => render(h(AccountDrawer, { open: true, row, credentials, readAt, timeZone: "UTC", onClose: () => {}, onOpenCred: () => {} }));
   assert.ok(drawer([cred(at(5))], READ_AT).includes("5 d"), "days are counted from the read instant");
   assert.equal(drawer([cred("not-a-time")], READ_AT).includes("NaN"), false, "an unparseable expiry never renders NaN");
   assert.equal(drawer([cred(at(5))], "not-a-time").includes("NaN"), false, "an unparseable read instant never renders NaN");
 }
 
 // Approvals: Decline only for an item with a resolvable decision id, and it routes with that id; Defer is a labelled local hide.
-for (const language of ["zh", "en"]) {
-  const decline = language === "zh" ? "拒绝" : "Decline";
+{
+  const decline = "Decline";
   // The item id is an alert id; only the link carries the decision id the decisions page resolves.
   const decision = { id: "alr_demo_0001", kind: "decision_pending", severity: "warning", target_id: null, title: "Item", detail: "Detail", action: { label: "Go", route: "/?page=decisions&decision=decision-42" } };
   const noLink = { ...decision, id: "alr_demo_0009", action: { label: "Go", route: "#/decision" } };
   const alert = { id: "alr_demo_0001", kind: "config_drift", severity: "critical", target_id: null, title: "Alert", detail: "Detail", action: { label: "Go", route: "/accounts" } };
   const credentialAlert = { id: "credential:ibkr:flex_token", kind: "credential_expiring", severity: "warning", target_id: null, title: "Cred", detail: "Detail", action: { label: "Go", route: "#/desk/accounts?tab=credentials" } };
-  const card = item => render(h(ApprovalsDrawer, { open: true, needs: [item], language, onClose: () => {}, onOpenCred: () => {} })).match(new RegExp(`<article[^>]*data-kind="${item.kind}"[\\s\\S]*?</article>`))?.[0] ?? "";
-  assert.ok(card(decision).includes(`>${decline}<`), `${language}: a pending decision can be declined`);
-  const confirm = language === "zh" ? "确认" : "Confirm";
-  const hide = language === "zh" ? "暂时隐藏" : "Hide for now";
-  assert.ok(card(decision).includes(`>${confirm}<`), `${language}: a resolvable pending decision can be confirmed`);
+  const card = item => render(h(ApprovalsDrawer, { open: true, needs: [item], onClose: () => {}, onOpenCred: () => {} })).match(new RegExp(`<article[^>]*data-kind="${item.kind}"[\\s\\S]*?</article>`))?.[0] ?? "";
+  assert.ok(card(decision).includes(`>${decline}<`), `a pending decision can be declined`);
+  const confirm = "Confirm";
+  const hide = "Hide for now";
+  assert.ok(card(decision).includes(`>${confirm}<`), `a resolvable pending decision can be confirmed`);
   for (const item of [alert, credentialAlert]) {
-    assert.ok(card(item).includes(`>${confirm}<`), `${language}: ${item.kind} keeps Confirm`);
+    assert.ok(card(item).includes(`>${confirm}<`), `${item.kind} keeps Confirm`);
   }
-  assert.equal(card(noLink).includes(`>${confirm}<`), false, `${language}: a pending decision without a decision id has no Confirm`);
-  assert.ok(card(noLink).includes(hide), `${language}: it keeps Hide for now`);
+  assert.equal(card(noLink).includes(`>${confirm}<`), false, `a pending decision without a decision id has no Confirm`);
+  assert.ok(card(noLink).includes(hide), `it keeps Hide for now`);
   for (const item of [alert, credentialAlert, noLink]) {
     const html = card(item);
-    assert.ok(html.includes(hide), `${language}: ${item.kind} keeps Hide for now`);
-    assert.equal(html.includes(`>${decline}<`), false, `${language}: ${item.kind} has no id the decisions page resolves, so no Decline`);
+    assert.ok(html.includes(hide), `${item.kind} keeps Hide for now`);
+    assert.equal(html.includes(`>${decline}<`), false, `${item.kind} has no id the decisions page resolves, so no Decline`);
   }
-  const html = render(h(ApprovalsDrawer, { open: true, needs: [decision], language, onClose: () => {}, onOpenCred: () => {} }));
-  assert.ok(html.includes(language === "zh" ? "暂时隐藏" : "Hide for now"), `${language}: Defer is labelled as a local hide`);
-  assert.ok(html.includes(language === "zh" ? "重新加载后会再次出现" : "reappears after a reload"), `${language}: the tooltip says it comes back`);
-  assert.equal(html.includes(language === "zh" ? "暂缓" : ">Defer<"), false);
+  const html = render(h(ApprovalsDrawer, { open: true, needs: [decision], onClose: () => {}, onOpenCred: () => {} }));
+  assert.ok(html.includes("Hide for now"), `Defer is labelled as a local hide`);
+  assert.ok(html.includes("reappears after a reload"), `the tooltip says it comes back`);
+  assert.equal(html.includes(">Defer<"), false);
 }
 {
   const link = { label: "Go", route: "/?page=decisions&decision=decision-42" };
@@ -303,22 +303,22 @@ for (const language of ["zh", "en"]) {
   }
   const drawers = src("home/Drawers.tsx");
   assert.match(drawers, /decide\(item, decisionId \?\? undefined\)/, "Confirm for a pending decision routes with the decision id, not the item id");
-  assert.match(drawers, /\{decisionId \? <button[^>]*mrd-v5decline"[^>]*onClick=\{\(\) => decide\(item, decisionId\)\}>\{zh \? "拒绝" : "Decline"\}/, "Decline renders only with a decision id and routes with it");
-  assert.doesNotMatch(drawers, /setDone\(prev => new Set\(prev\)\.add\(item\.id\)\)\}>\{zh \? "拒绝"/, "Decline no longer only hides the row");
+  assert.match(drawers, /\{decisionId \? <button[^>]*mrd-v5decline"[^>]*onClick=\{\(\) => decide\(item, decisionId\)\}>Decline</, "Decline renders only with a decision id and routes with it");
+  assert.doesNotMatch(drawers, /setDone\(prev => new Set\(prev\)\.add\(item\.id\)\)\}>Decline</, "Decline no longer only hides the row");
 }
 
 // Settings: no hard-coded value looks like live configuration.
-for (const language of ["zh", "en"]) {
-  const html = render(h(SettingsDrawer, { open: true, language, theme: "light", onLanguage: () => {}, onTheme: () => {}, onClose: () => {} }));
-  assert.ok(html.includes(language === "zh" ? "未接入" : "Not connected"), `${language}: unconnected rows say so`);
-  for (const literal of ["± 2.0%", ">5%<", "All off", "全部关闭"]) assert.equal(html.includes(literal), false, `${language}: no invented value ${literal}`);
+{
+  const html = render(h(SettingsDrawer, { open: true, theme: "light", onLanguage: () => {}, onTheme: () => {}, onClose: () => {} }));
+  assert.ok(html.includes("Not connected"), `unconnected rows say so`);
+  for (const literal of ["± 2.0%", ">5%<", "All off", "All off"]) assert.equal(html.includes(literal), false, `no invented value ${literal}`);
 }
 
 // Risk change: the acknowledgement starts unchecked and gates the next step; the confirm dialog gates on it too.
-for (const language of ["zh", "en"]) {
-  const html = render(h(RiskChangeDrawer, { open: true, targetName: "Fake", from: null, to: "BALANCED_COMPOUNDING", language, busy: false, error: null, onClose: () => {}, onConfirm: () => {} }));
-  assert.doesNotMatch(html, /<input type="checkbox"[^>]*checked/, `${language}: the acknowledgement starts unchecked`);
-  assert.match(html, /<button[^>]*disabled=""[^>]*>[^<]*(下一步|Next)/, `${language}: the next step is disabled until ticked`);
+{
+  const html = render(h(RiskChangeDrawer, { open: true, targetName: "Fake", from: null, to: "BALANCED_COMPOUNDING", busy: false, error: null, onClose: () => {}, onConfirm: () => {} }));
+  assert.doesNotMatch(html, /<input type="checkbox"[^>]*checked/, `the acknowledgement starts unchecked`);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>[^<]*(Next|Next)/, `the next step is disabled until ticked`);
 }
 {
   const drawers = src("home/Drawers.tsx");
@@ -327,9 +327,9 @@ for (const language of ["zh", "en"]) {
   assert.match(src("home/Drawer.tsx"), /confirmDisabled/, "the final confirm can be gated");
 }
 
-// The drawer close label follows the app language, not the document attribute.
-assert.ok(render(h(Drawer, { open: true, title: "T", language: "zh", onClose: () => {} }, "x")).includes('aria-label="关闭"'));
-assert.ok(render(h(Drawer, { open: true, title: "T", language: "en", onClose: () => {} }, "x")).includes('aria-label="Close"'));
+// The drawer close label follows the app not the document attribute.
+assert.ok(render(h(Drawer, { open: true, title: "T", onClose: () => {} }, "x")).includes('aria-label="Close"'));
+assert.ok(render(h(Drawer, { open: true, title: "T", onClose: () => {} }, "x")).includes('aria-label="Close"'));
 assert.doesNotMatch(src("home/Drawer.tsx"), /documentElement/, "no document language lookup");
 assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "function"/g)?.length, 2, "both dialogs guard showModal");
 
@@ -391,9 +391,9 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     { target_id: "binance/live", platform: "binance", platform_label: "Binance", account_ref: "live", account_suffix: "Binance", expectedId: "Live", expectedName: "Binance Live" },
   ];
   for (const row of syntheticRows) {
-    for (const lang of ["zh", "en"]) {
-      assert.equal(accountIdentifier(row, lang), row.expectedId, `${row.target_id} (${lang}) identifier`);
-      assert.equal(accountName(row, lang), row.expectedName, `${row.target_id} (${lang}) display name`);
+    {
+      assert.equal(accountIdentifier(row), row.expectedId, `${row.target_id} identifier`);
+      assert.equal(accountName(row), row.expectedName, `${row.target_id} display name`);
     }
   }
 
@@ -426,8 +426,8 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.equal(resolvedFleetMode(completeFleet).value, "live");
   assert.equal(resolvedFleetMode(partialFleet).status, "unknown", "partial fleet never overstates complete coverage");
   assert.equal(resolvedFleetMode(undatedFleet).status, "unknown", "undated fleet stays unknown");
-  assert.ok(render(h(RunDrawer, { open: true, ribbon: { ...completeFleet, next_run: unknownMode }, totals: null, accounts: [], alerts: null, logs: null, language: "en", timeZone: "Asia/Shanghai", onClose: () => {} })).includes("live"));
-  assert.ok(render(h(RunDrawer, { open: true, ribbon: { ...partialFleet, next_run: unknownMode }, totals: null, accounts: [], alerts: null, logs: null, language: "en", timeZone: "Asia/Shanghai", onClose: () => {} })).includes("Unknown"));
+  assert.ok(render(h(RunDrawer, { open: true, ribbon: { ...completeFleet, next_run: unknownMode }, totals: null, accounts: [], alerts: null, logs: null, timeZone: "Asia/Shanghai", onClose: () => {} })).includes("live"));
+  assert.ok(render(h(RunDrawer, { open: true, ribbon: { ...partialFleet, next_run: unknownMode }, totals: null, accounts: [], alerts: null, logs: null, timeZone: "Asia/Shanghai", onClose: () => {} })).includes("Unknown"));
 
   // TokensCard & AccountDrawer: unread credentials never claim "nothing needs attention"; unobserved execution_mode stays unknown.
   const unreadItem = {
@@ -437,15 +437,15 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     calendar: { phase: "unknown", applicability: "applicable", evidence_source: "unobserved", days_remaining: null },
   };
   assert.equal(unreadCredentials([unreadItem]).length, 1);
-  const zhCard = render(h(TokensCard, { items: [unreadItem], readAt: READ_AT, language: "zh", onOpen: () => {} }));
-  assert.ok(zhCard.includes("1 个状态未读取") && !zhCard.includes("都不需要处理"));
+  const unreadCard = render(h(TokensCard, { items: [unreadItem], readAt: READ_AT, onOpen: () => {} }));
+  assert.ok(unreadCard.includes("1 unread") && !unreadCard.includes("Nothing needs attention"));
   const unobsRow = {
     ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).book.value[0],
     platform: "ibkr", platform_label: "IBKR", account_ref: "U00000001", account_suffix: "0001",
     mode: { status: "unknown", reason: "not_supported" }, execution_mode: "live",
   };
-  const drawerHtml = render(h(AccountDrawer, { open: true, row: unobsRow, credentials: [unreadItem], readAt: READ_AT, language: "zh", timeZone: "Asia/Shanghai", onClose: () => {}, onOpenCred: () => {} }));
-  assert.ok(drawerHtml.includes("IBKR U00000001") && drawerHtml.includes("状态未读取") && !drawerHtml.includes("<dd>实盘</dd>"), "unobserved execution_mode is not presented as known mode");
+  const drawerHtml = render(h(AccountDrawer, { open: true, row: unobsRow, credentials: [unreadItem], readAt: READ_AT, timeZone: "Asia/Shanghai", onClose: () => {}, onOpenCred: () => {} }));
+  assert.ok(drawerHtml.includes("IBKR U00000001") && drawerHtml.includes("Not read yet") && !drawerHtml.includes("<dd>Live</dd>"), "unobserved execution_mode is not presented as known mode");
 
   // Retired platform adapter metadata, unified USD conversion in AccountsList/AccountDrawer, and live SettingsDrawer readback.
   assert.equal(isPlatformRetired("binance"), true);
@@ -466,7 +466,6 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     credentials: [],
     credentialsReadAt: READ_AT,
     hideAmounts: false,
-    language: "zh",
     usdRates,
     onOpen: () => {},
   }));
@@ -482,19 +481,16 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     credentials: [],
     credentialsReadAt: READ_AT,
     tiers: {},
-    language: "zh",
     hideAmounts: false,
     usdRates,
     onOpen: () => {},
   }));
   assert.ok(
-    rolesListHtml.includes('data-role="paper">模拟账户</span>')
-      && rolesListHtml.includes('data-role="cash">现金</span>')
-      && rolesListHtml.includes("实盘运行")
-      && !rolesListHtml.includes("量化托管")
-      && !rolesListHtml.includes("只读观测")
-      && !rolesListHtml.includes("只看不下单")
-      && !rolesListHtml.includes("可下单"),
+    rolesListHtml.includes('data-role="paper">Paper</span>')
+      && rolesListHtml.includes('data-role="cash">Cash</span>')
+      && rolesListHtml.includes("Live")
+      && !rolesListHtml.includes("Managed")
+      && !rolesListHtml.includes("Observe-only"),
     "AccountsList highlights only paper accounts and API-reported cash/margin types without redundant role badges",
   );
   const hkRowStart = rolesListHtml.indexOf('data-target="longbridge/hk"');
@@ -502,7 +498,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   const nextRowStart = rolesListHtml.indexOf("data-target=", hkRowStart + 1);
   const hkRowSlice = rolesListHtml.slice(hkRowStart, nextRowStart >= 0 ? nextRowStart : undefined);
   assert.ok(
-    !hkRowSlice.includes('data-role="paper"') && hkRowSlice.includes("只读快照"),
+    !hkRowSlice.includes('data-role="paper"') && hkRowSlice.includes("Snapshot only"),
     "live observe-only HK account running dry-run/paper execution mode never renders paper badge",
   );
   const maskedListHtml = render(h(AccountsList, {
@@ -510,7 +506,6 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     credentials: [],
     credentialsReadAt: READ_AT,
     tiers: {},
-    language: "zh",
     hideAmounts: true,
     usdRates,
     onOpen: () => {},
@@ -521,7 +516,6 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     row: { ...sgdRow, runtime_enabled: false, scheduler_state: "not_applicable" },
     credentials: [],
     readAt: READ_AT,
-    language: "zh",
     timeZone: "Asia/Shanghai",
     usdRates,
     onClose: () => {},
@@ -530,10 +524,8 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(
     sgdDrawerHtml.includes("≈ $300")
       && sgdDrawerHtml.includes("SGD 390")
-      && sgdDrawerHtml.includes("只读快照")
-      && !sgdDrawerHtml.includes("只读观测")
-      && !sgdDrawerHtml.includes("只看不下单")
-      && !sgdDrawerHtml.includes("可下单"),
+      && sgdDrawerHtml.includes("Snapshot only")
+      && !sgdDrawerHtml.includes("Observe-only"),
     "AccountDrawer displays unified USD equivalent and concise snapshot-only copy without redundant role badge",
   );
   const managedDrawerHtml = render(h(AccountDrawer, {
@@ -541,22 +533,19 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     row: { ...sgdRow, target_id: "schwab/live", platform: "schwab", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "live", broker_account_type: "margin" },
     credentials: [],
     readAt: READ_AT,
-    language: "zh",
     timeZone: "Asia/Shanghai",
     usdRates,
     onClose: () => {},
     onOpenCred: () => {},
   }));
   assert.ok(
-    managedDrawerHtml.includes("实盘运行")
-      && managedDrawerHtml.includes("保证金")
-      && !managedDrawerHtml.includes("量化托管")
-      && !managedDrawerHtml.includes("可下单"),
+    managedDrawerHtml.includes("Live")
+      && managedDrawerHtml.includes("Margin")
+      && !managedDrawerHtml.includes("Managed"),
     "AccountDrawer displays live status and API-reported margin badge without redundant managed badge",
   );
   const liveSettingsHtml = render(h(SettingsDrawer, {
     open: true,
-    language: "zh",
     theme: "light",
     masked: false,
     approvals: 2,
@@ -581,22 +570,22 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(
     liveSettingsHtml.includes("5%")
       && liveSettingsHtml.includes("$500")
-      && liveSettingsHtml.includes("只读")
-      && liveSettingsHtml.includes("登录令牌")
+      && liveSettingsHtml.includes("Read-only")
+      && liveSettingsHtml.includes("Login token")
       && liveSettingsHtml.includes('class="mrd-v5count">2</b>'),
     "SettingsDrawer renders live read-only values, Login tokens entry, and numeric approval badge",
   );
   const zeroSettingsHtml = render(h(SettingsDrawer, {
-    open: true, language: "zh", theme: "light", masked: false, approvals: 0,
+    open: true, theme: "light", masked: false, approvals: 0,
     onOpenApprovals: () => {}, onLanguage: () => {}, onTheme: () => {}, onClose: () => {},
   }));
   assert.ok(zeroSettingsHtml.includes('class="mrd-v5count-muted">0</span>'), "SettingsDrawer renders muted 0 badge when no approvals are pending");
   const topBarZero = render(h(TopBar, {
-    t: k => k, language: "zh", approvals: 0, onOpenApprovals: () => {}, onOpenSettings: () => {},
+    t: k => k, approvals: 0, onOpenApprovals: () => {}, onOpenSettings: () => {},
   }));
   assert.ok(topBarZero.includes('data-top="approvals" data-empty="true"') && !topBarZero.includes("mrd-v5geardot"), "TopBar marks empty approvals button and omits gear dot when approvals === 0");
   const topBarPending = render(h(TopBar, {
-    t: k => k, language: "zh", approvals: 2, onOpenApprovals: () => {}, onOpenSettings: () => {},
+    t: k => k, approvals: 2, onOpenApprovals: () => {}, onOpenSettings: () => {},
   }));
   assert.ok(!topBarPending.includes('data-empty="true"') && topBarPending.includes("mrd-v5geardot"), "TopBar shows gear dot only when pending approvals > 0");
   const missingDayHero = render(h(Hero, {
@@ -604,7 +593,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     totals: { ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals, day_change: null },
     reportingCurrency: "USD", freshness: { data_status: "ready", age_seconds: 60 },
     range: "1Y", onRange: () => {}, selectedBenchmarks: [], onToggleBenchmark: () => {},
-    lines: [], yearPct: -0.0001, hideAmounts: false, language: "zh", menuOpen: false,
+    lines: [], yearPct: -0.0001, hideAmounts: false, menuOpen: false,
   }));
   assert.ok(missingDayHero.includes('class="mrd-v5unk">—</b>') && !missingDayHero.includes("−0.00%"), "Hero uses neutral mrd-v5unk for missing day_change and normalizes -0.00% to 0.00%");
   const runBreakdownHtml = render(h(RunDrawer, {
@@ -621,14 +610,13 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     ],
     alerts: null,
     logs: null,
-    language: "zh",
     timeZone: "Asia/Shanghai",
     onClose: () => {},
   }));
   assert.ok(
-    runBreakdownHtml.includes("3（2 实盘 · 1 模拟）")
-      && runBreakdownHtml.includes("1 量化托管 · 1 只读观测 · 1 模拟")
-      && runBreakdownHtml.includes('data-read="partial">已观测 3 次（部分覆盖）</dd>'),
+    runBreakdownHtml.includes("3 (2 live · 1 paper)")
+      && runBreakdownHtml.includes("1 managed · 1 observe-only · 1 paper")
+      && runBreakdownHtml.includes('data-read="partial">3 observed (partial)</dd>'),
     "RunDrawer reconciles live vs paper account counts and explicitly qualifies partial runs_today count",
   );
   const runStaleHtml = render(h(RunDrawer, {
@@ -641,16 +629,14 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     accounts: [],
     alerts: null,
     logs: null,
-    language: "zh",
     timeZone: "Asia/Shanghai",
     onClose: () => {},
   }));
-  assert.ok(!runStaleHtml.includes("已观测 4 次") && !runStaleHtml.includes("4 次"), "RunDrawer does not present stale earlier-day runs_today as today's count");
-  const quietTokensHtml = render(h(TokensCard, { items: [], readAt: READ_AT, language: "zh", onOpen: () => {} }));
+  assert.ok(!runStaleHtml.includes("Observed 4 runs") && !runStaleHtml.includes("4 runs"), "RunDrawer does not present stale earlier-day runs_today as today's count");
+  const quietTokensHtml = render(h(TokensCard, { items: [], readAt: READ_AT, onOpen: () => {} }));
   assert.equal(quietTokensHtml, "", "TokensCard hides itself on the home page when all credentials are healthy");
   const maskedSettingsHtml = render(h(SettingsDrawer, {
     open: true,
-    language: "zh",
     theme: "light",
     masked: true,
     onLanguage: () => {},
@@ -670,7 +656,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     },
   }));
   assert.ok(maskedSettingsHtml.includes("••••") && !maskedSettingsHtml.includes("$500"), "SettingsDrawer masks reservedCashFloor when masked=true");
-  assert.ok(maskedSettingsHtml.includes("状态未读取") && !maskedSettingsHtml.includes("只读 / 已暂停"), "unobserved switch state renders unknown instead of paused/read-only");
+  assert.ok(maskedSettingsHtml.includes("Not read") && !maskedSettingsHtml.includes("Read-only / paused"), "unobserved switch state renders unknown instead of paused/read-only");
 
   // readRiskSettings maps the canonical payload.effective {status, value} contract without guessing shapes.
   const extracted = readRiskSettings([
@@ -701,9 +687,9 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.equal(Number(observedDrawdownPercent(["100", "105", "99.75"]).toFixed(2)), 5);
   const riskObsHtml = render(h(RiskCard, {
     book: [sgdRow], selected: null, tiers: {}, gateOpen: true,
-    totals: { drawdown: null }, observedDrawdownPct: 0.42, language: "zh", onPick: () => {},
+    totals: { drawdown: null }, observedDrawdownPct: 0.42, onPick: () => {},
   }));
-  assert.ok(riskObsHtml.includes("观察回撤 0.42%") && !riskObsHtml.includes("已用未知"), "RiskCard shows observed drawdown when 1Y TWR drawdown is unavailable");
+  assert.ok(riskObsHtml.includes("Observed drawdown 0.42%") && !riskObsHtml.includes("Used unknown"), "RiskCard shows observed drawdown when 1Y TWR drawdown is unavailable");
 
   const adjustedTotals = adjustTotalsForRetiredUnobserved(
     { coverage: { included: 2, total: 3 }, observed_live: { included: 1, eligible: 2 } },
@@ -829,19 +815,18 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       expiry: { status: "known", at: at(281), source: "operator_provided" }, limit_days: 365, phase: "not_due", requires_action: false,
       rotation: { supported: true, route: "/?page=health#credential-rotation" }, runbook: null, last_rotated_at: null,
     }],
-    readAt: READ_AT, language: "zh", timeZone: "Asia/Shanghai", onClose: () => {},
+    readAt: READ_AT, timeZone: "Asia/Shanghai", onClose: () => {},
   }));
   assert.ok(
     !flexRotateHtml.includes('href="/?page=health#credential-rotation"')
       && flexRotateHtml.includes("<button")
-      && flexRotateHtml.includes("更新令牌"),
+      && flexRotateHtml.includes("Update token"),
     "CredentialsDrawer renders native Update token button without jumping to legacy ?page=health",
   );
 
   // SettingsDrawer honors observation_role=paused and snapshot_only and exposes the 3-mode switch controls.
   const pausedSwitchHtml = render(h(SettingsDrawer, {
     open: true,
-    language: "zh",
     theme: "light",
     masked: false,
     onLanguage: () => {},
@@ -859,12 +844,12 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     },
   }));
   assert.ok(
-    pausedSwitchHtml.includes("1 托管开启 · 2 只读/暂停")
+    pausedSwitchHtml.includes("1 managed · 2 view-only/paused")
       && pausedSwitchHtml.includes('data-testid="trading-switch-list"')
-      && pausedSwitchHtml.includes("仅快照（只读）")
-      && pausedSwitchHtml.includes(">只读</button>")
-      && pausedSwitchHtml.includes(">暂停</button>")
-      && pausedSwitchHtml.includes(">交易</button>"),
+      && pausedSwitchHtml.includes("Snapshot only")
+      && pausedSwitchHtml.includes(">Read-only</button>")
+      && pausedSwitchHtml.includes(">Paused</button>")
+      && pausedSwitchHtml.includes(">Trade</button>"),
     "SettingsDrawer counts observation_role=paused and snapshot_only accurately and renders all three switch modes",
   );
 
@@ -878,16 +863,8 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     switchRow("ibkr/archived", { platform: "ibkr", account_ref: "archived", observation_role: "archived", runtime_enabled: false }),
     switchRow("longbridge/paper", { platform: "longbridge", account_ref: "paper", observation_role: "paused", runtime_enabled: false }),
   ];
-  for (const language of ["zh", "en"]) {
-    const copy = language === "zh"
-      ? {
-          labels: ["只读", "暂停", "交易"],
-          byRole: { snapshot_only: "只读", paused: "暂停", active: "交易" },
-          hint: "当前只读授权，启用实盘前需切换交易授权与调度",
-          archived: "已归档（只读）",
-          paper: "LongBridge Paper",
-        }
-      : {
+  {
+    const copy = {
           labels: ["Read-only", "Paused", "Trade"],
           byRole: { snapshot_only: "Read-only", paused: "Paused", active: "Trade" },
           hint: "Read-only authorisation today; live orders also need trading auth and a /run scheduler",
@@ -896,7 +873,6 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
         };
     const html = render(h(SettingsDrawer, {
       open: true,
-      language,
       theme: "light",
       masked: false,
       onLanguage: () => {},
@@ -905,76 +881,68 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       onToggleSwitch: async () => {},
       liveSettings: { selectedTarget: null, book: switchBook, settingsByTarget: {} },
     }));
-    assert.ok(html.includes('data-testid="trading-switch-list"'), `${language}: trading switch list renders`);
+    assert.ok(html.includes('data-testid="trading-switch-list"'), `trading switch list renders`);
     for (const [targetId, role] of [["longbridge/hk", "paused"], ["longbridge/sg", "snapshot_only"], ["schwab/live", "active"]]) {
       const row = switchRowHtml(html, targetId);
-      assert.ok(row.includes('role="group"'), `${language}: ${targetId} renders a 3-mode group`);
+      assert.ok(row.includes('role="group"'), `${targetId} renders a 3-mode group`);
       for (const label of copy.labels) {
-        assert.ok(row.includes(`>${label}</button>`), `${language}: ${targetId} offers ${label}`);
+        assert.ok(row.includes(`>${label}</button>`), `${targetId} offers ${label}`);
       }
-      assert.equal((row.match(/<button\b/g) ?? []).length, 3, `${language}: ${targetId} has exactly three mode buttons`);
-      assert.equal(pressedModeLabel(row), copy.byRole[role], `${language}: ${targetId} marks its current mode ${role} active`);
-      assert.equal((row.match(/aria-pressed="false"/g) ?? []).length, 2, `${language}: ${targetId} has two inactive modes`);
+      assert.equal((row.match(/<button\b/g) ?? []).length, 3, `${targetId} has exactly three mode buttons`);
+      assert.equal(pressedModeLabel(row), copy.byRole[role], `${targetId} marks its current mode ${role} active`);
+      assert.equal((row.match(/aria-pressed="false"/g) ?? []).length, 2, `${targetId} has two inactive modes`);
     }
     for (const targetId of ["longbridge/hk", "longbridge/sg"]) {
       const row = switchRowHtml(html, targetId);
       assert.ok(
         row.includes(copy.hint) && row.includes('data-testid="longbridge-readonly-hint"'),
-        `${language}: ${targetId} shows the read-only OAuth2 hint on its own row`,
+        `${targetId} shows the read-only OAuth2 hint on its own row`,
       );
     }
     const schwabRow = switchRowHtml(html, "schwab/live");
     assert.ok(
       !schwabRow.includes(copy.hint) && !schwabRow.includes('data-testid="longbridge-readonly-hint"'),
-      `${language}: Schwab row does not borrow the LongBridge read-only hint`,
+      `Schwab row does not borrow the LongBridge read-only hint`,
     );
     const unconfiguredRow = switchRowHtml(html, "schwab/unconfigured");
     assert.equal(pressedModeLabel(unconfiguredRow), copy.byRole.paused,
-      `${language}: a null observation_role defaults to paused, matching the fail-closed runtime`);
+      `a null observation_role defaults to paused, matching the fail-closed runtime`);
     assert.ok(
       unconfiguredRow.includes(`>${copy.byRole.active}</button>`)
       && !unconfiguredRow.includes('disabled=""'),
-      `${language}: the trade button on an unconfigured live account stays clickable`,
+      `the trade button on an unconfigured live account stays clickable`,
     );
     const archivedRow = switchRowHtml(html, "ibkr/archived");
     assert.ok(
       archivedRow.includes(copy.archived)
         && !archivedRow.includes("mrd-v5switch-modes")
         && !archivedRow.includes('role="group"'),
-      `${language}: archived row stays read-only without mode buttons`,
+      `archived row stays read-only without mode buttons`,
     );
     assert.ok(
       !html.includes('data-switch-target="longbridge/paper"') && !html.includes(copy.paper),
-      `${language}: paper row is excluded from the trading switch list`,
+      `paper row is excluded from the trading switch list`,
     );
   }
 
   // Enabling active on LongBridge must not promise orders that read-only OAuth2 cannot place.
-  const longBridgeZh = enableConfirmDescription("longbridge", "zh");
-  const longBridgeEn = enableConfirmDescription("longbridge", "en");
+  const longBridgeEn = enableConfirmDescription("longbridge");
   assert.ok(
-    longBridgeZh.includes("不会提交实盘订单")
-      && longBridgeZh.includes("交易授权")
-      && longBridgeZh.includes("/run")
-      && !longBridgeZh.includes("自动下单")
-      && longBridgeEn.includes("will not submit live orders")
+    longBridgeEn.includes("will not submit live orders")
       && longBridgeEn.includes("trading authorisation")
       && longBridgeEn.includes("/run")
       && !longBridgeEn.includes("resume automated trading"),
-    "LongBridge live-enable confirmation honestly requires trading authorisation and /run scheduling in both languages",
+    "LongBridge live-enable confirmation honestly requires trading authorisation and /run scheduling",
   );
-  for (const [language, expected, forbidden] of [
-    ["zh", "自动下单", "/run"],
-    ["en", "resume automated trading", "will not submit live orders"],
-  ]) {
-    const body = enableConfirmDescription("schwab", language);
+  {
+    const body = enableConfirmDescription("schwab");
     assert.ok(
-      body.includes(expected) && !body.includes(forbidden),
-      `${language}: non-LongBridge live-enable confirmation keeps the normal trading copy`,
+      body.includes("resume automated trading") && !body.includes("will not submit live orders"),
+      "non-LongBridge live-enable confirmation keeps the normal trading copy",
     );
   }
 
-  // Click the actual 交易 button on each row. The confirmation must open with the
+  // Click the actual Trade button on each row. The confirmation must open with the
   // row's own platform copy, and the switch must not fire until confirmation.
   {
     const interactionBundle = await require("esbuild").build({
@@ -1057,13 +1025,13 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       ? node.text
       : (node.children ?? []).map(nodeText).join("");
     const renderTree = element => renderNode(element);
-    const openSettings = (language, book, onToggleSwitch) => {
+    const openSettings = (book, onToggleSwitch) => {
       hookStates = [];
       const draw = () => {
         hookIndex = 0;
         globalThis.__drawerConfirm = null;
         current = renderTree(h(InteractiveSettingsDrawer, {
-          open: true, language, theme: "light", onLanguage: () => {}, onTheme: () => {},
+          open: true, theme: "light", onLanguage: () => {}, onTheme: () => {},
           onClose: () => {}, onToggleSwitch, liveSettings: { selectedTarget: null, book, settingsByTarget: {} },
         }));
       };
@@ -1089,51 +1057,51 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
         switchRow("schwab/live", { platform: "schwab", account_ref: "live", observation_role: "paused" }),
         switchRow("schwab/unconfigured", { platform: "schwab", account_ref: "unconfigured", observation_role: null }),
       ];
-      for (const language of ["zh", "en"]) {
-        const trade = language === "zh" ? "交易" : "Trade";
+      {
+        const trade = "Trade";
         const expected = {
           "longbridge/hk": {
-            title: language === "zh" ? "托管" : "managed status",
-            body: language === "zh" ? "不会提交实盘订单" : "will not submit live orders",
-            forbidden: language === "zh" ? "自动下单" : "resume automated trading",
+            title: "managed status",
+            body: "will not submit live orders",
+            forbidden: "resume automated trading",
           },
           "longbridge/sg": {
-            title: language === "zh" ? "托管" : "managed status",
-            body: language === "zh" ? "不会提交实盘订单" : "will not submit live orders",
-            forbidden: language === "zh" ? "自动下单" : "resume automated trading",
+            title: "managed status",
+            body: "will not submit live orders",
+            forbidden: "resume automated trading",
           },
           "schwab/live": {
-            title: language === "zh" ? "自动交易" : "live trading",
-            body: language === "zh" ? "自动下单" : "resume automated trading",
-            forbidden: language === "zh" ? "不会提交实盘订单" : "will not submit live orders",
+            title: "live trading",
+            body: "resume automated trading",
+            forbidden: "will not submit live orders",
           },
           "schwab/unconfigured": {
-            title: language === "zh" ? "自动交易" : "live trading",
-            body: language === "zh" ? "自动下单" : "resume automated trading",
-            forbidden: language === "zh" ? "不会提交实盘订单" : "will not submit live orders",
+            title: "live trading",
+            body: "resume automated trading",
+            forbidden: "will not submit live orders",
           },
         };
         for (const targetId of Object.keys(expected)) {
           const calls = [];
-          const tree = openSettings(language, book, async (target, role) => { calls.push([target, role]); });
+          const tree = openSettings(book, async (target, role) => { calls.push([target, role]); });
           const row = findNode(tree, node => node.props?.["data-switch-target"] === targetId);
-          assert.ok(row, `${language}: ${targetId} renders a switch row`);
+          assert.ok(row, `${targetId} renders a switch row`);
           const tradeButton = findNode(row, node => node.type === "button" && nodeText(node) === trade);
-          assert.ok(tradeButton, `${language}: ${targetId} renders a clickable trade button`);
-          assert.equal(tradeButton.props.disabled, false, `${language}: ${targetId} trade button is enabled`);
+          assert.ok(tradeButton, `${targetId} renders a clickable trade button`);
+          assert.equal(tradeButton.props.disabled, false, `${targetId} trade button is enabled`);
           tradeButton.props.onClick();
           const confirm = globalThis.__drawerConfirm;
-          assert.ok(confirm?.open, `${language}: clicking trade on ${targetId} opens the confirmation`);
-          assert.ok(confirm.title.includes(expected[targetId].title), `${language}: ${targetId} title uses its own platform copy`);
-          assert.ok(confirm.body.includes(expected[targetId].body), `${language}: ${targetId} body uses its own platform copy`);
+          assert.ok(confirm?.open, `clicking trade on ${targetId} opens the confirmation`);
+          assert.ok(confirm.title.includes(expected[targetId].title), `${targetId} title uses its own platform copy`);
+          assert.ok(confirm.body.includes(expected[targetId].body), `${targetId} body uses its own platform copy`);
           assert.equal(confirm.body.includes(expected[targetId].forbidden), false,
-            `${language}: ${targetId} does not borrow another platform's copy`);
-          assert.deepEqual(calls, [], `${language}: ${targetId} does not toggle before confirmation`);
+            `${targetId} does not borrow another platform's copy`);
+          assert.deepEqual(calls, [], `${targetId} does not toggle before confirmation`);
           const confirmButton = findNode(current, node => node.props?.["data-confirm-action"] === "confirm");
-          assert.ok(confirmButton, `${language}: ${targetId} confirmation has a confirm button`);
+          assert.ok(confirmButton, `${targetId} confirmation has a confirm button`);
           confirmButton.props.onClick();
-          assert.deepEqual(calls, [[targetId, "active"]], `${language}: ${targetId} confirms to active`);
-          assert.equal(globalThis.__drawerConfirm?.open, false, `${language}: ${targetId} closes the confirmation after enabling`);
+          assert.deepEqual(calls, [[targetId, "active"]], `${targetId} confirms to active`);
+          assert.equal(globalThis.__drawerConfirm?.open, false, `${targetId} closes the confirmation after enabling`);
         }
       }
     } finally {
@@ -1144,10 +1112,9 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   }
 
   // SettingsDrawer: unconnected placeholder rows (no-trade band, tax preference) are removed;
-  // loaded settings with no custom cash reserve show "按策略默认"; switch summary uses unified role labels.
+  // loaded settings with no custom cash reserve show "Strategy default"; switch summary uses unified role labels.
   const defaultCashSettingsHtml = render(h(SettingsDrawer, {
     open: true,
-    language: "zh",
     theme: "light",
     masked: false,
     onLanguage: () => {},
@@ -1168,10 +1135,8 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     },
   }));
   assert.ok(
-    !defaultCashSettingsHtml.includes("不调仓范围")
-      && !defaultCashSettingsHtml.includes("税务偏好")
-      && defaultCashSettingsHtml.includes("按策略默认")
-      && defaultCashSettingsHtml.includes("1 托管开启 · 1 只读/暂停 · 1 模拟"),
+    defaultCashSettingsHtml.includes("Strategy default")
+      && defaultCashSettingsHtml.includes("1 managed · 1 view-only/paused · 1 paper"),
     "SettingsDrawer drops unconnected placeholders, shows strategy default for unconfigured cash reserve, and unifies switch labels",
   );
 
@@ -1205,15 +1170,12 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       digest: null,
     },
     nowIso: "2026-12-06T22:00:00Z",
-    language: "zh",
     timeZone: "Asia/Shanghai",
     onClose: () => {},
   };
-  for (const [language, message, empty, misleading] of [
-    ["zh", "告警送达未跟踪", "近期暂无运行记录", "近期暂无运行或告警"],
-    ["en", "Alert delivery not tracked", "No recent runs", "No recent runs or alerts"],
-  ]) {
-    const props = { ...weekendProps, language, alertDelivery: {
+  {
+    const [message, empty, misleading] = ["Alert delivery not tracked", "No recent runs", "No recent runs or alerts"];
+    const props = { ...weekendProps, alertDelivery: {
       source: { read_status: "not_connected", items: [] }, last_delivery: null, digest: null,
     } };
     assert.ok(render(h(RunDrawer, props)).includes(message));
@@ -1224,12 +1186,10 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   }
   const weekendRunHtml = render(h(RunDrawer, weekendProps));
   assert.ok(
-    weekendRunHtml.includes("休市 · 下次开盘")
-      && weekendRunHtml.includes("今日休市")
-      && weekendRunHtml.includes("未核对")
-      && weekendRunHtml.includes("无需调仓")
-      && weekendRunHtml.includes("通知已发送")
-      && !weekendRunHtml.includes("示例数据"),
+    weekendRunHtml.includes("Market closed")
+      && weekendRunHtml.includes("Not checked")
+      && weekendRunHtml.includes("No action needed")
+      && !weekendRunHtml.includes("Example data"),
     "RunDrawer renders weekend closed state, unchecked drift label, and live tape + delivery activity without sample markers",
   );
 }

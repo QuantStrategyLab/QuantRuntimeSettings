@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
-import type { Language } from "../../lib/prefs";
 import type { DeskTranslate } from "../i18n/index.ts";
 import { freshnessView, isReadExpired, readGeneration, readTimedOut, READ_TIMEOUT_MS } from "./stateModel.ts";
 import type { FreshnessChipState } from "./stateModel.ts";
@@ -80,15 +79,14 @@ export function RecoverableErrorState({ t, message, onRetry }: { t: DeskTranslat
 
 export interface StalePartialBannerProps {
   t: DeskTranslate;
-  language: Language;
   ageSeconds?: number | null;
   included?: number | null;
   total?: number | null;
 }
 
 /** Stale or partial data keeps its own wording; it never turns green. */
-export function StalePartialBanner({ t, language, ageSeconds, included, total }: StalePartialBannerProps) {
-  const age = freshnessView({ kind: "read", data_status: "stale", age_seconds: ageSeconds ?? null }, language).age;
+export function StalePartialBanner({ t, ageSeconds, included, total }: StalePartialBannerProps) {
+  const age = freshnessView({ kind: "read", data_status: "stale", age_seconds: ageSeconds ?? null }).age;
   const partial = typeof included === "number" && typeof total === "number" && included < total
     ? t("states.partial_detail", { included, total })
     : null;
@@ -103,8 +101,8 @@ export function StalePartialBanner({ t, language, ageSeconds, included, total }:
   );
 }
 
-export function FreshnessChip({ state, t, language }: { state: FreshnessChipState; t: DeskTranslate; language: Language }) {
-  const view = freshnessView(state, language);
+export function FreshnessChip({ state, t }: { state: FreshnessChipState; t: DeskTranslate }) {
+  const view = freshnessView(state);
   return (
     <span className="mrd-chip" data-tone={view.tone} role="status" data-freshness={state.kind === "read" ? state.data_status : state.kind}>
       <i aria-hidden="true" />

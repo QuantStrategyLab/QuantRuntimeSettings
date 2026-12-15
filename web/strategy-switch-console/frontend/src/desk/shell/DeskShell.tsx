@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import type { Language } from "../../lib/prefs";
 import type { MockScenario } from "../api/mock.ts";
 import type { FreshnessChipState } from "../components/stateModel.ts";
 import type { Mode } from "../contract/types";
@@ -10,7 +9,6 @@ import { TopBar, type GatewayChip, type NextRunRead, type ShellLock } from "./To
 
 export interface DeskShellProps {
   t: DeskTranslate;
-  language: Language;
   gateway: GatewayChip;
   alertCount?: number | null;
   alertUnknown?: boolean;

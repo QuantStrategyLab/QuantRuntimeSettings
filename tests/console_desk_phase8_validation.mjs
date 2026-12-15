@@ -123,44 +123,44 @@ assert.doesNotMatch(drawers, /\?\? 0/, "no zero default for an unknown count");
   const cover = (state, included, total, reasons = []) => ({ state, included, total, reasons });
   const read = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ status, value: { target_id: "firstrade/target1", kind: "scheduled_run", due_at },
     observed_at: "2030-01-08T14:30:00Z", coverage: status === "partial" ? cover("partial", 1, 2, ["coverage_incomplete"]) : cover("complete", 2, 2), ...extra });
-  const view = (next_run, language, timeZone, extra = {}) => render(h(RunDrawer, {
+  const view = (next_run, timeZone, extra = {}) => render(h(RunDrawer, {
     open: true, ribbon: { ...structuredClone(ribbonGolden), next_run }, totals: null, accounts: [], alerts: null, logs: null,
-    nowIso: "2030-01-08T14:30:00Z", language, timeZone, onClose() {}, ...extra,
+    nowIso: "2030-01-08T14:30:00Z", timeZone, onClose() {}, ...extra,
   }));
-  for (const language of ["zh", "en"]) {
-    const unknown = language === "zh" ? "未知" : "Unknown";
-    const ny = view(read("known"), language, "America/New_York");
-    assert.ok(ny.includes("14:30"), `${language}: next run is shown in the console zone (19:30Z is 14:30 in New York)`);
-    assert.equal(ny.includes("19:30"), false, `${language}: no UTC clock when a zone is set`);
-    const utc = view(read("known"), language, "UTC");
-    assert.ok(utc.includes("19:30"), `${language}: UTC zone shows the UTC clock`);
-    assert.ok(view(read("stale", "2030-01-08T19:30:00Z", { age_seconds: 7200 }), language, "America/New_York").includes("14:30"), `${language}: a stale next run keeps its time`);
+  {
+    const unknown = "Unknown";
+    const ny = view(read("known"), "America/New_York");
+    assert.ok(ny.includes("14:30"), `next run is shown in the console zone (19:30Z is 14:30 in New York)`);
+    assert.equal(ny.includes("19:30"), false, `no UTC clock when a zone is set`);
+    const utc = view(read("known"), "UTC");
+    assert.ok(utc.includes("19:30"), `UTC zone shows the UTC clock`);
+    assert.ok(view(read("stale", "2030-01-08T19:30:00Z", { age_seconds: 7200 }), "America/New_York").includes("14:30"), `a stale next run keeps its time`);
     // A partial candidate is never presented as the next run; a null value never proves that no run is due.
-    const partial = view(read("partial"), language, "America/New_York");
-    assert.equal(partial.includes("14:30"), false, `${language}: a partial candidate is not the next run`);
-    assert.ok(partial.includes(unknown), `${language}: partial next run reads as unknown`);
-    assert.ok(view({ status: "unknown", reason: "coverage_incomplete", observed_at: null, coverage: cover("unavailable", 0, null, ["coverage_incomplete"]) }, language, "UTC").includes(unknown));
+    const partial = view(read("partial"), "America/New_York");
+    assert.equal(partial.includes("14:30"), false, `a partial candidate is not the next run`);
+    assert.ok(partial.includes(unknown), `partial next run reads as unknown`);
+    assert.ok(view({ status: "unknown", reason: "coverage_incomplete", observed_at: null, coverage: cover("unavailable", 0, null, ["coverage_incomplete"]) }, "UTC").includes(unknown));
     // The due boundary matches the top bar: just before is shown, at or after is unknown.
     for (const status of ["known", "stale"]) {
       const extra = status === "stale" ? { age_seconds: 7200 } : {};
       const due = "2030-01-08T19:30:00Z";
-      assert.ok(view(read(status, due, extra), language, "UTC", { nowIso: "2030-01-08T19:29:59Z" }).includes("19:30"), `${language}: ${status} run one second before due is shown`);
+      assert.ok(view(read(status, due, extra), "UTC", { nowIso: "2030-01-08T19:29:59Z" }).includes("19:30"), `${status} run one second before due is shown`);
       for (const nowIso of ["2030-01-08T19:30:00Z", "2030-01-08T19:30:01Z"]) {
-        const past = view(read(status, due, extra), language, "UTC", { nowIso });
-        assert.equal(past.includes("19:30"), false, `${language}: ${status} run at or after due is not listed (${nowIso})`);
-        const field = past.match(/<dt>(?:下次运行|Next run)<\/dt><dd>(.*?)<\/dd>/)?.[1];
-        assert.equal(field, unknown, `${language}: the next-run field of a ${status} run at or after due reads as unknown`);
+        const past = view(read(status, due, extra), "UTC", { nowIso });
+        assert.equal(past.includes("19:30"), false, `${status} run at or after due is not listed (${nowIso})`);
+        const field = past.match(/<dt>Next run<\/dt><dd>(.*?)<\/dd>/)?.[1];
+        assert.equal(field, unknown, `the next-run field of a ${status} run at or after due reads as unknown`);
       }
     }
     // The activity feed merges the full lists first, then keeps the six newest: five newer logs beat older alerts.
     {
       const logs = { items: [1, 2, 3, 4, 5].map(n => ({ id: `l${n}`, at: `2030-01-08T1${n}:00:00Z`, level: "info", source: "x", run_id: "r", message: `log-line-${n}` })) };
       const alerts = { items: [["a1", "09:00"], ["a2", "08:00"], ["a3", "07:00"]].map(([id, hm]) => ({ id, last_seen_at: `2030-01-08T${hm}:00Z`, title: `alert-${id}`, severity: "warning" })) };
-      const feed = view(read("known"), language, "UTC", { logs, alerts });
-      for (const n of [1, 2, 3, 4, 5]) assert.ok(feed.includes(`log-line-${n}`), `${language}: newer log ${n} is listed`);
-      assert.ok(feed.includes("alert-a1"), `${language}: the newest alert fills the sixth slot`);
-      assert.equal(feed.includes("alert-a2") || feed.includes("alert-a3"), false, `${language}: older alerts beyond six are cut after sorting`);
-      assert.equal((feed.match(/<li>/g) ?? []).length, 6, `${language}: six rows`);
+      const feed = view(read("known"), "UTC", { logs, alerts });
+      for (const n of [1, 2, 3, 4, 5]) assert.ok(feed.includes(`log-line-${n}`), `newer log ${n} is listed`);
+      assert.ok(feed.includes("alert-a1"), `the newest alert fills the sixth slot`);
+      assert.equal(feed.includes("alert-a2") || feed.includes("alert-a3"), false, `older alerts beyond six are cut after sorting`);
+      assert.equal((feed.match(/<li>/g) ?? []).length, 6, `six rows`);
     }
     // Same-second ordering uses the parsed instant: 12.500Z is later than 12Z, so it is not cut by a string compare.
     {
@@ -169,16 +169,16 @@ assert.doesNotMatch(drawers, /\?\? 0/, "no zero default for an unknown count");
         { id: "fine", at: "2030-01-08T14:31:12.500Z", level: "info", source: "x", run_id: "r", message: "fractional-log" },
       ] };
       const alerts = { items: [{ id: "whole", last_seen_at: "2030-01-08T14:31:12Z", title: "whole-second-alert", severity: "warning" }] };
-      const feed = view(read("known"), language, "UTC", { logs, alerts });
-      assert.ok(feed.includes("fractional-log"), `${language}: the later fractional-second log is kept`);
-      assert.equal(feed.includes("whole-second-alert"), false, `${language}: the earlier whole-second alert is the one cut`);
+      const feed = view(read("known"), "UTC", { logs, alerts });
+      assert.ok(feed.includes("fractional-log"), `the later fractional-second log is kept`);
+      assert.equal(feed.includes("whole-second-alert"), false, `the earlier whole-second alert is the one cut`);
     }
     // Across midnight the date is part of the label (zone-local date).
-    const dated = view(read("known", "2030-01-09T03:30:00Z"), language, "America/New_York");
-    assert.ok(dated.includes(language === "zh" ? "1月8日 22:30" : "Jan 8, 22:30"), `${language}: the zone-local date is shown`);
+    const dated = view(read("known", "2030-01-09T03:30:00Z"), "America/New_York");
+    assert.ok(dated.includes("Jan 8, 22:30"), `the zone-local date is shown`);
     // An unknown drift count is unknown, never "none".
     const totals = { config_drift: { status: "known", value: { count: null, target_ids: null }, observed_at: "2030-01-08T14:30:00Z", coverage: cover("complete", 1, 1) }, runs_today: { status: "unknown" } };
-    assert.equal(view(read("known"), language, "UTC", { totals }).includes(language === "zh" ? "无<" : "None<"), false, `${language}: unknown drift count is not "none"`);
+    assert.equal(view(read("known"), "UTC", { totals }).includes("None<"), false, `unknown drift count is not "none"`);
   }
 }
 

@@ -1,4 +1,3 @@
-import type { Language } from "../../lib/prefs";
 import type { N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
@@ -14,36 +13,34 @@ interface AccountsListProps {
   credentialsUnknown?: boolean;
   hideAmounts: boolean;
   usdRates?: Readonly<Record<string, string>>;
-  language: Language;
   onOpen: (target: string) => void;
 }
 
-function relative(iso: string | null | undefined, zh: boolean): string | null {
+function relative(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) return null;
   const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000));
-  if (minutes < 60) return zh ? `${minutes} 分钟前` : `${minutes} min ago`;
+  if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return zh ? `${hours} 小时前` : `${hours} h ago`;
-  return zh ? `${Math.round(hours / 24)} 天前` : `${Math.round(hours / 24)} d ago`;
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} d ago`;
 }
 
-export function AccountsList({ book, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, usdRates = {}, language, onOpen }: AccountsListProps) {
-  const zh = language === "zh";
+export function AccountsList({ book, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, usdRates = {}, onOpen }: AccountsListProps) {
   const urgent = credentialsUnknown ? [] : attentionCredentials(credentials, credentialsReadAt);
   const credentialByPlatform = new Map(urgent.map(item => [item.platform, item]));
   return (
     <section className="mrd-v5accounts" aria-labelledby="mrd-home-accounts">
-      <h2 id="mrd-home-accounts" className="mrd-v5sec">{zh ? "账户" : "Accounts"}</h2>
+      <h2 id="mrd-home-accounts" className="mrd-v5sec">Accounts</h2>
       <div className="mrd-v5card mrd-v5list">
-        {credentialsUnknown ? <p className="mrd-v5note mrd-v5unk" role="status" data-unknown="true">{credentialsUnknownLabel(zh)}</p> : null}
-        {book.length === 0 ? <p className="mrd-v5note">{zh ? "还没有可显示的账户。" : "No accounts to show yet."}</p> : null}
+        {credentialsUnknown ? <p className="mrd-v5note mrd-v5unk" role="status" data-unknown="true">{credentialsUnknownLabel()}</p> : null}
+        {book.length === 0 ? <p className="mrd-v5note">No accounts to show yet.</p> : null}
         {book.map(row => {
-          const badge = accountDisplayBadge(row, zh);
+          const badge = accountDisplayBadge(row);
           const snapshot = row.nav.status === "known" || row.nav.status === "stale" ? row.nav.observed_at : null;
-          const when = relative(snapshot, zh);
-          const base = accountRunStateLabel(row, zh);
+          const when = relative(snapshot);
+          const base = accountRunStateLabel(row);
           const credential = credentialByPlatform.get(row.platform);
           const credDays = credential && credential.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, credentialsReadAt) : null;
           const stale = row.nav.status === "stale";
@@ -60,17 +57,17 @@ export function AccountsList({ book, credentials, credentialsReadAt, credentials
               <span className="mrd-v5avatar">{accountShort(row)}</span>
               <span className="mrd-v5row-main">
                 <span className="mrd-v5row-title">
-                  <b>{accountName(row, language)}</b>
+                  <b>{accountName(row)}</b>
                   {badge ? <span className="mrd-v5role" data-role={badge.kind}>{badge.label}</span> : null}
                 </span>
                 <small>
-                  {base}{when ? ` · ${when}${zh ? "对账" : " reconciled"}` : ""}
-                  {stale ? <> · <em className="mrd-v5warn">{zh ? "没有新数据" : "No new data"}</em></> : null}
-                  {credential && credDays !== null ? <> · <em className="mrd-v5warn">{credDays < 0 || credential.phase === "expired" ? (zh ? "令牌已过期" : "Token expired") : (zh ? `令牌 ${credDays} 天后到期` : `Token in ${credDays} d`)}</em></> : null}
-                  {drift ? <> · <em className="mrd-v5warn">{zh ? "设置与券商不一致" : "Settings differ from broker"}</em></> : null}
+                  {base}{when ? ` · ${when} reconciled` : ""}
+                  {stale ? <> · <em className="mrd-v5warn">No new data</em></> : null}
+                  {credential && credDays !== null ? <> · <em className="mrd-v5warn">{credDays < 0 || credential.phase === "expired" ? "Token expired" : `Token in ${credDays} d`}</em></> : null}
+                  {drift ? <> · <em className="mrd-v5warn">Settings differ from broker</em></> : null}
                 </small>
               </span>
-              <span className="mrd-v5value" title={!hideAmounts && usdText && nativeText ? fxConversionTitle(nativeText, zh) : undefined}>
+              <span className="mrd-v5value" title={!hideAmounts && usdText && nativeText ? fxConversionTitle(nativeText) : undefined}>
                 {hideAmounts ? "••••" : usdText ? (
                   <>
                     <span>{usdText}</span>

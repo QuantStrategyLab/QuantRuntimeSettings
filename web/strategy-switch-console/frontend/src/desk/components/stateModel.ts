@@ -2,7 +2,6 @@
  * Pure state helpers shared by the desk's loading / empty / error / freshness blocks.
  * Kept out of the React file so the timeout and freshness rules are testable without a DOM.
  */
-import type { Language } from "../../lib/prefs";
 import { formatAge } from "../format.ts";
 import type { DeskKey } from "../i18n/index.ts";
 import type { N1Ribbon } from "../contract/n1";
@@ -22,10 +21,10 @@ export interface FreshnessView {
  * The top-bar freshness chip never prints a number when the age is unknown, and a
  * stale or unavailable read never borrows the "fresh" wording.
  */
-export function freshnessView(state: FreshnessChipState, language: Language): FreshnessView {
+export function freshnessView(state: FreshnessChipState): FreshnessView {
   if (state.kind === "loading") return { key: "states.freshness.loading", tone: "muted", age: null };
   if (state.kind === "failed") return { key: "states.freshness.failed", tone: "unknown", age: null };
-  const age = formatAge(state.age_seconds, language);
+  const age = formatAge(state.age_seconds);
   if (state.data_status === "unavailable") return { key: "states.freshness.unavailable", tone: "unknown", age: null };
   if (state.data_status === "stale") {
     return { key: age ? "states.freshness.stale" : "states.freshness.stale_no_age", tone: "unknown", age };

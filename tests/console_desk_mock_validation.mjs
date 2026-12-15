@@ -161,7 +161,7 @@ for (const scenario of ["ok", "degraded"]) {
 const allFixtures = { session, ribbon, overview, accounts, credentials, switchTargets, switchStrategies };
 // The offered runbook is public product documentation, never account data.
 // Exempt only this exact URL and only in the runbook field; keep all other host checks.
-const publicRunbook = "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.zh-CN.md";
+const publicRunbook = "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.md";
 // Broker portals are public official product pages, never account or cloud-console URLs.
 const publicBrokerPortals = new Set(["https://portal.interactivebrokers.com/", "https://open.longportapp.com/"]);
 const fixtureText = fixtures => JSON.stringify(fixtures, (key, value) => key === "runbook" && value === publicRunbook ? "repository-runbook"
@@ -311,7 +311,7 @@ Object.assign(DESK_SOURCES, originalSources);
 {
   const home = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/HomePage.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(home, /mrd-v5sample/, "the page banner is gone; the top bar carries the sample-data badge");
-  for (const file of ["zh-CN.ts", "en.ts"]) {
+  for (const file of ["en.ts"]) {
     const messages = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/i18n/${file}`, import.meta.url), "utf8");
     for (const key of ["mock.badge_partial", "mock.title_partial", "strategies.catalog_mock_note"]) {
       assert.ok(messages.includes(`"${key}"`), `${file} has ${key}`);
@@ -332,16 +332,16 @@ Object.assign(DESK_SOURCES, originalSources);
   new Function("require", "module", "exports", compiled)(feRequire, mod, mod.exports);
   const logsFixture = await import("../web/strategy-switch-console/frontend/src/desk/api/fixtures/logs.ts");
   const logsData = { ...structuredClone(logsFixture.ok), items: [{ id: "l1", at: "2030-01-07T14:30:03Z", level: "info", source: "binance/spot", run_id: "r", message: "DCA order filled: 1 fill, 0.0012 BTC" }] };
-  const view = (extra, language = "en") => feRequire("react-dom/server").renderToStaticMarkup(h(mod.exports.RunDrawer, {
-    open: true, ribbon: null, totals: null, accounts: [], alerts: null, logs: logsData, language, timeZone: "UTC", onClose() {}, ...extra,
+  const view = (extra) => feRequire("react-dom/server").renderToStaticMarkup(h(mod.exports.RunDrawer, {
+    open: true, ribbon: null, totals: null, accounts: [], alerts: null, logs: logsData, timeZone: "UTC", onClose() {}, ...extra,
   }));
-  for (const language of ["zh", "en"]) {
-    const marker = language === "zh" ? "示例数据 / Sample data" : "Sample data";
-    const mockRow = view({ logsMock: true }, language).match(/<li>.*?<\/li>/s)?.[0] ?? "";
-    assert.ok(mockRow.includes(language === "zh" ? "定投订单已成交" : "DCA order filled"), `${language}: the mock activity row renders`);
-    assert.ok(mockRow.includes(marker) && mockRow.includes('data-sample="true"'), `${language}: the marker is inside the mock activity row`);
-    const liveRow = view({ logsMock: false }, language).match(/<li>.*?<\/li>/s)?.[0] ?? "";
-    assert.ok(liveRow.includes(language === "zh" ? "定投订单已成交" : "DCA order filled") && !liveRow.includes("Sample data"), `${language}: live activity carries no marker`);
+  {
+    const marker = "Sample data";
+    const mockRow = view({ logsMock: true }).match(/<li>.*?<\/li>/s)?.[0] ?? "";
+    assert.ok(mockRow.includes("DCA order filled"), `the mock activity row renders`);
+    assert.ok(mockRow.includes(marker) && mockRow.includes('data-sample="true"'), `the marker is inside the mock activity row`);
+    const liveRow = view({ logsMock: false }).match(/<li>.*?<\/li>/s)?.[0] ?? "";
+    assert.ok(liveRow.includes("DCA order filled") && !liveRow.includes("Sample data"), `live activity carries no marker`);
   }
   const home = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/HomePage.tsx", import.meta.url), "utf8");
   assert.match(home, /alertDeliveryMock=\{alertDelivery\.load\.state === "ready" && alertDelivery\.load\.result\.source === "mock"\}/, "HomePage passes the alertDelivery source, independent of overview");
@@ -390,7 +390,7 @@ Object.assign(DESK_SOURCES, originalSources);
     const probe = Object.fromEntries(Object.keys(globalThis.__deskResults).map(name => [name, () => name]));
     globalThis.document = { documentElement: { dataset: {} } };
     const html = feRequire("react-dom/server").renderToStaticMarkup(h(mod.exports.HomePage, {
-      api: probe, t: (key) => key, language: "en", masked: false, drawer, drawerAccount: null, timeZone: "UTC", nowIso: "2030-01-08T15:00:00Z",
+      api: probe, t: (key) => key, masked: false, drawer, drawerAccount: null, timeZone: "UTC", nowIso: "2030-01-08T15:00:00Z",
       onDrawer() {}, onCloseDrawer() {}, onTheme() {}, onLanguage() {}, onApprovals() {},
     }));
     assert.deepEqual([...globalThis.__deskCalls].sort(), ["alertDelivery", "credentials", "overview", "overviewFx", "performance", "ribbon"], "HomePage reads exactly the live desk endpoints (five reads plus the FX rates)");
@@ -440,12 +440,12 @@ Object.assign(DESK_SOURCES, originalSources);
   assert.deepEqual(parsed.saved, { "ibkr/a": "BALANCED_COMPOUNDING", "schwab/b": "GROWTH_COMPOUNDING" });
   const overview = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8"));
   const book = overview.book.value;
-  const card = (language, extra) => feRequire("react-dom/server").renderToStaticMarkup(h(RiskCard, { book, selected: book[0].target_id, tiers: {}, gateOpen: true, totals: overview.totals, language, onPick() {}, ...extra }));
-  for (const [language, reason] of [["zh", "该账户不允许修改风险等级"], ["en", "Risk level changes are not allowed for this account"]]) {
-    const blocked = card(language, { blockedReason: reason });
-    assert.ok(blocked.includes(reason), `${language}: the card says why`);
-    assert.equal((blocked.match(/<button[^>]*disabled=""/g) ?? []).length, 3, `${language}: a not-allowed account cannot pick a tier`);
-    assert.equal((card(language, {}).match(/<button[^>]*disabled=""/g) ?? []).length, 0, `${language}: an allowed account can`);
+  const card = (extra) => feRequire("react-dom/server").renderToStaticMarkup(h(RiskCard, { book, selected: book[0].target_id, tiers: {}, gateOpen: true, totals: overview.totals, onPick() {}, ...extra }));
+  for (const reason of ["Risk level changes are not allowed for this account"]) {
+    const blocked = card({ blockedReason: reason });
+    assert.ok(blocked.includes(reason), `the card says why`);
+    assert.equal((blocked.match(/<button[^>]*disabled=""/g) ?? []).length, 3, `a not-allowed account cannot pick a tier`);
+    assert.equal((card({}).match(/<button[^>]*disabled=""/g) ?? []).length, 0, `an allowed account can`);
   }
   const home = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/HomePage.tsx", import.meta.url), "utf8");
   // Mock mode: the load path itself yields no saved tier and no permission (restoring a fabricated tier fails here).
@@ -460,16 +460,15 @@ Object.assign(DESK_SOURCES, originalSources);
   // The selected account's permission reaches the card buttons.
   const buttons = html => (html.match(/<button[^>]*disabled=""/g) ?? []).length;
   for (const [target, disabled] of [["ibkr/a", 0], ["schwab/b", 3], ["binance/c", 3]]) {
-    const reason = riskBlockedReason({ mock: false, target, allowed: live.allowed, loading: false, zh: false });
-    assert.equal(buttons(card("en", { selected: target, blockedReason: reason })), disabled, `${target}: the card follows that account's permission`);
+    const reason = riskBlockedReason({ mock: false, target, allowed: live.allowed, loading: false });
+    assert.equal(buttons(card({ selected: target, blockedReason: reason })), disabled, `${target}: the card follows that account's permission`);
   }
-  assert.equal(riskBlockedReason({ mock: false, target: "ibkr/a", allowed: live.allowed, loading: true, zh: false }), "Loading account settings", "fails closed while settings are still being read");
-  assert.equal(riskBlockedReason({ mock: false, target: "ibkr/a", allowed: live.allowed, loading: true, zh: true }), "正在读取账户设置");
-  assert.equal(riskBlockedReason({ mock: true, target: "ibkr/a", allowed: { "ibkr/a": true }, loading: false, zh: false }), "Sample data");
+  assert.equal(riskBlockedReason({ mock: false, target: "ibkr/a", allowed: live.allowed, loading: true }), "Loading account settings", "fails closed while settings are still being read");
+  assert.equal(riskBlockedReason({ mock: true, target: "ibkr/a", allowed: { "ibkr/a": true }, loading: false }), "Sample data");
   // saveTier with a stub: a disallowed account with identity and revision present never posts.
   const posts = [];
   const post = async (path, body) => { posts.push([path, body]); };
-  const base = { tier: "GROWTH_COMPOUNDING", mock: false, zh: false, post, loadSettings: liveLoad };
+  const base = { tier: "GROWTH_COMPOUNDING", mock: false, post, loadSettings: liveLoad };
   const refused = await saveRiskTier({ ...base, target: "schwab/b", risk: live });
   assert.equal(refused.ok, false);
   assert.ok(refused.risk.error.includes("not allowed"), "the refusal says why");
@@ -504,14 +503,14 @@ Object.assign(DESK_SOURCES, originalSources);
   assert.match(home, /const drawerTarget = pending \? pending\.target : \(drawerAccount \?\? selected\);/, "a pending change keeps its own target, even an explicit all-accounts null");
   assert.match(home, /target: routeTarget/, "a route-opened drawer targets the account named in the route");
   // A drawer opened by route in mock mode shows the sample reason and cannot be confirmed.
-  for (const language of ["zh", "en"]) {
-    const reason = language === "zh" ? "示例数据 / Sample data" : "Sample data";
-    const props = { open: true, targetName: "Fake", from: null, to: "BALANCED_COMPOUNDING", language, busy: false, error: null, onClose() {}, onConfirm() {} };
+  {
+    const reason = "Sample data";
+    const props = { open: true, targetName: "Fake", from: null, to: "BALANCED_COMPOUNDING", busy: false, error: null, onClose() {}, onConfirm() {} };
     const blocked = feRequire("react-dom/server").renderToStaticMarkup(h(RiskChangeDrawer, { ...props, blockedReason: reason }));
-    assert.ok(blocked.includes(reason) && blocked.includes('data-blocked="true"'), `${language}: the drawer shows the sample-data reason`);
-    assert.match(blocked, /<input type="checkbox"[^>]*disabled=""/, `${language}: the acknowledgement cannot be ticked`);
-    assert.match(blocked, /<button[^>]*disabled=""[^>]*>[^<]*(下一步|Next)/, `${language}: Next stays disabled`);
-    assert.doesNotMatch(feRequire("react-dom/server").renderToStaticMarkup(h(RiskChangeDrawer, props)), /data-blocked/, `${language}: no reason when allowed`);
+    assert.ok(blocked.includes(reason) && blocked.includes('data-blocked="true"'), `the drawer shows the sample-data reason`);
+    assert.match(blocked, /<input type="checkbox"[^>]*disabled=""/, `the acknowledgement cannot be ticked`);
+    assert.match(blocked, /<button[^>]*disabled=""[^>]*>[^<]*Next/, `Next stays disabled`);
+    assert.doesNotMatch(feRequire("react-dom/server").renderToStaticMarkup(h(RiskChangeDrawer, props)), /data-blocked/, `no reason when allowed`);
   }
   // Confirm and Decline targets, through the URL builder the click handlers use.
   const link = { label: "Go", route: "/?page=decisions&decision=decision-42" };

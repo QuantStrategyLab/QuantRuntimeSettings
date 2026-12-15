@@ -4,7 +4,6 @@
  * (Frankfurter ECB reference rates) via overviewUsd.ts.
  * Fails closed: missing or malformed FX rates never invent hardcoded quotes.
  */
-import type { Language } from "../../lib/prefs";
 
 export const DISPLAY_CURRENCIES = ["USD", "USDT", "HKD", "SGD"] as const;
 export type DisplayCurrency = (typeof DISPLAY_CURRENCIES)[number];
@@ -89,12 +88,11 @@ export function convertOverviewAmount(
 export function formatDisplayMoney(
   amount: string | null | undefined,
   currency: DisplayCurrency,
-  language: Language,
   decimals = 2,
 ): string | null {
   const value = finiteDecimal(amount);
   if (value === null) return null;
-  const formatted = new Intl.NumberFormat(language === "zh" ? "zh-CN" : "en-US", {
+  const formatted = new Intl.NumberFormat("en-US", {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(Math.abs(value));
@@ -107,13 +105,12 @@ export function formatDisplayMoney(
 export function formatDisplaySignedMoney(
   amount: string | null | undefined,
   currency: DisplayCurrency,
-  language: Language,
   decimals = 0,
 ): string | null {
   const value = finiteDecimal(amount);
   if (value === null) return null;
   const rounded = Math.abs(value).toFixed(decimals);
-  const formatted = formatDisplayMoney(rounded, currency, language, decimals);
+  const formatted = formatDisplayMoney(rounded, currency, decimals);
   if (formatted === null) return null;
   if (Number(rounded) === 0) return formatted;
   return `${value > 0 ? "+" : "\u2212"}${formatted}`;

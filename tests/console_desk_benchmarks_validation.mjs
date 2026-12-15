@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { build } from "../web/strategy-switch-console/frontend/node_modules/esbuild/lib/main.js";
 import * as B from "../web/strategy-switch-console/frontend/src/desk/performance/benchmarks.ts";
 import { formatPct, formatPts } from "../web/strategy-switch-console/frontend/src/desk/performance/perfFormat.ts";
-import { DESK_MESSAGES } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { en } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
 import { benchmarkResponse, PERF_DATES } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/performance.ts";
 import { createDeskApi } from "../web/strategy-switch-console/frontend/src/desk/api/endpoints.ts";
 
@@ -146,14 +146,13 @@ await assert.rejects(api.benchmarks(W, "mock", "fail"));
 assert.equal(calls.length, 1, "mock never calls the network");
 
 // 11. Copy parity for the new keys and token-only styling, light and dark.
-const zh = DESK_MESSAGES.zh, en = DESK_MESSAGES.en;
-const perfKeys = Object.keys(zh).filter(k => k.startsWith("perf."));
+const perfKeys = Object.keys(en).filter(k => k.startsWith("perf."));
 assert.ok(perfKeys.length >= 30);
-for (const k of perfKeys) assert.ok(zh[k].trim() && en[k].trim(), k);
+for (const k of perfKeys) assert.ok(en[k].trim(), k);
 for (const [key, proxy] of [["sox", "SOXX"], ["world", "URTH"], ["em", "EEM"]]) {
-  assert.ok(en[`perf.bench.${key}`].includes(proxy) && zh[`perf.bench.${key}`].includes(proxy), `${key} names its ETF proxy`);
+  assert.ok(en[`perf.bench.${key}`].includes(proxy), `${key} names its ETF proxy`);
 }
-assert.match(zh["perf.kpi.vs_spx"], /较标普 500 \{d\} 个百分点/); assert.equal(en["perf.kpi.vs_spx"], "{d} pts vs S&P 500");
+assert.equal(en["perf.kpi.vs_spx"], "{d} pts vs S&P 500");
 const blocks = src("app/tokens.css").split(/\[data-theme=["']?dark["']?\]/);
 for (const token of ["--mrd-p", ...B.BENCH_KEYS.map(k => B.BENCH_META[k].token)]) {
   assert.ok(blocks[0].includes(`${token}:`) && blocks[1].includes(`${token}:`), `${token} defined in light and dark`);

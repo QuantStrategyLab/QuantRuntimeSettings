@@ -1,7 +1,7 @@
 // Unified Console V2 Overview validation: dynamic USD/USDT/HKD/SGD FX conversion,
 // Daily/Monthly/YTD/Annualized return summary (fail-closed), Modern Web Guidance
 // The single page keeps FX conversion and honest return windows;
-// and 100% bilingual zh-CN/en overview & live risk envelope rendering. Synthetic fixtures only.
+// and English overview & live risk envelope rendering. Synthetic fixtures only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -31,22 +31,22 @@ const rates = { HKD: "0.128205", SGD: "0.746268" }; // foreign -> USD multiplier
 
 const usd = convertOverviewAmount("100000.00", "USD", "100000.00", "USD", rates);
 assert.deepEqual(usd, { value: "100000.00", currency: "USD", status: "native" });
-assert.equal(formatDisplayMoney(usd.value, "USD", "en"), "$100,000.00");
+assert.equal(formatDisplayMoney(usd.value, "USD"), "$100,000.00");
 
 const usdt = convertOverviewAmount("100000.00", "USD", "100000.00", "USDT", rates);
 assert.deepEqual(usdt, { value: "100000.00", currency: "USDT", status: "reference_1_to_1" });
-assert.equal(formatDisplayMoney(usdt.value, "USDT", "zh"), "100,000.00 USDT");
+assert.equal(formatDisplayMoney(usdt.value, "USDT"), "100,000.00 USDT");
 
 const hkd = convertOverviewAmount("1000.00", "USD", "1000.00", "HKD", rates);
 assert.equal(hkd.status, "converted");
 assert.equal(hkd.currency, "HKD");
 assert.ok(Number(hkd.value) > 7790 && Number(hkd.value) < 7810, `expected ~7800 HKD, got ${hkd.value}`);
-assert.match(formatDisplayMoney(hkd.value, "HKD", "zh"), /^HK\$7,800/);
+assert.match(formatDisplayMoney(hkd.value, "HKD"), /^HK\$7,800/);
 
 const sgd = convertOverviewAmount("1000.00", "USD", "1000.00", "SGD", rates);
 assert.equal(sgd.status, "converted");
 assert.ok(Number(sgd.value) > 1335 && Number(sgd.value) < 1345, `expected ~1340 SGD, got ${sgd.value}`);
-assert.match(formatDisplayMoney(sgd.value, "SGD", "en"), /^S\$1,340/);
+assert.match(formatDisplayMoney(sgd.value, "SGD"), /^S\$1,340/);
 
 // Fail closed when live FX map is empty, zero, negative, or non-numeric.
 assert.deepEqual(
@@ -75,11 +75,11 @@ assert.equal(hkdToSgd.status, "converted");
 assert.ok(Number(hkdToSgd.value) > 1335 && Number(hkdToSgd.value) < 1345, `expected ~1340 SGD from 7800 HKD, got ${hkdToSgd.value}`);
 const usdtToUsd = convertOverviewAmount("500.00", "USDT", null, "USD", rates);
 assert.deepEqual(usdtToUsd, { value: "500.00", currency: "USD", status: "reference_1_to_1" });
-assert.equal(formatDisplayMoney(null, "USD", "en"), null);
-assert.equal(formatDisplaySignedMoney("1250", "USD", "en"), "+$1,250");
-assert.equal(formatDisplaySignedMoney("-420", "HKD", "zh"), "−HK$420");
-assert.equal(formatDisplaySignedMoney("-0.001", "USD", "en", 0), "$0", "nonzero value rounding to 0 has no sign");
-assert.equal(formatDisplaySignedMoney("0", "USD", "en", 0), "$0");
+assert.equal(formatDisplayMoney(null, "USD"), null);
+assert.equal(formatDisplaySignedMoney("1250", "USD"), "+$1,250");
+assert.equal(formatDisplaySignedMoney("-420", "HKD"), "−HK$420");
+assert.equal(formatDisplaySignedMoney("-0.001", "USD", 0), "$0", "nonzero value rounding to 0 has no sign");
+assert.equal(formatDisplaySignedMoney("0", "USD", 0), "$0");
 
 // 2. Return summary calculation: honest null when history does not cover a period.
 const overview = golden("overview", "ok");
@@ -228,10 +228,10 @@ const compiled = require("esbuild").buildSync({
 const mod = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, mod, mod.exports);
 const { BookCard, brokerBadge, Hero, AccountDrawer } = mod.exports;
-const tr = language => (key, params) => deskTranslate(language, key, params);
+const tr = (key, params) => deskTranslate(key, params);
 const card = (row, over = {}) => render(h(BookCard, {
   row, displayCurrency: "USD", usdRates: rates, hideAmounts: false, selected: false,
-  t: tr("en"), language: "en", onOpenDetail() {}, ...over,
+  t: tr, onOpenDetail() {}, ...over,
 }));
 
 // Stale NAV keeps its stale qualification and age on the card.
@@ -270,7 +270,7 @@ const heroProps = (over = {}) => ({
   book: fullCurveOverview.book.value, selected: null, onSelect() {}, totals: fullCurveOverview.totals,
   reportingCurrency: fullCurveOverview.reporting_currency, freshness: { data_status: "fresh", age_seconds: 60 },
   range: "1Y", onRange() {}, selectedBenchmarks: [], onToggleBenchmark() {}, lines: [], yearPct: null, historyNote: null,
-  hideAmounts: false, language: "en", menuOpen: true, ...over,
+  hideAmounts: false, menuOpen: true, ...over,
 });
 const heroOpen = render(h(Hero, heroProps()));
 assert.ok(heroOpen.includes("+$1,200"), "unmasked hero shows the Today amount");
@@ -294,7 +294,7 @@ assert.ok(render(h(Hero, heroProps({ totals: zeroDay }))).includes("0.00%"), "kn
   const knownSelected = structuredClone(staleSelected);
   knownSelected.nav = { status: "known", amount: "50000.00", currency: "USD", usd: "50000.00", observed_at: "2030-07-01T10:00:00Z" };
   assert.equal(render(h(Hero, heroProps({ book: [knownSelected], selected: knownSelected.target_id, menuOpen: false, freshness: { data_status: "stale", age_seconds: 9000 } }))).includes("Data is not current"), false, "a known selected NAV is not flagged by the all-accounts freshness");
-  const drawer = (hideAmounts, language = "en") => render(h(AccountDrawer, { open: true, row: knownSelected, credentials: [], readAt: "2030-07-01T10:00:00Z", language, hideAmounts, onClose() {}, onOpenCred() {} }));
+  const drawer = hideAmounts => render(h(AccountDrawer, { open: true, row: knownSelected, credentials: [], readAt: "2030-07-01T10:00:00Z", hideAmounts, onClose() {}, onOpenCred() {} }));
   assert.ok(drawer(false).includes("50,000"), "the account drawer shows the NAV when amounts are visible");
   const maskedDrawer = drawer(true);
   assert.equal(maskedDrawer.includes("50,000"), false, "the masked account drawer never prints the NAV");
@@ -592,22 +592,22 @@ assert.ok(isN1Overview(unverifiedOverview), "isN1Overview accepts omitted totals
 // The single page's Hero surfaces the server-projected totals.observed_live with its own coverage when totals.nav is
 // null, and fails closed to the unknown headline when it is omitted, the book is unknown, or a currency cannot convert.
 {
-  const heroOf = (overview, language = "en", over = {}) => render(h(Hero, heroProps({
+  const heroOf = (overview, over = {}) => render(h(Hero, heroProps({
     book: overview.book.status === "unknown" ? [] : overview.book.value, bookUnknown: overview.book.status === "unknown", totals: overview.totals,
-    freshness: overview.freshness, reportingCurrency: overview.reporting_currency, language, menuOpen: false, ...over,
+    freshness: overview.freshness, reportingCurrency: overview.reporting_currency, menuOpen: false, ...over,
   })));
-  for (const language of ["en", "zh"]) {
-    const html = heroOf(partialOverview, language);
-    assert.ok(html.includes("$80"), `${language}: the Hero displays the observed live NAV sum ($80) instead of collapsing to —`);
-    assert.ok(html.includes("2 / 3"), `${language}: the Hero displays the honest observed/eligible coverage (2 / 3)`);
-    assert.ok(html.includes('data-read="stale"'), `${language}: the Hero discloses stale status when the observed fallback includes stale NAV`);
-    assert.ok(html.includes(language === "zh" ? "数据不是最新的" : "Data is not current"), `${language}: the stale notice is worded`);
-    assert.equal(/\bnull\b|undefined|NaN/.test(html), false, `${language}: no literal null or NaN`);
+  {
+    const html = heroOf(partialOverview);
+    assert.ok(html.includes("$80"), `the Hero displays the observed live NAV sum ($80) instead of collapsing to —`);
+    assert.ok(html.includes("2 / 3"), `the Hero displays the honest observed/eligible coverage (2 / 3)`);
+    assert.ok(html.includes('data-read="stale"'), `the Hero discloses stale status when the observed fallback includes stale NAV`);
+    assert.ok(html.includes("Data is not current"), `the stale notice is worded`);
+    assert.equal(/\bnull\b|undefined|NaN/.test(html), false, `no literal null or NaN`);
   }
   // Without has_stale the fallback carries no stale notice.
   const fresh = structuredClone(partialOverview);
   fresh.totals.observed_live.has_stale = false;
-  assert.equal(heroOf(fresh, "en").includes('data-read="stale"'), false, "a fallback without stale NAV is not flagged");
+  assert.equal(heroOf(fresh).includes('data-read="stale"'), false, "a fallback without stale NAV is not flagged");
   // Fail-closed interlocks.
   const unknownBook = structuredClone(partialOverview);
   unknownBook.book = { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } };
@@ -616,17 +616,17 @@ assert.ok(isN1Overview(unverifiedOverview), "isN1Overview accepts omitted totals
   unconvertible.totals.observed_live = { by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "JPY", amount: "1000.00" }], included: 2, eligible: 3, has_stale: false };
   assert.ok(isN1Overview(unconvertible), "an observed_live with an unconvertible currency is a valid read");
   for (const [name, overview] of [["omitted observed_live (physical_identity_unverified)", unverifiedOverview], ["unknown book with observed_live set", unknownBook], ["unconvertible observed_live currency", unconvertible]]) {
-    for (const language of ["en", "zh"]) {
-      const html = heroOf(overview, language);
-      assert.equal(html.includes("$80") || html.includes("1,000") || html.includes("1000"), false, `${language}: ${name}: fails closed, no observed NAV`);
-      assert.equal(/\bnull\b|undefined|NaN/.test(html), false, `${language}: ${name}: no literal null or NaN`);
-      assert.match(html, /mrd-v5big"><span>—<\/span>/, `${language}: ${name}: the headline stays unknown`);
+    {
+      const html = heroOf(overview);
+      assert.equal(html.includes("$80") || html.includes("1,000") || html.includes("1000"), false, `${name}: fails closed, no observed NAV`);
+      assert.equal(/\bnull\b|undefined|NaN/.test(html), false, `${name}: no literal null or NaN`);
+      assert.match(html, /mrd-v5big"><span>—<\/span>/, `${name}: the headline stays unknown`);
     }
   }
   // A strict total still wins over the observed fallback.
   const strict = structuredClone(partialOverview);
   strict.totals.nav = "500.00";
-  assert.equal(heroOf(strict, "en").includes("$80"), false, "a strict total is never replaced by the observed sum");
+  assert.equal(heroOf(strict).includes("$80"), false, "a strict total is never replaced by the observed sum");
 }
 
 console.log("console_v2_overview_fx_and_ui_validation: PASS (fx conversion, honest return windows, fail-closed overview totals and overviewFx, card/hero privacy and stale)");

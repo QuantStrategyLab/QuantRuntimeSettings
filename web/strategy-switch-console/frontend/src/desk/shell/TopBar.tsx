@@ -1,4 +1,3 @@
-import type { Language } from "../../lib/prefs";
 import type { GatewayState, Mode, Read } from "../contract/types";
 import type { N1Read, N1Ribbon } from "../contract/n1";
 import type { MockScenario } from "../api/mock.ts";
@@ -22,7 +21,6 @@ export interface ShellLock {
 
 interface TopBarProps {
   t: DeskTranslate;
-  language?: Language;
   gateway?: GatewayChip;
   nowIso?: string;
   /** Resolved console zone for absolute times; absent means UTC. */
@@ -38,7 +36,6 @@ interface TopBarProps {
   approvals?: number | null;
   onToggleMask?: () => void;
   onSignOut?: () => void;
-  onLanguage?: (language: Language) => void;
   onTheme?: () => void;
   onOpenApprovals?: () => void;
   onOpenRun?: () => void;
@@ -86,32 +83,32 @@ const STATUS_LABEL: Record<string, DeskKey> = {
 };
 
 /** A stored UTC instant as "HH:MM", with its UTC date label in front on another day. */
-export function utcWhen(iso: string, nowIso: string, language: Language, timeZone?: string): string | null {
+export function utcWhen(iso: string, nowIso: string, timeZone?: string): string | null {
   if (timeZone !== undefined) {
     const zoned = formatZonedHm(iso, timeZone);
     if (zoned === null) return null;
-    const sameDay = formatZonedDay(iso, language, timeZone) === formatZonedDay(nowIso, language, timeZone);
-    const label = sameDay ? null : formatZonedDay(iso, language, timeZone);
+    const sameDay = formatZonedDay(iso, timeZone) === formatZonedDay(nowIso, timeZone);
+    const label = sameDay ? null : formatZonedDay(iso, timeZone);
     return label ? `${label} ${zoned}` : zoned;
   }
   const time = formatUtcHm(iso);
   if (time === null) return null;
-  const day = iso.slice(0, 10) === nowIso.slice(0, 10) ? null : formatUtcDayLabel(iso, language);
+  const day = iso.slice(0, 10) === nowIso.slice(0, 10) ? null : formatUtcDayLabel(iso);
   return day ? `${day} ${time}` : time;
 }
 
 /** The screen-reader clock: console zone when set, otherwise UTC HH:mm. */
-function clockText(nowIso: string, language: Language, timeZone: string | undefined): string {
-  return (timeZone === undefined ? formatUtcHm(nowIso) : formatZonedTime(nowIso, language, timeZone)) ?? "";
+function clockText(nowIso: string, timeZone: string | undefined): string {
+  return (timeZone === undefined ? formatUtcHm(nowIso) : formatZonedTime(nowIso, timeZone)) ?? "";
 }
 
 /** Next scheduled run chip; a past or null value is unknown, never "no run". */
-export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate, language: Language, timeZone?: string): { text: string; tone: string; state: string } {
+export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate, timeZone?: string): { text: string; tone: string; state: string } {
   const value = upcomingRun(read, nowIso);
   if (!value) return { text: t("next_run.unknown"), tone: "unknown", state: "unknown" };
-  const params = { time: utcWhen(value.due_at, nowIso, language, timeZone) ?? "--:--", zone: timeZone === undefined ? "UTC" : zoneLabel(timeZone, language), target: value.target_id };
+  const params = { time: utcWhen(value.due_at, nowIso, timeZone) ?? "--:--", zone: timeZone === undefined ? "UTC" : zoneLabel(timeZone), target: value.target_id };
   if (read.status === "partial") return { text: t("next_run.partial", { ...params, coverage: coverageText(read.coverage) }), tone: "unknown", state: "partial" };
-  if (read.status === "stale") return { text: t("next_run.stale", { ...params, age: formatAge(read.age_seconds, language) ?? "—" }), tone: "unknown", state: "stale" };
+  if (read.status === "stale") return { text: t("next_run.stale", { ...params, age: formatAge(read.age_seconds) ?? "—" }), tone: "unknown", state: "stale" };
   return { text: t("next_run.known", params), tone: "muted", state: "known" };
 }
 
@@ -120,11 +117,11 @@ export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate,
  * There is no page navigation; every control opens a drawer or toggles amounts only.
  */
 export function TopBar({
-  t, gateway, nowIso = "", timeZone, language = "zh", mode = null, nextRun = null, mockPartial = false,
+  t, gateway, nowIso = "", timeZone, mode = null, nextRun = null, mockPartial = false,
   masked = false, approvals = null, lock, mock, freshness = null, userLogin = null, onSignOut, onToggleMask, onOpenApprovals, onOpenRun, onOpenSettings,
 }: TopBarProps) {
   const chip = gatewayView(gateway);
-  const next = nextRun ? nextRunView(nextRun, nowIso, t, language, timeZone) : null;
+  const next = nextRun ? nextRunView(nextRun, nowIso, t, timeZone) : null;
   const modeKnown = mode !== null && mode.status === "known" ? mode.value : null;
   // Derive the unknown flag from the single mode read; a second prop can drift.
   const modeUnknown = modeKnown === null;
@@ -137,7 +134,7 @@ export function TopBar({
     next?.tone === "unknown" && !nextUnsupported ? "unknown" : null,
   ]);
   const shortLabel = t(STATUS_LABEL[tone]);
-  const detail = chip.key ? t(chip.key, { age: formatAge(chip.ageSeconds, language) ?? "—" }) : "";
+  const detail = chip.key ? t(chip.key, { age: formatAge(chip.ageSeconds) ?? "—" }) : "";
 
   return (
     <header className="mrd-top mrd-v5bar">
@@ -180,8 +177,8 @@ export function TopBar({
           <span className="mrd-v5sr" data-mode={modeKnown ?? "unknown"}>
             {modeKnown ? t(`mode.${modeKnown}` as DeskKey) : t("mode.unknown_chip")}
           </span>
-          {freshness ? (() => { const view = freshnessView(freshness, language); return <span className="mrd-v5sr" data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(view.key, { age: view.age ?? "—" })}</span>; })() : null}
-          <span className="mrd-v5sr mrd-clock">{clockText(nowIso, language, timeZone)}</span>
+          {freshness ? (() => { const view = freshnessView(freshness); return <span className="mrd-v5sr" data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(view.key, { age: view.age ?? "—" })}</span>; })() : null}
+          <span className="mrd-v5sr mrd-clock">{clockText(nowIso, timeZone)}</span>
           {next ? <span className="mrd-v5sr" data-next-run={next.state}>{next.text}</span> : null}
           <a className="mrd-v5sr" href="/?page=decisions">{t("nav.governance")}</a>
           {userLogin ? <span className="mrd-v5sr">{userLogin}</span> : null}

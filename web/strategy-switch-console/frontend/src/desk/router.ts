@@ -120,13 +120,11 @@ export function hotkeyPage(_event: { key: string; altKey: boolean; ctrlKey: bool
   return null;
 }
 
-/** Review overrides that are not persisted: ?theme=light|dark and ?lang=zh|en. */
-export function urlOverrides(search: string): { theme: "light" | "dark" | null; language: "zh" | "en" | null } {
+/** Review overrides that are not persisted: ?theme=light|dark. */
+export function urlOverrides(search: string): { theme: "light" | "dark" | null } {
   const params = new URLSearchParams(search);
   const theme = params.get("theme");
-  const lang = params.get("lang");
   return {
     theme: theme === "light" || theme === "dark" ? theme : null,
-    language: lang === "zh" || lang === "zh-CN" ? "zh" : lang === "en" ? "en" : null,
   };
 }

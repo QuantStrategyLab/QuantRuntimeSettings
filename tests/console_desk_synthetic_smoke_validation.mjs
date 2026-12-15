@@ -27,8 +27,8 @@ let output = "";
 server.stdout.on("data", chunk => { output += chunk; });
 server.stderr.on("data", chunk => { output += chunk; });
 
-// The expected access-failure copy in both supported languages.
-const ACCESS_FAILURE = [/Cannot confirm access/, /无法确认访问权限/];
+// The expected access-failure copy.
+const ACCESS_FAILURE = [/Cannot confirm access/];
 
 async function openDesk(browser, locale, query) {
   const context = await browser.newContext({ locale });
@@ -51,7 +51,7 @@ try {
   }
   browser = await chromium.launch();
 
-  for (const locale of ["en-US", "zh-CN"]) {
+  for (const locale of ["en-US"]) {
     const { context, page, problems } = await openDesk(browser, locale, "?qa=ready");
     const status = page.locator('[data-top="status"] [role="status"]');
     await status.waitFor({ state: "attached", timeout: 15_000 });

@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { DESK_MESSAGES, deskTranslator } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { en as DESK_EN } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const frontendDir = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
 const feRequire = createRequire(frontendDir + "package.json");
@@ -46,13 +47,13 @@ const baseResults = () => ({
   overview: live(overviewData), credentials: live(credentialsOk), performance: live(fixture("n1-performance.ok")),
   ribbon: live(fixture("n1-ribbon.ok")), alertDelivery: live({ ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: NOW, channel: { name: "Telegram", status: { status: "unknown", reason: "never_read", observed_at: null } }, last_delivery: null, digest: null }), overviewFx: {},
 });
-const page = ({ results = {}, drawer = null, language = "en" } = {}) => {
+const page = ({ results = {}, drawer = null } = {}) => {
   globalThis.__deskResults = { ...baseResults(), ...results };
   const probe = Object.fromEntries(Object.keys(globalThis.__deskResults).map(name => [name, () => name]));
   globalThis.document = { documentElement: { dataset: {} } };
   const html = renderToStaticMarkup(h(HomePage, {
-    api: probe, t: deskTranslator(language), language, masked: false, theme: "light", drawer, drawerAccount: null, timeZone: "UTC", nowIso: NOW,
-    onDrawer() {}, onCloseDrawer() {}, onTheme() {}, onLanguage() {}, onApprovals() {},
+    api: probe, t: deskTranslate, masked: false, theme: "light", drawer, drawerAccount: null, timeZone: "UTC", nowIso: NOW,
+    onDrawer() {}, onCloseDrawer() {}, onTheme() {}, onApprovals() {},
   }));
   delete globalThis.document;
   return html;
@@ -61,38 +62,39 @@ const section = (html, marker) => html.match(new RegExp(`<section[^>]*${marker}[
 const count = (html, needle) => html.split(needle).length - 1;
 
 // 1. A failed credentials read is unknown on the token card, the account list and the credentials drawer.
-for (const [language, unknown] of [["zh", "凭据状态未知"], ["en", "Credential status unknown"]]) {
-  const failed = page({ results: { credentials: "failed" }, drawer: "cred", language });
-  assert.ok(section(failed, "mrd-v5tokens").includes(unknown) && section(failed, "mrd-v5tokens").includes('data-unknown="true"'), `${language}: the token card says unknown`);
-  assert.equal(section(failed, "mrd-v5tokens").includes(language === "zh" ? "都不需要处理" : "Nothing needs attention"), false, `${language}: not "nothing needs attention"`);
-  assert.ok(section(failed, "mrd-v5accounts").includes(unknown), `${language}: the account list says unknown`);
-  const drawer = failed.match(/<dialog[\s\S]*?<\/dialog>/g)?.find(part => part.includes(language === "zh" ? "令牌本身不会在这里显示" : "Tokens themselves are never shown")) ?? "";
-  assert.ok(drawer.includes(unknown), `${language}: the credentials drawer says unknown`);
-  assert.equal(drawer.includes(language === "zh" ? "没有可显示的登录令牌" : "No login tokens to show"), false, `${language}: the drawer is not an empty list`);
-  assert.equal(count(failed, 'data-unknown="true"'), 3, `${language}: exactly the three credential surfaces`);
-  const ok = page({ drawer: "cred", language });
-  assert.equal(ok.includes(unknown), false, `${language}: a good read shows no unknown state`);
+{
+  const unknown = "Credential status unknown";
+  const failed = page({ results: { credentials: "failed" }, drawer: "cred" });
+  assert.ok(section(failed, "mrd-v5tokens").includes(unknown) && section(failed, "mrd-v5tokens").includes('data-unknown="true"'), `the token card says unknown`);
+  assert.equal(section(failed, "mrd-v5tokens").includes("Nothing needs attention"), false, `not "nothing needs attention"`);
+  assert.ok(section(failed, "mrd-v5accounts").includes(unknown), `the account list says unknown`);
+  const drawer = failed.match(/<dialog[\s\S]*?<\/dialog>/g)?.find(part => part.includes("Tokens themselves are never shown")) ?? "";
+  assert.ok(drawer.includes(unknown), `the credentials drawer says unknown`);
+  assert.equal(drawer.includes("No login tokens to show"), false, `the drawer is not an empty list`);
+  assert.equal(count(failed, 'data-unknown="true"'), 3, `exactly the three credential surfaces`);
+  const ok = page({ drawer: "cred" });
+  assert.equal(ok.includes(unknown), false, `a good read shows no unknown state`);
 }
 
 // 2. Each endpoint carries its own sample marker, even while the overview is live.
 {
   const marker = 'data-sample="true"';
   assert.equal(page({ drawer: "run" }).includes(marker), false, "all live: no marker anywhere");
-  for (const language of ["zh", "en"]) {
-    const label = language === "zh" ? "示例数据 / Sample data" : "Sample data";
-    const perf = page({ results: { performance: mock(fixture("n1-performance.ok")) }, language });
-    assert.ok(section(perf, "mrd-v5hero").includes(marker) && section(perf, "mrd-v5hero").includes(label), `${language}: the hero chart is marked for a mock performance read`);
-    assert.equal(section(perf, "mrd-v5tokens").includes(marker), false, `${language}: and only the hero`);
-    const cred = page({ results: { credentials: mock(credentialsOk) }, drawer: "cred", language });
-    assert.ok(section(cred, "mrd-v5tokens").includes(marker), `${language}: the credentials card is marked`);
-    const credDrawer = cred.match(/<dialog[\s\S]*?<\/dialog>/g)?.find(part => part.includes(language === "zh" ? "令牌本身不会在这里显示" : "Tokens themselves are never shown")) ?? "";
-    assert.ok(credDrawer.includes(marker) && credDrawer.includes(label), `${language}: the marker is inside the credentials drawer element`);
-    assert.equal(cred.replace(credDrawer, "").includes(marker), true, `${language}: and separately on the card outside the drawer`);
-    assert.equal(section(cred, "mrd-v5hero").includes(marker), false, `${language}: not the hero`);
-    const run = page({ results: { ribbon: mock(fixture("n1-ribbon.ok")) }, drawer: "run", language });
-    const runDrawer = run.match(/<dialog[\s\S]*?<\/dialog>/g)?.find(part => part.includes(language === "zh" ? "运行情况" : "How it is running")) ?? "";
-    assert.ok(runDrawer.includes(marker) && runDrawer.includes(label), `${language}: the run drawer's ribbon area is marked`);
-    assert.equal(section(run, "mrd-v5hero").includes(marker), false, `${language}: not the hero`);
+  {
+    const label = "Sample data";
+    const perf = page({ results: { performance: mock(fixture("n1-performance.ok")) } });
+    assert.ok(section(perf, "mrd-v5hero").includes(marker) && section(perf, "mrd-v5hero").includes(label), `the hero chart is marked for a mock performance read`);
+    assert.equal(section(perf, "mrd-v5tokens").includes(marker), false, `and only the hero`);
+    const cred = page({ results: { credentials: mock(credentialsOk) }, drawer: "cred" });
+    assert.ok(section(cred, "mrd-v5tokens").includes(marker), `the credentials card is marked`);
+    const credDrawer = cred.match(/<dialog[\s\S]*?<\/dialog>/g)?.find(part => part.includes("Tokens themselves are never shown")) ?? "";
+    assert.ok(credDrawer.includes(marker) && credDrawer.includes(label), `the marker is inside the credentials drawer element`);
+    assert.equal(cred.replace(credDrawer, "").includes(marker), true, `and separately on the card outside the drawer`);
+    assert.equal(section(cred, "mrd-v5hero").includes(marker), false, `not the hero`);
+    const run = page({ results: { ribbon: mock(fixture("n1-ribbon.ok")) }, drawer: "run" });
+    const runDrawer = run.match(/<dialog[\s\S]*?<\/dialog>/g)?.find(part => part.includes("How it is running")) ?? "";
+    assert.ok(runDrawer.includes(marker) && runDrawer.includes(label), `the run drawer's ribbon area is marked`);
+    assert.equal(section(run, "mrd-v5hero").includes(marker), false, `not the hero`);
   }
 }
 
@@ -102,9 +104,9 @@ for (const [language, unknown] of [["zh", "凭据状态未知"], ["en", "Credent
   const state = await loadRiskState(["ibkr/a"], false, async () => structuredClone(settings));
   const book = fixture("n1-overview.ok").book.value;
   const totals = fixture("n1-overview.ok").totals;
-  const cardOf = (risk, language) => renderToStaticMarkup(h(RiskCard, { book, selected: "ibkr/a", tiers: {}, gateOpen: true, notice: risk.notices["ibkr/a"] ?? null, totals, language, onPick() {},
-    blockedReason: riskBlockedReason({ mock: false, target: "ibkr/a", allowed: risk.allowed, loading: false, zh: language === "zh" }) }));
-  const save = (risk, post, loadSettings, zh = false) => saveRiskTierSafely({ target: "ibkr/a", tier: "GROWTH_COMPOUNDING", risk, mock: false, zh, post, loadSettings });
+  const cardOf = (risk) => renderToStaticMarkup(h(RiskCard, { book, selected: "ibkr/a", tiers: {}, gateOpen: true, notice: risk.notices["ibkr/a"] ?? null, totals, onPick() {},
+    blockedReason: riskBlockedReason({ mock: false, target: "ibkr/a", allowed: risk.allowed, loading: false }) }));
+  const save = (risk, post, loadSettings) => saveRiskTierSafely({ target: "ibkr/a", tier: "GROWTH_COMPOUNDING", risk, mock: false, post, loadSettings });
   const rereads = {
     "the re-read rejects": async () => { throw Error("read failed"); },
     "the re-read returns null": async () => null,
@@ -141,14 +143,11 @@ for (const [language, unknown] of [["zh", "凭据状态未知"], ["en", "Credent
   // A good re-read clears the notice and keeps saving possible.
   const good = await save(state, async () => {}, async () => ({ ...structuredClone(settings), risk: { preference: "GROWTH_COMPOUNDING", revision: 4 } }));
   assert.deepEqual([good.ok, good.risk.notices["ibkr/a"], good.risk.allowed["ibkr/a"], good.risk.revision["ibkr/a"]], [true, undefined, true, 4]);
-  // The notice is a code, so a language switch re-renders it: same state, both languages.
+  // The notice is a code that renders as the saved-but-unread copy.
   const paused = await save(state, async () => {}, rereads["the re-read returns {}"]);
-  assert.ok(cardOf(paused.risk, "en").includes("Saved, but the account settings could not be re-read; changes are paused"));
-  const switched = cardOf(paused.risk, "zh");
-  assert.ok(switched.includes("已保存，但未能重新读取账户设置，暂不能再次修改") && switched.includes('data-notice="true"'), "after a language switch the notice is in zh");
-  assert.equal(switched.includes("Saved, but"), false, "no stale English text");
-  const failedCard = cardOf((await save(state, async () => { throw Error("x"); }, async () => structuredClone(settings))).risk, "zh");
-  assert.ok(failedCard.includes("没有保存成功，请再试一次。"), "the failed-save notice is localised too");
+  assert.ok(cardOf(paused.risk).includes("Saved, but the account settings could not be re-read; changes are paused"));
+  const failedCard = cardOf((await save(state, async () => { throw Error("x"); }, async () => structuredClone(settings))).risk);
+  assert.ok(failedCard.includes("The change was not saved; try again."), "the failed-save notice renders");
 }
 
 // 3b. The notice belongs to its account: B shows none while A is paused, and B's save leaves A's notice alone.
@@ -157,20 +156,20 @@ for (const [language, unknown] of [["zh", "凭据状态未知"], ["en", "Credent
   const two = await loadRiskState(["ibkr/a", "schwab/b"], false, async (platform) => settingsFor(platform === "ibkr" ? 3 : 5));
   const book = fixture("n1-overview.ok").book.value;
   const totals = fixture("n1-overview.ok").totals;
-  const card = (risk, selected) => renderToStaticMarkup(h(RiskCard, { book, selected, tiers: {}, gateOpen: true, notice: selected ? risk.notices[selected] ?? null : null, totals, language: "en", onPick() {} }));
+  const card = (risk, selected) => renderToStaticMarkup(h(RiskCard, { book, selected, tiers: {}, gateOpen: true, notice: selected ? risk.notices[selected] ?? null : null, totals, onPick() {} }));
   const savedUnread = "Saved, but the account settings could not be re-read";
-  const a = await saveRiskTierSafely({ target: "ibkr/a", tier: "GROWTH_COMPOUNDING", risk: two, mock: false, zh: false, post: async () => {}, loadSettings: async () => ({}) });
+  const a = await saveRiskTierSafely({ target: "ibkr/a", tier: "GROWTH_COMPOUNDING", risk: two, mock: false, post: async () => {}, loadSettings: async () => ({}) });
   assert.equal(a.risk.allowed["schwab/b"], true, "B is still allowed");
   assert.ok(card(a.risk, "ibkr/a").includes(savedUnread), "A shows its pause");
   assert.equal(card(a.risk, "schwab/b").includes(savedUnread), false, "B shows no notice");
   assert.equal(card(a.risk, null).includes(savedUnread), false, "the all-accounts view shows none");
-  const b = await saveRiskTierSafely({ target: "schwab/b", tier: "GROWTH_COMPOUNDING", risk: a.risk, mock: false, zh: false, post: async () => {}, loadSettings: async () => settingsFor(6) });
+  const b = await saveRiskTierSafely({ target: "schwab/b", tier: "GROWTH_COMPOUNDING", risk: a.risk, mock: false, post: async () => {}, loadSettings: async () => settingsFor(6) });
   assert.equal(b.ok, true);
   assert.ok(card(b.risk, "ibkr/a").includes(savedUnread), "A still shows its notice after B saved");
   assert.equal(card(b.risk, "schwab/b").includes(savedUnread), false);
 }
 
-// 6. Bilingual copy: literal zh-CN next to the English, and no dictionary key is left untranslated.
+// 6. English copy: no dictionary key is left untranslated.
 // Rendered text nodes and the attribute values a screen reader may speak (aria-label, title, alt, placeholder, ...)
 // are scanned for dictionary keys: any value that contains a dictionary key, or that is itself shaped like a key
 // ("area.some_name"), counts as untranslated, even when no dictionary defines it.
@@ -179,48 +178,48 @@ const spokenValues = html => [
   ...html.split(/<[^>]*>/).map(part => part.trim()).filter(Boolean),
   ...[...html.matchAll(/\s(?:aria-[a-z-]+|title|alt|placeholder|label|value)="([^"]*)"/g)].map(match => match[1].trim()),
 ];
-const leakedKeys = (html, language) => {
-  const known = Object.keys(DESK_MESSAGES[language]).filter(key => key.includes("."));
+const leakedKeys = (html) => {
+  const known = Object.keys(DESK_EN).filter(key => key.includes("."));
   return [...new Set(spokenValues(html).flatMap(value => KEY_SHAPE.test(value) ? [value] : known.filter(key => value.includes(key))))];
 };
 {
   const sampleKey = "read.reason.other";
   const undefinedKey = "overview.never.defined_key";
-  assert.ok(sampleKey in DESK_MESSAGES.en && sampleKey in DESK_MESSAGES.zh && !(undefinedKey in DESK_MESSAGES.en) && !(undefinedKey in DESK_MESSAGES.zh), "probe keys: one defined in both dictionaries, one in neither");
-  for (const language of ["zh", "en"]) {
+  assert.ok(sampleKey in DESK_EN && !(undefinedKey in DESK_EN), "probe keys: one defined, one not");
+  {
     for (const key of [sampleKey, undefinedKey]) {
-      assert.deepEqual(leakedKeys(`<button aria-label="${key}">×</button>`, language), [key], `${language}: ${key} in aria-label is caught`);
-      assert.deepEqual(leakedKeys(`<img title="${key}" alt="x"/>`, language), [key], `${language}: ${key} in title is caught`);
-      assert.deepEqual(leakedKeys(`<input placeholder="${key}"/>`, language), [key], `${language}: ${key} in placeholder is caught`);
-      assert.deepEqual(leakedKeys(`<p><b>${key}</b></p>`, language), [key], `${language}: ${key} in text is caught`);
+      assert.deepEqual(leakedKeys(`<button aria-label="${key}">×</button>`), [key], `${key} in aria-label is caught`);
+      assert.deepEqual(leakedKeys(`<img title="${key}" alt="x"/>`), [key], `${key} in title is caught`);
+      assert.deepEqual(leakedKeys(`<input placeholder="${key}"/>`), [key], `${key} in placeholder is caught`);
+      assert.deepEqual(leakedKeys(`<p><b>${key}</b></p>`), [key], `${key} in text is caught`);
     }
-    assert.deepEqual(leakedKeys("<p>Nothing needs attention</p><i>0.0012 BTC</i><b>alr_demo_0001</b>", language), [], `${language}: ordinary copy is not flagged`);
+    assert.deepEqual(leakedKeys("<p>Nothing needs attention</p><i>0.0012 BTC</i><b>alr_demo_0001</b>"), [], `ordinary copy is not flagged`);
   }
   // End to end: a need whose key no dictionary defines is rendered raw by the page, and the scan reports it.
   const rawNeed = { ...need, id: "alr_raw", title: undefinedKey };
   const withRaw = structuredClone(overviewData);
   withRaw.needs_you = { ...withRaw.needs_you, value: [rawNeed] };
-  for (const language of ["zh", "en"]) {
-    assert.deepEqual(leakedKeys(page({ language, drawer: "appr", results: { overview: live(withRaw) } }), language), [undefinedKey], `${language}: a key missing from both dictionaries is reported`);
+  {
+    assert.deepEqual(leakedKeys(page({ drawer: "appr", results: { overview: live(withRaw) } })), [undefinedKey], `a key missing from both dictionaries is reported`);
   }
 }
 {
-  const literals = { zh: ["全部账户", "风险等级", "登录令牌", "账户", "回撤预算"], en: ["All accounts", "Risk level", "Login tokens", "Accounts", "Budget"] };
+  const literals = ["All accounts", "Risk level", "Login tokens", "Accounts", "Budget"];
   const drawers = [null, "acct", "cred", "appr", "run", "pref", "risk"];
-  for (const language of ["zh", "en"]) {
-    const html = page({ language });
-    for (const text of literals[language]) assert.ok(html.includes(text), `${language}: the home page shows "${text}"`);
+  {
+    const html = page();
+    for (const text of literals) assert.ok(html.includes(text), `the home page shows "${text}"`);
     for (const drawer of drawers) {
-      const rendered = page({ language, drawer, results: { credentials: mock(credentialsOk), logs: mock({ ok: true, items: [] }) } });
-      const leaked = leakedKeys(rendered, language);
-      assert.deepEqual(leaked, [], `${language} ${drawer}: no raw dictionary key is rendered`);
+      const rendered = page({ drawer, results: { credentials: mock(credentialsOk), logs: mock({ ok: true, items: [] }) } });
+      const leaked = leakedKeys(rendered);
+      assert.deepEqual(leaked, [], `${drawer}: no raw dictionary key is rendered`);
     }
   }
-  for (const language of ["zh", "en"]) {
-    const expected = DESK_MESSAGES[language]["overview.needs.credential.title"];
-    assert.ok(typeof expected === "string" && expected !== "overview.needs.credential.title", `${language}: the dictionary defines the needs-you copy`);
-    assert.ok(page({ language, drawer: "appr" }).includes(expected), `${language}: the needs-you key renders the dictionary copy`);
+  {
+    const expected = DESK_EN["overview.needs.credential.title"];
+    assert.ok(typeof expected === "string" && expected !== "overview.needs.credential.title", `the dictionary defines the needs-you copy`);
+    assert.ok(page({ drawer: "appr" }).includes(expected), `the needs-you key renders the dictionary copy`);
   }
 }
 
-console.log("console_desk_home_states_validation: PASS (credentials unknown, per-endpoint sample markers, save re-read notice, bilingual home copy; synthetic only)");
+console.log("console_desk_home_states_validation: PASS (credentials unknown, per-endpoint sample markers, save re-read notice, English home copy; synthetic only)");
