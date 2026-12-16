@@ -22,7 +22,7 @@ import { spawnSync } from "node:child_process";
 const workflow = readFileSync(new URL("../.github/workflows/deploy-strategy-switch-console.yml", import.meta.url), "utf8");
 const triggers = workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:"));
 assert.deepEqual([...triggers.matchAll(/^  (\w+):/gm)].map(match => match[1]), ["workflow_dispatch"], "merges must not deploy");
-for (const input of ["sync_secrets", "sync_strategy_profiles", "read_only_preflight", "check_explicit_version_inherit", "skip_binance_receiver_checks", "release_frontend_assets", "rollback_to_pre_release", "external_flow_enable"]) {
+for (const input of ["sync_secrets", "sync_strategy_profiles", "read_only_preflight", "check_explicit_version_inherit", "release_frontend_assets", "rollback_to_pre_release", "external_flow_enable"]) {
   const block = triggers.match(new RegExp(`      ${input}:\\n([\\s\\S]*?)(?=\\n      \\w+:|$)`))?.[1];
   assert.ok(block, input);
   assert.match(block, /type: boolean/);
@@ -99,13 +99,12 @@ assert.match(backendOnlyRelease, /^    needs: approve_deploy$/m);
 assert.match(deploy, /^    needs: approve_deploy$/m);
 assert.match(rollback, /^    needs: approve_deploy$/m);
 assert.doesNotMatch(preflight, /runtime-strategy-switch-deploy-approval/);
-function evaluate(gate, inputs = {}, token = "configured", event = "workflow_dispatch", ref = "refs/heads/main", approveResult = "success", isCancelled = false) {
+function evaluate(gate, inputs = {}, event = "workflow_dispatch", ref = "refs/heads/main", approveResult = "success", isCancelled = false) {
   const expression = gate.replaceAll("github.event_name", JSON.stringify(event))
     .replaceAll("github.ref", JSON.stringify(ref))
     .replaceAll("needs.approve_deploy.result", JSON.stringify(approveResult))
     .replaceAll("cancelled()", String(isCancelled))
-    .replace(/inputs\.(\w+)/g, (_, key) => JSON.stringify(inputs[key] ?? (key === "private_release_check" ? "off" : false)))
-    .replaceAll("env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", JSON.stringify(token));
+    .replace(/inputs\.(\w+)/g, (_, key) => JSON.stringify(inputs[key] ?? (key === "private_release_check" ? "off" : false)));
   assert.match(expression, /^[\w\s'"=!&|().\-/]+$/);
   return Function(`return (${expression})`)();
 }
@@ -120,39 +119,26 @@ for (const event of ["push", "workflow_dispatch"]) {
     for (const rollback_to_pre_release of [false, true]) {
     const inputs={read_only_preflight,check_explicit_version_inherit,rollback_to_pre_release,private_release_check:'off'};
     const approveRuns = event === "workflow_dispatch" && !read_only_preflight && !check_explicit_version_inherit;
-    assert.equal(evaluate(approveGate, inputs, "", event), approveRuns);
-    assert.equal(evaluate(preflightGate, inputs, "", event), event === "workflow_dispatch" && (read_only_preflight || check_explicit_version_inherit));
-    assert.equal(evaluate(deployGate, inputs, "", event, "refs/heads/main", approveRuns ? "success" : "skipped"), event === "workflow_dispatch" && !read_only_preflight && !check_explicit_version_inherit && !rollback_to_pre_release);
-    assert.equal(evaluate(rollbackGate, inputs, "", event), event === "workflow_dispatch" && !read_only_preflight && !check_explicit_version_inherit && rollback_to_pre_release);
+    assert.equal(evaluate(approveGate, inputs, event), approveRuns);
+    assert.equal(evaluate(preflightGate, inputs, event), event === "workflow_dispatch" && (read_only_preflight || check_explicit_version_inherit));
+    assert.equal(evaluate(deployGate, inputs, event, "refs/heads/main", approveRuns ? "success" : "skipped"), event === "workflow_dispatch" && !read_only_preflight && !check_explicit_version_inherit && !rollback_to_pre_release);
+    assert.equal(evaluate(rollbackGate, inputs, event), event === "workflow_dispatch" && !read_only_preflight && !check_explicit_version_inherit && rollback_to_pre_release);
     }
     }
   }
 }
 // Read-only modes skip Owner deploy approval; mutating deploys refuse to run without it.
 assert.equal(evaluate(approveGate, { render_and_compare_only: true }), false);
-assert.equal(evaluate(deployGate, { render_and_compare_only: true }, "", "workflow_dispatch", "refs/heads/main", "skipped"), true);
-assert.equal(evaluate(deployGate, { render_and_compare_only: false }, "", "workflow_dispatch", "refs/heads/main", "skipped"), false);
-assert.equal(evaluate(deployGate, { render_and_compare_only: false }, "", "workflow_dispatch", "refs/heads/main", "failure"), false);
-assert.equal(evaluate(approveGate, {}, "", "workflow_dispatch", "refs/heads/feature"), false);
+assert.equal(evaluate(deployGate, { render_and_compare_only: true }, "workflow_dispatch", "refs/heads/main", "skipped"), true);
+assert.equal(evaluate(deployGate, { render_and_compare_only: false }, "workflow_dispatch", "refs/heads/main", "skipped"), false);
+assert.equal(evaluate(deployGate, { render_and_compare_only: false }, "workflow_dispatch", "refs/heads/main", "failure"), false);
+assert.equal(evaluate(approveGate, {}, "workflow_dispatch", "refs/heads/feature"), false);
 assert.match(workflow, /private_release_check:\n[\s\S]*?default: "off"\n/);
 for (const private_release_check of ["baseline", "candidate"]) {
   assert.equal(evaluate(deployGate, { private_release_check }), false, "private readback cannot deploy");
   assert.equal(evaluate(rollbackGate, { private_release_check, rollback_to_pre_release: true }), false, "private readback cannot roll back");
 }
-const binanceChecks = [
-  "Wait for optional Binance account-facts readiness stability",
-  "Verify optional Binance account-facts receiver credentials",
-];
-const skipGates = steps.filter(step => /^        if: .*inputs\.skip_binance_receiver_checks/m.test(step));
-assert.deepEqual(skipGates.map(step => step.split("\n")[0]), binanceChecks, "only these two network checks may be skipped");
-for (const step of skipGates) {
-  const gate = step.match(/^        if: (.+)$/m)?.[1];
-  for (const skip_binance_receiver_checks of [false, true]) {
-    for (const token of ["", "configured"]) {
-      assert.equal(evaluate(gate, { skip_binance_receiver_checks }, token), !skip_binance_receiver_checks && token !== "");
-    }
-  }
-}
+assert.doesNotMatch(workflow, /skip_binance_receiver_checks|verify_binance_account_facts_receiver\.mjs/i);
 assert.match(deploy, /- name: Validate optional Binance account-facts binding\n        if: env\.BINANCE_ACCOUNT_FACTS_BINDING_JSON != ''/);
 assert.match(deploy, /node tests\/binance_receiver_deploy_acceptance_validation\.mjs/);
 assert.match(deploy, /name: Build new console and embedded assets/);
@@ -374,7 +360,7 @@ function sourceCase(delta, expected) {
     const env = { PATH: process.env.PATH, GITHUB_REF: "refs/heads/main", GITHUB_SHA: control,
       RELEASE_SOURCE_SHA: approved, TRACE: trace, SELECTED: selected, FAKE_CONTROL_HEAD: control,
       FAKE_SELECTED_HEAD: approved, FAKE_TREE: approvedTree, FAKE_OBJECT_EXIT: "0", FAKE_ANCESTRY_EXIT: "0",
-      RELEASE_FRONTEND_ASSETS: "false", SYNC_SECRETS: "false", SYNC_STRATEGY_PROFILES: "false", SKIP_BINANCE_RECEIVER_CHECKS: "true",
+      RELEASE_FRONTEND_ASSETS: "false", SYNC_SECRETS: "false", SYNC_STRATEGY_PROFILES: "false",
       FAKE_FETCH_HEAD: integratedSource, FAKE_FRONTEND_OBJECT_EXIT: "0", FAKE_FRONTEND_ANCESTRY_EXIT: "0", FAKE_FRONTEND_TREE: frontendTree, FAKE_FRONTEND_BLOB: frontendBlob, FAKE_PARENT: approved,
       FAKE_WALLET_ANCESTRY_EXIT: "0", FAKE_WALLET_TREE: walletTree, FAKE_WALLET_BASE_WORKER: s1WorkerBlob,
       FAKE_WALLET_BASE_TEST: s1ReaderTestBlob, FAKE_BASE_WORKER: s1WorkerBlob, FAKE_BASE_TEST: s1ReaderTestBlob,
@@ -390,16 +376,16 @@ function sourceCase(delta, expected) {
     return { calls, selected: existsSync(selected), composed: existsSync(selected + ".applied") };
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }
-// The merged reviewed main release retains receiver checks and never syncs secrets.
+// The merged reviewed main release never syncs secrets.
 const mergedSource = "c1b737d6e721eb9fe71a12c613fbb49d3fa51563";
 const mergedTree = "5dcdab977ec72e32f99cd3ef4956cebff90ba107";
 const mergedBlob = "b4ef57a6830011f78d0aa0270729e17d05a4d230";
 const mergedEnv = { RELEASE_SOURCE_SHA: mergedSource, RELEASE_FRONTEND_ASSETS: "true",
-  SKIP_BINANCE_RECEIVER_CHECKS: "false", FAKE_SELECTED_HEAD: mergedSource,
+  FAKE_SELECTED_HEAD: mergedSource,
   FAKE_TREE: mergedTree, FAKE_PR764_BLOB: mergedBlob };
 assert.equal(sourceCase(mergedEnv, true).selected, true);
 for (const delta of [{RELEASE_FRONTEND_ASSETS:"false"}, {SYNC_SECRETS:"true"},
-  {SYNC_STRATEGY_PROFILES:"true"}, {SKIP_BINANCE_RECEIVER_CHECKS:"true"},
+  {SYNC_STRATEGY_PROFILES:"true"},
   {GITHUB_REF:"refs/heads/other"}, {IBKR_CANDIDATE_RESUME:"verify"}, {EXTERNAL_FLOW_ENABLE:"true"}]) {
   assert.deepEqual(sourceCase({...mergedEnv,...delta}, false).calls, []);
 }
@@ -423,11 +409,11 @@ const inboxBlob = "5287f259185ed44f3784aa6374cb00412b3c6238";
   assert.equal(ancestry.status, 0, "current reviewed main must be adopted in this checkout");
 }
 const inboxEnv = { RELEASE_SOURCE_SHA: inboxSource, RELEASE_FRONTEND_ASSETS: "true",
-  SKIP_BINANCE_RECEIVER_CHECKS: "false", FAKE_SELECTED_HEAD: inboxSource,
+  FAKE_SELECTED_HEAD: inboxSource,
   FAKE_TREE: inboxTree, FAKE_PR764_BLOB: inboxBlob };
 assert.equal(sourceCase(inboxEnv, true).selected, true);
 for (const delta of [{RELEASE_FRONTEND_ASSETS:"false"}, {SYNC_SECRETS:"true"},
-  {SYNC_STRATEGY_PROFILES:"true"}, {SKIP_BINANCE_RECEIVER_CHECKS:"true"},
+  {SYNC_STRATEGY_PROFILES:"true"},
   {GITHUB_REF:"refs/heads/other"}, {IBKR_CANDIDATE_RESUME:"verify"}, {EXTERNAL_FLOW_ENABLE:"true"}]) {
   assert.deepEqual(sourceCase({...inboxEnv,...delta}, false).calls, []);
 }
@@ -445,7 +431,7 @@ const consoleEnv = {...mergedEnv, RELEASE_SOURCE_SHA:consoleSource,
   FAKE_PR764_BLOB:"d883bc7f5a36a822c1c73e45d043a9792f4be64c"};
 assert.equal(sourceCase(consoleEnv,true).selected,true);
 for (const delta of [{RELEASE_FRONTEND_ASSETS:"false"},{SYNC_SECRETS:"true"},
-  {SYNC_STRATEGY_PROFILES:"true"},{SKIP_BINANCE_RECEIVER_CHECKS:"true"},
+  {SYNC_STRATEGY_PROFILES:"true"},
   {GITHUB_REF:"refs/heads/other"},{RELEASE_SOURCE_SHA:""},
   {RELEASE_SOURCE_SHA:"c2ec433b4f59bccbc1ddf0e7747bad5b54ad6a1c"}]) {
   assert.deepEqual(sourceCase({...consoleEnv,...delta},false).calls,[]);
@@ -459,7 +445,7 @@ for (const delta of [{FAKE_PARENT:"b".repeat(40)},
 assert.equal(sourceCase({...consoleEnv,FAKE_SELECTED_HEAD:"b".repeat(40)},false).selected,true);
 
 // S1 desk alert release source: four exact pins (source, sole parent, tree, map),
-// retained receiver checks and a distinct later CONTROL commit. Prior pins stay valid.
+// a distinct later CONTROL commit. Prior pins stay valid.
 const s1Parent = "deb6e39714c0b5d16e2b68b26c3ff35b40933aa5";
 const s1Tree = "fc81143c36bbd4f733f21a1ea9a18048232adf02";
 const s1Blob = "68449f66f877f39a9f23715d1ec1f2cba2963937";
@@ -538,7 +524,7 @@ for (const delta of [{FAKE_BASE_WORKER:"b".repeat(40)},{FAKE_BASE_TEST:"b".repea
 }
 // Mode, main-ref and unknown-source rejection happen before any Git call.
 for (const delta of [{RELEASE_FRONTEND_ASSETS:"false"},{RELEASE_FRONTEND_ASSETS:"true\n"},{SYNC_SECRETS:"true"},
-  {SYNC_STRATEGY_PROFILES:"true"},{SKIP_BINANCE_RECEIVER_CHECKS:"true"},
+  {SYNC_STRATEGY_PROFILES:"true"},
   {GITHUB_REF:"refs/heads/other"},{GITHUB_REF:"refs/tags/main"},{IBKR_CANDIDATE_RESUME:"verify"},{IBKR_CANDIDATE_RESUME:"activate"},
   {EXTERNAL_FLOW_ENABLE:"true"},{RELEASE_SOURCE_SHA:s1Source.toUpperCase()},{RELEASE_SOURCE_SHA:s1Source.slice(0,8)},
   {RELEASE_SOURCE_SHA:s1Source+"\n"},{RELEASE_SOURCE_SHA:s1Parent},{RELEASE_SOURCE_SHA:"b".repeat(40)}]) {
@@ -558,7 +544,7 @@ assert.equal(sourceCase({...s1Env,FAKE_SELECTED_HEAD:"b".repeat(40)},false).sele
 assert.equal(sourceCase({...consoleEnv,FAKE_PARENT:s1Parent,FAKE_TREE:s1Tree,FAKE_PR764_BLOB:s1Blob},false).selected,false);
 
 // S1 Desk default-entry source: four exact pins plus the already-published #1126
-// Worker/test blobs in its own tree; receiver checks retained; later distinct CONTROL.
+// Worker/test blobs in its own tree; later distinct CONTROL.
 {
   const identity = spawnSync("git", ["rev-parse", `${deskEntrySource}^{commit}`, `${deskEntrySource}^@`, `${deskEntrySource}^{tree}`,
     `${deskEntrySource}:${assetPath}`, `${deskEntrySource}:${walletPaths[1]}`, `${deskEntrySource}:${walletPaths[0]}`], {cwd: repoRoot, encoding:"utf8"});
@@ -589,7 +575,7 @@ const deskEntryEnv = {...mergedEnv, RELEASE_SOURCE_SHA:deskEntrySource, FAKE_SEL
   assert.ok(!accepted.calls.some(call => call.startsWith("fetch") || call.startsWith("apply")), "main history only, no fetch or composition");
 }
 for (const delta of [{RELEASE_FRONTEND_ASSETS:"false"},{RELEASE_FRONTEND_ASSETS:"true\n"},{SYNC_SECRETS:"true"},
-  {SYNC_STRATEGY_PROFILES:"true"},{SKIP_BINANCE_RECEIVER_CHECKS:"true"},
+  {SYNC_STRATEGY_PROFILES:"true"},
   {GITHUB_REF:"refs/heads/other"},{GITHUB_REF:"refs/tags/main"},{IBKR_CANDIDATE_RESUME:"verify"},{IBKR_CANDIDATE_RESUME:"activate"},
   {EXTERNAL_FLOW_ENABLE:"true"},{RELEASE_SOURCE_SHA:deskEntrySource.toUpperCase()},{RELEASE_SOURCE_SHA:deskEntrySource.slice(0,8)},
   {RELEASE_SOURCE_SHA:deskEntrySource+"\n"},{RELEASE_SOURCE_SHA:deskEntryParent},{RELEASE_SOURCE_SHA:"b".repeat(40)}]) {
@@ -610,7 +596,7 @@ assert.equal(sourceCase({...s1Env,FAKE_PARENT:deskEntryParent,FAKE_TREE:deskEntr
 assert.equal(sourceCase({...deskEntryEnv,FAKE_PARENT:s1Parent,FAKE_TREE:s1Tree,FAKE_PR764_BLOB:s1Blob},false).selected,false);
 
 // S2 Desk N1 read-only source: five exact pins (parent, tree, map, Worker and the reviewed
-// #1126 reader test) in its own tree; receiver checks retained; later distinct CONTROL.
+// #1126 reader test) in its own tree; later distinct CONTROL.
 {
   const identity = spawnSync("git", ["rev-parse", `${deskN1Source}^{commit}`, `${deskN1Source}^@`, `${deskN1Source}^{tree}`,
     `${deskN1Source}:${assetPath}`, `${deskN1Source}:${walletPaths[1]}`, `${deskN1Source}:${walletPaths[0]}`], {cwd: repoRoot, encoding:"utf8"});
@@ -645,7 +631,7 @@ const deskN1Env = {...mergedEnv, RELEASE_SOURCE_SHA:deskN1Source, FAKE_SELECTED_
   assert.ok(!accepted.calls.some(call => call.startsWith("fetch") || call.startsWith("apply")), "main history only, no fetch or composition");
 }
 for (const delta of [{RELEASE_FRONTEND_ASSETS:"false"},{RELEASE_FRONTEND_ASSETS:"true\n"},{SYNC_SECRETS:"true"},
-  {SYNC_STRATEGY_PROFILES:"true"},{SKIP_BINANCE_RECEIVER_CHECKS:"true"},
+  {SYNC_STRATEGY_PROFILES:"true"},
   {GITHUB_REF:"refs/heads/other"},{GITHUB_REF:"refs/tags/main"},{IBKR_CANDIDATE_RESUME:"verify"},{IBKR_CANDIDATE_RESUME:"activate"},
   {EXTERNAL_FLOW_ENABLE:"true"},{RELEASE_SOURCE_SHA:deskN1Source.toUpperCase()},{RELEASE_SOURCE_SHA:deskN1Source.slice(0,8)},
   {RELEASE_SOURCE_SHA:deskN1Source+"\n"},{RELEASE_SOURCE_SHA:deskN1Parent},{RELEASE_SOURCE_SHA:"b".repeat(40)}]) {
@@ -666,7 +652,7 @@ assert.equal(sourceCase({...deskEntryEnv,FAKE_PARENT:deskN1Parent,FAKE_TREE:desk
 assert.equal(sourceCase({...deskN1Env,FAKE_PARENT:deskEntryParent,FAKE_TREE:deskEntryTree,FAKE_PR764_BLOB:deskEntryBlob},false).selected,false);
 
 // S2 Desk gap-fill source: five exact pins (parent, tree, map, Worker and the reviewed
-// #1126 reader test) in its own tree; receiver checks retained; later distinct CONTROL.
+// #1126 reader test) in its own tree; later distinct CONTROL.
 {
   const identity = spawnSync("git", ["rev-parse", `${deskGapSource}^{commit}`, `${deskGapSource}^@`, `${deskGapSource}^{tree}`,
     `${deskGapSource}:${assetPath}`, `${deskGapSource}:${walletPaths[1]}`, `${deskGapSource}:${walletPaths[0]}`], {cwd: repoRoot, encoding:"utf8"});
@@ -701,7 +687,7 @@ const deskGapEnv = {...mergedEnv, RELEASE_SOURCE_SHA:deskGapSource, FAKE_SELECTE
   assert.ok(!accepted.calls.some(call => call.startsWith("fetch") || call.startsWith("apply")), "main history only, no fetch or composition");
 }
 for (const delta of [{RELEASE_FRONTEND_ASSETS:"false"},{RELEASE_FRONTEND_ASSETS:"true\n"},{SYNC_SECRETS:"true"},
-  {SYNC_STRATEGY_PROFILES:"true"},{SKIP_BINANCE_RECEIVER_CHECKS:"true"},
+  {SYNC_STRATEGY_PROFILES:"true"},
   {GITHUB_REF:"refs/heads/other"},{GITHUB_REF:"refs/tags/main"},{IBKR_CANDIDATE_RESUME:"verify"},{IBKR_CANDIDATE_RESUME:"activate"},
   {EXTERNAL_FLOW_ENABLE:"true"},{RELEASE_SOURCE_SHA:deskGapSource.toUpperCase()},{RELEASE_SOURCE_SHA:deskGapSource.slice(0,8)},
   {RELEASE_SOURCE_SHA:deskGapSource+"\n"},{RELEASE_SOURCE_SHA:deskGapParent},{RELEASE_SOURCE_SHA:"b".repeat(40)}]) {
@@ -736,7 +722,7 @@ for (const delta of [{ FAKE_CONTROL_HEAD: "b".repeat(40) }, { FAKE_OBJECT_EXIT: 
 assert.equal(sourceCase({ FAKE_SELECTED_HEAD: "b".repeat(40) }, false).selected, true, "verify the actual selected checkout too");
 assert.equal(sourceCase({ RELEASE_FRONTEND_ASSETS: "true" }, true).selected, true);
 for (const delta of [{ RELEASE_SOURCE_SHA: "" }, { SYNC_SECRETS: "true" }, { SYNC_STRATEGY_PROFILES: "true" },
-  { SKIP_BINANCE_RECEIVER_CHECKS: "false" }, { GITHUB_REF: "refs/heads/unapproved" }]) {
+  { GITHUB_REF: "refs/heads/unapproved" }]) {
   assert.deepEqual(sourceCase({ RELEASE_FRONTEND_ASSETS: "true", ...delta }, false).calls, [], "invalid frontend modes reject before Git/project code");
 }
 assert.deepEqual(sourceCase({ RELEASE_FRONTEND_ASSETS: "true\n" }, false).calls, []);
@@ -750,7 +736,7 @@ const pr764Env = { RELEASE_SOURCE_SHA: pr764Source, RELEASE_FRONTEND_ASSETS: "tr
   FAKE_TREE: pr764Tree, FAKE_SELECTED_HEAD: pr764Source, FAKE_PR764_BLOB: pr764Blob };
 assert.equal(sourceCase(pr764Env, true).selected, true);
 for (const delta of [{RELEASE_FRONTEND_ASSETS:"false"}, {SYNC_SECRETS:"true"}, {SYNC_STRATEGY_PROFILES:"true"},
-  {SKIP_BINANCE_RECEIVER_CHECKS:"false"}, {GITHUB_REF:"refs/heads/other"}]) {
+  {GITHUB_REF:"refs/heads/other"}]) {
   assert.deepEqual(sourceCase({...pr764Env,...delta}, false).calls, []);
 }
 for (const delta of [{FAKE_TREE:"a".repeat(40)}, {FAKE_PR764_BLOB:"a".repeat(40)}, {FAKE_OBJECT_EXIT:"1"},
@@ -764,7 +750,7 @@ const integratedEnv = { RELEASE_SOURCE_SHA: integratedSource, RELEASE_FRONTEND_A
  FAKE_PR764_BLOB: "3bb11bcbbf04330651a74fd355fd0c35c55a8c35", FAKE_SELECTED_HEAD: integratedSource };
 assert.equal(sourceCase(integratedEnv, true).selected, true);
 for (const delta of [{RELEASE_FRONTEND_ASSETS:"false"},{SYNC_SECRETS:"true"},{SYNC_STRATEGY_PROFILES:"true"},
- {SKIP_BINANCE_RECEIVER_CHECKS:"false"},{GITHUB_REF:"refs/heads/other"},{IBKR_CANDIDATE_RESUME:"verify"}])
+ {GITHUB_REF:"refs/heads/other"},{IBKR_CANDIDATE_RESUME:"verify"}])
  assert.equal(sourceCase({...integratedEnv,...delta}, false).selected, false);
 for (const delta of [{FAKE_TREE:"a".repeat(40)},{FAKE_PARENT:"a".repeat(40)},
  {FAKE_PR764_BLOB:"a".repeat(40)},{FAKE_FETCH_HEAD:"a".repeat(40)},{FAKE_CONTROL_HEAD:"a".repeat(40)}])
@@ -774,7 +760,7 @@ const cpuEnv = {...integratedEnv, RELEASE_SOURCE_SHA:cpuSource, FAKE_FETCH_HEAD:
  FAKE_TREE:"fd8f06dd2c310431d30a676f596d4eeac0bda57f", FAKE_SELECTED_HEAD:cpuSource};
 assert.equal(sourceCase(cpuEnv,true).selected,true);
 for(const delta of [{SYNC_SECRETS:"true"},{SYNC_STRATEGY_PROFILES:"true"},{RELEASE_FRONTEND_ASSETS:"false"},
- {IBKR_CANDIDATE_RESUME:"verify"},{SKIP_BINANCE_RECEIVER_CHECKS:"false"},{GITHUB_REF:"refs/heads/other"},
+ {IBKR_CANDIDATE_RESUME:"verify"},{GITHUB_REF:"refs/heads/other"},
  {FAKE_TREE:"a".repeat(40)},{FAKE_PR764_BLOB:"a".repeat(40)},{FAKE_FETCH_HEAD:"a".repeat(40)}, {FAKE_ANCESTRY_EXIT:"1"}])
  assert.equal(sourceCase({...cpuEnv,...delta},false).selected,false);
 
@@ -783,7 +769,7 @@ const statusEnv = {...cpuEnv, RELEASE_SOURCE_SHA:statusSource, FAKE_FETCH_HEAD:s
  FAKE_PR764_BLOB:"a7906c69fd5ffaf6ff0f7812ba60614a4018b2d4", FAKE_SELECTED_HEAD:statusSource};
 assert.equal(sourceCase(statusEnv,true).selected,true);
 for(const delta of [{SYNC_SECRETS:"true"},{SYNC_STRATEGY_PROFILES:"true"},{RELEASE_FRONTEND_ASSETS:"false"},
- {IBKR_CANDIDATE_RESUME:"verify"},{SKIP_BINANCE_RECEIVER_CHECKS:"false"},{GITHUB_REF:"refs/heads/other"},
+ {IBKR_CANDIDATE_RESUME:"verify"},{GITHUB_REF:"refs/heads/other"},
  {FAKE_TREE:"a".repeat(40)},{FAKE_PARENT:"a".repeat(40)},{FAKE_PR764_BLOB:"a".repeat(40)}, {FAKE_FETCH_HEAD:"a".repeat(40)}])
  assert.equal(sourceCase({...statusEnv,...delta},false).selected,false);
 
@@ -792,7 +778,7 @@ const dailyEnv = {...statusEnv, RELEASE_SOURCE_SHA:dailySource, FAKE_FETCH_HEAD:
  FAKE_PR764_BLOB:"3dfc5242064c99205203b5efd1ff31cacb61f046", FAKE_SELECTED_HEAD:dailySource};
 assert.equal(sourceCase(dailyEnv,true).selected,true);
 for(const delta of [{SYNC_SECRETS:"true"},{SYNC_STRATEGY_PROFILES:"true"},{RELEASE_FRONTEND_ASSETS:"false"},
- {IBKR_CANDIDATE_RESUME:"verify"},{SKIP_BINANCE_RECEIVER_CHECKS:"false"},{GITHUB_REF:"refs/heads/other"},
+ {IBKR_CANDIDATE_RESUME:"verify"},{GITHUB_REF:"refs/heads/other"},
  {FAKE_TREE:"a".repeat(40)},{FAKE_PARENT:"a".repeat(40)},{FAKE_PR764_BLOB:"a".repeat(40)},{FAKE_FETCH_HEAD:"a".repeat(40)}])
  assert.equal(sourceCase({...dailyEnv,...delta},false).selected,false);
 
@@ -801,7 +787,7 @@ const settingsEnv = {...dailyEnv, RELEASE_SOURCE_SHA:settingsSource, FAKE_FETCH_
  FAKE_PR764_BLOB:"43c9a39b1b01386b3fa4bf88f9c283fbad4788c6", FAKE_SELECTED_HEAD:settingsSource};
 assert.equal(sourceCase(settingsEnv,true).selected,true);
 for(const delta of [{SYNC_SECRETS:"true"},{SYNC_STRATEGY_PROFILES:"true"},{RELEASE_FRONTEND_ASSETS:"false"},
- {IBKR_CANDIDATE_RESUME:"verify"},{SKIP_BINANCE_RECEIVER_CHECKS:"false"},{GITHUB_REF:"refs/heads/other"},
+ {IBKR_CANDIDATE_RESUME:"verify"},{GITHUB_REF:"refs/heads/other"},
  {FAKE_TREE:"a".repeat(40)},{FAKE_PARENT:"a".repeat(40)},{FAKE_PR764_BLOB:"a".repeat(40)},{FAKE_FETCH_HEAD:"a".repeat(40)}])
  assert.equal(sourceCase({...settingsEnv,...delta},false).selected,false);
 
@@ -811,7 +797,7 @@ const runtimeDailyEnv = { RELEASE_SOURCE_SHA:runtimeDailySource, RELEASE_FRONTEN
  FAKE_PR764_BLOB:"6335674ebfcfbdc5f549ffd84ee5d85392adb302" };
 assert.equal(sourceCase(runtimeDailyEnv,true).selected,true);
 for (const delta of [{SYNC_SECRETS:"true"},{SYNC_STRATEGY_PROFILES:"true"},{RELEASE_FRONTEND_ASSETS:"false"},
- {SKIP_BINANCE_RECEIVER_CHECKS:"false"},{IBKR_CANDIDATE_RESUME:"verify"},{FAKE_TREE:"a".repeat(40)},
+ {IBKR_CANDIDATE_RESUME:"verify"},{FAKE_TREE:"a".repeat(40)},
  {FAKE_PARENT:"a".repeat(40)},{FAKE_PR764_BLOB:"a".repeat(40)},{FAKE_FETCH_HEAD:"a".repeat(40)}])
  assert.equal(sourceCase({...runtimeDailyEnv,...delta},false).selected,false);
 
@@ -819,22 +805,22 @@ const runtimeDailyMultiEnv = {...runtimeDailyEnv,RELEASE_SOURCE_SHA:runtimeDaily
  FAKE_SELECTED_HEAD:runtimeDailyMultiSource,FAKE_TREE:'fc2bbd7b5c4e82d7bee1681112718661f9ccdbf2',FAKE_PARENT:'bb24192f34b24f9a5dc168f5dbf4e094c57ba4f5'};
 assert.equal(sourceCase(runtimeDailyMultiEnv,true).selected,true);
 for (const delta of [{SYNC_SECRETS:'true'},{SYNC_STRATEGY_PROFILES:'true'},{RELEASE_FRONTEND_ASSETS:'false'},
- {SKIP_BINANCE_RECEIVER_CHECKS:'false'},{IBKR_CANDIDATE_RESUME:'verify'},{FAKE_TREE:'a'.repeat(40)},
+ {IBKR_CANDIDATE_RESUME:'verify'},{FAKE_TREE:'a'.repeat(40)},
  {FAKE_PARENT:'a'.repeat(40)},{FAKE_PR764_BLOB:'a'.repeat(40)},{FAKE_FETCH_HEAD:'a'.repeat(40)}])
  assert.equal(sourceCase({...runtimeDailyMultiEnv,...delta},false).selected,false);
 
 const ibkrEnv = { RELEASE_SOURCE_SHA: ibkrSource, RELEASE_FRONTEND_ASSETS: "true",
   FAKE_TREE: ibkrTree, FAKE_SELECTED_HEAD: ibkrSource, FAKE_PR764_BLOB: frontendBlob };
 assert.equal(sourceCase(ibkrEnv, true).selected, true);
-for (const mode of ["verify","activate"]) for (const sync of ["false","true"]) for (const profiles of ["false","true"]) for (const skip of ["false","true"]) {
- const accepted=sync==="false" && profiles==="false" && skip==="true";
- const checked=sourceCase({...ibkrEnv,IBKR_CANDIDATE_RESUME:mode,SYNC_SECRETS:sync,SYNC_STRATEGY_PROFILES:profiles,SKIP_BINANCE_RECEIVER_CHECKS:skip},accepted);
+for (const mode of ["verify","activate"]) for (const sync of ["false","true"]) for (const profiles of ["false","true"]) {
+ const accepted=sync==="false" && profiles==="false";
+ const checked=sourceCase({...ibkrEnv,IBKR_CANDIDATE_RESUME:mode,SYNC_SECRETS:sync,SYNC_STRATEGY_PROFILES:profiles},accepted);
  if(!accepted)assert.deepEqual(checked.calls,[],"unsafe verify or activation settings rejected before checkout or later steps");
 }
 for(const source of ["",approved,pr764Source])assert.deepEqual(sourceCase({...ibkrEnv,RELEASE_SOURCE_SHA:source,IBKR_CANDIDATE_RESUME:"verify"},false).calls,[]);
 assert.deepEqual(sourceCase({...ibkrEnv,IBKR_CANDIDATE_RESUME:"unexpected"},false).calls,[]);
 for (const delta of [{RELEASE_FRONTEND_ASSETS:"false"}, {SYNC_SECRETS:"true"}, {SYNC_STRATEGY_PROFILES:"true"},
-  {SKIP_BINANCE_RECEIVER_CHECKS:"false"}, {GITHUB_REF:"refs/heads/other"}]) {
+  {GITHUB_REF:"refs/heads/other"}]) {
   assert.deepEqual(sourceCase({...ibkrEnv,...delta}, false).calls, []);
 }
 for (const delta of [{FAKE_TREE:"a".repeat(40)}, {FAKE_PR764_BLOB:"a".repeat(40)}, {FAKE_PARENT:"a".repeat(40)},
@@ -1112,7 +1098,7 @@ function overlayCase(delta = {}, expected = true, bytes = reviewedMap) {
     const gitEnv = {PATH:process.env.PATH, HOME:temp, GIT_CONFIG_NOSYSTEM:"1"};
     const selectEnv = {...gitEnv, GITHUB_REF:"refs/heads/main", GITHUB_SHA:controlHead, RELEASE_SOURCE_SHA:s1Source,
       RELEASE_FRONTEND_ASSETS:"true", SYNC_SECRETS:"false", SYNC_STRATEGY_PROFILES:"false",
-      SKIP_BINANCE_RECEIVER_CHECKS:"false", IBKR_CANDIDATE_RESUME:"off", EXTERNAL_FLOW_ENABLE:"false"};
+      IBKR_CANDIDATE_RESUME:"off", EXTERNAL_FLOW_ENABLE:"false"};
     const overlayEnv = {...gitEnv, GITHUB_REF:"refs/heads/main", RELEASE_SOURCE_SHA:s1Source};
     const select = () => spawnSync("bash", ["-c", selectShell], {cwd:clone, env:selectEnv, encoding:"utf8"});
     const overlay = () => spawnSync("bash", ["-c", overlayShell], {cwd:clone, env:overlayEnv, encoding:"utf8"});
@@ -2209,7 +2195,7 @@ const zeroTotal = await failure([{ success: true, result: { deployments: [{ ...d
   { version_id: versionId, percentage: 0 }, { version_id: deploymentId, percentage: 0 },
 ] }] } }]);
 assert.equal(zeroTotal.checkpoint, "deployment_percentage_total", "all-zero traffic is still invalid");
-console.log(`console_deploy_safety_validation: PASS (manual-only; 16 original write gates; exclusive preflight/deploy/restore; 2 exact Binance gates; ${cases} offline reader cases; ${sourceCases} source cases; ${restoreCases} restore cases; ${overlayCases} overlay cases; ${configCases} config cases; ${releaseCases} isolated release cases; ${schemaCases} schema readback cases)`);
+console.log(`console_deploy_safety_validation: PASS (manual-only; 16 original write gates; exclusive preflight/deploy/restore; no Binance receiver calls; ${cases} offline reader cases; ${sourceCases} source cases; ${restoreCases} restore cases; ${overlayCases} overlay cases; ${configCases} config cases; ${releaseCases} isolated release cases; ${schemaCases} schema readback cases)`);
 
 // Offline-only comparator coverage is part of the existing release safety gate.
 await import('./console_version_comparator_validation.mjs');

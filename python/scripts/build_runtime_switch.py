@@ -41,7 +41,6 @@ PLATFORM_DRY_RUN_VARIABLES = {
     "ibkr": "IBKR_DRY_RUN_ONLY",
     "firstrade": "FIRSTRADE_DRY_RUN_ONLY",
     "qmt": "QMT_DRY_RUN_ONLY",
-    "binance": "BINANCE_DRY_RUN",
 }
 PLATFORM_RESERVED_CASH_RATIO_VARIABLES = {
     "schwab": "SCHWAB_RESERVED_CASH_RATIO",
@@ -1021,7 +1020,7 @@ def _switch_variables(args, platform, runtime_target):
     _reject_research_only_extra_variables(extra_variables)
     extra_variables.update(_feature_snapshot_extra_variables(platform, runtime_target["strategy_profile"], extra_variables))
 
-    if args.set_platform_dry_run_variable:
+    if args.set_platform_dry_run_variable and platform in PLATFORM_DRY_RUN_VARIABLES:
         extra_variables[PLATFORM_DRY_RUN_VARIABLES[platform]] = env_string(runtime_target["dry_run_only"])
     if args.reserved_cash_ratio:
         extra_variables[PLATFORM_RESERVED_CASH_RATIO_VARIABLES[platform]] = args.reserved_cash_ratio

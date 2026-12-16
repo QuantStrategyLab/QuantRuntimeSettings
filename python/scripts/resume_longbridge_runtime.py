@@ -1,6 +1,6 @@
 """Restore only a LongBridge target's existing external switch.
 
-Mirrors resume_binance_runtime: it never creates, reissues or widens live
+This script never creates, reissues or widens live
 authority. The current RUNTIME_TARGET_JSON must already carry a frozen
 legacy_authorized live_continuity baseline and must hash to the caller's
 digest; strategy, cash, risk and scheduler settings are never written. A

@@ -1,6 +1,6 @@
 name: Resume Existing LongBridge Target
 
-# Mirrors manual-binance-resume. It only flips RUNTIME_TARGET_ENABLED for an
+# This workflow only flips RUNTIME_TARGET_ENABLED for an
 # existing frozen legacy_authorized LongBridge target. It never writes
 # RUNTIME_TARGET_JSON, strategy, cash, risk or scheduler settings, and it does
 # not replace the Promotion Manifest required by manual-strategy-switch.

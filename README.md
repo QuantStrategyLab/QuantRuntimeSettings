@@ -33,7 +33,7 @@ Set these non-secret repository variables before running the affected workflows.
 
 `platform-config.json` maps lifecycle IDs in `targets` to `desired_state: dormant`. An absent intent preserves existing behavior, including the separate IBKR pilot controls. All accounts on a covered platform are dormant. The Python writers reject enabling them or turning off dry-run protection, including through aliases and service inventories. The [Owner artifact schema](schemas/owner-runtime-authorization.json) binds removal to a target, transition, commit and single-use nonce. Until an authenticated nonce consumer exists, builds reject removal even with a self-supplied artifact.
 
-Lifecycle v1 accepts optional deployment fields. The effective switches are nullable booleans. `gate_sources` reports `plain`, `qsl_prefixed` or `both_conflicting`. Execution and read-only jobs carry a role and an `enabled`, `paused` or `unknown` state. Coverage reports `identity_verified`, `serving_revision_confirmed`, `jobs_complete` and `required_execution_roles`. The shared GCP reader can identify execution at `/run` but cannot certify complete platform coverage.
+Lifecycle v1 accepts optional deployment fields. The effective switches are nullable booleans. `gate_sources` reports `plain`, `qsl_prefixed` or `both_conflicting`. Execution and read-only jobs carry a role and an `enabled`, `paused` or `unknown` state. Coverage reports `identity_verified`, `serving_revision_confirmed`, `jobs_complete` and `required_execution_roles`. The [GCP reader](docs/runtime-target-lifecycle.md#deployment-readback-optional-backwards-compatible) checks both variable spellings and classifies Scheduler jobs by platform and HTTP path.
 
 Desk joins through a unique protected `runtime_status_target_id`. Both source and deployment timestamps must be within two hours. Old snapshots still load. Missing evidence yields UNKNOWN unless trusted fresh evidence already proves DRIFT. A missing required job proves drift only after complete enumeration. Inventory-only targets show No runtime. Even matching gates leave a stop unconfirmed pending independent checks of triggers, in-flight work and open orders.
 
@@ -111,7 +111,7 @@ Runtime targets may include an optional `account_domain` identity and policy. It
 
 ## Manual Strategy Switch
 
-`.github/workflows/manual-strategy-switch.yml` provides a central manual switch entrypoint. It builds a transient runtime target from workflow inputs, validates it with `python/scripts/runtime_settings.py`, and writes GitHub variables into the target platform repository. Active broker targets are `longbridge`, `ibkr`, `schwab`, and `firstrade` (`qmt` remains dry-run only; `binance` is retired and archived).
+`.github/workflows/manual-strategy-switch.yml` provides a central manual switch entrypoint. It builds a transient runtime target from workflow inputs, validates it with `python/scripts/runtime_settings.py`, and writes GitHub variables into the target platform repository.
 
 This is a legacy settings-change path. It does not create or broaden runtime execution authority, and it must not be used to infer permission while the status above is not runtime-wired.
 
@@ -119,21 +119,7 @@ Recommended flow:
 
 1. Run once with `apply=false` to preview the assignments.
 2. Check `repository`, `environment`, `strategy_profile`, `service_name`, `execution_mode`, and plugin mounts.
-3. Re-run with `apply=true` and `confirm_apply=APPLY` to write variables.
-4. For a Cloud Run platform, set `trigger_platform_sync=true` and `confirm_apply=APPLY_AND_SYNC` to dispatch its environment sync workflow.
-
-Example:
-
-```text
-platform=longbridge
-target_name=sg
-strategy_profile=tqqq_growth_income
-execution_mode=live
-plugin_mode=none
-apply=true
-trigger_platform_sync=true
-confirm_apply=APPLY_AND_SYNC
-```
+3. Authorized writes require the signed Promotion Manifest and `confirm_apply=APPLY`. Keep `trigger_platform_sync=false`. Platform sync requires separate review.
 
 Notes:
 
@@ -146,7 +132,7 @@ Notes:
 - IBKR `service_targets_mode=auto` patches the exact existing service entry inside `CLOUD_RUN_SERVICE_TARGETS_JSON`; account scope is only a fallback for a legacy entry with no service identity. Other services are preserved and an unknown target fails closed. Use `allow_create` only when intentionally provisioning a new target.
 - Cross-repository variable writes and workflow dispatches require a `RUNTIME_SETTINGS_GH_TOKEN` secret in this repository with sufficient target-repository variable/workflow permissions. The workflow does not fall back to the default `github.token` for remote writes.
 - LongBridge, IBKR, Schwab, and Firstrade `service_targets_mode=auto` checks the target repository's multi-service inventory, so even preview mode requires `RUNTIME_SETTINGS_GH_TOKEN`.
-- Binance is retired and archived (no active VPS runner, polling, or live trading target).
+- `binance.live` is a dormant inventory entry with no runtime. Console deployments do not contact the Binance account-facts receiver.
 - [Pilot runtime control](docs/pilot-runtime-control.md) adds durable stops and versioned strict reads for the IBKR account selected by `RUNTIME_CONTROL_PILOT_ACCOUNT_KEY`. The strict permit endpoint supports only that LIVE account; Stage A PAPER uses a separate simulated identity and isolated permit, which is not covered until that wiring is complete. Ordinary reads retain their existing role defaults.
 - The Strategy Switch Console (`web/strategy-switch-console/`) provides a three-mode per-account observation/control switch (`snapshot_only` read-only / `paused` / `active`) backed by fail-closed `GET /api/internal/runtime-control-config`. Its Worker, Durable Object, and frontend presentation modules live under `application/worker/runtime_support/`, `application/runtime_instances/durable_object/`, and `frontend/src/presentation/` with thin facade barrels at `runtime_support.js`, `durable_object.js`, and `presentation.ts`.
 - QMT remains dry-run only and has no live deployment configuration. Its generated target can stage repository variables, but `trigger_platform_sync=true` is rejected.

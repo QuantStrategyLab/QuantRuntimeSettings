@@ -144,7 +144,6 @@ export const PUBLIC_ROUTES = Object.freeze([
   { id: "/api/switch", match: 'url.pathname === "/api/switch" && request.method === "POST"', handler: "dispatchSwitch", effects: { POST: "command" }, scope: "command" },
   { id: "/api/runtime-stop", match: 'url.pathname === "/api/runtime-stop" && request.method === "GET"', handler: "readRuntimeStop", effects: { GET: ["B3", "B0"] }, scope: "undeclared" },
   { id: "/api/runtime-stop", match: 'url.pathname === "/api/runtime-stop" && request.method === "POST"', handler: "dispatchRuntimeStop", effects: { POST: "command" }, scope: "command" },
-  { id: "/api/runtime-resume", match: 'url.pathname === "/api/runtime-resume" && request.method === "POST"', handler: "dispatchBinanceResume", effects: { POST: "command" }, scope: "command" },
   { id: "/bootstrap-config.js", match: 'url.pathname === "/bootstrap-config.js"', handler: "BOOTSTRAP_CONFIG_JS", effects: { "*": "observation" }, scope: "static" },
   { id: "/boot-recovery.js", match: 'url.pathname === "/boot-recovery.js"', handler: "BOOT_RECOVERY_JS", effects: { "*": "observation" }, scope: "static" },
   { id: "/app.css,/app.js", match: 'url.pathname === "/app.css" || url.pathname === "/app.js"', handler: "Response", effects: { "*": "observation" }, scope: "static" },

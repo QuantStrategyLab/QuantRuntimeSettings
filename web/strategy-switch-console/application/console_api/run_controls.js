@@ -35,12 +35,6 @@ export async function runControls(account, session, deps) {
       try { actions.stop = await deps.stopReady() ? available() : blocked("stop_pending_or_identity_unavailable"); }
       catch { actions.stop = blocked("stored_records_unreadable"); result.status = "partial"; }
     }
-    if (account.platform === "binance") {
-      try {
-        const target = await deps.resumeTarget();
-        if (target) { actions.resume = available(); result.resume_binding = { runtime_target_sha256: target.runtime_target_sha256 }; }
-      } catch { actions.resume = blocked("runtime_readback_unavailable"); result.status = "partial"; }
-    }
   }
   try {
     const state = await deps.profileState();

@@ -44,11 +44,6 @@ on:
         required: true
         type: boolean
         default: false
-      skip_binance_receiver_checks:
-        description: "Skip only Binance readiness GETs and receiver-credential POST; retain all other checks."
-        required: true
-        type: boolean
-        default: false
       source_sha:
         description: "Select a fixed reviewed website release source."
         required: false
@@ -116,7 +111,7 @@ jobs:
           !inputs.check_explicit_version_inherit && !inputs.diagnose_restore_target &&
           !inputs.rollback_to_pre_release && !inputs.release_frontend_assets &&
           !inputs.sync_secrets && !inputs.sync_strategy_profiles &&
-          !inputs.skip_binance_receiver_checks && inputs.ibkr_candidate_resume == 'off' &&
+          inputs.ibkr_candidate_resume == 'off' &&
           inputs.source_sha == '' }}
     runs-on: ubuntu-latest
     environment: runtime-strategy-switch
@@ -760,24 +755,23 @@ jobs:
           RELEASE_FRONTEND_ASSETS: ${{ inputs.release_frontend_assets }}
           SYNC_SECRETS: ${{ inputs.sync_secrets }}
           SYNC_STRATEGY_PROFILES: ${{ inputs.sync_strategy_profiles }}
-          SKIP_BINANCE_RECEIVER_CHECKS: ${{ inputs.skip_binance_receiver_checks }}
           IBKR_CANDIDATE_RESUME: ${{ inputs.ibkr_candidate_resume }}
           EXTERNAL_FLOW_ENABLE: ${{ inputs.external_flow_enable }}
         run: |
           set -euo pipefail
           frontend_mode="${RELEASE_FRONTEND_ASSETS:-false}"
           case "${EXTERNAL_FLOW_ENABLE:-false}" in
-            true) [ "$RELEASE_SOURCE_SHA" = "1174db8e143f2a3689ca8e86cd547dc08461ff29" ] && [ "$frontend_mode" = true ] && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2 ;;
+            true) [ "$RELEASE_SOURCE_SHA" = "1174db8e143f2a3689ca8e86cd547dc08461ff29" ] && [ "$frontend_mode" = true ] && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2 ;;
             false) ;; *) exit 2 ;;
           esac
           case "${IBKR_CANDIDATE_RESUME:-off}" in off) ;; verify|activate)
-            [ "$RELEASE_SOURCE_SHA" = "aaa46a811a7cfa863f90261d516b197e5e554779" ] && [ "$frontend_mode" = true ] && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] || exit 2 ;;
+            [ "$RELEASE_SOURCE_SHA" = "aaa46a811a7cfa863f90261d516b197e5e554779" ] && [ "$frontend_mode" = true ] && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] || exit 2 ;;
             *) exit 2 ;; esac
           case "$frontend_mode" in true|false) ;; *) exit 2 ;; esac
           if [ "$RELEASE_SOURCE_SHA" = "54e146fcef01fecc6c7ec2d4cfd858b9946679eb" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/fix/option-retirement-release-20261030
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -790,7 +784,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "3ed59ff77aa0be192aa552d21609c949072ee81a" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/fix/runtime-daily-multi-release-20261030
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -803,7 +797,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "74c2ce1255797983570aab733314ec74ca2aa4d2" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/fix/qrs-runtime-daily-serving-20261030
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -816,7 +810,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "1174db8e143f2a3689ca8e86cd547dc08461ff29" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/fix/mobile-summary-release-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -829,7 +823,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "3047658f60f65f976cdf82ae78033b85aaea93ac" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/fix/page-boundary-release-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -842,7 +836,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "0609cf7b8cbd950562034de1419e4d538d46590c" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-initial-diff-release-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -855,7 +849,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "c9fc4822953f514d015d1e5b4647120c5d264ea8" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-initial-enrollment-release-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -868,7 +862,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "7137712b42f8dd3a60fd98c26c6d52f315e061e4" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-health-partial-release-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -881,7 +875,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "46bde0621b77db35ae32bd4bcaa894aa1480adc5" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-control-applied-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -894,7 +888,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "ffd8e058ecd76f1b4e97fe57fe070319b1e0bbfc" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-runtime-control-repair-release-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -907,7 +901,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "958dd81136a890fd76ac06738eb15e63cfab3a78" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-platform-control-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -920,7 +914,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "5db5153ec7faf667f6ae633081081e8a2bdfabb6" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-run-controls-admin-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -933,7 +927,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "21829dda11bcafb1d84a6366ffd564bd3df9663f" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-history-return-fix-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -946,7 +940,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "411356d34dad4a33cbdc5bc6f028cccb72b143df" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-account-declarations-reviewed-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -959,7 +953,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "b051154dec10527c8bc4c965ff67a29f50104ccc" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-return-per-account-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -972,7 +966,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "3782a3e87260f10d101cb5ca79b20e1da9ada078" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-account-settings-reviewed-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -985,7 +979,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "4b6cbedc731d3352a9c9dbe4f57fc2b948207ef6" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-native-daily-fixed-clock-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -998,7 +992,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "68e3d4b69e706e2100f860c473ec657e9baf05ba" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-incomplete-release-candidate-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -1011,7 +1005,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "974354b98ebe0cd55931baa03034d887d4fac560" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-history-cpu-candidate-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -1024,7 +1018,7 @@ jobs:
           if [ "$RELEASE_SOURCE_SHA" = "0dd2c0b3e73e890bc2c39ab0bae0eeb48c58470a" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
               && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = true ] && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
+              && [ "${IBKR_CANDIDATE_RESUME:-off}" = off ] || exit 2
             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || exit 2
             git fetch --no-tags origin refs/heads/codex/website-integrated-candidate-20261029
             [ "$(git rev-parse FETCH_HEAD)" = "$RELEASE_SOURCE_SHA" ] || exit 2
@@ -1036,8 +1030,7 @@ jobs:
           fi
           if [ "$RELEASE_SOURCE_SHA" = "aaa46a811a7cfa863f90261d516b197e5e554779" ]; then
             if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$frontend_mode" != "true" ] \
-              || [ "$SYNC_SECRETS" != "false" ] || [ "$SYNC_STRATEGY_PROFILES" != "false" ] \
-              || [ "$SKIP_BINANCE_RECEIVER_CHECKS" != "true" ]; then
+              || [ "$SYNC_SECRETS" != "false" ] || [ "$SYNC_STRATEGY_PROFILES" != "false" ]; then
               echo "invalid_ibkr_daily_release_mode" >&2
               exit 2
             fi
@@ -1054,8 +1047,7 @@ jobs:
           fi
           if [ "$RELEASE_SOURCE_SHA" = "20dad166be317dd0d57e492ed06e56dfb82b7aef" ]; then
             if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$frontend_mode" != "true" ] \
-              || [ "$SYNC_SECRETS" != "false" ] || [ "$SYNC_STRATEGY_PROFILES" != "false" ] \
-              || [ "$SKIP_BINANCE_RECEIVER_CHECKS" != "true" ]; then
+              || [ "$SYNC_SECRETS" != "false" ] || [ "$SYNC_STRATEGY_PROFILES" != "false" ]; then
               echo "invalid_pr764_release_mode" >&2
               exit 2
             fi
@@ -1073,14 +1065,13 @@ jobs:
             if [ "$(git rev-parse HEAD)" != "$RELEASE_SOURCE_SHA" ] || [ "$(git rev-parse 'HEAD^{tree}')" != "$expected_tree" ]; then exit 2; fi
             exit 0
           fi
-          # Current reviewed merged main release: keep all receiver checks and live configuration.
+          # Current reviewed merged main release: keep live configuration.
           # The earlier reviewed main remains an exact historical source in the next block.
           reviewed_main="dd63b3c8b73b588ce411316d904efd26f2c4f382"
           binance_digest_source="2b1f58d26b76dd5b8b5179ffb721f06a215cce2e"
           if [ "$RELEASE_SOURCE_SHA" = "$reviewed_main" ] || [ "$RELEASE_SOURCE_SHA" = "$binance_digest_source" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
-              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = false ] || exit 2
+              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] || exit 2
             control_sha="$(git rev-parse HEAD)"
             [ "$control_sha" = "$GITHUB_SHA" ] || exit 2
             git cat-file -e "${RELEASE_SOURCE_SHA}^{commit}"
@@ -1105,8 +1096,7 @@ jobs:
           # Historical reviewed merged main release: same receiver and configuration gates.
           if [ "$RELEASE_SOURCE_SHA" = "084ba4281cfff3304cf226ce511a2fc0a6b67b08" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
-              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = false ] || exit 2
+              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] || exit 2
             control_sha="$(git rev-parse HEAD)"
             [ "$control_sha" = "$GITHUB_SHA" ] || exit 2
             git cat-file -e "${RELEASE_SOURCE_SHA}^{commit}"
@@ -1122,8 +1112,7 @@ jobs:
           # Overlay only the reviewed wallet reader onto the currently served console source.
           if [ "$RELEASE_SOURCE_SHA" = "866388696a6bad7d1b88a76a3ab5957c7958b3bf" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
-              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = false ] || exit 2
+              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] || exit 2
             control_sha="$(git rev-parse HEAD)"
             [ "$control_sha" = "$GITHUB_SHA" ] || exit 2
             [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$control_sha" ] || exit 2
@@ -1141,8 +1130,7 @@ jobs:
           # Reviewed console release: exact source, sole parent and retained configuration.
           if [ "$RELEASE_SOURCE_SHA" = "6f9b84e6192b68bac1627337fb4e633e178fcee3" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
-              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = false ] || exit 2
+              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] || exit 2
             control_sha="$(git rev-parse HEAD)"
             [ "$control_sha" = "$GITHUB_SHA" ] || exit 2
             git cat-file -e "${RELEASE_SOURCE_SHA}^{commit}"
@@ -1161,8 +1149,7 @@ jobs:
           # sparkline/incomplete-run reads and the reviewed #1126 reader test; nothing is composed.
           if [ "$RELEASE_SOURCE_SHA" = "2fa23318e341fd3ecdc88cb0b7fc50bba14c7c86" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
-              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = false ] || exit 2
+              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] || exit 2
             control_sha="$(git rev-parse HEAD)"
             [ "$control_sha" = "$GITHUB_SHA" ] && [ "$control_sha" != "$RELEASE_SOURCE_SHA" ] || exit 2
             git cat-file -e "${RELEASE_SOURCE_SHA}^{commit}"
@@ -1183,8 +1170,7 @@ jobs:
           # the reviewed #1126 Binance reader test, so nothing is composed onto it.
           if [ "$RELEASE_SOURCE_SHA" = "c0ac5848b8af983d4f857e465c6ff64009b0957f" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
-              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = false ] || exit 2
+              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] || exit 2
             control_sha="$(git rev-parse HEAD)"
             [ "$control_sha" = "$GITHUB_SHA" ] && [ "$control_sha" != "$RELEASE_SOURCE_SHA" ] || exit 2
             git cat-file -e "${RELEASE_SOURCE_SHA}^{commit}"
@@ -1205,8 +1191,7 @@ jobs:
           # wallet reader, so the Worker and test blobs are pinned and nothing is composed.
           if [ "$RELEASE_SOURCE_SHA" = "1618b2488698804e8bedc19d3509694e4c306a75" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
-              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = false ] || exit 2
+              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] || exit 2
             control_sha="$(git rev-parse HEAD)"
             [ "$control_sha" = "$GITHUB_SHA" ] && [ "$control_sha" != "$RELEASE_SOURCE_SHA" ] || exit 2
             git cat-file -e "${RELEASE_SOURCE_SHA}^{commit}"
@@ -1227,8 +1212,7 @@ jobs:
           # SOURCE is selected only after CONTROL, ancestry and all four pins match.
           if [ "$RELEASE_SOURCE_SHA" = "aa05d670f9a51a52c91f142beae65888f7b110fc" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
-              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = false ] || exit 2
+              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] || exit 2
             control_sha="$(git rev-parse HEAD)"
             [ "$control_sha" = "$GITHUB_SHA" ] && [ "$control_sha" != "$RELEASE_SOURCE_SHA" ] || exit 2
             git cat-file -e "${RELEASE_SOURCE_SHA}^{commit}"
@@ -1261,8 +1245,7 @@ jobs:
           fi
           if [ "$RELEASE_SOURCE_SHA" = "c1b737d6e721eb9fe71a12c613fbb49d3fa51563" ]; then
             [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$frontend_mode" = true ] \
-              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] \
-              && [ "$SKIP_BINANCE_RECEIVER_CHECKS" = false ] || exit 2
+              && [ "$SYNC_SECRETS" = false ] && [ "$SYNC_STRATEGY_PROFILES" = false ] || exit 2
             control_sha="$(git rev-parse HEAD)"
             [ "$control_sha" = "$GITHUB_SHA" ] || exit 2
             git cat-file -e "${RELEASE_SOURCE_SHA}^{commit}"
@@ -1277,8 +1260,7 @@ jobs:
           fi
           if [ "$frontend_mode" = "true" ]; then
             if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$RELEASE_SOURCE_SHA" != "9722414a99298cd7079a88eb8e3e703d50e986de" ] \
-              || [ "$SYNC_SECRETS" != "false" ] || [ "$SYNC_STRATEGY_PROFILES" != "false" ] \
-              || [ "$SKIP_BINANCE_RECEIVER_CHECKS" != "true" ]; then
+              || [ "$SYNC_SECRETS" != "false" ] || [ "$SYNC_STRATEGY_PROFILES" != "false" ]; then
               echo "invalid_frontend_release_mode" >&2
               exit 2
             fi
@@ -2470,16 +2452,6 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$MARKET_BENCHMARK_SYNC_TOKEN" | npx wrangler@4.106.0 secret put MARKET_BENCHMARK_SYNC_TOKEN --config wrangler.toml
-
-      - name: Wait for optional Binance account-facts readiness stability
-        if: env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN != '' && !inputs.skip_binance_receiver_checks && !inputs.render_and_compare_only
-        env:
-          BINANCE_ACCOUNT_FACTS_DEPLOYMENT_READINESS: "true"
-        run: node scripts/verify_binance_account_facts_receiver.mjs
-
-      - name: Verify optional Binance account-facts receiver credentials
-        if: env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN != '' && !inputs.skip_binance_receiver_checks && !inputs.render_and_compare_only
-        run: node scripts/verify_binance_account_facts_receiver.mjs
 
       - name: Sync bundled strategy profiles to KV
         if: github.event_name == 'workflow_dispatch' && inputs.sync_strategy_profiles && !inputs.render_and_compare_only

@@ -84,7 +84,7 @@ python3 -m unittest discover -s python/tests -v
 
 ## 一键切换策略
 
-`.github/workflows/manual-strategy-switch.yml` 提供手动触发的中控切换入口。它会根据表单参数生成运行目标，复用 `python/scripts/runtime_settings.py` 校验并写入目标平台仓库的 GitHub variables。现役券商目标支持 `longbridge`、`ibkr`、`schwab`、`firstrade`（`qmt` 仅支持 dry-run；`binance` 已退役归档）。
+[Manual strategy switch and deployment requirements](README.md#manual-strategy-switch)
 
 这是遗留设置变更路径，不会创建或扩大运行时执行授权；当上面的状态仍是未接入 runtime 时，不能把它当作任何运行许可。
 
@@ -92,23 +92,6 @@ python3 -m unittest discover -s python/tests -v
 
 1. 第一次运行保持 `apply=false`，只看 preview。
 2. 确认 `repository`、`environment`、`strategy_profile`、`service_name`、`execution_mode`，以及由 `strategy_profile` 派生的 `scheduler` / 插件挂载正确。
-3. 再运行 `apply=true`，并填写 `confirm_apply=APPLY`，写入目标仓库变量。
-4. 对 Cloud Run 平台，如需同步运行环境，额外设置 `trigger_platform_sync=true`，并填写 `confirm_apply=APPLY_AND_SYNC`。
-
-若是在**恢复已明确授权的旧实盘基线**，可额外填写 `live_continuity_state`、`live_continuity_baseline_id` 和 `live_continuity_captured_at`。工具会用完整 target 自动计算冻结 hash；它只接受 `legacy_authorized` 基线，不能借此创建新的实盘权限、扩大资金/杠杆或把研究候选直接提升为实盘。此类恢复若需要保持既有、同一策略的 shadow/观察插件，选择 `plugin_mode=current`：工作流只读取并原样保留当前挂载；读不到、格式无效或挂载属于其他策略时会失败，不会用空配置覆盖。
-
-常用例子：
-
-```text
-platform=longbridge
-target_name=sg
-strategy_profile=tqqq_growth_income
-execution_mode=live
-plugin_mode=none
-apply=true
-trigger_platform_sync=true
-confirm_apply=APPLY_AND_SYNC
-```
 
 注意：
 
@@ -121,7 +104,6 @@ confirm_apply=APPLY_AND_SYNC
 - 跨仓写 variables 和触发 workflow 必须在本仓配置 `RUNTIME_SETTINGS_GH_TOKEN` secret，token 至少需要目标仓库的 variables/workflow 写权限；不会回退到默认 `github.token` 写远端变量。
 - `RUNTIME_TARGET_JSON` 与多服务清单 `CLOUD_RUN_SERVICE_TARGETS_JSON` 都是经过 schema 校验的非敏感部署意图，控制台会写入 GitHub Variable；下游平台应优先读取这些 Variable，旧同名 Secret 仅可作为迁移回退。两者都不得包含券商凭据、账户密码或 API key；校验器也会拒绝嵌套的疑似 secret 字段。
 - LongBridge、IBKR、Schwab、Firstrade 的 `service_targets_mode=auto` 会检查目标仓库是否已有多服务清单，因此即使只做 preview 也需要 `RUNTIME_SETTINGS_GH_TOKEN`。
-- Binance 已退役并只读归档（不再有现役 VPS runner、轮询或实盘交易目标）。
 - [试点控制](docs/pilot-runtime-control.md)为 `RUNTIME_CONTROL_PILOT_ACCOUNT_KEY` 指定的 IBKR 账户提供持久化暂停和带版本的严格读取。严格许可端点仅支持该 LIVE 账户；Stage A PAPER 使用独立模拟身份和隔离许可，相关接线完成前不能用 LIVE 许可替代。普通读取沿用原有角色默认规则。
 - 策略切换控制台（`web/strategy-switch-console/`）提供按账户的三模式控制开关（`snapshot_only` 只读 / `paused` 暂停 / `active` 交易），由 fail-closed 接口 `GET /api/internal/runtime-control-config` 对外提供只读真源。Worker、Durable Object 与前端展示逻辑已模块化拆分至 `application/worker/runtime_support/`、`application/runtime_instances/durable_object/` 与 `frontend/src/presentation/`，并由 `runtime_support.js`、`durable_object.js` 与 `presentation.ts` 保留精简门面出口。
 - QMT 当前仅支持 dry-run，尚无实盘部署配置；可以生成目标并暂存仓库变量，但会拒绝 `trigger_platform_sync=true`。

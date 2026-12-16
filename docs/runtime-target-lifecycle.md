@@ -51,49 +51,47 @@ candidate P0–P6 status does not by itself turn an `ACTIVE_LKG` target off.
 This contract does not create broker permission, increase capital or
 leverage, reset a hard breaker, or approve a new live target.
 
-### Resume the existing Binance switch
+### Dormant targets
 
-The console offers a separate **Resume current live target** action for the
-configured Binance legacy target. It does not use the candidate strategy form.
-The authenticated request binds the current target's exact bytes; protected
-`manual-longbridge-resume.yml` applies the same contract to LongBridge
-`longbridge-sg` / `longbridge-hk` Environment variables: it saves only
-`RUNTIME_TARGET_ENABLED=true` for an unchanged frozen `legacy_authorized`
-target with `LONGBRIDGE_DRY_RUN_ONLY=false`. It never writes the target,
-strategy, risk or Scheduler state and never issues live authority; a strategy
-change still needs the Promotion Manifest path.
-
-`manual-binance-resume.yml` re-reads the repository variables and saves only
-`RUNTIME_TARGET_ENABLED=true`. It rejects changed identity/configuration,
-non-legacy targets, other platforms/scopes, a disabled recovery-control guard,
-and strategy or cash edits. Existing stop/switch writers share its concurrency
-group in this repository. That group is not a complete cross-workflow or
-cross-repository lock. The pre-write comparison detects stale reads; it is not
-an atomic CAS against an external administrator. Apply remains limited to
-`refs/heads/main`.
-
-This action restores an external setting, **not** private recovery authority.
-Binance's `resolve_runtime_target_strategy` still loads and validates the
-committed private recovery record and requires `ACTIVE_LKG` before execution.
-Neither the console nor this workflow activates that record, changes the
-frozen target, calls a trading cycle, or claims business recovery. A missing or
-invalid private record still blocks the platform. The final enable submission
-is an explicit operator action. For read-only verification, dispatch the same
-workflow with `apply=false`; it validates current configuration without writes.
+The LongBridge verification workflow checks an existing frozen target without
+issuing live authority. The dormant writer guard blocks reactivation.
+Binance has no runtime. The console no longer advertises a resume binding,
+and the obsolete `POST /api/runtime-resume` returns 404. Manual account-facts
+diagnostics remain independent of console deployment.
 
 ## Deployment readback (optional, backwards compatible)
 
-A target can include `deployment` with exactly `runtime_enabled` (boolean/null),
-`scheduler_state` (`enabled`, `paused`, `mixed`, `missing`, `unknown`, `not_applicable`),
-`strategy_profile` (identifier/null), and `execution_mode` (existing mode/null).
-Old sources remain accepted and do **not** imply an observed deployment.
+The four original `deployment` fields are `runtime_enabled` (boolean or null),
+`scheduler_state` (`enabled`, `paused`, `mixed`, `missing`, `unknown` or
+`not_applicable`), `strategy_profile` and `execution_mode`. Older snapshots
+remain valid. Missing observation fields provide no evidence of a stop.
 
-The existing publisher's optional GCP adapter requires explicit project, service,
-region and Scheduler location. It reads the service's single serving revision,
-not a pending template, then matches Scheduler HTTP `/run` jobs to that service URL.
-Multiple serving revisions, missing binding, failed reads and unknown values never
-become enabled/disabled guesses. Zero matching jobs is `missing`, not paused.
-Raw provider responses stay in memory. No resource, service endpoint or order is changed.
+With `observe-gcp`, the publisher reads the single revision serving 100% of
+traffic. It considers only literal values of `RUNTIME_TARGET_ENABLED`,
+`<BROKER>_DRY_RUN_ONLY`, `RUNTIME_TARGET_JSON` and their `QSL_` counterparts.
+A nonempty prefixed string takes precedence. An empty string falls back to the
+plain value. Invalid or inaccessible overrides do not expose a lower-priority
+value. Profile and mode come from the selected JSON. The optional
+`effective_runtime_enabled` and `effective_dry_run_only` fields omit unknown
+values. `gate_sources` records `plain`, `qsl_prefixed` or `both_conflicting`.
+The reader stamps `observed_at` in UTC even if the subsequent Scheduler read
+fails, so a proven gate violation stays visible.
+
+The platform declarations in `gcp_observation.py` classify each matching HTTP
+job in the configured Scheduler location (defaulting to the service region).
+`execution_jobs` includes the required main trigger at `/run` and any declared
+order-capable alternatives. `read_only_jobs` includes validation-only
+`/dry-run` prechecks, probes and platform-specific monitoring routes. Jobs
+share a role when they target the same route. Each retains its own state.
+Only roles and states leave the reader. The legacy `scheduler_state` summarizes
+main triggers. A complete empty list proves a required role is missing.
+
+`coverage` records the serving revision check, platform and service identity,
+any explicit lifecycle ID comparison, required execution roles and enumeration
+completeness. Unknown paths, malformed entries and lists over the 64-job
+limit prevent complete coverage. A failed listing omits job evidence.
+The reader never invokes the service or changes resources.
+
 Non-GCP adapters can supply the same sanitized `deployment-json`; they must observe
 the actual host process/configuration, not relabel GitHub intent as host state.
 
