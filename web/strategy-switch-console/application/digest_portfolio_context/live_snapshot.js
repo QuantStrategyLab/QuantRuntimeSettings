@@ -1,7 +1,9 @@
 import { isPlatformPaperAccountId, isPlatformRetired } from "../../platform_adapters.js";
 import { factsRowFor, readConfig, readFactsModel } from "../desk/accounts.js";
 import { buildObservedCurves, cashFlowInInterval, readCohortHistories } from "../desk/performance.js";
-import { readbackTargets } from "../desk/readback.js";
+import { dormantSummary, isDormantTarget, portfolioScope } from "../desk/dormant.js";
+import { configuredAccounts } from "../desk/ribbon.js";
+import { readOnce } from "../desk/n1.js";
 
 const DAY_MS = 86_400_000;
 const RETURN_1D_MAX_GAP_DAYS = 4;
@@ -233,7 +235,7 @@ function performanceFromCurve(observed, nowMs) {
 
 /**
  * Pure portfolio digest projection matching the Console Home live-account cohort:
- * - Total USD equity across all non-paper, non-retired bound accounts (using fxToBase for non-USD).
+ * - Total USD equity across non-dormant, non-paper, non-retired bound accounts (using fxToBase for non-USD).
  * - Recorded external cash flows (deposits/withdrawals) are netted out when present; otherwise the
  *   curve is raw NAV change. Flows booked in another currency than their account are not applied.
  * - Observed portfolio 1-day return, 30-day return (only when a base point exists within 7d of -30d),
@@ -241,10 +243,10 @@ function performanceFromCurve(observed, nowMs) {
  * - The 1-day return is emitted only when the last observation is at most RETURN_1D_MAX_GAP_DAYS
  *   before `nowMs`, together with `return_1d_as_of` (that observation date).
  */
-export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase, cashFlowsByTarget, nowMs } = {}) {
+export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase, cashFlowsByTarget, nowMs, runtimeTargets } = {}) {
   const fxMap = fxToBase && typeof fxToBase === "object" ? fxToBase : {};
   const { equity, liveTargetIds } = summarizeEquity({
-    targets: Array.isArray(targets) ? targets : [], factsModel, fxMap,
+    targets: (targets ?? []).filter(target => target && !isDormantTarget(target, runtimeTargets)), factsModel, fxMap,
   });
   const { usdMembers, usdFlows, missingFlowFx, mismatchedFlows } = toUsdCohort({
     members, liveTargetIds, fxMap, cashFlowsByTarget,
@@ -256,6 +258,19 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
     performance,
     ...(missingFlowFx ? { missingFlowFx } : {}),
     ...(mismatchedFlows ? { mismatchedFlows } : {}),
+  };
+}
+
+// Keep account keys, target IDs and runtime evidence out of the digest transport.
+async function dormantContext(env, deps, config, targets, model, now) {
+  if (!targets.length) return {};
+  const bound = targets.some(target => target.config.runtime_status_target_id);
+  const snapshot = bound && deps.runtimeLifecycle ? await readOnce(() => deps.runtimeLifecycle(env)) : null;
+  const { groups, drift } = dormantSummary(targets, model, configuredAccounts(config.value), snapshot?.value, now);
+  return {
+    dormant: groups.map(({ platform, count, last_nav }) => ({
+      platform, count, last_nav, drift_count: drift.filter(item => item.target.platform === platform).length,
+    })),
   };
 }
 
@@ -273,27 +288,23 @@ export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase } = {}
     console.warn("digest_portfolio_context_snapshot_read_failed", "config_unreadable");
     return undefined;
   }
-  const facts = await readFactsModel(env, deps, config, now);
+  const scope = portfolioScope(config, deps.runtimeTargets);
+  const facts = await readFactsModel(env, deps, config, now, scope);
+  const dormant = await dormantContext(env, deps, config, scope.dormant, facts.dormantModel, now);
   if (!facts.ok) {
     console.warn("digest_portfolio_context_snapshot_read_failed", "facts_unreadable");
-    return undefined;
+    return dormant.dormant ? dormant : undefined;
   }
-  const targets = readbackTargets(config.value);
-  const members = await readCohortHistories(env, deps, { config, facts });
-  let cashFlowsByTarget = null;
-  if (typeof deps.cashFlows === "function") {
-    try {
-      cashFlowsByTarget = await deps.cashFlows(env, members.map(member => member.target_id));
-    } catch {
-      cashFlowsByTarget = null;
-    }
-  }
-  return computePortfolioDigestMetrics({
-    targets,
+  const members = await readCohortHistories(env, deps, { config: scope.activeConfig, facts });
+  const flows = typeof deps.cashFlows === "function"
+    ? await readOnce(() => deps.cashFlows(env, members.map(member => member.target_id))) : null;
+  const metrics = computePortfolioDigestMetrics({
+    targets: scope.active, runtimeTargets: deps.runtimeTargets,
     factsModel: facts.model,
     members,
     fxToBase,
-    cashFlowsByTarget,
+    cashFlowsByTarget: flows?.value,
     nowMs: now,
   });
+  return { ...metrics, ...dormant };
 }

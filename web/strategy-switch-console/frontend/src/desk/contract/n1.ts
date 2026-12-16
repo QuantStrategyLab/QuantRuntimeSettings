@@ -143,6 +143,13 @@ export interface N1EquityCurve {
   return_basis: PortfolioBasis;
 }
 
+export interface DormantGroup {
+  platform: string;
+  platform_label: string;
+  count: number;
+  last_nav: { amount: string; currency: string; observed_at: string }[];
+}
+
 export interface N1Overview extends N1Envelope<"qsl.desk.overview.v2"> {
   snapshot_at: IsoTime | null;
   freshness: Freshness;
@@ -150,6 +157,7 @@ export interface N1Overview extends N1Envelope<"qsl.desk.overview.v2"> {
   totals: N1OverviewTotals;
   book: N1Read<N1BookRow[]>;
   equity_curve: N1Read<N1EquityCurve>;
+  dormant?: DormantGroup[];
   needs_you: N1Read<NeedsYouItem[]>;
   fleet_mode_summary?: N1FleetModeSummary;
   owner_queue_12a?: N1OwnerQueue12A;

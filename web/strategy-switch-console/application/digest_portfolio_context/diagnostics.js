@@ -1,3 +1,4 @@
+import { portfolioScope } from "../desk/dormant.js";
 import { isPlatformRetired } from "../../platform_adapters.js";
 import { factsRowFor, readConfig, readFactsModel } from "../desk/accounts.js";
 import { buildObservedCurves, cashFlowInInterval, readCohortHistories } from "../desk/performance.js";
@@ -215,7 +216,7 @@ export async function buildFlowDiagnostics({ targets, factsModel, members, fxToB
 export async function readColdSafeFlowDiagnostics(env, deps, { fxToBase } = {}) {
   if (!env?.STRATEGY_SWITCH_CONFIG || !env?.STRATEGY_SWITCH_RUNTIME_INSTANCES) return undefined;
   const now = typeof deps.now === "function" ? deps.now() : Date.now();
-  const config = await readConfig(env, deps);
+  const { activeConfig: config } = portfolioScope(await readConfig(env, deps), deps.runtimeTargets);
   if (!config.ok) return undefined;
   const facts = await readFactsModel(env, deps, config, now);
   if (!facts.ok) return undefined;

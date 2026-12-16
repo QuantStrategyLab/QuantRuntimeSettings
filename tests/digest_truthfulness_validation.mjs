@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { buildPortfolioContext } from "../web/strategy-switch-console/application/digest_portfolio_context/http.js";
 import {
-  computePortfolioDigestMetrics,
+  computePortfolioDigestMetrics as projectMetrics,
   convertCashFlows,
 } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
 import { digestFxToBase, resetDigestFxFallback } from "../web/strategy-switch-console/worker_deps.js";
@@ -28,6 +28,18 @@ const quiet = async (fn) => {
   console.warn = () => {};
   try { return await fn(); } finally { console.warn = warn; }
 };
+
+// Generated intent excludes both exact dormant keys and aliases on fully dormant platforms.
+{
+  const active = { id: "ibkr/demo", platform: "ibkr", key: "demo", config: {} };
+  const factsModel = factsFor([row("ibkr", "demo", "USD", "75"), row("firstrade", "a", "USD", "500", "stale"),
+    row("longbridge", "hk", "HKD", "200")]);
+  const { equity } = projectMetrics({ targets: [active, ...targets], factsModel, members: [] });
+  assert.deepEqual(equity, { total_equity: 75, currency: "USD", covered_accounts: 1, total_accounts: 1 });
+}
+
+// The remaining FX and return cases use synthetic active targets.
+const computePortfolioDigestMetrics = args => projectMetrics({ runtimeTargets: {}, ...args });
 
 // 1. FX: retry once, then fall back to the last good rate (memory only), never silently drop accounts.
 {

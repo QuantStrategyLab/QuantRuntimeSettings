@@ -80,7 +80,7 @@ const live = data => ({ data, source: "live", scenario: null });
 const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
 
 /** A page session: render, run effects, settle async work, and re-render until nothing changes. */
-function session({ overview, fx = {}, settings = {}, post = async () => {}, drawer = null, drawerAccount = null }) {
+function session({ overview, masked = false, fx = {}, settings = {}, post = async () => {}, drawer = null, drawerAccount = null }) {
   const state = { drawer, drawerAccount, approvals: [] };
   globalThis.__hooks = { i: 0, vals: [], effects: [], dirty: false, deps: [] };
   globalThis.__captured = {};
@@ -94,10 +94,10 @@ function session({ overview, fx = {}, settings = {}, post = async () => {}, draw
   const probe = Object.fromEntries(Object.keys(globalThis.__deskResults).map(name => [name, () => name]));
   globalThis.document = { documentElement: { dataset: {} } };
   const props = () => ({
-    api: probe, t: key => key, masked: false, theme: "light", drawer: state.drawer, drawerAccount: state.drawerAccount, timeZone: "UTC", nowIso: NOW,
+    api: probe, t: key => key, masked, theme: "light", drawer: state.drawer, drawerAccount: state.drawerAccount, timeZone: "UTC", nowIso: NOW,
     onDrawer: (next, account = null) => { state.drawer = next; state.drawerAccount = account; globalThis.__hooks.dirty = true; },
     onCloseDrawer: () => { state.drawer = null; state.drawerAccount = null; globalThis.__hooks.dirty = true; },
-    onTheme() {}, onApprovals: count => state.approvals.push(count),
+    onTheme() {}, onApprovals: count => state.approvals.push(count), onFreshness: reads => { state.freshness = reads; },
   });
   const api = {
     state,
@@ -125,6 +125,23 @@ const plain = html => html.replace(/<[^>]*>/g, "");
 
 // ---- observed live total: sign, FX rates, the account menu, and an unknown book
 const base = fixture("n1-overview.ok");
+{
+  const overview = fixture("n1-overview.dormant");
+  const page = session({ overview });
+  globalThis.__deskResults.accounts.data.brokers.value[0].data_freshness = { data_status: "stale", age_seconds: 864000 };
+  const html = await page.render();
+  assert.match(plain(html), /Dormant: Firstrade \(3\) · last NAV \$7,000.00/);
+  assert.deepEqual(page.state.freshness.map(read => read.data_status), ["ready", "ready"]);
+  const active = session({ overview });
+  const broker = globalThis.__deskResults.accounts.data.brokers.value[0];
+  broker.platform = "ibkr";
+  broker.data_freshness = { data_status: "stale", age_seconds: 864000 };
+  await active.render();
+  assert.equal(active.state.freshness[1].data_status, "stale");
+  const masked = await session({ overview, masked: true }).render();
+  assert.match(plain(masked), /Dormant: Firstrade \(3\)/);
+  assert.doesNotMatch(masked, /7,000|last NAV/);
+}
 const observedOverview = (byCurrency, extra = {}) => {
   const overview = structuredClone(base);
   overview.totals.status = "partial";

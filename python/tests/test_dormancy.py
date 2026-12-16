@@ -1,0 +1,83 @@
+"""Synthetic daily reports for mixed runtime intent and receipt coverage."""
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import cloud_run_daily_digest as app
+from test_portfolio_daily_digest import DAY, _binding, _candidate, _configuration, _platform_config
+
+
+class DormantDigestTests(unittest.TestCase):
+    def setUp(self):
+        self.live = _binding()
+        self.parked = _binding('schwab', 'private-alias', 'legacy')
+        self.expected = [self.live, self.parked]
+        self.config = {**_platform_config(self.expected), 'targets': {
+            'schwab.primary': {'desired_state': 'dormant'},
+            'longbridge.hk': {'desired_state': 'dormant'},
+            'longbridge.sg': {'desired_state': 'dormant'},
+            'longbridge.paper': {'desired_state': 'dormant'},
+        }}
+
+    def report(self, rows, outcomes, template='portfolio', **options):
+        cfg = _configuration(expected=self.expected, template_version=template, portfolio_context={}, endpoint='')
+        env = {'QRS_UNIFIED_NOTIFICATION_ENABLED': 'true', 'DIGEST_EXPECTED_TARGETS_JSON': json.dumps(self.expected)}
+        with patch.dict(os.environ, env, clear=True):
+            return app._report(cfg, rows, outcomes, DAY, self.config, **options)
+
+    def test_stale_missing_and_fresh_dormant_accounts_do_not_change_coverage(self):
+        live = _candidate(self.live, 1234)
+        parked = _candidate(self.parked, 9000)
+        for template in ('account', 'portfolio'):
+            for outcome in ('missing', 'stale', 'present'):
+                with self.subTest(template=template, outcome=outcome):
+                    rows = [live, parked] if outcome == 'present' else [live]
+                    stale = [parked] if outcome == 'stale' else []
+                    text, coverage = self.report(rows, ['present', outcome], template, stale_observations=stale)
+                    self.assertEqual(coverage, 'complete')
+                    self.assertEqual(text.count('Dormant: Schwab'), 1)
+                    self.assertIn('LongBridge (3)', text)
+                    self.assertNotRegex(text, r'private-alias|unconfirmed|stale|⚠️|1/2|10,234')
+                    if outcome != 'missing':
+                        self.assertIn('last NAV USD 9,000.00', text)
+                    if template == 'portfolio':
+                        self.assertIn('Equity: USD 1,234.00', text)
+
+    def test_legacy_worker_total_cannot_reintroduce_dormant_accounts(self):
+        context = {'total_accounts': 6, 'covered_accounts': 1, 'stale_accounts': 1,
+                   'total_equity': 999, 'currency': 'USD'}
+        text, coverage = self.report([_candidate(self.live, 100)], ['present', 'missing'], portfolio_context=context)
+        self.assertEqual(coverage, 'complete')
+        self.assertIn('Equity: USD 100.00', text)
+        self.assertNotRegex(text, r'999|1/6|stale|missing|unconfirmed')
+
+    def test_drift_is_one_actionable_item_and_not_a_coverage_gap(self):
+        context = {'dormant': [{'platform': 'schwab', 'count': 1, 'drift_count': 1,
+                                'last_nav': [{'currency': 'USD', 'amount': '45.60'}]}]}
+        for template in ('portfolio', 'account'):
+            text, coverage = self.report([_candidate(self.live, 100)], ['present', 'missing'], template,
+                                         portfolio_context=context)
+            self.assertEqual(coverage, 'complete')
+            self.assertEqual(text.count('runtime drift'), 1)
+            self.assertIn('Dormant: Schwab · last NAV USD 45.60', text)
+            self.assertNotRegex(text, r'missing|stale|unconfirmed')
+
+    def test_non_dormant_failures_remain_visible_on_a_mixed_platform(self):
+        self.config['targets']['schwab.legacy'] = {}
+        for outcome in ('missing', 'stale'):
+            text, coverage = self.report([_candidate(self.live, 100)], ['present', outcome])
+            self.assertEqual(coverage, 'partial')
+            self.assertIn('1/2 covered', text)
+            self.assertIn('1 execution status(es) unconfirmed', text)
+            self.assertIn('1 account snapshot(s) missing', text)
+
+    def test_no_active_target_makes_no_trade_or_equity_claim(self):
+        self.expected = [self.parked]
+        text, coverage = self.report([], ['missing'])
+        self.assertEqual(coverage, 'unavailable')
+        self.assertIn('Dormant: Schwab', text)
+        self.assertNotRegex(text, r'No trades|Equity|⚠️|missing|unconfirmed')

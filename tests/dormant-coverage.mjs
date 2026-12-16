@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { deskOverviewResponse } from "../web/strategy-switch-console/application/desk/overview.js";
+import { readColdSafePortfolioSnapshot } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
+import { digestPortfolioContextResponse } from "../web/strategy-switch-console/application/digest_portfolio_context/http.js";
+
+function lifecycle(now, age = 0) {
+  const observed_at = new Date(now - age).toISOString();
+  const deployment = {
+    observed_at, runtime_enabled: true, effective_runtime_enabled: true, scheduler_state: "enabled",
+    coverage: { serving_revision_confirmed: true, identity_verified: true },
+  };
+  return { errors: [], targets: [{
+    observed_at, evidence_valid_for_seconds: 3600,
+    freshness: { data_status: "ready" }, deployment_freshness: { data_status: "ready" },
+    target: { target_id: "firstrade.primary", target: { platform: "firstrade" }, deployment },
+  }] };
+}
+
+async function context(env, deps) {
+  const token = "synthetic_read_only_digest_fixture_000";
+  const url = new URL("https://example.invalid/api/internal/digest-portfolio-context?business_day=2030-01-07");
+  const request = new Request(url, { headers: { Authorization: "Bearer " + token } });
+  const response = await digestPortfolioContextResponse(request, { ...env, DIGEST_PORTFOLIO_CONTEXT_READ_TOKEN: token }, url, {
+    now: deps.now,
+    readLiveSnapshot: e => readColdSafePortfolioSnapshot(e, deps),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()).portfolio_context;
+}
+
+export async function validateDormantCoverage({ account, world, conforms, golden }) {
+  const accounts = [account(0), account(1, { amount: "7000", staleHours: 240 }), account(2), account(3)];
+  accounts[1].option.runtime_status_target_id = "firstrade.primary";
+  delete accounts[2].current;
+  const { deps, env, calls } = world({ accounts, credential: "not_due" });
+  env.STRATEGY_SWITCH_CONFIG = {};
+  env.STRATEGY_SWITCH_RUNTIME_INSTANCES = {};
+  deps.runtimeTargets = {
+    "firstrade.fake-0": {}, "firstrade.primary": { desired_state: "dormant" },
+    "firstrade.fake-2": { desired_state: "dormant" }, "firstrade.fake-3": { desired_state: "dormant" },
+  };
+  const overview = async () => {
+    const response = await deskOverviewResponse(new Request("https://example.invalid/api/desk/overview"), env, deps);
+    const data = await response.json();
+    conforms("overview", data);
+    return data;
+  };
+  const full = await overview();
+  assert.deepEqual(full.totals.coverage, { state: "complete", included: 1, total: 1, reasons: [] });
+  assert.equal(full.totals.nav, "1000");
+  assert.equal(full.totals.runs_today.value.done, 1);
+  assert.equal(full.equity_curve.coverage.total, 1);
+  assert.equal(full.book.value.length, 1);
+  assert.equal(full.snapshot_at, "2030-01-08T14:58:00Z");
+  assert.deepEqual(full.freshness, { data_status: "ready", age_seconds: 120 });
+  assert.deepEqual(full.needs_you.value, []);
+  assert.equal(full.dormant.length, 1);
+  assert.equal(full.dormant[0].count, 3);
+  assert.deepEqual(full.dormant[0].last_nav.map(nav => nav.amount), ["7000", "1000"]);
+  assert.equal(calls.filter(call => call === "account_facts_list").length, 1);
+  assert.equal(calls.filter(call => call === "account_facts_history_read").length, 1);
+  golden("overview", "dormant", full);
+
+  deps.runtimeLifecycle = async () => lifecycle(deps.now());
+  const drift = await overview();
+  assert.deepEqual(drift.needs_you.value.map(item => item.kind), ["config_drift"]);
+  assert.equal(drift.needs_you.value[0].target_id, "firstrade/target1");
+  assert.equal(drift.fleet_mode_summary.cohort_count, 1);
+  assert.deepEqual(drift.totals.coverage, full.totals.coverage);
+  const digest = await context(env, deps);
+  assert.equal(digest.total_equity, 1000);
+  assert.equal(digest.covered_accounts, 1);
+  assert.equal(digest.total_accounts, 1);
+  assert.equal(digest.stale_accounts, undefined);
+  assert.equal(digest.dormant[0].drift_count, 1);
+  assert.deepEqual(digest.dormant[0].last_nav, full.dormant[0].last_nav);
+  assert.doesNotMatch(JSON.stringify(digest), /fake-|target1|primary/);
+
+  const raw = lifecycle(deps.now());
+  const deployment = raw.targets[0].target.deployment;
+  delete deployment.effective_runtime_enabled;
+  deployment.scheduler_state = "paused";
+  deps.runtimeLifecycle = async () => raw;
+  assert.equal((await overview()).needs_you.value.length, 1);
+  assert.equal((await context(env, deps)).dormant[0].drift_count, 1);
+  deployment.coverage.identity_verified = false;
+  assert.deepEqual((await overview()).needs_you.value, []);
+  assert.equal((await context(env, deps)).dormant[0].drift_count, 0);
+
+  deps.runtimeLifecycle = async () => lifecycle(deps.now(), 7200001);
+  assert.deepEqual((await overview()).needs_you.value, []);
+  assert.equal((await context(env, deps)).dormant[0].drift_count, 0);
+  deps.runtimeTargets["firstrade.primary"] = {};
+  deps.runtimeTargets["firstrade.fake-2"] = {};
+  const incomplete = await overview();
+  assert.equal(incomplete.freshness.data_status, "stale");
+  assert.equal(incomplete.totals.coverage.total, 3);
+  assert.equal(incomplete.totals.coverage.included, 1);
+  assert.equal(incomplete.totals.observed_live.eligible, 3);
+  assert.equal(incomplete.totals.observed_live.has_stale, true);
+  assert.deepEqual(incomplete.book.value.map(row => row.nav.status), ["known", "stale", "unknown"]);
+  const partial = await context(env, deps);
+  assert.deepEqual([partial.total_accounts, partial.covered_accounts, partial.stale_accounts], [3, 2, 1]);
+}
