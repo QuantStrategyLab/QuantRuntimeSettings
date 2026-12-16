@@ -60,7 +60,7 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
   const fx = useDeskLoad<Readonly<Record<string, string>>>(() => api.overviewFx ? api.overviewFx() : Promise.resolve({}), [api]);
   const usdRates = fx.load.state === "ready" && fx.load.result ? fx.load.result : {};
   const overviewRead = overviewFreshness(overview.load);
-  const accountsRead = accountsFreshness(accounts.load);
+  const accountsRead = accountsFreshness(accounts.load, overview.load);
   useHomeSync({
     reloads: [overview.reload, accounts.reload, credentials.reload, performance.reload, ribbon.reload, alertDelivery.reload, fx.reload],
     refreshToken, reads: [overviewRead, accountsRead], onFreshness,
@@ -318,7 +318,7 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
         hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
       />
       <div className="mrd-v5cols">
-        <AccountsList asOf={accountsAsOf} timeZone={timeZone} book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} usdRates={usdRates} onOpen={target => onDrawer("acct", target)} />
+        <AccountsList dormant={overviewData.dormant} asOf={accountsAsOf} timeZone={timeZone} book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} usdRates={usdRates} onOpen={target => onDrawer("acct", target)} />
         <div className="mrd-v5side">
           <h2 className="mrd-v5sec mrd-v5side-sec">Risk and settings</h2>
           <RiskCard book={book} selected={selected} tiers={risk.saved} gateOpen={Object.values(risk.allowed).some(Boolean) && !risk.loading && !mock} blockedReason={blockedReason} notice={selected ? risk.notices[selected] ?? null : null}

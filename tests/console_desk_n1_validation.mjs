@@ -96,6 +96,10 @@ for (const [fields, valid] of [
   assert.equal(schemaOk("overview", overview), valid);
   assert.equal(isN1Overview(overview), valid);
 }
+const grouped = golden("overview", "dormant");
+assert.ok(isN1Overview(grouped) && schemaOk("overview", grouped));
+grouped.dormant[0].last_nav[0].amount = 7;
+assert.ok(!isN1Overview(grouped) && !schemaOk("overview", grouped));
 const money = golden("overview", "ok"); money.totals.nav = 2000;
 assert.equal(isN1Overview(money), false, "numeric money rejected");
 assert.equal(schemaOk("overview", money), false);

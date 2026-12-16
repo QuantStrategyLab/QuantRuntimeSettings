@@ -9,7 +9,9 @@
 // a combined NAV. Missing sources stay unknown; empty lists are never offered
 // as "nothing to do" or "no accounts".
 import { RUNTIME_DAILY_TIMEZONE } from "../../runtime_daily_contract.js";
-import { isPlatformPaperAccountId } from "../../platform_adapters.js";
+import { dormantRoster, dormantSummary, driftNeed, portfolioScope } from "./dormant.js";
+import { AMOUNT_TEXT, bookNav, overviewTotals } from "./overview-totals.js";
+export { bookNav, overviewTotals };
 import { displayName } from "../../display_names.js";
 import {
   FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, overviewAccountRef, overviewConfigDriftFromReadbacks9a,
@@ -17,7 +19,7 @@ import {
 } from "./accounts.js";
 import { DeskError } from "./http.js";
 import { performanceProjection, readPerformanceSources } from "./performance.js";
-import { isScheduledControlTarget, readbackTargets, targetObservationRole } from "./readback.js";
+import { isScheduledControlTarget, targetObservationRole } from "./readback.js";
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { projectUnifiedOwnerQueue12A } from "../console_api/inbox.js";
 import { configuredAccounts, projectFleetExecutionMode, runRowReadIncomplete, tapeOutcome } from "./ribbon.js";
@@ -27,15 +29,11 @@ import {
 import { buildCashflow7aSummary } from "../sizing_unit/twr_ledger.js";
 
 const OVERVIEW_RANGE = "6M";
-const nonPaper = (target, row) => target.config?.broker_environment !== "paper" && target.config?.account_scope !== "paper"
-  && row?.broker_environment !== "paper" && row?.account_scope !== "paper";
 const legacyUnknown = (reason) => ({ status: "unknown", reason });
 const RUN_COVERED = new Set(["ok", "stale"]);
 // A stale record still counts only when its source coverage is complete.
 const runCovered = (row) => Boolean(row) && RUN_COVERED.has(row.status) && row.completeness === "complete";
 const SPARK_DAYS = 30;
-// Same decimal text as the v2 schema; anything else (exponent, padding) fails closed.
-const AMOUNT_TEXT = /^-?(0|[1-9]\d*)(\.\d+)?$/;
 const noSparkline = () => ({ points: [], dates_from: null, dates_to: null, gap_dates: [] });
 
 /**
@@ -68,26 +66,6 @@ function normalizeBrokerAccountType(row) {
     : "";
   if (raw === "cash" || raw === "margin") return raw;
   return null;
-}
-
-/** v1 Nav from one stored snapshot; several balances or a missing one stay unknown. */
-export function bookNav(row, facts, now) {
-  if (!facts.ok) return legacyUnknown(facts.reason || "read_failed");
-  if (row?.unavailable_reason === "kv_daily_limit") return legacyUnknown("kv_daily_limit");
-  if (!row) return legacyUnknown("source_unavailable");
-  if (row.binding_status !== "bound" || row.identity_mismatch) return legacyUnknown("identity_unverified");
-  const at = factsObservedAt(row);
-  if (at === null) return legacyUnknown("source_unavailable");
-  const balances = Array.isArray(row.balances) ? row.balances : [];
-  if (balances.length !== 1 || typeof balances[0].net_assets !== "string" || typeof balances[0].currency !== "string") {
-    return legacyUnknown("not_supported");
-  }
-  const { currency, net_assets: amount } = balances[0];
-  const base = { currency, amount, usd: currency === "USD" ? amount : null, observed_at: at };
-  if (row.data_status === "stale") {
-    return { status: "stale", ...base, age_seconds: Math.max(0, Math.floor((Number(now) - Date.parse(at)) / 1000)) };
-  }
-  return { status: "known", ...base };
 }
 
 function latestFinishedRun(row) {
@@ -171,187 +149,12 @@ export function runsToday({ targets, summary, businessDate, now }) {
     coverage("partial", coveredScheduled.length, scheduled.length, reasons));
 }
 
-const EXCLUDED = {
-  physical_identity_unverified: "physical_identity_unverified",
-  coverage_incomplete: "coverage_incomplete",
-  duplicate_account_mapping: "coverage_incomplete",
-  no_non_paper_accounts: "no_non_paper_accounts",
-  // The management cohort reasons map onto the frozen Desk vocabulary.
-  management_status_unknown: "coverage_incomplete",
-  no_managed_non_paper_accounts: "no_non_paper_accounts",
-};
-
-// Under a management-aware model the live cohort is the known-managed
-// non-paper accounts; a model built without a cohort keeps the older scope.
-const managedLive = (model, target) => {
-  const row = factsRowFor(model, target);
-  return row?.management_disposition !== undefined
-    ? row.management_disposition === "managed"
-    : (row?.management_status === "managed" && row.evidence_state === "known");
-};
-const managementAware = facts => facts.ok && typeof facts.model?.asset_coverage?.management_scope === "string";
-
-/** Non-paper cohort size and how many of its members carry a fresh, bound stored observation. */
-function cohortObservations({ targets, facts }) {
-  const cohort = targets.filter(target => nonPaper(target, facts.ok ? factsRowFor(facts.model, target) : null)
-    && (!managementAware(facts) || managedLive(facts.model, target)));
-  const included = facts.ok ? cohort.filter(target => {
-    const row = factsRowFor(facts.model, target);
-    return row?.binding_status === "bound" && row.data_status === "fresh" && factsObservedAt(row) !== null;
-  }).length : 0;
-  return { total: cohort.length, included };
-}
-
-/** Parse a validated decimal string to fixed-scale BigInt (6 fractional digits). */
-function decimalToMicros(text) {
-  const neg = text.startsWith("-");
-  const body = neg ? text.slice(1) : text;
-  const [whole, frac = ""] = body.split(".");
-  const padded = (frac + "000000").slice(0, 6);
-  const val = BigInt(whole) * 1000000n + BigInt(padded);
-  return neg ? -val : val;
-}
-
-function microsToDecimal(val) {
-  const neg = val < 0n;
-  const abs = neg ? -val : val;
-  const whole = abs / 1000000n;
-  const frac = String(abs % 1000000n).padStart(6, "0").replace(/0+$/, "");
-  const formatted = frac.length >= 2 ? `${whole}.${frac}` : `${whole}.${frac.padEnd(2, "0")}`;
-  return neg ? `-${formatted}` : formatted;
-}
-
-const SAFE_OBSERVED_LIVE_REASONS = new Set([
-  "coverage_incomplete",
-  "fx_unavailable",
-  "mixed_currency",
-  "management_status_unknown",
-]);
-
-function physicalIdentityKey(target, row) {
-  if (typeof row?.physical_account_key === "string" && row.physical_account_key) return `${target.platform}:key:${row.physical_account_key}`;
-  if (typeof row?.broker_account_hash === "string" && row.broker_account_hash) return `${target.platform}:hash:${row.broker_account_hash}`;
-  if (typeof row?.broker_account_id === "string" && row.broker_account_id) return `${target.platform}:id:${row.broker_account_id}`;
-  if (Array.isArray(row?.account_ids) && row.account_ids.length === 1 && typeof row.account_ids[0] === "string" && row.account_ids[0]) {
-    return `${target.platform}:id:${row.account_ids[0]}`;
-  }
-  if (typeof row?.source_binding_id === "string" && row.source_binding_id) return `${target.platform}:binding:${row.source_binding_id}`;
-  return target.id;
-}
-
-const isPaperAccountSelector = (target, row) => {
-  const sel = String(target.config?.account_selector ?? "").trim();
-  if (isPlatformPaperAccountId(target.platform, sel)) return true;
-  return Array.isArray(row?.account_ids)
-    && row.account_ids.some(id => isPlatformPaperAccountId(target.platform, String(id)));
-};
-
-const EXCLUDED_MANAGEMENT_DISPOSITIONS = new Set(["disabled", "not_under_management", "paper"]);
-const EXCLUDED_MANAGEMENT_STATUSES = new Set(["management_disabled", "not_under_management", "paper"]);
-
-/**
- * Authoritative partial/multi-currency observed live breakdown for the Hero when strict
- * full-cohort `totals.nav` is null. Fail-closed behind an explicit benign-reason allowlist;
- * enforces row-level `aggregation_status` (`conflict`/`unverified` fail closed, `duplicate`
- * skipped), excludes paper & disabled/not-under-management rows, and deduplicates by verified
- * physical account ID (known > stale > unknown) before summing.
- */
-function observedLiveBreakdown({ targets, facts, now, aggregate }) {
-  const isMixedCurrency = aggregate?.status === "by_currency" && Array.isArray(aggregate.by_currency) && aggregate.by_currency.length > 1;
-  const reason = aggregate?.reason ?? null;
-  if (!facts.ok) return null;
-  if (reason !== null ? !SAFE_OBSERVED_LIVE_REASONS.has(reason) : !isMixedCurrency) return null;
-  const explicitlyExcluded = row => EXCLUDED_MANAGEMENT_DISPOSITIONS.has(row?.management_disposition)
-    || EXCLUDED_MANAGEMENT_STATUSES.has(row?.management_status);
-  const cohort = targets.filter(target => {
-    const row = factsRowFor(facts.model, target);
-    if (!nonPaper(target, row) || isPaperAccountSelector(target, row)) return false;
-    if (!managementAware(facts)) return !explicitlyExcluded(row);
-    if (reason === "management_status_unknown") return !explicitlyExcluded(row);
-    return managedLive(facts.model, target);
-  });
-  if (!cohort.length) return null;
-  const navRank = nav => (nav.status === "known" ? 2 : nav.status === "stale" ? 1 : 0);
-  const deduped = new Map();
-  for (const target of cohort) {
-    const row = factsRowFor(facts.model, target);
-    if (row?.aggregation_status === "conflict") return null;
-    if (row?.aggregation_status === "duplicate") continue;
-    const nav = bookNav(row, facts, now);
-    if ((nav.status === "known" || nav.status === "stale") && row?.aggregation_status === "unverified") return null;
-    const key = physicalIdentityKey(target, row);
-    const prev = deduped.get(key);
-    if (!prev || navRank(nav) > navRank(prev.nav)) {
-      deduped.set(key, { nav });
-    }
-  }
-  const sumsByCurrency = new Map();
-  let included = 0;
-  let hasStale = false;
-  for (const { nav } of deduped.values()) {
-    if (nav.status !== "known" && nav.status !== "stale") continue;
-    if (!AMOUNT_TEXT.test(nav.amount)) return null;
-    const prev = sumsByCurrency.get(nav.currency) ?? 0n;
-    sumsByCurrency.set(nav.currency, prev + decimalToMicros(nav.amount));
-    included += 1;
-    if (nav.status === "stale") hasStale = true;
-  }
-  if (included === 0) return null;
-  const by_currency = [...sumsByCurrency.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([currency, micros]) => ({ currency, amount: microsToDecimal(micros) }));
-  return { by_currency, included, eligible: deduped.size, has_stale: hasStale };
-}
-
-/**
- * Strict full-cohort `totals.nav` (no server FX and no partial sums), plus an optional
- * fail-closed `totals.observed_live` per-currency breakdown for partial/multi-currency cohorts.
- */
-export function overviewTotals({ targets, facts, now }) {
-  const { total, included } = cohortObservations({ targets, facts });
-  const base = {
-    fx: { status: "unknown", reason: "not_supported" },
-    nav: null, day_change: null, drawdown: null, gross_exposure_ratio: null, leveraged_etf_exposure_ratio: null,
-  };
-  if (!facts.ok) {
-    return { reporting: "USD", totals: { ...base, status: "unavailable", excluded_reasons: ["coverage_incomplete"],
-      coverage: coverage("unavailable", 0, total || null, [facts.reason || "read_failed"]) } };
-  }
-  const aggregate = facts.model.totals || { status: "unavailable", reason: "coverage_incomplete", by_currency: [] };
-  // Unknown management membership keeps strict totals.nav null; observed_live still surfaces bound live rows.
-  if (aggregate.reason === "management_status_unknown") {
-    const observed_live = observedLiveBreakdown({ targets, facts, now, aggregate });
-    return { reporting: "USD", totals: { ...base, ...(observed_live ? { observed_live } : {}), status: "unavailable",
-      excluded_reasons: ["coverage_incomplete"],
-      coverage: coverage("unavailable", 0, total || null, ["coverage_incomplete"]) } };
-  }
-  if (aggregate.status === "by_currency" && aggregate.by_currency.length === 1 && included === total && total > 0) {
-    return { reporting: aggregate.by_currency[0].currency, totals: { ...base, status: "complete", excluded_reasons: [],
-      nav: aggregate.by_currency[0].net_assets, coverage: coverage("complete", included, total) } };
-  }
-  const observed_live = observedLiveBreakdown({ targets, facts, now, aggregate });
-  const observedField = observed_live ? { observed_live } : {};
-  if (aggregate.status === "by_currency" && aggregate.by_currency.length > 1) {
-    // Display-only USD convention: no converted value is claimed.
-    return { reporting: "USD", totals: { ...base, ...observedField, status: "unavailable", excluded_reasons: ["fx_unavailable"],
-      coverage: coverage("unavailable", 0, total, ["mixed_currency"]) } };
-  }
-  if (total === 0) {
-    return { reporting: "USD", totals: { ...base, status: "unavailable", excluded_reasons: ["no_non_paper_accounts"],
-      coverage: coverage("verified_empty", 0, 0) } };
-  }
-  const excluded = EXCLUDED[aggregate.reason] || "coverage_incomplete";
-  return { reporting: "USD", totals: { ...base, ...observedField, status: included > 0 ? "partial" : "unavailable", excluded_reasons: [excluded],
-    coverage: coverage(included > 0 ? "partial" : "unavailable", included, total,
-      [excluded === "physical_identity_unverified" ? "identity_unverified" : "coverage_incomplete"]) } };
-}
-
 const SEVERITY = { expired: "critical", 1: "critical", 7: "warning", 30: "info" };
 
 /** Needs-you items from stored sources read here; pending decisions are not read, so the list is partial. */
-export function needsYou(credential, now) {
-  if (!credential.ok) return unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"]));
-  const items = credential.item.requires_action ? [{
+export function needsYou(credential, now, drift = []) {
+  if (!credential.ok && !drift.length) return unknown("read_failed", coverage("unavailable", 0, null, ["read_failed"]));
+  const items = credential.ok && credential.item.requires_action ? [{
     id: "credential:ibkr:flex_token",
     kind: "credential_expiring",
     severity: SEVERITY[credential.item.phase] || "warning",
@@ -361,7 +164,8 @@ export function needsYou(credential, now) {
     detail: credential.item.expiry.status === "known" ? "overview.needs.credential.detail_known" : "overview.needs.credential.detail_unknown",
     action: { label: "overview.needs.credential.action", route: "#/desk/accounts?tab=credentials" },
   }] : [];
-  return partial(items, now, coverage("partial", 1, null, ["not_supported"]));
+  const reasons = credential.ok ? ["not_supported"] : ["not_supported", "read_failed"];
+  return partial([...drift.map(driftNeed), ...items], now, coverage("partial", Number(credential.ok), null, reasons));
 }
 
 function equityCurve(performance) {
@@ -379,23 +183,21 @@ function equityCurve(performance) {
 
 export { projectFleetExecutionMode };
 
-export function overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members = [], historyEnd = null, runtimeLifecycle = undefined, ownerQueueSources = undefined, readbacks9a = null, pilot = null }) {
-  if (!config.ok) {
-    const failed = failedRead(config.reason);
-    return {
-      snapshot_at: null, freshness: { data_status: "unavailable", age_seconds: null }, reporting_currency: "USD",
-      totals: {
-        status: "unavailable", excluded_reasons: ["coverage_incomplete"], coverage: failed.coverage,
-        fx: { status: "unknown", reason: "not_supported" }, nav: null, day_change: null, drawdown: null,
-        gross_exposure_ratio: null, leveraged_etf_exposure_ratio: null,
-        runs_today: failed, config_drift: failed, data_age_seconds: null,
-      },
-      book: failed, equity_curve: equityCurve(performance), needs_you: needsYou(credential, now),
-    };
-  }
-  const targets = readbackTargets(config.value);
-  const configured = configuredAccounts(config.value);
-  const { reporting, totals } = overviewTotals({ targets, facts, now });
+function unavailableOverview({ config, performance, credential, now }) {
+  const failed = failedRead(config.reason);
+  return {
+    snapshot_at: null, freshness: { data_status: "unavailable", age_seconds: null }, reporting_currency: "USD",
+    totals: {
+      status: "unavailable", excluded_reasons: ["coverage_incomplete"], coverage: failed.coverage,
+      fx: { status: "unknown", reason: "not_supported" }, nav: null, day_change: null, drawdown: null,
+      gross_exposure_ratio: null, leveraged_etf_exposure_ratio: null,
+      runs_today: failed, config_drift: failed, data_age_seconds: null,
+    },
+    book: failed, equity_curve: equityCurve(performance), needs_you: needsYou(credential, now),
+  };
+}
+
+function overviewFreshness(targets, facts, now) {
   const shownRows = facts.ok ? targets.map(target => factsRowFor(facts.model, target))
     .filter(row => (row?.data_status === "fresh" || row?.data_status === "stale") && row.binding_status === "bound" && !row.identity_mismatch) : [];
   const includedTimes = shownRows.map(factsObservedAt).filter(Boolean);
@@ -405,93 +207,102 @@ export function overviewProjection({ config, facts, credential, summary, busines
   const fresh = shownRows.length > 0 && includedTimes.length > 0
     ? freshness(includedTimes, { now, ttlSeconds: FACTS_STALE_SECONDS, staleKnown: shownRows.some(row => row.data_status === "stale"), sessionAware: true })
     : { data_status: "unavailable", age_seconds: null };
-  const rows = targets.map(target => {
-    const label = platformLabel(target.platform);
-    const row = facts.ok ? factsRowFor(facts.model, target) : null;
-    const nav = bookNav(row, facts, now);
-    const member = historyEnd ? members.find(item => item.target_id === target.id) ?? null : null;
-    const rt = runtimeLifecycle === undefined ? null : runtimeReadbackProjection(
-      { ...target.config, platform: target.platform, key: target.key },
-      configured, runtimeLifecycle, now,
-    );
-    const rtObservedAt = rt?.data_status === "ready" ? utcInstant(rt.deployment_observed_at) : null;
-    const observedStrategy = rtObservedAt !== null && typeof rt.strategy_profile === "string" && rt.strategy_profile.trim()
-      ? {
-          status: "known",
-          value: {
-            profile: rt.strategy_profile.trim(),
-            label: displayName("strategies", rt.strategy_profile.trim(), "en", rt.strategy_profile.trim()),
-          },
-          observed_at: rtObservedAt,
-        }
-      : legacyUnknown("never_read");
-    const observedMode = rtObservedAt !== null && rt.execution_mode
-      ? { status: "known", value: rt.execution_mode, observed_at: rtObservedAt }
-      : legacyUnknown("not_supported");
-    const observedCurveRow = performance?.observed_curves?.by_target?.[target.id] ?? null;
-    const rowReturnBasis = performance?.return_basis?.per_target?.[target.id] ?? "unavailable";
-    const rowDayChange = rowReturnBasis === "nav_change_unadjusted"
-      && observedCurveRow?.day_change
-      && nav.status !== "unknown"
-      && observedCurveRow.day_change.currency === nav.currency
-      ? observedCurveRow.day_change
-      : null;
-    const brokerAccountType = normalizeBrokerAccountType(row);
-    const resolvedObservationRole = targetObservationRole(target);
-    const explicitObservationRole = (typeof target.config?.observation_role === "string" && target.config.observation_role.trim())
-      || target.config?.snapshot_only === true
-      || resolvedObservationRole !== "active"
-      ? resolvedObservationRole
-      : null;
-    return {
-      target_id: target.id,
-      platform: target.platform,
-      platform_label: label,
-      ...overviewAccountRef(target.platform, target.config, target.key, label),
-      // Configuration is not evidence of the running strategy, mode or runtime;
-      // only ready producer observations from runtimeLifecycle populate them.
-      strategy: observedStrategy,
-      mode: observedMode,
-      runtime: legacyUnknown("not_supported"),
-      nav,
-      day_change: rowDayChange,
-      sparkline_30d: bookSparkline(member, nav, historyEnd),
-      drawdown: { ratio: null, limit_ratio: null, state: "unknown" },
-      config: readbacks9a
-        ? targetConfigFromReadback9a(target, readbacks9a, now)
-        : { state: "unknown", drift_count: unknown("not_supported", coverage("unavailable", 0, 1, ["not_supported"])), checked_at: null },
-      last_run: lastRun(summary, summaryRowFor(summary, target), now),
-      return_basis: rowReturnBasis,
-      ...(target.platform === "ibkr" && target.key === pilot?.key ? { pilot_stop: pilot.stop } : {}),
-      ...(explicitObservationRole !== null ? { observation_role: explicitObservationRole } : {}),
-      ...(brokerAccountType !== null ? { broker_account_type: brokerAccountType } : {}),
-      ...(rt !== null ? {
-        desired_state: rt.desired_state,
-        observed_state: rt.observed_state,
-        observed_reason: rt.observed_reason,
-        execution_mode: rt.execution_mode,
-        runtime_enabled: rt.runtime_enabled,
-        scheduler_state: rt.scheduler_state,
-        deployment_observed_at: rt.deployment_observed_at,
-        ttl_seconds: rt.ttl_seconds,
-      } : {}),
-    };
-  });
+  return { fresh, snapshot: includedTimes.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null };
+}
+
+function bookRuntime(target, configured, runtimeLifecycle, now) {
+  const rt = runtimeLifecycle === undefined ? null : runtimeReadbackProjection(
+    { ...target.config, platform: target.platform, key: target.key },
+    configured, runtimeLifecycle, now,
+  );
+  const rtObservedAt = rt?.data_status === "ready" ? utcInstant(rt.deployment_observed_at) : null;
+  const observedStrategy = rtObservedAt !== null && typeof rt.strategy_profile === "string" && rt.strategy_profile.trim()
+    ? {
+        status: "known",
+        value: {
+          profile: rt.strategy_profile.trim(),
+          label: displayName("strategies", rt.strategy_profile.trim(), "en", rt.strategy_profile.trim()),
+        },
+        observed_at: rtObservedAt,
+      }
+    : legacyUnknown("never_read");
+  const observedMode = rtObservedAt !== null && rt.execution_mode
+    ? { status: "known", value: rt.execution_mode, observed_at: rtObservedAt }
+    : legacyUnknown("not_supported");
+  return {
+    strategy: observedStrategy,
+    mode: observedMode,
+    runtime: legacyUnknown("not_supported"),
+    ...(rt !== null ? {
+      desired_state: rt.desired_state,
+      observed_state: rt.observed_state,
+      observed_reason: rt.observed_reason,
+      execution_mode: rt.execution_mode,
+      runtime_enabled: rt.runtime_enabled,
+      scheduler_state: rt.scheduler_state,
+      deployment_observed_at: rt.deployment_observed_at,
+      ttl_seconds: rt.ttl_seconds,
+    } : {}),
+  };
+}
+
+function bookRow(target, configured, inputs) {
+  const { facts, historyEnd, members = [], performance, runtimeLifecycle, now, readbacks9a, summary, pilot } = inputs;
+  const label = platformLabel(target.platform);
+  const row = facts.ok ? factsRowFor(facts.model, target) : null;
+  const nav = bookNav(row, facts, now);
+  const member = historyEnd ? members.find(item => item.target_id === target.id) ?? null : null;
+  const { rowReturnBasis, rowDayChange } = bookPerformance(target, performance, nav);
+  const brokerAccountType = normalizeBrokerAccountType(row);
+  const resolvedObservationRole = targetObservationRole(target);
+  const explicitObservationRole = (typeof target.config?.observation_role === "string" && target.config.observation_role.trim())
+    || target.config?.snapshot_only === true
+    || resolvedObservationRole !== "active"
+    ? resolvedObservationRole
+    : null;
+  return {
+    target_id: target.id,
+    platform: target.platform,
+    platform_label: label,
+    ...overviewAccountRef(target.platform, target.config, target.key, label),
+    // Configuration is not evidence of the running strategy, mode or runtime;
+    // only ready producer observations from runtimeLifecycle populate them.
+    ...bookRuntime(target, configured, runtimeLifecycle, now),
+    nav,
+    day_change: rowDayChange,
+    sparkline_30d: bookSparkline(member, nav, historyEnd),
+    drawdown: { ratio: null, limit_ratio: null, state: "unknown" },
+    config: readbacks9a
+      ? targetConfigFromReadback9a(target, readbacks9a, now)
+      : { state: "unknown", drift_count: unknown("not_supported", coverage("unavailable", 0, 1, ["not_supported"])), checked_at: null },
+    last_run: lastRun(summary, summaryRowFor(summary, target), now),
+    return_basis: rowReturnBasis,
+    ...(target.platform === "ibkr" && target.key === pilot?.key ? { pilot_stop: pilot.stop } : {}),
+    ...(explicitObservationRole !== null ? { observation_role: explicitObservationRole } : {}),
+    ...(brokerAccountType !== null ? { broker_account_type: brokerAccountType } : {}),
+  };
+}
+
+export function overviewProjection(inputs) {
+  const { config, facts, credential, summary, businessDate, performance, now, runtimeLifecycle,
+    ownerQueueSources, readbacks9a, scope = portfolioScope(config, inputs.runtimeTargets) } = inputs;
+  if (!config.ok) return unavailableOverview(inputs);
+  const targets = scope.active;
+  const configured = configuredAccounts(config.value);
+  const dormant = dormantSummary(scope.dormant, facts.dormantModel ?? facts.model, configured, runtimeLifecycle, now);
+  const { reporting, totals } = overviewTotals({ targets, facts: portfolioFacts(scope, facts), now });
+  const { fresh, snapshot } = overviewFreshness(targets, facts, now);
+  const rows = targets.map(target => bookRow(target, configured, inputs));
   const book = rows.length ? known(rows, now, coverage("complete", rows.length, rows.length)) : known([], now, coverage("verified_empty", 0, 0));
   const fleetModeSummary = runtimeLifecycle !== undefined
-    ? projectFleetExecutionMode({ accounts: configured, snapshot: runtimeLifecycle, now })
+    ? projectFleetExecutionMode({ accounts: configured, voters: configuredAccounts(scope.activeConfig.value), snapshot: runtimeLifecycle, now })
     : undefined;
   const ownerQueue12a = ownerQueueSources !== undefined
     ? projectUnifiedOwnerQueue12A({ sources: ownerQueueSources, now })
     : undefined;
-  // Only fall back to unadjusted observed portfolio day_change when strict TWR equity is unavailable,
-  // so a cash-flow-adjusted TWR portfolio never sits next to an unadjusted NAV change figure.
-  const observedDayChange = totals.day_change
-    ?? (reporting === "USD" && performance?.equity?.status === "unknown"
-      ? (performance?.observed_curves?.portfolio?.day_change ?? null)
-      : null);
+  const observedDayChange = portfolioDayChange(totals, reporting, performance);
   return {
-    snapshot_at: includedTimes.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null,
+    snapshot_at: snapshot,
     freshness: fresh,
     reporting_currency: reporting,
     totals: {
@@ -504,8 +315,9 @@ export function overviewProjection({ config, facts, credential, summary, busines
       data_age_seconds: fresh.age_seconds,
     },
     book,
+    dormant: dormantRoster(dormant.groups, scope.registry),
     equity_curve: equityCurve(performance),
-    needs_you: needsYou(credential, now),
+    needs_you: needsYou(credential, now, dormant.drift),
     ...(fleetModeSummary !== undefined ? { fleet_mode_summary: fleetModeSummary } : {}),
     ...(ownerQueue12a !== undefined ? { owner_queue_12a: ownerQueue12a } : {}),
   };
@@ -516,53 +328,24 @@ export async function deskOverviewResponse(request, env, deps) {
     if ([...url.searchParams.keys()].length) throw new DeskError("invalid_query", 400);
     const now = deps.now();
     const config = await readConfig(env, deps);
-    const facts = await readFactsModel(env, deps, config, now);
+    const scope = portfolioScope(config, deps.runtimeTargets);
+    const facts = await readFactsModel(env, deps, config, now, scope);
     const credential = await readCredential(env, deps);
     const businessDate = zonedDate(now, RUNTIME_DAILY_TIMEZONE);
     let summary = null;
     if (config.ok) {
-      const accounts = configuredAccounts(config.value);
+      const accounts = configuredAccounts(scope.activeConfig.value);
       const read = await readOnce(() => deps.runtimeDay(request, env, accounts, businessDate));
       summary = daySummary(read, accounts);
     }
-    const { performance, members, end } = await readPerformanceSources(env, deps, { range: OVERVIEW_RANGE, now, config, facts });
-    let runtimeLifecycle;
-    let ownerQueueSources;
-    let readbacks9a = null;
-    if (config.ok) {
-      if (typeof deps.runtimeLifecycle === "function") {
-        const lc = await readOnce(() => deps.runtimeLifecycle(env));
-        runtimeLifecycle = lc.ok && lc.value && typeof lc.value === "object"
-          ? lc.value
-          : { targets: null, errors: [lc.reason === "kv_daily_limit" ? lc.reason : "runtime_source_read_failed"] };
-      }
-      if (typeof deps.ownerQueueSources === "function") {
-        const q = await readOnce(() => deps.ownerQueueSources(request, env, { credential, now }));
-        ownerQueueSources = q.ok && q.value && typeof q.value === "object"
-          ? q.value
-          : { owner_decisions: null, promotion_applications: null, reconciliation_recovery: null, credential_maintenance: null };
-      }
-      if (typeof deps.readbacks9a === "function") {
-        const rb = await readOnce(() => deps.readbacks9a(request, env, session));
-        readbacks9a = rb.ok && rb.value && typeof rb.value === "object" ? rb.value : null;
-      }
-    }
-    // Read the durable stop independently of the compatibility role and its KV fallback.
-    const key = env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY;
-    const entry = key && config.ok && config.value.options.ibkr?.find(item => item.key === key);
-    let pilot = null;
-    if (entry) {
-      const result = await readOnce(() => deps.command(env, {
-        action: "runtime_control_pilot_read", platform: "ibkr", key, target_id: `ibkr/${entry.target_name}`, stop_only: true,
-      }));
-      const stop = result.ok && result.value?.ok ? result.value.stop : null;
-      pilot = { key, stop: stop ? { halted: stop.halted, stop_revision: stop.stop_revision, reason: stop.reason } : null };
-    }
+    const { performance, members, end } = await readPerformanceSources(env, deps, { range: OVERVIEW_RANGE, now, config: scope.activeConfig, facts });
+    const auxiliary = config.ok ? await overviewSources({ request, env, session, deps, credential, now }) : {};
+    const pilot = await readPilotStop(env, deps, scope.activeConfig);
     return n1Response("overview", {
       time_basis: timeBasis("UTC", [
         ["account_facts", "UTC"], ["account_facts_history", "Asia/Shanghai"], ["runtime_daily", RUNTIME_DAILY_TIMEZONE],
       ]),
-      ...overviewProjection({ config, facts, credential, summary, businessDate, performance, now, members, historyEnd: end, runtimeLifecycle, ownerQueueSources, readbacks9a, pilot }),
+      ...overviewProjection({ config, scope, facts, credential, summary, businessDate, performance, now, members, historyEnd: end, ...auxiliary, pilot }),
     }, { now });
   });
 }
@@ -595,4 +378,66 @@ export function projectDesk7aOverview({ initialState, session, sessions, valuati
       cashflow_7a,
     },
   };
+}
+
+async function overviewSources({ request, env, session, deps, credential, now }) {
+  const result = {};
+  if (typeof deps.runtimeLifecycle === "function") {
+    const lc = await readOnce(() => deps.runtimeLifecycle(env));
+    result.runtimeLifecycle = lc.ok && lc.value && typeof lc.value === "object"
+      ? lc.value
+      : { targets: null, errors: [lc.reason === "kv_daily_limit" ? lc.reason : "runtime_source_read_failed"] };
+  }
+  if (typeof deps.ownerQueueSources === "function") {
+    const q = await readOnce(() => deps.ownerQueueSources(request, env, { credential, now }));
+    result.ownerQueueSources = q.ok && q.value && typeof q.value === "object"
+      ? q.value
+      : { owner_decisions: null, promotion_applications: null, reconciliation_recovery: null, credential_maintenance: null };
+  }
+  if (typeof deps.readbacks9a === "function") {
+    const rb = await readOnce(() => deps.readbacks9a(request, env, session));
+    result.readbacks9a = rb.ok && rb.value && typeof rb.value === "object" ? rb.value : null;
+  }
+  return result;
+}
+
+// Read the durable stop independently of the compatibility role and its KV fallback.
+async function readPilotStop(env, deps, config) {
+  const key = env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY;
+  const entry = key && config.ok && config.value.options.ibkr?.find(item => item.key === key);
+  if (!entry) return null;
+  const result = await readOnce(() => deps.command(env, {
+    action: "runtime_control_pilot_read", platform: "ibkr", key, target_id: `ibkr/${entry.target_name}`, stop_only: true,
+  }));
+  const stop = result.ok && result.value?.ok ? result.value.stop : null;
+  return { key, stop: stop ? { halted: stop.halted, stop_revision: stop.stop_revision, reason: stop.reason } : null };
+}
+
+function portfolioDayChange(totals, reporting, performance) {
+  // Only fall back to unadjusted observed portfolio day_change when strict TWR equity is unavailable,
+  // so a cash-flow-adjusted TWR portfolio never sits next to an unadjusted NAV change figure.
+  return totals.day_change
+    ?? (reporting === "USD" && performance?.equity?.status === "unknown"
+      ? (performance?.observed_curves?.portfolio?.day_change ?? null)
+      : null);
+}
+
+// Standalone callers may supply an inventory-wide model without the original
+// bindings. Never reuse its total across scopes or infer physical identities.
+function portfolioFacts(scope, facts) {
+  if (!facts.ok || facts.dormantModel || !facts.model.totals) return facts;
+  if (!scope.dormant.some(target => factsRowFor(facts.model, target))) return facts;
+  return { ...facts, model: { ...facts.model, totals: null } };
+}
+
+function bookPerformance(target, performance, nav) {
+  const observedCurveRow = performance?.observed_curves?.by_target?.[target.id] ?? null;
+  const rowReturnBasis = performance?.return_basis?.per_target?.[target.id] ?? "unavailable";
+  const rowDayChange = rowReturnBasis === "nav_change_unadjusted"
+    && observedCurveRow?.day_change
+    && nav.status !== "unknown"
+    && observedCurveRow.day_change.currency === nav.currency
+    ? observedCurveRow.day_change
+    : null;
+  return { rowReturnBasis, rowDayChange };
 }

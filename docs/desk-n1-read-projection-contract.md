@@ -251,6 +251,20 @@ readbacks, credentials and alert-delivery routes intact.
 
 ### E. `GET /api/desk/overview`
 
+The v2 overview and its performance series scope the portfolio to configured
+targets outside `desired_state: dormant`. The book, totals, run coverage,
+fleet votes and freshness all use that scope. Missing or stale observations
+still affect eligible targets. All configured targets participate in runtime
+binding checks, including dormant siblings.
+
+The optional `dormant` array groups declared dormant targets by platform,
+including targets without a runtime or a private account binding.
+Each group gives a display label, count and any available `last_nav` entries
+with native amount, currency and observation time. Home shows them together
+and applies the amount mask. They never enter a sum or a freshness clock.
+An empty array means no dormant targets. Older responses and unreadable
+configuration may omit the field.
+
 - Only the configured [pilot](pilot-runtime-control.md) book row includes
   `pilot_stop`. The SELECT-only read returns the durable `halted` flag,
   `stop_revision` and `reason`, or null when unverified. The compatible
@@ -311,8 +325,10 @@ readbacks, credentials and alert-delivery routes intact.
   displayed fact is stale, it is `stale` with that age, never unavailable.
   Without a displayed identity-bound observation it stays unavailable. A stale
   NAV is rendered with its stale label and age.
-- `needs_you`: credential-maintenance items only; pending decisions are not read,
-  so the list is partial and never "nothing needs you".
+- `needs_you` includes credential maintenance and one `config_drift` item
+  per dormant target with verified runtime drift or a stored active role.
+  Multiple signals for the same target produce one item. The v1 five-item
+  cap does not apply. Pending decisions are outside this partial read.
 - `drawdown`, exposures: `null` (no risk thresholds or three-tier runtime).
 
 ## 5. Security and read boundary

@@ -22,6 +22,20 @@ evidence, including an explicit non-run report; it is not a run count. An
 unconfigured source is shown as outside this digest's scope with unknown run
 state, without making a claim about its deployment or connectivity.
 
+The daily account and portfolio reports exclude `desired_state: dormant`
+from totals, coverage, history and stale or missing evidence alerts. An
+exact target binding takes precedence. An unmatched private alias is
+excluded only when every target on its platform is dormant. The reports
+show the configured dormant roster on one line with counts and available
+last NAVs in their original currencies. If every expected target is dormant,
+coverage is unavailable and the report makes no equity or trade claim.
+
+The optional `dormant` array in `qsl.digest_portfolio_context.v1` carries
+platform counts, last NAV observations and runtime drift counts without
+account identifiers. A positive drift count prompts a runtime review.
+Without that source the report can still show validated candidate NAVs.
+Missing observations alone never imply runtime drift.
+
 An explicit `not_due` or `market_closed` record can establish target coverage
 without establishing order or fill counts. Unknown counts on these non-run
 rows remain unknown in the consolidated summary and persistent receipt, even

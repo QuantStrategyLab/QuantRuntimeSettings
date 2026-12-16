@@ -133,7 +133,7 @@ try {
     const entry = { observed_at: "2030-01-08T14:59:00Z", evidence_valid_for_seconds: 3600, freshness: { data_status: "ready" }, deployment_freshness: { data_status: "ready" },
       target: { target_id: "rt.fake-0", target: { platform: "firstrade", configured_state: "enabled", execution_mode: "live" },
         deployment: { observed_at: "2030-01-08T14:50:00Z", runtime_enabled: true, scheduler_state: "enabled", strategy_profile: profile, execution_mode: "live" } } };
-    return overviewProjection({ config: { ok: true, value: { options: { firstrade: [option] } } }, facts: { ok: false }, credential: { ok: false }, summary: null,
+    return overviewProjection({ runtimeTargets: {}, config: { ok: true, value: { options: { firstrade: [option] } } }, facts: { ok: false }, credential: { ok: false }, summary: null,
       businessDate: "2030-01-08", now: NOW, runtimeLifecycle: { errors: [], targets: [entry] },
       performance: { range: "6M", equity: unknown("source_unavailable", coverage("unavailable", 0, 1, ["source_unavailable"])), history: { first_date: null }, return_basis: { kind: "unavailable", per_target: {} } } });
   };

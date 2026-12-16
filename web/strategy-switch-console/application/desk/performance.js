@@ -15,6 +15,7 @@ import {
 import { platformSupportsHistory } from "../../platform_adapters.js";
 import { aggregateEquity, chainReturns, cleanPoints, dateMs, isAggregateAssetAccount, rangeStart } from "../../performance_math.js";
 import { factsRowFor, readConfig, readFactsModel } from "./accounts.js";
+import { portfolioScope } from "./dormant.js";
 import { DeskError } from "./http.js";
 import { readbackTargets, targetObservationRole } from "./readback.js";
 import {
@@ -442,7 +443,7 @@ export async function deskPerformanceResponse(request, env, deps) {
   return n1Route(request, env, deps, async (url, _session, env) => {
     const { range } = performanceQuery(url);
     const now = deps.now();
-    const config = await readConfig(env, deps);
+    const { activeConfig: config } = portfolioScope(await readConfig(env, deps), deps.runtimeTargets);
     const facts = await readFactsModel(env, deps, config, now);
     const body = await readPerformance(env, deps, { range, now, config, facts });
     return n1Response("performance", {

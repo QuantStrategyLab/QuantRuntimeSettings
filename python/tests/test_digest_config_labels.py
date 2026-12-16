@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import cloud_run_daily_digest as app
 import daily_digest_aggregator as aggregator
+from test_daily_digest_ux import config
 from test_cloud_run_daily_digest import EXPECTED, JOB, NOW, MemoryStore
 from test_notification_consolidation import candidate, build
 from test_unified_daily_digest_presentation import payload, row
@@ -88,7 +89,7 @@ class ConfigLabelTests(unittest.TestCase):
             configuration = app.Configuration.from_environment()
             self.assertEqual(configuration.expected[0]['account_label'], 'paper')
             text, _ = app._report(configuration,
-                [candidate(kind='order_submitted', order_count=1)], ['present'], '2026-10-15', None)
+                [candidate(kind='order_submitted', order_count=1)], ['present'], '2026-10-15', config([binding]))
             self.assertIn('Schwab · paper', text)
             self.assertNotIn('Schwab·old', text)
         empty = app.Configuration([{**EXPECTED[0], 'account_label': ''}], JOB, 'synthetic', '2026-10-16')
@@ -110,7 +111,7 @@ class ConfigLabelTests(unittest.TestCase):
             with patch.dict(os.environ, {'QRS_UNIFIED_NOTIFICATION_ENABLED': 'true'}, clear=True):
                 text, coverage = app._report(
                     app.Configuration(binding, JOB, 'synthetic', '2026-10-16', locale=locale),
-                    [item], ['present'], '2026-10-15', None)
+                    [item], ['present'], '2026-10-15', config(binding))
             self.assertIn('Schwab · paper', text)
             self.assertNotIn('spoofed', text)
             self.assertNotIn('00000099', text)
