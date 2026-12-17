@@ -11,7 +11,7 @@ English | [简体中文](qsl-capital-risk-envelope-v1.zh-CN.md)
 | --- | --- | --- |
 | D0 | This spec + console controls (preference / tier / status light) + promotion layout | Merged in `QuantRuntimeSettings` |
 | D1 | `QuantPlatformKit` pure `equity -> envelope` function (`capital_risk_envelope`) + unit tests | Merged in `QuantPlatformKit` |
-| D2 | Injected reconciliation equity to `account_new_risk_gate`; breaches prohibit new risk only | Merged in `QuantPlatformKit`; see [account-new-risk-gate.zh-CN.md](https://github.com/QuantStrategyLab/QuantPlatformKit/blob/main/docs/account-new-risk-gate.zh-CN.md) |
+| D2 | Injected reconciliation equity to `account_new_risk_gate`; breaches prohibit new risk only | Merged in `QuantPlatformKit`; see [account-new-risk-gate.md](https://github.com/QuantStrategyLab/QuantPlatformKit/blob/main/docs/account-new-risk-gate.md) |
 | D3 | Shared envelope across multi-account aggregate view (`evaluate_multi_account_envelope_view`) | Merged in `QuantPlatformKit`; read-only, no allocator or orders |
 | W1 | Platform wiring (portfolio -> snapshot projection -> gate evaluation) | Merged and deployed to Cloud Run (`Schwab`, `IBKR`, `LongBridge`); buy/new-risk blocking wired |
 | W2 | Read-only probe (console trio + QPK W2 CLI; live account readback verified separately) | Library merged; direct local credential reads remain `PARKED` |
@@ -111,7 +111,7 @@ Forbidden: editing tier tables, preferences, or mandates; raising `capital_scale
 | W2 | Read-only probe: console and diagnostics display envelope tier/status; `ACCOUNT_NEW_RISK_GATE=0` test-only | No orders, no live side effects | In progress (console merged; real-account probes pending) |
 | W3 | Production default-on account gate + explicit human live/mandate confirmation | Independent acceptance; never bypass `RiskEngine` | Not started |
 
-Platform sizing consumption of `combined_scale` remains unimplemented (scaling down only; missing/invalid inputs never relax risk). See [account-new-risk-gate.zh-CN.md](https://github.com/QuantStrategyLab/QuantPlatformKit/blob/main/docs/account-new-risk-gate.zh-CN.md).
+Platform sizing consumption of `combined_scale` remains unimplemented (scaling down only; missing/invalid inputs never relax risk). See [account-new-risk-gate.md](https://github.com/QuantStrategyLab/QuantPlatformKit/blob/main/docs/account-new-risk-gate.md).
 
 ## 7. Non-goals
 
