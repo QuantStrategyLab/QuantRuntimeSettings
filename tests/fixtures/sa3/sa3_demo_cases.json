@@ -36,9 +36,9 @@
       "post_2100_clearing": { "activity_timestamp": "2026-01-05T21:15:00-05:00", "expected_trade_date": "2026-01-06" }
     },
     "SA3-D4": {
-      "description": "Unmodelled venues (HK/CN/XHKG/SSE), out-of-range dates (2024-12-31, 2027-01-01), and O2 observed_venue_status disagreement fail closed",
+      "description": "Unmodelled venues (HK/CN/XHKG/SSE), out-of-range dates (2024-12-31, 2028-01-01), and O2 observed_venue_status disagreement fail closed",
       "unsupported_venues": ["HK", "CN", "XHKG", "SSE"],
-      "out_of_range_dates": ["2024-12-31", "2027-01-01"]
+      "out_of_range_dates": ["2024-12-31", "2028-01-01"]
     },
     "SA3-D5": {
       "description": "SA-1 #15 freshness seam swap equivalence + 2025-12-31 -> 2026-01-02 cross-year boundary",

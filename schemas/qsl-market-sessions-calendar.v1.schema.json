@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://quantstrategylab.github.io/QuantRuntimeSettings/schemas/qsl-market-sessions-calendar.v1.schema.json",
   "title": "QSL Market Sessions Calendar v1 (C-SA-22)",
-  "description": "Digest-bound deterministic XNYS market sessions calendar record and envelope contract covering csa22-v1 (2025) and csa22-v2 (2026) under C-SA-22 Rules 1-7 and O2 venue-status isolation.",
+  "description": "Digest-bound deterministic XNYS market sessions calendar record and envelope contract covering csa22-v1 (2025), csa22-v2 (2026), and csa22-v3 (2027) under C-SA-22 Rules 1-7 and O2 venue-status isolation.",
   "oneOf": [
     { "$ref": "#/$defs/marketSessionRecord" },
     { "$ref": "#/$defs/marketSessionsCalendarEnvelope" }
@@ -64,7 +64,7 @@
         "exchange": { "type": "string", "minLength": 1, "maxLength": 16 },
         "trade_date": { "type": "string", "minLength": 1, "maxLength": 64 },
         "timezone": { "const": "America/New_York" },
-        "calendar_version": { "enum": ["csa22-v1", "csa22-v2"] },
+        "calendar_version": { "enum": ["csa22-v1", "csa22-v2", "csa22-v3"] },
         "coverage_start_date": { "$ref": "#/$defs/isoDate" },
         "coverage_end_date": { "$ref": "#/$defs/isoDate" },
         "spec_digest": { "$ref": "#/$defs/sha256Hex" },
@@ -103,7 +103,7 @@
       ],
       "properties": {
         "schema_version": { "const": "qsl.market_sessions_calendar.v1" },
-        "calendar_version": { "enum": ["csa22-v1", "csa22-v2"] },
+        "calendar_version": { "enum": ["csa22-v1", "csa22-v2", "csa22-v3"] },
         "status": { "const": "published" },
         "exchange": { "const": "XNYS" },
         "timezone": { "const": "America/New_York" },

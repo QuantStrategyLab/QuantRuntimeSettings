@@ -18,6 +18,7 @@ export const FUTURE_SKEW_LIMIT_NS = 60_000_000_000n;
 export const PINNED_CALENDAR_DIGESTS = Object.freeze({
   "csa22-v1": "6601c01f2907119c25a2687d4b67210285d3c13ebf2d86a2953745dbd1f6f2af",
   "csa22-v2": "2ba8cd7684c361209df68bfa2e10004c1f9922a645c7ec55d421fda520561798",
+  "csa22-v3": "416f8eff74a1962b4432e90f10f50da043e7e54a18ce30c3d79f26a5ea268654",
 });
 const ISO_INSTANT_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-](\d{2}):(\d{2}))$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
