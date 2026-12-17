@@ -1,6 +1,7 @@
 name: Deploy Daily Digest Cloud Run Service
 
-# Standardized, zero-local-credential deployment workflow for `qsl-daily-digest`.
+# Standardized, zero-local-credential deployment workflow for the daily digest
+# Cloud Run service.
 # - `dry_run=true` (default): runs digest unit tests and validates building
 #   `python/Dockerfile.digest` locally with zero GCP credentials.
 # - `dry_run=false`: requires Owner approval via the protected `digest-production`
@@ -21,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-qsl-daily-digest
+  group: deploy-daily-digest
   cancel-in-progress: false
 
 jobs:
@@ -49,7 +50,7 @@ jobs:
       - name: Validate Dockerfile.digest build locally (no credentials)
         run: |
           set -euo pipefail
-          docker build -f python/Dockerfile.digest -t "qsl-daily-digest:dryrun-${GITHUB_SHA}" .
+          docker build -f python/Dockerfile.digest -t "daily-digest:dryrun-${GITHUB_SHA}" .
 
   deploy:
     name: Deploy immutable digest to Cloud Run
@@ -81,16 +82,18 @@ jobs:
       - name: Build, push, pin @sha256, and update Cloud Run service image only
         env:
           GCP_PROJECT_ID: ${{ secrets.DIGEST_DEPLOY_GCP_PROJECT_ID || secrets.DIGEST_GCP_PROJECT_ID }}
-          REGION: ${{ vars.DIGEST_CLOUD_RUN_REGION || 'asia-southeast1' }}
-          SERVICE_NAME: ${{ vars.DIGEST_CLOUD_RUN_SERVICE || 'qsl-daily-digest' }}
-          AR_REPO: ${{ vars.DIGEST_AR_REPOSITORY || 'cloud-run-source-deploy' }}
-          IMAGE_NAME: ${{ vars.DIGEST_IMAGE_NAME || 'qsl-daily-digest' }}
+          REGION: ${{ secrets.DIGEST_CLOUD_RUN_REGION || vars.DIGEST_CLOUD_RUN_REGION }}
+          SERVICE_NAME: ${{ secrets.DIGEST_CLOUD_RUN_SERVICE || vars.DIGEST_CLOUD_RUN_SERVICE }}
+          AR_REPO: ${{ secrets.DIGEST_AR_REPOSITORY || vars.DIGEST_AR_REPOSITORY }}
+          IMAGE_NAME: ${{ secrets.DIGEST_IMAGE_NAME || vars.DIGEST_IMAGE_NAME }}
         run: |
           set -euo pipefail
-          if [[ -z "${GCP_PROJECT_ID:-}" ]]; then
-            echo "Missing DIGEST_DEPLOY_GCP_PROJECT_ID / DIGEST_GCP_PROJECT_ID" >&2
-            exit 1
-          fi
+          for req in GCP_PROJECT_ID REGION SERVICE_NAME AR_REPO IMAGE_NAME; do
+            if [[ -z "${!req:-}" ]]; then
+              echo "Missing required protected configuration: ${req}" >&2
+              exit 1
+            fi
+          done
           ar_host="${REGION}-docker.pkg.dev"
           image_base="${ar_host}/${GCP_PROJECT_ID}/${AR_REPO}/${IMAGE_NAME}"
           image_tag="${image_base}:git-${GITHUB_SHA}"
