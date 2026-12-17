@@ -1,0 +1,129 @@
+name: Deploy Daily Digest Cloud Run Service
+
+# Standardized, zero-local-credential deployment workflow for `qsl-daily-digest`.
+# - `dry_run=true` (default): runs digest unit tests and validates building
+#   `python/Dockerfile.digest` locally with zero GCP credentials.
+# - `dry_run=false`: requires Owner approval via the protected `digest-production`
+#   environment, pushes an immutable SHA-256 image digest via OIDC, updates only
+#   the container image (preserving all existing env vars, secrets, and runtime
+#   SA), and verifies live revision readback.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate tests and Docker build without deploying to Cloud Run"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-qsl-daily-digest
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate digest tests and container build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Run daily digest unit tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest python/tests/test_portfolio_daily_digest.py -v
+
+      - name: Validate Dockerfile.digest build locally (no credentials)
+        run: |
+          set -euo pipefail
+          docker build -f python/Dockerfile.digest -t "qsl-daily-digest:dryrun-${GITHUB_SHA}" .
+
+  deploy:
+    name: Deploy immutable digest to Cloud Run
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.dry_run == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: digest-production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Authenticate with GCP via OIDC
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ secrets.DIGEST_DEPLOY_GCP_PROJECT_ID || secrets.DIGEST_GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ secrets.DIGEST_DEPLOY_WIF_PROVIDER || secrets.DIGEST_GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.DIGEST_DEPLOY_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+
+      - name: Build, push, pin @sha256, and update Cloud Run service image only
+        env:
+          GCP_PROJECT_ID: ${{ secrets.DIGEST_DEPLOY_GCP_PROJECT_ID || secrets.DIGEST_GCP_PROJECT_ID }}
+          REGION: ${{ vars.DIGEST_CLOUD_RUN_REGION || 'asia-southeast1' }}
+          SERVICE_NAME: ${{ vars.DIGEST_CLOUD_RUN_SERVICE || 'qsl-daily-digest' }}
+          AR_REPO: ${{ vars.DIGEST_AR_REPOSITORY || 'cloud-run-source-deploy' }}
+          IMAGE_NAME: ${{ vars.DIGEST_IMAGE_NAME || 'qsl-daily-digest' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GCP_PROJECT_ID:-}" ]]; then
+            echo "Missing DIGEST_DEPLOY_GCP_PROJECT_ID / DIGEST_GCP_PROJECT_ID" >&2
+            exit 1
+          fi
+          ar_host="${REGION}-docker.pkg.dev"
+          image_base="${ar_host}/${GCP_PROJECT_ID}/${AR_REPO}/${IMAGE_NAME}"
+          image_tag="${image_base}:git-${GITHUB_SHA}"
+
+          gcloud auth configure-docker "$ar_host" --quiet
+          docker build -f python/Dockerfile.digest -t "$image_tag" .
+          docker push "$image_tag"
+
+          digest="$(gcloud artifacts docker images describe "$image_tag" \
+            --format='value(image_summary.digest)')"
+          if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "Failed to resolve valid sha256 image digest" >&2
+            exit 1
+          fi
+          pinned_image="${image_base}@${digest}"
+
+          # Update image only; preserves all existing env vars, secrets, ingress, and runtime SA.
+          gcloud run services update "$SERVICE_NAME" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$REGION" \
+            --image="$pinned_image" \
+            --quiet
+
+          live_image="$(gcloud run services describe "$SERVICE_NAME" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$REGION" \
+            --format='value(spec.template.spec.containers[0].image)')"
+          live_rev="$(gcloud run services describe "$SERVICE_NAME" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$REGION" \
+            --format='value(status.latestReadyRevisionName)')"
+          if [[ "${live_image##*@}" != "$digest" ]]; then
+            echo "Readback digest mismatch on live Cloud Run service" >&2
+            exit 1
+          fi
+          echo "Verified live Cloud Run revision=${live_rev} digest=${digest}"
