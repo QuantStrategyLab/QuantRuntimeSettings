@@ -90,7 +90,7 @@ const requestedCase = caseArgIndex >= 0 ? process.argv[caseArgIndex + 1] : null;
 
 const handlers = {
   async "SA-A04"() {
-    // 1. Raw disk SHA-256 verification across all 10 vendored files in specs/csa22-v1 & csa22-v2.
+    // 1. Raw disk SHA-256 verification across all 15 vendored files in specs/csa22-v1, csa22-v2 & csa22-v3.
     const v1Disk = verifyRawDiskPackage(
       "../web/strategy-switch-console/specs/csa22-v1",
       CSA22_PINNED_DIGESTS["csa22-v1"],
@@ -99,19 +99,30 @@ const handlers = {
       "../web/strategy-switch-console/specs/csa22-v2",
       CSA22_PINNED_DIGESTS["csa22-v2"],
     );
+    const v3Disk = verifyRawDiskPackage(
+      "../web/strategy-switch-console/specs/csa22-v3",
+      CSA22_PINNED_DIGESTS["csa22-v3"],
+    );
     const runnerPath = fileURLToPath(new URL("../web/strategy-switch-console/specs/run_csa22_generator.py", import.meta.url));
-    for (const pkgDir of ["../web/strategy-switch-console/specs/csa22-v1", "../web/strategy-switch-console/specs/csa22-v2"]) {
+    for (const pkgDir of [
+      "../web/strategy-switch-console/specs/csa22-v1",
+      "../web/strategy-switch-console/specs/csa22-v2",
+      "../web/strategy-switch-console/specs/csa22-v3",
+    ]) {
       execFileSync("python3", [runnerPath, "--check", fileURLToPath(new URL(pkgDir, import.meta.url))], { stdio: "pipe" });
     }
     const specs = loadAllSpecs();
     assert.equal(specs["csa22-v1"].spec_digest, CSA22_PINNED_DIGESTS["csa22-v1"]);
     assert.equal(specs["csa22-v2"].spec_digest, CSA22_PINNED_DIGESTS["csa22-v2"]);
+    assert.equal(specs["csa22-v3"].spec_digest, CSA22_PINNED_DIGESTS["csa22-v3"]);
 
-    // 2. Field-for-field equivalence across ALL 365 days of 2025 and ALL 365 days of 2026 + schema validation.
+    // 2. Field-for-field equivalence across ALL 365 days of 2025, 2026 and 2027 + schema validation.
     const expected2025 = JSON.parse(v1Disk.rawContents["expected-2025.json"].toString("utf8"));
     const expected2026 = JSON.parse(v2Disk.rawContents["expected-2026.json"].toString("utf8"));
+    const expected2027 = JSON.parse(v3Disk.rawContents["expected-2027.json"].toString("utf8"));
     assert.equal(Object.keys(expected2025.sessions).length, 365);
     assert.equal(Object.keys(expected2026.sessions).length, 365);
+    assert.equal(Object.keys(expected2027.sessions).length, 365);
     assert.equal(pinned2026.metadata.expected_2026_sha256, v2Disk.manifest.files["expected-2026.json"]);
 
     for (const [d, exp] of Object.entries(expected2025.sessions)) {
@@ -126,9 +137,15 @@ const handlers = {
       assert.deepEqual(resolveSession("XNYS", d), exp, `auto-select mismatch on ${d}`);
       assert.ok(validateCalendarSchema(actual), `schema invalid on ${d}: ${ajv.errorsText(validateCalendarSchema.errors)}`);
     }
+    for (const [d, exp] of Object.entries(expected2027.sessions)) {
+      const actual = resolveSession("XNYS", d, { spec: specs["csa22-v3"] });
+      assert.deepEqual(actual, exp, `2027 field mismatch on ${d}`);
+      assert.deepEqual(resolveSession("XNYS", d), exp, `auto-select mismatch on ${d}`);
+      assert.ok(validateCalendarSchema(actual), `schema invalid on ${d}: ${ajv.errorsText(validateCalendarSchema.errors)}`);
+    }
 
     // 3. 1-byte tamper detection fails closed with CalendarDigestError.
-    for (const version of ["csa22-v1", "csa22-v2"]) {
+    for (const version of ["csa22-v1", "csa22-v2", "csa22-v3"]) {
       const cleanPkg = CSA22_PACKAGES[version];
       const tamperedExc = {
         ...cleanPkg,
@@ -300,10 +317,10 @@ const handlers = {
         dailyBindings: async () => [
           { platform: "ibkr", account_key: "a1", target_key: "t1", status: "bound" },
         ],
-        daily: async () => Response.json({ account_key: "a1", platform: "ibkr", date: "2027-01-05", record: null }),
+        daily: async () => Response.json({ account_key: "a1", platform: "ibkr", date: "2028-01-05", record: null }),
       },
       [{ platform: "ibkr", key: "a1" }],
-      Date.parse("2027-01-05T15:00:00Z"),
+      Date.parse("2028-01-05T15:00:00Z"),
       { useMarketCalendar: true },
     );
     assert.equal(opsOutOfRange.accounts.find((a) => a.platform === "ibkr").unavailable_reason, "today_record_missing");
@@ -433,7 +450,7 @@ const handlers = {
       assert.equal(us.blocks_orders, true);
       assert.equal(us.blocks_eligibility, true);
     }
-    for (const d of ["2024-12-31", "2027-01-01"]) {
+    for (const d of ["2024-12-31", "2028-01-01"]) {
       const oor = resolveSession("XNYS", d);
       assert.equal(oor.session_state, "unknown");
       assert.equal(oor.reason, "out_of_range");

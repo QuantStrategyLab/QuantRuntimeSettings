@@ -21,10 +21,13 @@ assert.equal(read(friday, new Date(monday + SESSION_DATA_GRACE_SECONDS * 1000 + 
 assert.equal(sessionDataDeadlineMs(Date.parse("2026-12-14T15:00:00Z")), monday + SESSION_DATA_GRACE_SECONDS * 1000);
 assert.equal(sessionDataDeadlineMs(Date.parse("2026-12-24T22:00:00Z")), Date.parse("2026-12-28T21:00:00Z") + SESSION_DATA_GRACE_SECONDS * 1000, "Christmas Day is not a session");
 
-// Outside the verified calendar the flat limit applies; known-stale and bad clocks still win.
-assert.equal(sessionDataDeadlineMs(Date.parse("2027-03-05T21:30:00Z")), null);
-assert.equal(read("2027-03-05T21:30:00Z", "2027-03-06T12:00:00Z").data_status, "ready");
-assert.equal(read("2027-03-05T21:30:00Z", "2027-03-08T12:00:00Z").data_status, "stale");
+// 2027 holiday rollover (New Year's Day 2027-01-01 is closed, next session is Monday 2027-01-04).
+assert.equal(sessionDataDeadlineMs(Date.parse("2026-12-31T21:30:00Z")), Date.parse("2027-01-04T21:00:00Z") + SESSION_DATA_GRACE_SECONDS * 1000, "2027 New Year's Day is skipped via csa22-v3");
+
+// Outside the verified calendar (2028+) the flat limit applies; known-stale and bad clocks still win.
+assert.equal(sessionDataDeadlineMs(Date.parse("2028-03-03T21:30:00Z")), null);
+assert.equal(read("2028-03-03T21:30:00Z", "2028-03-04T12:00:00Z").data_status, "ready");
+assert.equal(read("2028-03-03T21:30:00Z", "2028-03-06T12:00:00Z").data_status, "stale");
 assert.equal(read(friday, "2026-12-13T12:00:00Z", { staleKnown: true }).data_status, "stale");
 assert.deepEqual(read("2026-12-20T12:00:00Z", "2026-12-13T12:00:00Z"), { data_status: "unavailable", age_seconds: null });
 assert.deepEqual(freshness([], { now: 0, ttlSeconds: TTL, sessionAware: true }), { data_status: "unavailable", age_seconds: null });

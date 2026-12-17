@@ -527,6 +527,7 @@ export function loadAllSpecs() {
   return Object.freeze({
     "csa22-v1": loadSpec("csa22-v1"),
     "csa22-v2": loadSpec("csa22-v2"),
+    "csa22-v3": loadSpec("csa22-v3"),
   });
 }
 
@@ -563,14 +564,17 @@ function selectSpecForDate(tradeDate, explicitSpec) {
   if (explicitSpec) return loadSpec(explicitSpec);
   const all = loadAllSpecs();
   const parsed = parseIsoDateStrict(tradeDate);
-  if (!parsed) return all["csa22-v2"];
+  if (!parsed) return all["csa22-v3"];
   if (tradeDate >= all["csa22-v1"].rules.coverage_start_date && tradeDate <= all["csa22-v1"].rules.coverage_end_date) {
     return all["csa22-v1"];
   }
   if (tradeDate >= all["csa22-v2"].rules.coverage_start_date && tradeDate <= all["csa22-v2"].rules.coverage_end_date) {
     return all["csa22-v2"];
   }
-  return tradeDate < all["csa22-v1"].rules.coverage_start_date ? all["csa22-v1"] : all["csa22-v2"];
+  if (tradeDate >= all["csa22-v3"].rules.coverage_start_date && tradeDate <= all["csa22-v3"].rules.coverage_end_date) {
+    return all["csa22-v3"];
+  }
+  return tradeDate < all["csa22-v1"].rules.coverage_start_date ? all["csa22-v1"] : all["csa22-v3"];
 }
 
 function applyObservedVenueStatus(result, observedVenueStatus) {
@@ -598,7 +602,7 @@ function applyObservedVenueStatus(result, observedVenueStatus) {
 
 /**
  * Resolves C-SA-22 session facts for (venue, tradeDate).
- * Supports single-version spec override or automatic verified selection across csa22-v1 (2025) & csa22-v2 (2026).
+ * Supports single-version spec override or automatic verified selection across csa22-v1 (2025), csa22-v2 (2026) & csa22-v3 (2027).
  */
 export function resolveSession(venue, tradeDate, options = {}) {
   const opts = options || {};
@@ -735,8 +739,8 @@ export function resolvePriorCloseSession(decisionInstantUtc, options = {}) {
     : allSpecs["csa22-v1"].rules.coverage_start_date;
   const covEnd = explicitSpec
     ? explicitSpec.rules.coverage_end_date
-    : allSpecs["csa22-v2"].rules.coverage_end_date;
-  const defaultSpec = explicitSpec || allSpecs["csa22-v2"];
+    : allSpecs["csa22-v3"].rules.coverage_end_date;
+  const defaultSpec = explicitSpec || allSpecs["csa22-v3"];
 
   if (venue !== SUPPORTED_EXCHANGE) {
     const approxDate = typeof decisionInstantUtc === "string" ? decisionInstantUtc.slice(0, 10) : "unknown";
@@ -785,7 +789,7 @@ export function resolvePreviousTradingDate(sessionDate, options = {}) {
     : allSpecs["csa22-v1"].rules.coverage_start_date;
   const covEnd = explicitSpec
     ? explicitSpec.rules.coverage_end_date
-    : allSpecs["csa22-v2"].rules.coverage_end_date;
+    : allSpecs["csa22-v3"].rules.coverage_end_date;
 
   if (sessionDate <= covStart || sessionDate > covEnd) return null;
   let cursor = shiftIsoDate(sessionDate, -1);
@@ -815,7 +819,7 @@ export function resolveNextTradingDate(sessionDate, options = {}) {
     : allSpecs["csa22-v1"].rules.coverage_start_date;
   const covEnd = explicitSpec
     ? explicitSpec.rules.coverage_end_date
-    : allSpecs["csa22-v2"].rules.coverage_end_date;
+    : allSpecs["csa22-v3"].rules.coverage_end_date;
 
   if (sessionDate < covStart || sessionDate >= covEnd) return null;
   let cursor = shiftIsoDate(sessionDate, 1);
@@ -971,7 +975,7 @@ export function isOfficialCloseBarTimestamp(timestampUtc, calendarSession) {
 
 /**
  * Builds a runtime calendarProvider compatible with sizing_unit/freshness.js (#15 seam).
- * Defaults to spanning both verified csa22-v1 (2025) and csa22-v2 (2026).
+ * Defaults to spanning verified csa22-v1 (2025), csa22-v2 (2026), and csa22-v3 (2027).
  */
 export function createXnysRuntimeProvider(options = {}) {
   const versionOption = options?.version ?? null;
@@ -999,18 +1003,19 @@ export function createXnysRuntimeProvider(options = {}) {
   const versionDigests = Object.freeze({
     "csa22-v1": all["csa22-v1"].spec_digest,
     "csa22-v2": all["csa22-v2"].spec_digest,
+    "csa22-v3": all["csa22-v3"].spec_digest,
   });
   return Object.freeze({
-    calendar_version: "csa22-v2",
-    calendar_versions: Object.freeze(["csa22-v1", "csa22-v2"]),
+    calendar_version: "csa22-v3",
+    calendar_versions: Object.freeze(["csa22-v1", "csa22-v2", "csa22-v3"]),
     version_digests: versionDigests,
     exchange: SUPPORTED_EXCHANGE,
-    spec_digest: all["csa22-v2"].spec_digest,
+    spec_digest: all["csa22-v3"].spec_digest,
     is_pinned: true,
     coverage() {
       return {
         start_date: all["csa22-v1"].rules.coverage_start_date,
-        end_date: all["csa22-v2"].rules.coverage_end_date,
+        end_date: all["csa22-v3"].rules.coverage_end_date,
       };
     },
     getSession(tradeDate) {
