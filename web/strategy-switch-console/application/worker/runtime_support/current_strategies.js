@@ -13,7 +13,6 @@ import { fetchGithubVariables, resolveGithubEnvironment, resolveVariableScope } 
 import { json } from "./http_utils.js";
 import { withTimeout } from "./net_utils.js";
 import { loadPlatformMeta } from "./platform_meta.js";
-import { binanceResumeTarget } from "./runtime_control.js";
 import { runtimeDailyPublicBindings } from "./runtime_daily.js";
 import { cashOnlyPayloadFromObject, dcaPayloadForProfile, dcaPayloadFromObject, incomeLayerPayloadFromObject, normalizeMatchValue, optionOverlayPayloadFromObject, parseJsonObject, readCashOnlyVariables, readDcaVariables, readIncomeLayerVariables, readOptionOverlayVariables, readReservedCashVariables, readRuntimeTargetEnabledVariable, reservedCashPayloadFromObject, runtimeModePayload, runtimeTargetEnabledPayloadFromObject, runtimeTargetFromServiceTargets, runtimeTargetMatchesAccount } from "./runtime_target_variables.js";
 
@@ -371,17 +370,8 @@ export async function resolveCurrentStrategyForAccount({ platform, option, optio
   const runtimeTargetMatches = runtimeTarget && runtimeTargetMatchesAccount(runtimeTarget, platform, option);
   const runtimeTargetProfile = runtimeTargetMatches ? cleanCurrentStrategy(runtimeTarget.strategy_profile) : "";
   if (runtimeTargetProfile) {
-    let resumeTarget = null;
-    if (platform === "binance" && repository === "QuantStrategyLab/BinancePlatform" && variableScope === "repository") {
-      const values = { RUNTIME_TARGET_JSON: runtimeTargetValue };
-      for (const name of ["RUNTIME_TARGET_ENABLED", "BINANCE_RECOVERY_CONTROL_ENABLED", "BINANCE_DRY_RUN", "STRATEGY_PROFILE", "CLOUD_RUN_SERVICE_TARGETS_JSON"]) {
-        values[name] = await readVariable(repository, variableScope, githubEnvironment, name);
-      }
-      resumeTarget = await binanceResumeTarget(values, option);
-    }
     return {
       strategy_profile: runtimeTargetProfile,
-      ...(resumeTarget ? { binance_resume_target_sha256: resumeTarget.runtime_target_sha256 } : {}),
       ...runtimeModePayload(runtimeTarget),
       strategy_execution: strategyTargetExecution(runtimeTarget),
       ...reservedCashPayload,

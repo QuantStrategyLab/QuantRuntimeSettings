@@ -241,6 +241,13 @@ const isObservedLiveTotals = (v: unknown) => closed(v, {
   has_stale: b => typeof b === "boolean",
 });
 
+const isDormantGroup = (value: unknown) => closed(value, {
+  platform: isString, platform_label: isString, count: n => isCount(n) && n > 0,
+  last_nav: arrayOf(nav => closed(nav, {
+    amount: isDecimal, currency: c => isString(c) && /^[A-Z]{3,4}$/.test(c), observed_at: isIso,
+  })),
+});
+
 export function isN1Overview(value: unknown): value is N1Overview {
   return closed(value, {
     ...envelope("qsl.desk.overview.v2"),
@@ -271,8 +278,8 @@ export function isN1Overview(value: unknown): value is N1Overview {
       drawdown: arrayOf(isDecimal), history_starts: nullable(isDate),
       return_basis: oneOf("native_ibkr_twr", "nav_change_unadjusted", "mixed", "unavailable"),
     })),
-    needs_you: read(v => Array.isArray(v) && v.length <= 5 && v.every(isNeed)),
-  }, { fleet_mode_summary: isFleetModeSummary, owner_queue_12a: isOwnerQueue12A });
+    needs_you: read(arrayOf(isNeed)),
+  }, { dormant: arrayOf(isDormantGroup), fleet_mode_summary: isFleetModeSummary, owner_queue_12a: isOwnerQueue12A });
 }
 
 // ---------------------------------------------------------------- accounts
@@ -460,6 +467,7 @@ export function overviewFromMock(v1: Overview): N1Overview {
     },
     book: mockKnown(v1.book.map(row => bookFromMock(row, at)), at, v1.book.length),
     equity_curve: mockKnown(curve, at),
+    dormant: [],
     needs_you: mockKnown(v1.needs_you, at, v1.needs_you.length),
   };
 }

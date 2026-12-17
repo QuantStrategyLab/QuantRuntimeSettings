@@ -286,11 +286,11 @@ export function ribbonSessions(date, now) {
   return ["US", "HK", "CN"].map(resolveVenue);
 }
 
-export function projectFleetExecutionMode({ accounts, snapshot, now = Date.now() } = {}) {
+export function projectFleetExecutionMode({ accounts, voters, snapshot, now = Date.now() } = {}) {
   // The fleet-mode vote is a control-plane fact: snapshot-only/archived targets
   // keep their observations but never define the expected execution cohort.
   const all = Array.isArray(accounts) ? accounts : [];
-  const list = all.filter(account => isScheduledControlTarget({ platform: account.platform, config: account }));
+  const list = (voters ?? all).filter(account => isScheduledControlTarget({ platform: account.platform, config: account }));
   const cohortBasis = list.length === all.length ? "all_configured_targets" : "scheduled_control_targets";
   const modes = { dry_run: 0, paper: 0, live: 0 };
   const semantics = { monitoring_only: true, not_trading_or_books: true };

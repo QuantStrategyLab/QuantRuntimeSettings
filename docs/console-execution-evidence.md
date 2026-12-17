@@ -29,7 +29,7 @@ The account and overview cards display the reason for unknown, broker environmen
 ## Reviewed main frontend release source
 
 The manual console deployment entry accepts the pinned, reviewed merged main
-frontend release with receiver checks retained. The current pin is
+frontend release. The current pin is
 `084ba4281cfff3304cf226ce511a2fc0a6b67b08` (parent
 `395ddd561a16d38ae0d145e5a7e9bb7b60c44ae6`, tree
 `23f94567c2e8b631e8ef035bfea497acef795123`, asset map
@@ -57,8 +57,7 @@ write result is not retried. An older unactivated upload is not activated to
 make the witness check pass.
 
 This mode requires `release_frontend_assets=true`, `sync_secrets=false`,
-`sync_strategy_profiles=false`, `skip_binance_receiver_checks=false`,
-`external_flow_enable=false` and `ibkr_candidate_resume=off`. Existing job gates
+`sync_strategy_profiles=false`, `external_flow_enable=false` and `ibkr_candidate_resume=off`. Existing job gates
 exclude backend-only, rollback, private-release and read-only modes. An arbitrary
 main commit is not an accepted release source. Deployment still requires separate
 scoped authorization; accepting a source does not grant deployment authority.

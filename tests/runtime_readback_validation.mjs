@@ -125,12 +125,11 @@ const overview = overviewProjection({
   facts: { ok: false }, credential: { ok: false }, performance: { equity: { status: "unknown" } },
   runtimeLifecycle: { targets: [{ ...entry, target: { ...boundTarget, deployment: enabled } }], errors: [] },
 });
-const [book] = overview.book.value;
-assert.equal(book.desired_state, "dormant");
-assert.equal(book.observed_state, "drift");
-assert.equal(book.observed_reason, "runtime_enabled");
-assert.equal(book.nav.status, "unknown");
-assert.equal(book.runtime.status, "unknown");
+assert.deepEqual(overview.book.value, []);
+assert.equal(overview.dormant.find(group => group.platform === "longbridge").count, 3);
+assert.equal(overview.needs_you.value.length, 1);
+assert.equal(overview.needs_you.value[0].kind, "config_drift");
+assert.match(overview.needs_you.value[0].detail, /runtime enabled/);
 
 const env = {
   SESSION_SECRET: "synthetic-session-only", ALLOWED_GITHUB_LOGINS: "demo-reader",
@@ -206,12 +205,11 @@ for (const variant of ["bound", "unbound", "existing", "legacy", "instance"]) {
   }
   await readControl();
   const config = { ok: true, value: await loadAccountOptionsConfig(env) };
-  const [account] = overviewProjection({ now, config, runtimeLifecycle: null,
-    facts: { ok: false }, credential: { ok: false }, performance: { equity: { status: "unknown" } } }).book.value;
-  assert.equal(account.observation_role, "active", variant);
-  assert.equal(account.desired_state, "dormant", variant);
-  assert.equal(account.observed_state, "drift", variant);
-  assert.equal(account.observed_reason, "stored_role_active", variant);
+  const result = overviewProjection({ now, config, runtimeLifecycle: null,
+    facts: { ok: false }, credential: { ok: false }, performance: { equity: { status: "unknown" } } });
+  assert.deepEqual(result.book.value, [], variant);
+  assert.equal(result.needs_you.value.length, 1, variant);
+  assert.match(result.needs_you.value[0].detail, /stored role active/, variant);
 }
 
 {
@@ -223,6 +221,6 @@ for (const variant of ["bound", "unbound", "existing", "legacy", "instance"]) {
   const response = await deskPerformanceResponse(new Request("https://example.invalid/api/desk/performance"), env,
     { auth: async () => ({ login: "example" }), now: () => now, options: loadAccountOptionsConfig });
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).equity.coverage.total, 2);
+  assert.equal((await response.json()).equity.coverage.total, 0);
 }
 console.log("Runtime readback validation passed");

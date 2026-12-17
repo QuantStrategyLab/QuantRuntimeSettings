@@ -29,7 +29,7 @@ const fixed = (code, extra = {}) => ({ text: ASSISTANT_MESSAGES[code], asOf: NOT
  *   question, config (parseAssistantConfig), state ({ micros } spent this month before the question),
  *   read, pullRequests (tool sources), callModel (request -> gateway result), now (ms clock)
  * }
- * Resolves { text, asOf, code, micros, toolCalls, modelCalls, escalated }; code is "answered" or a fixed-message code.
+ * Resolves { text, asOf, code, micros, toolCalls, modelCalls, escalated }. Quota exhaustion suppresses delivery.
  */
 export async function answerQuestion(input) {
   const { config, state, now } = input;
@@ -39,8 +39,6 @@ export async function answerQuestion(input) {
   const messages = [{ role: "system", content: system }, { role: "user", content: question }];
   const observed = [];
   const toolCtx = { read: input.read, pullRequests: input.pullRequests, now };
-  let model = config.smallModel;
-  let prices = config.prices.small;
   let escalated = false;
   let toolCalls = 0;
   let modelCalls = 0;
@@ -54,13 +52,15 @@ export async function answerQuestion(input) {
     if (modelCalls >= ASSISTANT_MAX_MODEL_CALLS || units >= ASSISTANT_MAX_QUESTION_UNITS) return fixed("budget_question", stats());
     const toolsLeft = toolCalls < ASSISTANT_MAX_TOOL_CALLS;
     const specs = toolsLeft ? toolSpecs(!escalated) : [];
+    const model = escalated ? "quality_text" : "cheap_text";
     const result = await input.callModel({ model, messages, tools: specs, maxOutput: ASSISTANT_MAX_OUTPUT });
     modelCalls += 1;
+    if (result?.code === "quota_exhausted") return { code: "quota_exhausted", text: "", asOf: NOT_READ, ...stats() };
     if (!result || !result.ok) return fixed("gateway_error", stats());
     const inputUnits = result.usage ? result.usage.input : estimateUnits(JSON.stringify(messages).length);
     const outputUnits = result.usage ? result.usage.output : estimateUnits(String(result.text).length + JSON.stringify(result.calls).length);
     units += inputUnits + outputUnits;
-    micros += costMicros(prices, inputUnits, outputUnits);
+    micros += costMicros(escalated ? config.prices.large : config.prices.small, inputUnits, outputUnits);
 
     if (!result.calls.length) {
       const text = maskIds(String(result.text).trim());
@@ -73,8 +73,6 @@ export async function answerQuestion(input) {
     for (const call of result.calls) {
       if (call.name === TOOL_ESCALATE && toolsLeft && !escalated) {
         escalated = true;
-        model = config.largeModel;
-        prices = config.prices.large;
         messages.push({ role: "tool", tool_call_id: call.id, content: wrap({ status: "switched_to_larger_model" }) });
       } else if (call.name === TOOL_ESCALATE) {
         messages.push({ role: "tool", tool_call_id: call.id, content: wrap({ error: "escalation_not_available" }) });

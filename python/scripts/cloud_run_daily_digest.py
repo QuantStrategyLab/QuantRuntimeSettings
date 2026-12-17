@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 import time as clock
 import urllib.parse
 import urllib.request
@@ -13,21 +12,17 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from http.client import HTTPException
-from pathlib import Path
 from urllib.error import HTTPError, URLError
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-import daily_digest_aggregator as aggregator
 import merge_digest_candidates as candidate_contract
 import notification_candidate_adapter as adapter
 from account_daily_digest import (
-    render_account_daily,
     render_account_daily_unavailable,
-    render_portfolio_daily,
     render_portfolio_daily_unavailable,
 )
-from account_daily_facts import collect_account_facts
+from portfolio import _report, _SettledCashObservation, _snapshot_evidence_present
 from daily_digest_delivery_store import GCSDeliveryStore, StoreUnavailable, location
 from display_names import broker_account_identity, configured_account_label, safe_display_text as _safe_display_text
 
@@ -262,45 +257,6 @@ def _fetch_portfolio_context(configuration, day, timeout, *, opener=None):
     return data['portfolio_context'], 'present'
 
 
-_SNAPSHOT_FAIL_EXECUTION_STATUSES = frozenset({
-    'alert', 'error', 'failed', 'failure', 'execution_unknown', 'blocked',
-})
-_SNAPSHOT_FAIL_REASON_CODES = frozenset({
-    'snapshot_read_failed',
-    'candidate_read_failed',
-    'snapshot_invalid',
-    'snapshot_unavailable',
-    'execution_evidence_missing_or_attention',
-    'inner_execution_conflict',
-    'notification_incident_observed',
-})
-
-
-def _candidate_row_snapshot_ok(item):
-    if not isinstance(item, dict):
-        return False
-    status = item.get('status')
-    if status is not None and str(status).strip().lower() != 'ok':
-        return False
-    exec_status = str(item.get('execution_status') or '').strip().lower()
-    if exec_status in _SNAPSHOT_FAIL_EXECUTION_STATUSES:
-        return False
-    reason = str(item.get('reason_code') or '').strip().lower()
-    if reason in _SNAPSHOT_FAIL_REASON_CODES:
-        return False
-    return True
-
-
-def _snapshot_evidence_present(binding, fresh, day):
-    """True only when a successful candidate row carries verifiable snapshot facts."""
-    eligible = [item for item in fresh if _candidate_row_snapshot_ok(item)]
-    if not eligible:
-        return False
-    facts = collect_account_facts(eligible, [binding], day)
-    account = facts.get((binding['platform_id'], binding['opaque_account_uid']))
-    return bool(account and account.get('snapshots'))
-
-
 def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
     def remember(binding, source, status, payload=None):
         if evidence is None:
@@ -382,13 +338,6 @@ def _sources(configuration, store, day, end, *, now, monotonic, evidence=None):
     return rows, outcomes, stale_observations
 
 
-@dataclass(frozen=True)
-class _SettledCashObservation:
-    account_uid: str
-    amount: str
-    statement_date: str
-
-
 def _ibkr_settled_cash(raw, binding, day):
     if (not isinstance(raw, dict)
             or set(raw) != {'schema_version', 'target_id', 'opaque_account_uid', 'statement_date', 'currency', 'amount'}
@@ -402,76 +351,6 @@ def _ibkr_settled_cash(raw, binding, day):
     if statement_day != raw['statement_date'] or statement_day > day:
         raise ValueError('digest_ibkr_settled_cash_date_invalid')
     return _SettledCashObservation(binding['opaque_account_uid'], raw['amount'], statement_day)
-
-
-def _digest_eligible_platforms(config, expected):
-    """Filter control-plane platforms eligible for digest display from config metadata."""
-    configured = config.get('platforms', {}) if isinstance(config, dict) else {}
-    bound = {row.get('platform_id') for row in expected}
-    eligible = {}
-    for pid in dict.fromkeys((*adapter.PLATFORMS, *configured)):
-        if pid == 'qrs':
-            continue
-        meta = configured.get(pid) if isinstance(configured, dict) else None
-        deployment = meta.get('deployment', {}) if isinstance(meta, dict) else {}
-        if pid not in bound and isinstance(deployment, dict):
-            if deployment.get('runtime_model') == 'not_configured' or deployment.get('live_configured') is False:
-                continue
-        eligible[pid] = meta if isinstance(meta, dict) else {}
-    return eligible
-
-
-def _report(configuration, rows, outcomes, day, platform_config, *, stale_observations=(),
-            include_telegram_account_ids=False, portfolio_context=None):
-    if portfolio_context is None and not configuration.portfolio_context_endpoint:
-        portfolio_context = configuration.portfolio_context
-    config = deepcopy(platform_config or aggregator.load_platform_config())
-    config['notifications']['quant_sentinel']['daily_digest'].setdefault('aggregator', {})['expected_targets'] = configuration.expected
-    failure_reasons = {'read_failed': 'candidate_store_read_failed',
-                       'invalid': 'candidate_input_unavailable_or_invalid'}
-    failures = [{'source_kind': 'candidate_store', 'reason_code': failure_reasons[outcome]}
-                for outcome in outcomes if outcome in failure_reasons]
-    # Financial bodies are ephemeral inside the approved cloud runtime only.
-    with tempfile.TemporaryDirectory(prefix='qsl-digest-') as directory:
-        path = Path(directory) / 'candidates.json'
-        path.write_text(json.dumps({'runs': rows}), encoding='utf-8')
-        payload, _, _ = aggregator.build_digest_payload(
-            business_day=day, locale=configuration.locale, candidates_path=path,
-            include_github=False, config=config, candidate_failures=failures, render_text=False,
-        )
-    covered = sum(value in {'present', 'not_run', 'scheduled_idle', 'market_closed', 'snapshot_only', 'paused'}
-                  for value in outcomes)
-    coverage = 'complete' if covered == len(outcomes) else 'partial' if covered else 'unavailable'
-    snapshot_only_keys = {
-        (binding['platform_id'], binding['opaque_account_uid'])
-        for binding in configuration.expected
-        if binding.get('snapshot_only')
-    }
-    fact_rows = [
-        row for row in (*rows, *(item for item in stale_observations if isinstance(item, dict)))
-        if (row.get('platform_id'), row.get('opaque_account_uid')) not in snapshot_only_keys
-        or _candidate_row_snapshot_ok(row)
-    ]
-    facts = collect_account_facts(fact_rows, configuration.expected, day)
-    for observation in stale_observations:
-        if isinstance(observation, _SettledCashObservation):
-            facts['ibkr', observation.account_uid]['settled_cash'] = {
-                'amount': observation.amount, 'statement_date': observation.statement_date,
-            }
-    if coverage == 'complete' and ((payload.notification_summary or {}).get('counts_unknown')
-                                   or any(binding.get('receipt_candidate') for binding in configuration.expected)):
-        coverage = 'partial'
-    platforms = _digest_eligible_platforms(config, configuration.expected)
-    if configuration.template_version == 'portfolio':
-        text = render_portfolio_daily(
-            payload, configuration.expected, outcomes, facts=facts,
-            portfolio_context=portfolio_context,
-        )
-    else:
-        text = render_account_daily(payload, configuration.expected, outcomes, facts=facts, known_platforms=platforms,
-                                    telegram_ibkr_accounts=(configuration.telegram_ibkr_accounts
-                                                            if include_telegram_account_ids else None))
-    return text, coverage
 
 
 def execute(headers, configuration, store, send, *, preview=False, now=utc_now,
@@ -587,7 +466,7 @@ def execute_slot(report_date, day, check, schedule_record, configuration, store,
         rows, outcomes, stale = _sources(
             configuration, store, day, read_end, now=now, monotonic=monotonic, evidence=evidence)
         fetched_context = None
-        if configuration.template_version == 'portfolio' and configuration.portfolio_context_endpoint:
+        if configuration.portfolio_context_endpoint:
             timeout = min(15, max(0, (read_end - now()).total_seconds()))
             if timeout <= 0:
                 if evidence is not None:

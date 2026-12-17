@@ -277,7 +277,6 @@ const {
   deskAuth,
   deskTargetReadback,
   dispatchAccountDiagnosis,
-  dispatchBinanceResume,
   dispatchRuntimeStop,
   dispatchSwitch,
   effectiveAccountSettings,
@@ -742,7 +741,6 @@ export default {
       if (url.pathname === "/api/switch" && request.method === "POST") return await dispatchSwitch(request, env);
       if (url.pathname === "/api/runtime-stop" && request.method === "GET") return await readRuntimeStop(request, env, url);
       if (url.pathname === "/api/runtime-stop" && request.method === "POST") return await dispatchRuntimeStop(request, env);
-      if (url.pathname === "/api/runtime-resume" && request.method === "POST") return await dispatchBinanceResume(request, env);
       if (url.pathname === "/bootstrap-config.js") {
         return new Response(BOOTSTRAP_CONFIG_JS, {
           status: 200,

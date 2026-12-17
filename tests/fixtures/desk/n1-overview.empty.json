@@ -88,6 +88,7 @@
       "reasons": []
     }
   },
+  "dormant": [],
   "equity_curve": {
     "status": "unknown",
     "reason": "insufficient_history",

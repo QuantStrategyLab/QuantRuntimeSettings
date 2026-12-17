@@ -13,7 +13,6 @@ UPGRADED_WORKFLOWS = (
     ".github/workflows/bootstrap-binance-account-facts.yml",
     ".github/workflows/configure-ibkr-period-return.yml",
     ".github/workflows/configure-ibkr-primary-daily-once.yml",
-    ".github/workflows/manual-binance-resume.yml",
     ".github/workflows/manual-longbridge-resume.yml",
     ".github/workflows/manual-runtime-stop.yml",
     MANUAL_STRATEGY_SWITCH,

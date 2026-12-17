@@ -1,3 +1,4 @@
+import { utcInstant } from "../desk/n1.js";
 import { json } from "../http_response.js";
 import { SUPPORTED_EXCHANGE, resolveSession } from "../market_sessions/xnys_calendar.js";
 
@@ -216,42 +217,19 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
   }
 
   const day = url.searchParams.get("business_day");
-  const start = Date.parse(`${day}T06:00:00+08:00`);
   const injectedNow = typeof deps.now === "function" ? deps.now() : undefined;
   const nowMs = injectedNow ?? Date.now();
-  const end = start + 86400000;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || "") || !Number.isFinite(start)
-      || new Date(start + 8 * 3600000).toISOString().slice(0, 10) !== day
-      || !Number.isFinite(nowMs) || !(end <= nowMs)) {
+  if (!closedWindow(day, nowMs)) {
     return json({ ok: false, error: "digest_portfolio_context_window_invalid" }, 400, PRIVATE_NO_STORE);
   }
 
-  const [risk, performanceDirect, fx, credentialExpiryDays] = await Promise.all([
-    readOptional(deps.readRiskSummary, env, day),
-    readOptional(deps.readPerformanceSummary, env, day),
-    readOptional(deps.readFxToBase, env, day),
-    readOptional(deps.readCredentialExpiryDays, env, day),
-  ]);
-
-  const fxMap = usdRates(fx);
-  let equity, missingFlowFx, mismatchedFlows;
-  let performance = performanceDirect;
-  if (typeof deps.readLiveSnapshot === "function") {
-    const snapshot = await readOptional((e, d) => deps.readLiveSnapshot(e, d, fxMap), env, day);
-    if (snapshot && typeof snapshot === "object") {
-      missingFlowFx = snapshot.missingFlowFx;
-      mismatchedFlows = snapshot.mismatchedFlows;
-      if (snapshot.equity !== undefined) equity = snapshot.equity;
-      if (performance === undefined && snapshot.performance !== undefined) performance = snapshot.performance;
-    }
-  }
-
+  const { portfolio_context, fxMap } = await readContext(deps, env, day);
   const body = {
     ok: true,
     schema_version: DIGEST_PORTFOLIO_CONTEXT_SCHEMA,
     business_day: day,
     as_of: new Date(nowMs).toISOString(),
-    portfolio_context: buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay: day }),
+    portfolio_context,
   };
   // Opt-in read-only diagnostics (dates, counts and percentages only; no balances or account numbers).
   if (url.searchParams.get("diagnostics") === "1") {
@@ -261,4 +239,47 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
     body.diagnostics = diagnostics ?? { error: "diagnostics_unavailable" };
   }
   return json(body, 200, PRIVATE_NO_STORE);
+}
+
+// Only display fields may cross the digest boundary, never a binding or a raw deployment.
+function dormantGroup(value) {
+  const { platform, count, drift_count, last_nav } = record(value);
+  if (typeof platform !== "string" || !/^[a-z][a-z0-9_]{0,31}$/.test(platform)) return [];
+  if (!Number.isSafeInteger(count) || count < 1 || !Array.isArray(last_nav)) return [];
+  if (!Number.isSafeInteger(drift_count) || drift_count < 0 || drift_count > count) return [];
+  return [{ platform, count, drift_count, last_nav: last_nav.slice(0, count).flatMap(dormantNav) }];
+}
+
+function dormantNav(value) {
+  const { amount, currency, observed_at } = record(value);
+  if (typeof amount !== "string" || !/^-?(0|[1-9]\d*)(\.\d+)?$/.test(amount)) return [];
+  if (typeof currency !== "string" || !/^[A-Z]{3,4}$/.test(currency)) return [];
+  const time = utcInstant(observed_at);
+  return time ? [{ amount, currency, observed_at: time }] : [];
+}
+
+async function readContext(deps, env, day) {
+  const [risk, performanceDirect, fx, credentialExpiryDays] = await Promise.all([
+    readOptional(deps.readRiskSummary, env, day),
+    readOptional(deps.readPerformanceSummary, env, day),
+    readOptional(deps.readFxToBase, env, day),
+    readOptional(deps.readCredentialExpiryDays, env, day),
+  ]);
+
+  const fxMap = usdRates(fx);
+  const snapshot = await readOptional(deps.readLiveSnapshot && ((e, d) => deps.readLiveSnapshot(e, d, fxMap)), env, day);
+  const { equity, missingFlowFx, mismatchedFlows, dormant } = snapshot ?? {};
+  const performance = performanceDirect === undefined ? snapshot?.performance : performanceDirect;
+  const portfolio_context = buildPortfolioContext({
+    risk, performance, fx, equity, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay: day,
+  });
+  if (Array.isArray(dormant)) portfolio_context.dormant = dormant.flatMap(dormantGroup);
+  return { portfolio_context, fxMap };
+}
+
+function closedWindow(day, nowMs) {
+  const start = Date.parse(`${day}T06:00:00+08:00`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || "") || !Number.isFinite(start)) return false;
+  return new Date(start + 8 * 3600000).toISOString().slice(0, 10) === day
+    && Number.isFinite(nowMs) && start + 86400000 <= nowMs;
 }

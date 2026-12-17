@@ -16,12 +16,12 @@ function evaluate(expr,inputs,event='workflow_dispatch',ref='refs/heads/main',ap
 }
 const defaults={backend_only_release:false,read_only_preflight:false,private_release_check:'off',external_flow_enable:false,
   check_explicit_version_inherit:false,diagnose_restore_target:false,rollback_to_pre_release:false,release_frontend_assets:false,
-  sync_secrets:false,sync_strategy_profiles:false,skip_binance_receiver_checks:false,ibkr_candidate_resume:'off',source_sha:''};
+  sync_secrets:false,sync_strategy_profiles:false,ibkr_candidate_resume:'off',source_sha:''};
 test('backend mode is explicit and every incompatible switch closes the write job',()=>{
   assert.match(workflow,/backend_only_release:\n(?:[^\n]*\n){0,4}\s+type: boolean\n\s+default: false/);
   assert.equal(evaluate(jobExpr,defaults),false);
   const selected={...defaults,backend_only_release:true};assert.equal(evaluate(jobExpr,selected),true);
-  for(const name of ['read_only_preflight','external_flow_enable','check_explicit_version_inherit','diagnose_restore_target','rollback_to_pre_release','release_frontend_assets','sync_secrets','sync_strategy_profiles','skip_binance_receiver_checks'])
+  for(const name of ['read_only_preflight','external_flow_enable','check_explicit_version_inherit','diagnose_restore_target','rollback_to_pre_release','release_frontend_assets','sync_secrets','sync_strategy_profiles'])
     assert.equal(evaluate(jobExpr,{...selected,[name]:true}),false,name);
   for(const [name,value] of [['private_release_check','baseline'],['ibkr_candidate_resume','verify'],['source_sha','any']])
     assert.equal(evaluate(jobExpr,{...selected,[name]:value}),false,name);

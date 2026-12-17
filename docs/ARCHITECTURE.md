@@ -20,7 +20,7 @@ The generated `RUNTIME_TARGET_JSON` payload is the canonical desired-state contr
 ### Deployment topology
 
 - LongBridge, IBKR, Schwab, and Firstrade use Cloud Run and may activate settings through their environment-sync workflows.
-- Binance uses an Oracle Cloud VPS self-hosted GitHub Actions runner. Settings become active on the next externally scheduled runtime workflow dispatch; the settings control plane never dispatches this live-capable workflow as a sync substitute and does not reconfigure the external VPS scheduler.
+- `targets["binance.live"]` records dormant intent and `no_runtime: true`. Historical deployment capabilities do not imply a running service. Account facts retain their existing book, totals and performance rules independently of runtime inventory.
 - QMT has no live deployment configuration and remains dry-run only.
 - `platform-config.json` records `runtime_model`, `settings_activation`, and `live_configured` for every platform. Unsupported activation combinations fail validation.
 

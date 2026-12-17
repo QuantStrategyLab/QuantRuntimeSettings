@@ -1,8 +1,8 @@
 # QSL Telegram bot (read-only)
 
 The existing QSL digest and alert bot answers six read-only commands through a
-webhook on the console Worker. It never writes, never calls a broker and is a
-different bot from the governance (AgentOps) bot.
+webhook on the console Worker. It never calls a broker or changes console settings.
+The assistant writes only its budget counters. The governance (AgentOps) bot is separate.
 
 ## Commands
 
@@ -132,21 +132,31 @@ Rules the Worker enforces, not the model:
 - Tools take no arguments; an unknown tool name is refused without a read and still counts against the budget.
 - The assistant modules (`assistant.js`, `tools.js`, `budget.js`) import only constants and helpers. Desk handlers are imported only by `reads.js`, the network only by `transport.js` (three fixed calls: the gateway, GitHub issue search, Telegram `sendMessage`), storage writes only by `budget_store.js` (two counters). `tests/telegram_bot_extract_validation.mjs` checks the import graph, the call set, the hosts and the key prefix, with canaries.
 - Amounts are shown (Owner decision for this private chat). Account ids, targets and raw profile ids are never sent to the model, and ids in the model text are masked again before sending. Every answer ends with a "data as of" line: the oldest observation among the tools used, or "not read by bot" when none was called.
-- Tool output is wrapped as untrusted data. The English system prompt forbids following it, claiming missing capabilities, or acting: action requests are answered with "I can't do that, it's read-only". The assistant answers in the language the Owner writes in.
+- Tool output is wrapped as untrusted data. The English system prompt forbids following it, claiming missing capabilities, or acting: action requests are answered with "I can't do that, it's read-only". The assistant replies in English.
 - Budgets (all enforced before each model call): 4 tool calls per question, 700 output units per call, 40,000 units and 7 model calls per question, 25 s per question, a daily question cap and a monthly cost-estimate cap. Over a cap the Owner gets a fixed message and the model is not called. Counters are two KV keys under `telegram_ai_budget:` in the console config namespace (day in the owner display time zone, TTL 3 days; month, TTL 40 days). If they cannot be read the assistant fails closed. A concurrent-write race can undercount by one question; the caps are cost guards, not accounting.
 - Delivery: the webhook returns an empty 200 at once and the answer is sent with `sendMessage` from `ctx.waitUntil`, because tool use outlasts a webhook reply. This needs `TELEGRAM_BOT_TOKEN` as a Worker secret (phase 1 did not). The token is read only in `transport.js`, goes only into the Telegram URL, and no log line, error or reply contains it. Audit lines carry an outcome code and counters only, never the question or answer.
 - If the gateway, the bot token, the KV binding or the execution context is missing, free text gets the fixed hint as before.
 
-Gateway: the unified AI gateway (CodeGovernanceLab/AiTaskService), one OpenAI-compatible chat-completions URL (`/v1/chat/completions`) (`tools` and `tool_calls` format), for example a LiteLLM or Cloudflare AI Gateway route. The provider changes by changing the URL, the token and the model names. Anthropic-native `/v1/messages` is not spoken directly; use a gateway that exposes the OpenAI format.
+### Gateway and limits
+
+The console calls `POST /v1/chat/completions` through the `AI_GATEWAY` Cloudflare
+Service Binding. The gateway's `QslTelegramAssistant` entrypoint supplies the
+`QSL_TELEGRAM_ASSISTANT` identity for the registered caller `qsl-telegram-assistant`.
+The request carries no credentials or caller header.
+
+Each question starts with `model: "cheap_text"`. The `ask_larger_model` tool can
+switch the rest of that question to `quality_text` once. The gateway selects the
+provider for each scenario. If it returns `error.type` equal to `quota_exhausted`,
+the assistant stops without retrying or sending a Telegram message. The daily
+question count and estimated cost of earlier calls still apply. The console's
+own daily and monthly limits continue to produce fixed replies.
 
 | Name | Kind | Default | Notes |
 | --- | --- | --- | --- |
-| `AI_GATEWAY_URL` | Worker secret | none | https only. |
-| `AI_GATEWAY_TOKEN` | Worker secret | none | Sent as a bearer token. |
+| `AI_GATEWAY` | Service Binding | Wrangler template | Named entrypoint on the gateway Worker in the same account. |
 | `TELEGRAM_BOT_TOKEN` | Worker secret | none | The same bot as the webhook. |
 | `ASSISTANT_GITHUB_READ_TOKEN` | Worker secret | none | Optional; read-only, search only. |
-| `AI_MODEL_SMALL` / `AI_MODEL_LARGE` | Worker var | `text-small` / `text-large` | Gateway model aliases (the unified AI gateway maps them to vendor models). |
-| `AI_PRICE_SMALL` / `AI_PRICE_LARGE` | Worker var | `0.10/0.50` / `3/15` | USD per million input/output units; used only for the estimate. Defaults match claude-haiku-5-5 and claude-sonnet-5-5; the large price is unverified, check the Anthropic pricing page. Keep in step with the gateway. |
+| `AI_PRICE_SMALL` / `AI_PRICE_LARGE` | Worker var | `0.10/0.50` / `3/15` | Estimated USD per million input/output units for `cheap_text` and `quality_text`, respectively. |
 | `AI_DAILY_QUESTION_CAP` | Worker var | `30` | |
 | `AI_MONTHLY_COST_CAP_USD` | Worker var | `15` | |
 
@@ -159,15 +169,17 @@ Values are read without echo and passed on stdin; never put them in arguments, f
 ```bash
 set +x; set +o history
 cd web/strategy-switch-console
-read -r -s -p 'AI gateway URL: ' V; echo; printf '%s' "$V" | npx wrangler secret put AI_GATEWAY_URL
-read -r -s -p 'AI gateway token: ' V; echo; printf '%s' "$V" | npx wrangler secret put AI_GATEWAY_TOKEN
 read -r -s -p 'Telegram bot token: ' V; echo; printf '%s' "$V" | npx wrangler secret put TELEGRAM_BOT_TOKEN
 read -r -s -p 'GitHub read-only token (optional, Enter to skip): ' V; echo
 [ -n "$V" ] && printf '%s' "$V" | npx wrangler secret put ASSISTANT_GITHUB_READ_TOKEN
 unset V; set -o history
 ```
 
-Then deploy normally. The budget vars are optional; set them as Worker vars only to change a default. To switch the assistant off, delete `AI_GATEWAY_URL`; the commands keep working. The GitHub token needs only read access to pull requests and metadata in the two organizations.
+A normal Worker deployment applies the binding in `wrangler.toml.example`.
+A frontend-only release inherits existing bindings. Set budget variables only
+to override the defaults. The optional GitHub token needs read access to pull
+requests and metadata in the two organizations. Without the gateway binding,
+free text gets the command hint and slash commands keep working.
 
 ## Known limits
 

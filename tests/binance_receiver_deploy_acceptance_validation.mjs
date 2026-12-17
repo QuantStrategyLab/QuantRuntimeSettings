@@ -10,13 +10,10 @@ const walletHistoryTestIndex = workflow.indexOf("tests/binance_account_facts_val
 assert.ok(runtimeInstallIndex >= 0 && walletHistoryTestIndex > runtimeInstallIndex,
   "deployment installs the locked Worker test runtime before running the wallet history test");
 const syncIndex = workflow.indexOf("- name: Sync optional Binance account-facts credentials");
-const verifyIndex = workflow.indexOf("- name: Verify optional Binance account-facts receiver credentials");
-assert.ok(syncIndex >= 0 && verifyIndex > syncIndex);
+assert.ok(syncIndex >= 0);
 assert.match(workflow, /BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON: \$\{\{ secrets\.BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON \|\| '\[\]' \}\}/);
 assert.match(workflow.slice(syncIndex, syncIndex + 900), /secret put BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON/);
 assert.match(workflow, /assertBinanceFactsHistoryBindings/);
-assert.match(workflow.slice(verifyIndex, verifyIndex + 320), /if: env\.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN != ''/);
-assert.match(workflow.slice(verifyIndex, verifyIndex + 320), /scripts\/verify_binance_account_facts_receiver\.mjs/);
 assert.match(manualWorkflow, /workflow_dispatch:/);
 assert.match(manualWorkflow, /verify_receiver:[\s\S]{0,180}default: false/);
 assert.match(manualWorkflow, /diagnosis_only:[\s\S]{0,180}default: false/);
@@ -414,17 +411,11 @@ for (const missingToken of ["", undefined, null]) {
   assert.deepEqual(gate.sleeps, []);
 }
 
-const gateIndex = workflow.indexOf("- name: Wait for optional Binance account-facts readiness stability");
+// The manual diagnostic remains available. Deploys never contact a dormant receiver.
+assert.doesNotMatch(workflow, /verify_binance_account_facts_receiver\.mjs|BINANCE_ACCOUNT_FACTS_DEPLOYMENT_READINESS/);
 const m0Index = workflow.indexOf("- name: Sync M0 research-ledger ingress token");
 const publishIndex = workflow.indexOf("- name: Sync bundled strategy profiles to KV");
-assert.ok(syncIndex < m0Index && m0Index < gateIndex && gateIndex < verifyIndex && verifyIndex < publishIndex,
-  "all secret sync, including M0, precedes the gate, retained single POST, then catalog publication");
-const gateStep = workflow.slice(gateIndex, verifyIndex);
-assert.match(gateStep, /if: env\.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN != ''/);
-assert.match(gateStep, /BINANCE_ACCOUNT_FACTS_DEPLOYMENT_READINESS: "true"/);
-assert.match(gateStep, /run: node scripts\/verify_binance_account_facts_receiver\.mjs/);
-assert.doesNotMatch(workflow.slice(gateIndex), /secret put|continue-on-error:|always\(\)/);
-assert.doesNotMatch(workflow.slice(verifyIndex, publishIndex), /BINANCE_ACCOUNT_FACTS_(?:DEPLOYMENT_READINESS|READINESS_ONLY)|for attempt|while |retry/);
+assert.ok(syncIndex < m0Index && m0Index < publishIndex);
 assert.equal((workflow.match(/node tests\/binance_receiver_deploy_acceptance_validation\.mjs/g) || []).length, 1);
 const validateWorkflow = readFileSync(new URL("../.github/workflows/validate.yml", import.meta.url), "utf8");
 assert.equal((validateWorkflow.match(/node tests\/binance_receiver_deploy_acceptance_validation\.mjs/g) || []).length, 1);
@@ -533,4 +524,4 @@ assert.ok(miniflareTestFiles > 0, "the offline contract covers the existing Mini
 assert.equal(createHash("sha256").update(manualWorkflow).digest("hex"),
   "df47b51bf251442dbf59bd13ef9bfd2d4e4af8d342d6315a41c99806b5e1b438",
   "manual diagnostic workflow stays byte-for-byte unchanged");
-console.log("Binance receiver deployment acceptance: retained single POST/manual GET, exact bounded stability and workflow gates PASS");
+console.log("Binance receiver deployment acceptance: manual diagnostics and offline deployment checks PASS");

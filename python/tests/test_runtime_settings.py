@@ -395,14 +395,13 @@ class RuntimeSettingsTest(unittest.TestCase):
 
     def test_manual_writers_reject_non_main_and_do_not_claim_concurrency_complete_lock(self):
         stop = (ROOT / ".github" / "workflows" / "manual-runtime-stop.yml").read_text(encoding="utf-8")
-        resume = (ROOT / ".github" / "workflows" / "manual-binance-resume.yml").read_text(encoding="utf-8")
+        self.assertFalse((ROOT / ".github" / "workflows" / "manual-binance-resume.yml").exists())
         switch = (ROOT / ".github" / "workflows" / "manual-strategy-switch.yml").read_text(encoding="utf-8")
 
         self.assertIn("if: github.ref == 'refs/heads/main'", stop)
-        self.assertIn("if: github.ref == 'refs/heads/main'", resume)
         self.assertIn("stale_writer_ref_rejected", switch)
         self.assertIn('refs/heads/main', switch)
-        for workflow in (stop, resume, switch):
+        for workflow in (stop, switch):
             self.assertIn("complete cross-workflow or", workflow)
             self.assertIn("cross-repository lock", workflow)
             self.assertIn("cancel-in-progress: false", workflow)
@@ -2203,7 +2202,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         self.assertEqual(target["runtime_target"]["market"], "CRYPTO")
         self.assertEqual(target["runtime_target"]["market_calendar"], "24/7")
         self.assertEqual(target["runtime_target"]["market_timezone"], "UTC")
-        self.assertEqual(assignments["BINANCE_DRY_RUN"], "false")
+        self.assertNotIn("BINANCE_DRY_RUN", assignments)
         self.assertEqual(
             target["runtime_target"]["scheduler"],
             {

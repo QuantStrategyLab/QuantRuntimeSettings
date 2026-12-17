@@ -1,5 +1,5 @@
 import { RuntimeObservation } from "../RuntimeObservation";
-import type { N1BookRow } from "../contract/n1";
+import type { DormantGroup, N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
@@ -13,6 +13,7 @@ interface AccountsListProps {
   asOf?: AsOf | null;
   timeZone?: string;
   book: readonly N1BookRow[];
+  dormant?: DormantGroup[];
   credentials: readonly CredentialItem[];
   credentialsReadAt: string;
   /** The credentials read failed or is not back: token expiry cannot be shown, and that is said. */
@@ -33,12 +34,13 @@ function relative(iso: string | null | undefined): string | null {
   return `${Math.round(hours / 24)} d ago`;
 }
 
-export function AccountsList({ asOf = null, timeZone, book, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, usdRates = {}, onOpen }: AccountsListProps) {
+export function AccountsList({ asOf = null, timeZone, book, dormant, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, usdRates = {}, onOpen }: AccountsListProps) {
   const urgent = credentialsUnknown ? [] : attentionCredentials(credentials, credentialsReadAt);
   const credentialByPlatform = new Map(urgent.map(item => [item.platform, item]));
   return (
     <section className="mrd-v5accounts" aria-labelledby="mrd-home-accounts" data-stale={asOf && asOf.status !== "ready" ? "true" : undefined}>
       <h2 id="mrd-home-accounts" className="mrd-v5sec">Accounts</h2>
+      <DormantLine groups={dormant} masked={hideAmounts} />
       {asOf ? <AsOfLine asOf={asOf} timeZone={timeZone} /> : null}
       <div className="mrd-v5card mrd-v5list">
         {credentialsUnknown ? <p className="mrd-v5note mrd-v5unk" role="status" data-unknown="true">{credentialsUnknownLabel()}</p> : null}
@@ -90,4 +92,15 @@ export function AccountsList({ asOf = null, timeZone, book, credentials, credent
       </div>
     </section>
   );
+}
+
+function DormantLine({ groups, masked }: { groups?: DormantGroup[]; masked: boolean }) {
+  if (!groups?.length) return null;
+  const labels = groups.map(group => {
+    const name = group.platform_label + (group.count > 1 ? ` (${group.count})` : "");
+    if (masked || !group.last_nav.length) return name;
+    const nav = group.last_nav.map(item => formatMoney(item.amount, item.currency)).join(" / ");
+    return `${name} · last NAV ${nav}`;
+  });
+  return <p className="mrd-v5note">Dormant: {labels.join(", ")}</p>;
 }

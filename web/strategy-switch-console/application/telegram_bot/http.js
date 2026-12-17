@@ -60,7 +60,7 @@ function auditAssistant(code, details, now) {
 const assistantReady = (env, deps) => gatewayConfigured(env) && sendConfigured(env) && budgetStoreAvailable(env)
   && typeof deps.ctx?.waitUntil === "function";
 
-/** One assistant turn, run after the webhook has returned. Always ends in exactly one sendMessage. */
+/** One assistant turn after the webhook returns. Gateway quota exhaustion skips delivery. */
 async function assistantTurn(request, env, deps, question, chatId) {
   const io = { ...DEFAULT_IO, ...(deps.io || {}) };
   const clock = deps.now || Date.now;
@@ -82,13 +82,14 @@ async function assistantTurn(request, env, deps, question, chatId) {
         pullRequests: () => io.searchOpenPullRequests(env),
         callModel: (call) => io.callGateway(env, call),
       });
-      await io.addCost(env, state, result.micros);
-      reply = { text: result.text, asOf: result.asOf };
-      code = result.code;
       counters = { micros: result.micros, toolCalls: result.toolCalls, modelCalls: result.modelCalls };
+      if (result.code === "quota_exhausted") reply = null;
+      await io.addCost(env, state, result.micros);
+      if (reply) reply = { text: result.text, asOf: result.asOf };
+      code = result.code;
     }
   } catch { code = "error"; }
-  const sent = await io.sendTelegramMessage(env, chatId, finishReply([reply.text], reply.asOf, timeZone, ASSISTANT_REPLY_MAX_CHARS));
+  const sent = reply !== null && await io.sendTelegramMessage(env, chatId, finishReply([reply.text], reply.asOf, timeZone, ASSISTANT_REPLY_MAX_CHARS));
   auditAssistant(code, { sent, cost_micros: counters.micros, tool_calls: counters.toolCalls, model_calls: counters.modelCalls }, clock());
 }
 

@@ -1,6 +1,6 @@
 name: Resume Existing LongBridge Target
 
-# Mirrors manual-binance-resume. It only flips RUNTIME_TARGET_ENABLED for an
+# This workflow only flips RUNTIME_TARGET_ENABLED for an
 # existing frozen legacy_authorized LongBridge target. It never writes
 # RUNTIME_TARGET_JSON, strategy, cash, risk or scheduler settings, and it does
 # not replace the Promotion Manifest required by manual-strategy-switch.
@@ -42,7 +42,7 @@ jobs:
       - name: Mint short-lived GitHub App token
         id: app-token
         if: vars.RUNTIME_SETTINGS_APP_CLIENT_ID != ''
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RUNTIME_SETTINGS_APP_CLIENT_ID }}
           private-key: ${{ secrets.RUNTIME_SETTINGS_APP_PRIVATE_KEY }}
