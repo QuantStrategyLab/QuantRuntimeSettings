@@ -1,7 +1,5 @@
 # QSL Drift-Triggered Research Promotion and HITL Gate V1 (Frozen Policy)
 
-English | [简体中文](qsl-drift-triggered-research-hitl-v1.zh-CN.md)
-
 > Status: `POLICY_FROZEN_LIBRARY_GATES_MERGED`
 > Scope: bounded AI research promotion automation; does not authorize `live`, edit live parameters, deploy, or add unprompted scheduled re-optimization.
 

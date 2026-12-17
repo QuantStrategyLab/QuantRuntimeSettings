@@ -1,7 +1,5 @@
 # QSL Multi-Strategy Combo A→B V1 (Design)
 
-English | [简体中文](qsl-multi-strategy-combo-ab-v1.zh-CN.md)
-
 > Status: `DESIGN_FROZEN_A_LIBRARY_READY_B_VIEW_READY`
 > Scope: path selection for virtual combo research and multi-account aggregate risk; does not authorize `live`, submit orders, write to brokers, or deploy to live accounts.
 > Upstream: [Capital Risk Envelope V1](qsl-capital-risk-envelope-v1.md).

@@ -1,7 +1,5 @@
 # IBKR Flex Expiry Maintenance
 
-English | [简体中文](credential-maintenance.zh-CN.md)
-
 This is one shared `ibkr_flex` maintenance item for the master username, independent of individual accounts or
 Gateways. An administrator registers the timezone-aware expiry instant from IBKR `CurrentTokenDetails` (for
 example, synthetic `2035-04-01T08:00:00+08:00`). The backend stores UTC instants. Unknown or invalid metadata

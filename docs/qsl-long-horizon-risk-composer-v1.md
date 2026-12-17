@@ -1,7 +1,5 @@
 # QSL Long-Horizon Compounding Risk Policy Composer V1
 
-English | [简体中文](qsl-long-horizon-risk-composer-v1.zh-CN.md)
-
 > Status: `PRIVATE_P3_OBSERVATION_INGRESS_IMPLEMENTED_POLICY_WRITE_NOT_WIRED`
 
 `python/scripts/long_horizon_risk_composer.py` is an offline risk-design kernel reusable across strategies, combinations, and plugins. It evaluates frozen, net-of-cost P3 strategy return paths against paired unlevered benchmark paths over the same window to compute a redacted risk-scale frontier. It never reads accounts, funds, brokers, credentials, or networks, never writes risk policies or strategy parameters, starts no schedulers, and grants no P4, P5, or P6 authority.

@@ -1,7 +1,5 @@
 # Strategy switch console architecture and security review
 
-[简体中文](strategy-switch-architecture-security-review.zh-CN.md)
-
 Date: 2026-06-09
 
 ## Summary

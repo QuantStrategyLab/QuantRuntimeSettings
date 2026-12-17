@@ -1,7 +1,5 @@
 # QSL Research Task Contract V1
 
-English | [简体中文](qsl-research-task-v1.zh-CN.md)
-
 `qsl.research_task.v1` is the minimal experiment work order passed between AI, the Watcher, and strategy repositories. It describes an evidence-bound, iteration- and time-bounded offline research request only—never an activation, deployment, `paper`, `shadow`, or `live` command.
 
 Every task binds exact candidate identity, strategy revision, `P1`/`P2`/`P3` evidence digests, and the producer revision that emitted them. Tasks declare only the research objective, hypothesis, parameter-bound digest, maximum iterations, and maximum duration, excluding raw market bars, parameter bodies, accounts, brokers, orders, funds, credentials, and URLs.

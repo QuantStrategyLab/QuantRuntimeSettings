@@ -1,7 +1,5 @@
 # GCP resource naming convention
 
-[中文版](gcp-resource-naming-convention.zh-CN.md)
-
 Status: proposed. This document defines how new QuantStrategyLab GCP resources
 are named and labelled. It does not authorize any rename, migration, deletion,
 deployment or IAM change; each of those needs its own owner-approved plan.

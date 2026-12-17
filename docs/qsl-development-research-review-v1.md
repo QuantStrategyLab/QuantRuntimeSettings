@@ -1,7 +1,5 @@
 # `qsl.development_research_review.v1`
 
-English | [简体中文](qsl-development-research-review-v1.zh-CN.md)
-
 This is a read-only review message for completed development research. It is a
 distinct contract from `qsl.research_task.v1`: it does not represent native P3
 observation and cannot be converted into a P3 task, experiment authorization,

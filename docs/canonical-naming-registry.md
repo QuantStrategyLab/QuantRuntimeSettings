@@ -1,7 +1,5 @@
 # Canonical naming registry
 
-[中文版](canonical-naming-registry.zh-CN.md)
-
 Status: proposed. This document defines the QuantStrategyLab canonical naming
 registry, Draft 2020-12 schema
 ([`qsl-canonical-naming-registry.v1.schema.json`](../schemas/qsl-canonical-naming-registry.v1.schema.json)),

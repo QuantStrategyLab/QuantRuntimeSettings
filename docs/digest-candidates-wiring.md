@@ -1,7 +1,5 @@
 # Central Daily Digest `DIGEST_CANDIDATES` Wiring (No Secrets)
 
-English | [简体中文](digest-candidates-wiring.zh-CN.md)
-
 The only production digest sender is the Cloud Run service `qsl-daily-digest`, triggered by Cloud Scheduler; see the [unified daily notification contract](unified-daily-notification.md). The former Azure scheduled sender has been retired. The digest core reads authorized GCS candidate objects directly via the official SDK rather than Actions state variables. The Environment, list/copy, and workflow sections below apply to manual read-only previews and legacy evidence only and must not re-enable the retired Actions sender.
 
 This document describes how to wire a platform's daily digest candidate evidence into `QuantRuntimeSettings` without storing secrets, real account IDs, or asset balances in public files.
@@ -73,8 +71,8 @@ Never upload candidate payloads or full `receipt.json` files containing account 
 
 ## Recommended onboarding order (read-only notes)
 
-1. **CharlesSchwabPlatform** — See `docs/digest_candidates_producer.zh-CN.md` in that repo; projects `qsl.digest_candidates.v1` from verified `runtime-daily-sync` facts.
-2. **InteractiveBrokersPlatform** — See `docs/digest_candidates_producer.zh-CN.md` in that repo; sources `runtime_report.v1` + snapshot history (no Schwab-style `runtime-daily-sync`); keep `target_id` / account scope aligned with console bindings.
+1. **CharlesSchwabPlatform** — See `docs/digest_candidates_producer.md` in that repo; projects `qsl.digest_candidates.v1` from verified `runtime-daily-sync` facts.
+2. **InteractiveBrokersPlatform** — See `docs/digest_candidates_producer.md` in that repo; sources `runtime_report.v1` + snapshot history (no Schwab-style `runtime-daily-sync`); keep `target_id` / account scope aligned with console bindings.
 3. **LongBridgePlatform (SG)** — Isolated from HK; injects candidates through protected channels without modifying HK ingress or scheduler.
 
 When private artifacts are unavailable locally, verify aggregation and rendering with synthetic dry-run candidates before configuring protected Environment secrets.
@@ -85,8 +83,8 @@ The central repository consumes candidates only; producers live in platform repo
 
 | Platform repo | Doc | Notes |
 | --- | --- | --- |
-| `CharlesSchwabPlatform` | `docs/digest_candidates_producer.zh-CN.md` | Projects `qsl.digest_candidates.v1` from verified `runtime-daily-sync` facts; no public artifact upload; unknown fills stay `null` |
-| `InteractiveBrokersPlatform` | `docs/digest_candidates_producer.zh-CN.md` | Sources `runtime_report.v1` + snapshot history (no `runtime-daily-sync`); unknown fills stay `null` |
+| `CharlesSchwabPlatform` | `docs/digest_candidates_producer.md` | Projects `qsl.digest_candidates.v1` from verified `runtime-daily-sync` facts; no public artifact upload; unknown fills stay `null` |
+| `InteractiveBrokersPlatform` | `docs/digest_candidates_producer.md` | Sources `runtime_report.v1` + snapshot history (no `runtime-daily-sync`); unknown fills stay `null` |
 
 ### Local integration test (synthetic Schwab fixture)
 
@@ -144,5 +142,5 @@ Without candidates, the aggregator may still query allowlisted workflows, but `a
 - `python/scripts/daily_digest_notify.py`
 - `python/scripts/send_daily_digest_telegram.py`
 - [`docs/notifications-quant-sentinel.md`](notifications-quant-sentinel.md)
-- Schwab producer: `CharlesSchwabPlatform/docs/digest_candidates_producer.zh-CN.md`
-- IBKR producer: `InteractiveBrokersPlatform/docs/digest_candidates_producer.zh-CN.md` (`runtime_report.v1` + snapshot history, no `runtime-daily-sync`)
+- Schwab producer: `CharlesSchwabPlatform/docs/digest_candidates_producer.md`
+- IBKR producer: `InteractiveBrokersPlatform/docs/digest_candidates_producer.md` (`runtime_report.v1` + snapshot history, no `runtime-daily-sync`)

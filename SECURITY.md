@@ -26,7 +26,7 @@ If you suspect tokens, passwords, API keys, service-account keys, cookies, broke
 
 Account routes, broker tokens, OAuth secrets, Flex credentials, Gateway login material, and cloud keys must not live in this public repository. Use Google Secret Manager (platform GCP projects), GitHub Environment secrets/variables, and Cloudflare Worker secrets. Public git may hold schemas, adapters, secret **names**, and `*.example.json` placeholders only.
 
-See [docs/secrets-architecture.zh-CN.md](docs/secrets-architecture.zh-CN.md) for the layered store model, naming, rotation, and local Mac Gateway vs cloud split. Report exposures per the sections below — rotate first; never paste secret values into issues or chat.
+See [docs/secrets-architecture.md](docs/secrets-architecture.md) for the layered store model, naming, rotation, and local Mac Gateway vs cloud split. Report exposures per the sections below — rotate first; never paste secret values into issues or chat.
 
 ## Public Configuration and Runtime Routing
 

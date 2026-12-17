@@ -1,7 +1,5 @@
 # QSL Deterministic Risk Gate Kernel V1
 
-English | [简体中文](qsl-deterministic-risk-gate-kernel-v1.zh-CN.md)
-
 > Status: `DETERMINISTIC_CORE_IMPLEMENTED_NOT_WIRED`
 >
 > This document and `python/scripts/deterministic_risk_gate.py` implement a pure in-memory, side-effect-free decision kernel. It reads no accounts or credentials, makes no network or broker calls, submits no orders, writes no ledgers, and triggers no workflows or schedulers; it confers no P4, P5, P6, or execution capability.

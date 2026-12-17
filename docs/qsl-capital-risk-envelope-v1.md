@@ -1,7 +1,5 @@
 # QSL Capital Risk Envelope V1 (Design)
 
-English | [简体中文](qsl-capital-risk-envelope-v1.zh-CN.md)
-
 > Status: `LIBRARY_READY_PLATFORM_WIRING_IN_PROGRESS`
 > Scope: account- and portfolio-level sizing and drawdown policy; does not authorize `live`, submit orders, or write to brokers.
 
@@ -17,7 +15,7 @@ English | [简体中文](qsl-capital-risk-envelope-v1.zh-CN.md)
 | W2 | Read-only probe (console trio + QPK W2 CLI; live account readback verified separately) | Library merged; direct local credential reads remain `PARKED` |
 | W3 | Live enablement (production default gate + explicit human live authorization) | `PARKED`: no new live enablement or orders; existing `ACTIVE_LKG` continuity grants no new authority |
 
-W1 currently enforces buy/new-risk blocking only; applying `combined_scale` to platform target-position sizing remains `PARKED`. For the A→B portfolio path, see [Multi-Strategy Combo A→B V1](qsl-multi-strategy-combo-ab-v1.md) and `QuantPlatformKit/docs/synthetic-combo-evidence.zh-CN.md`.
+W1 currently enforces buy/new-risk blocking only; applying `combined_scale` to platform target-position sizing remains `PARKED`. For the A→B portfolio path, see [Multi-Strategy Combo A→B V1](qsl-multi-strategy-combo-ab-v1.md) and `QuantPlatformKit/docs/synthetic-combo-evidence.md`.
 
 ## 1. Human-system division (product rule)
 

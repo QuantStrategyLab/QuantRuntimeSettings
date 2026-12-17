@@ -1,7 +1,5 @@
 # Promotion Activation Control Plane (Signature + Single-Use Consumption + Readback)
 
-English | [简体中文](promotion-activation-control-plane.zh-CN.md)
-
 Status: code ready, **disabled by default**. Until the owner completes the prerequisites below, `apply` fails closed.
 
 ## Flow (`manual-strategy-switch.yml`, `apply=true`)

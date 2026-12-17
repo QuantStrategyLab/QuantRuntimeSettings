@@ -1,7 +1,5 @@
 # QMT (A-share) runtime target architecture
 
-[简体中文](README.zh-CN.md)
-
 QMT profile selection is frozen. This document describes the retained interface;
 it does not change existing targets, account bindings, or deployments.
 

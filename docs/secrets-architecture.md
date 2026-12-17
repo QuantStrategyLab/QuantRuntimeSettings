@@ -1,7 +1,5 @@
 # Secrets and Account Configuration Architecture (Open-Source Guide)
 
-English | [简体中文](secrets-architecture.zh-CN.md)
-
 See [Security Policy](../SECURITY.md). This guide explains for forks and self-hosted deployments **what belongs in public Git**, **what belongs in Secret Manager / Worker secrets / GitHub Environments**, and why browsers never receive raw secrets.
 
 ## Layering

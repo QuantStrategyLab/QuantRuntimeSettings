@@ -10,7 +10,7 @@ Missing reader configuration, repository mapping or account configuration produc
 
 ## Reading by task
 
-[Documentation index](../../docs/README.md) · [中文目录](README.zh-CN.md#按任务阅读)
+[Documentation index](../../docs/README.md)
 
 - **Install and configure:** [platform directory](#platform-directory-configuration), [required secrets](#required-secrets), [GitHub OAuth](#github-oauth-app), [Wrangler deployment](#deploy-with-wrangler).
 - **Interfaces:** [operator model](#operator-model), [account dropdowns](#account-dropdowns), [strategy profiles](#strategy-profile-alignment), [account facts/history](#account-facts-and-history-disabled-by-default), [API reference](../../docs/console-api.md).
@@ -42,8 +42,6 @@ publishers and external consumers require independent operational fencing and
 drain evidence. A source patch does not stop an already running workflow.
 Cutover remains NO-GO until those controls, approved seed/hash-chain evidence
 and cost/budget conditions are proven. No deploy or seed action is implied.
-
-[简体中文](README.zh-CN.md)
 
 [Control-plane source retirement](../../docs/control-plane-source-retirement.md)
 
@@ -525,7 +523,7 @@ For a full fork checklist, see [docs/strategy-switch-fork-guide.md](../../docs/s
 
 Configure `STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON` as a secret if it contains real account routes. It is returned only after an allowlisted login. Keep broker, email, cloud, API key, and token values out of this config.
 
-For the layered store model (Secret Manager / GitHub Environments / Worker secrets / redacted UI), see [docs/secrets-architecture.zh-CN.md](../../docs/secrets-architecture.zh-CN.md). Keep production routes out of public git; use `account-options.example.json` as a shape-only template.
+For the layered store model (Secret Manager / GitHub Environments / Worker secrets / redacted UI), see [docs/secrets-architecture.md](../../docs/secrets-architecture.md). Keep production routes out of public git; use `account-options.example.json` as a shape-only template.
 
 Operator simplification: compatible strategies remain browsable even when live submission is blocked. Existing execution authorization checks are unchanged. Engineering health/research diagnostics have no operator-page entry point; APIs remain available. A configuration/last-check mismatch is not proof of current deployed state.
 

@@ -1,7 +1,5 @@
 # QSL Universal Long-Horizon Risk Observation V2
 
-English | [简体中文](qsl-long-horizon-risk-observation-v2.zh-CN.md)
-
 > Status: `CORE_AND_EXACT_INGRESS_PORT_IMPLEMENTED_NO_RUNTIME_OR_POLICY_WRITE`
 
 `python/scripts/long_horizon_risk_composer_v2.py` defines the parallel v2 contract for the long-horizon risk Composer, separating three independent concerns:
