@@ -48,4 +48,3 @@ need identity/revision binding, legacy parity checks, policy verification and
 platform tests with trading-diff notes. This tool does not authorize their use.
 
 Validation: `python3 -m unittest discover -s python/tests -p 'test_render_runtime_control_preview.py' -v`.
-
