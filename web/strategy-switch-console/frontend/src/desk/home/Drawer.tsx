@@ -50,10 +50,11 @@ export function Drawer({ open, title, subtitle, onClose, children, footer }: {
   );
 }
 
-export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, onConfirm, onCancel, confirmDisabled = false, confirmClass = "mrd-v5solid" }: {
+export function ConfirmDialog({ open, title, body, children, confirmLabel, cancelLabel, onConfirm, onCancel, confirmDisabled = false, confirmClass = "mrd-v5solid" }: {
   open: boolean;
   title: string;
   body: string;
+  children?: ReactNode;
   confirmLabel: string;
   cancelLabel: string;
   onConfirm: () => void;
@@ -74,6 +75,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, on
     <dialog ref={ref} className="mrd-v5final" aria-modal="true" onClose={() => { if (open) onCancel(); }}>
       <h3>{title}</h3>
       <p>{body}</p>
+      {children}
       <div className="mrd-v5final-actions">
         <button type="button" className="mrd-v5pill" onClick={onCancel}>{cancelLabel}</button>
         <button type="button" className={`mrd-v5pill ${confirmClass}`} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</button>

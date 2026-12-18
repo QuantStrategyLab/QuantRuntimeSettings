@@ -163,7 +163,8 @@ assert.deepEqual(allSupportNames.filter(name => Object.values(modules).some(modu
 // Check the new pilot exports explicitly and keep the prior export baseline pinned.
 const pilotExports = [
   "PILOT_RELAY_WORKFLOW", "PILOT_REQUEST_MAX_BYTES", "PILOT_SERVICES", "PILOT_STOP_KINDS",
-  "pilotRelayInputs", "pilotRequest", "pilotResumePaperResponse", "pilotStopResponse", "validPilotOutcome",
+  "pilotRegisterCaptureResponse", "pilotRelayInputs", "pilotRequest", "pilotResetPaperResponse",
+  "pilotResumePaperResponse", "pilotStopResponse", "validPilotOutcome",
 ];
 assert.deepEqual(allSupportNames.filter(name => pilotExports.includes(name)), pilotExports);
 const supportNames = allSupportNames.filter(name => !pilotExports.includes(name));

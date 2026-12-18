@@ -126,7 +126,7 @@ const plain = html => html.replace(/<[^>]*>/g, "");
 // Exercise the real pilot card handlers without account, risk or overview reads.
 function pilotCard(service, post) {
   globalThis.__api = { postJson: post };
-  globalThis.__hooks = { i: 0, vals: [] };
+  globalThis.__hooks = { i: 0, vals: [], effects: [] };
   const card = mod.exports.PilotCards().props.children.find(item => item.props.service === service);
   const render = () => {
     globalThis.__hooks.i = 0;
@@ -135,11 +135,11 @@ function pilotCard(service, post) {
   const nodes = element => !element?.props ? [] :
     [element, ...feRequire("react").Children.toArray(element.props.children).flatMap(nodes)];
   const find = label => nodes(render()).find(n => n.type === "button" && n.props.children === label);
-  const prompt = label => {
-    find(label).props.onClick();
-    return nodes(render()).find(n => n.props.confirmLabel === label).props;
-  };
-  return { find, prompt, text: () => plain(renderToStaticMarkup(render())) };
+  const dialog = () => nodes(render()).find(n => n.props.confirmLabel)?.props;
+  const prompt = label => { find(label).props.onClick(); return dialog(); };
+  const checkbox = () => nodes(render()).find(n => n.props.type === "checkbox")?.props;
+  const html = () => renderToStaticMarkup(render());
+  return { find, prompt, dialog, checkbox, html, text: () => plain(html()) };
 }
 {
   const calls = [];
@@ -147,9 +147,19 @@ function pilotCard(service, post) {
     request_id: body.request_id ?? body.decision_id, service: body.service ?? "paper", kind: body.kind ?? "pause",
     operation: body.decision_id ? "open-resume" : "stop", phase: "accepted", workflow_run_id: "321",
   });
-  const post = async (path, body) => { calls.push({ path, body }); return accepted(body); };
+  const post = async (path, body) => {
+    calls.push({ path, body });
+    const result = accepted(body);
+    if (path.endsWith("/register-capture")) return { ...result, operation: "register-capture" };
+    if (path.endsWith("/reset-paper")) {
+      const stop = calls.find(call => call.body.request_id === body.stop_request_id);
+      return { ...result, operation: "reset-paper", kind: stop.body.kind, stop_request_id: body.stop_request_id, cancel_all: body.cancel_all };
+    }
+    return result;
+  };
   const paper = pilotCard("paper", post);
   assert.equal(paper.find("Request resume"), undefined);
+  assert.equal(paper.find("Reset PAPER"), undefined);
   const emergency = paper.prompt("Emergency stop");
   assert.match(emergency.body, /Cancel All in the broker app now/);
   emergency.onCancel();
@@ -166,9 +176,47 @@ function pilotCard(service, post) {
   assert.ok(calls[1].body.decision_id);
   assert.equal(paper.find("Request resume"), undefined);
 
+  const capture = paper.prompt("Capture registration");
+  assert.match(capture.body, /Telegram card.*candidate summary.*decision PR.*GitHub app.*same market session/);
+  await capture.onConfirm();
+  assert.equal(calls[2].path, "/api/desk/pilot/register-capture");
+  assert.deepEqual(Object.keys(calls[2].body), ["decision_id"]);
+  assert.match(paper.text(), /Capture registration · Relay accepted/);
+  await paper.prompt("Pause").onConfirm();
+  const reset = paper.prompt("Reset PAPER");
+  assert.match(reset.body, /Acceptance restarts\. Old run data stays\..*Cancel All in the broker app/);
+  assert.equal(reset.confirmDisabled, false);
+  await reset.onConfirm();
+  assert.equal(calls[4].path, "/api/desk/pilot/reset-paper");
+  assert.deepEqual(calls[4].body, { stop_request_id: calls[3].body.request_id, cancel_all: false, decision_id: calls[4].body.decision_id });
+  assert.ok(calls[4].body.decision_id);
+  assert.match(paper.text(), /Reset PAPER · Relay accepted/);
+  await paper.prompt("Emergency stop").onConfirm();
+  assert.equal(paper.find("Request resume"), undefined);
+  const blocked = paper.prompt("Reset PAPER");
+  assert.equal(blocked.confirmDisabled, true);
+  assert.equal(paper.checkbox().required, true);
+  assert.match(paper.html(), /<label><input type="checkbox"[^>]*required=""[^>]*\/> I ran Cancel All/);
+  assert.match(paper.html(), /<button[^>]*disabled=""[^>]*>Reset PAPER<\/button>/);
+  await blocked.onConfirm();
+  assert.equal(calls.length, 6);
+  paper.checkbox().onChange({ target: { checked: true } });
+  paper.dialog().onCancel();
+  assert.equal(paper.prompt("Reset PAPER").confirmDisabled, true);
+  paper.checkbox().onChange({ target: { checked: true } });
+  assert.equal(paper.dialog().confirmDisabled, false);
+  assert.doesNotMatch(paper.html(), /<button[^>]*disabled=""[^>]*>Reset PAPER<\/button>/);
+  await paper.dialog().onConfirm();
+  assert.equal(calls[6].path, "/api/desk/pilot/reset-paper");
+  assert.equal(calls[6].body.cancel_all, true);
+  assert.equal(calls[6].body.stop_request_id, calls[5].body.request_id);
+  assert.match(paper.text(), /Reset PAPER · Relay accepted/);
+
   const live = pilotCard("live", post);
   await live.prompt("Pause").onConfirm();
   assert.equal(live.find("Request resume"), undefined);
+  assert.equal(live.find("Reset PAPER"), undefined);
+  assert.equal(live.find("Capture registration"), undefined);
   const waiting = Promise.withResolvers();
   const racing = pilotCard("paper", async (_, body) => {
     if (body.kind === "pause") await waiting.promise;
@@ -180,9 +228,11 @@ function pilotCard(service, post) {
   await paused;
   assert.match(racing.text(), /Emergency stop.*Relay accepted/);
   assert.equal(racing.find("Request resume"), undefined);
+  assert.equal(racing.prompt("Reset PAPER").confirmDisabled, true);
   const uncertain = pilotCard("paper", async (_, body) => ({ ...accepted(body), phase: "unknown" }));
   await uncertain.prompt("Pause").onConfirm();
   assert.equal(uncertain.find("Request resume"), undefined);
+  assert.equal(uncertain.find("Reset PAPER"), undefined);
 }
 
 // ---- observed live total: sign, FX rates, the account menu, and an unknown book

@@ -6,7 +6,7 @@ on:
       action:
         description: Pilot operation
         type: choice
-        options: [stop, open-resume]
+        options: [stop, open-resume, reset-paper, register-capture]
         required: true
       service:
         description: Pilot service
@@ -23,9 +23,13 @@ on:
         type: string
         required: true
       stop_request_id:
-        description: PAPER pause UUID for open-resume only
+        description: PAPER stop UUID for open-resume or reset-paper
         type: string
         required: false
+      cancel_all:
+        description: Owner confirms broker Cancel All for PAPER reset
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -45,10 +49,11 @@ jobs:
           KIND: ${{ inputs.kind }}
           REQUEST_ID: ${{ inputs.request_id }}
           STOP_ID: ${{ inputs.stop_request_id }}
+          CANCEL_ALL: ${{ inputs.cancel_all }}
         run: |
           node --input-type=module <<'NODE'
           const { TARGET_REPO: repo, DISPATCH_TOKEN: token, ACTION: action, SERVICE: service,
-            KIND: kind, REQUEST_ID: request_id, STOP_ID: stop_request_id } = process.env;
+            KIND: kind, REQUEST_ID: request_id, STOP_ID: stop_request_id, CANCEL_ALL: cancel } = process.env;
           const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
           if (!token || !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$/.test(repo)) {
             throw new Error("Invalid relay configuration");
@@ -56,14 +61,24 @@ jobs:
           if (!uuid.test(request_id) || !["paper", "live"].includes(service) || !["pause", "emergency"].includes(kind)) {
             throw new Error("Invalid pilot request");
           }
+          if (!["true", "false"].includes(cancel) || (cancel === "true" && action !== "reset-paper")) {
+            throw new Error("Invalid Cancel All confirmation");
+          }
+          const hasStop = uuid.test(stop_request_id) && stop_request_id !== request_id;
           let workflow, inputs;
           if (action === "stop" && stop_request_id === "") {
             workflow = "pilot-stop.yml";
             inputs = { service, kind, request_id };
-          } else if (action === "open-resume" && service === "paper" && kind === "pause"
-              && uuid.test(stop_request_id) && stop_request_id !== request_id) {
+          } else if (action === "open-resume" && service === "paper" && kind === "pause" && hasStop) {
             workflow = "pilot-decision-open.yml";
             inputs = { decision_id: request_id, stop_request_id };
+          } else if (action === "reset-paper" && service === "paper" && hasStop
+              && (kind === "pause" || cancel === "true")) {
+            workflow = "pilot-redeploy-open.yml";
+            inputs = { action, decision_id: request_id, stop_request_id, cancel_all: cancel === "true" };
+          } else if (action === "register-capture" && service === "paper" && kind === "pause" && stop_request_id === "") {
+            workflow = "pilot-redeploy-open.yml";
+            inputs = { action, decision_id: request_id, cancel_all: false };
           } else {
             throw new Error("Invalid pilot operation");
           }

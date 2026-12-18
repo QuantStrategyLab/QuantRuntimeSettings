@@ -17,3 +17,11 @@ export function pilotStopResponse(request, env) {
 export function pilotResumePaperResponse(request, env) {
   return pilotOpsResponse(request, env, "open-resume", deps);
 }
+
+export function pilotResetPaperResponse(request, env) {
+  return pilotOpsResponse(request, env, "reset-paper", deps);
+}
+
+export function pilotRegisterCaptureResponse(request, env) {
+  return pilotOpsResponse(request, env, "register-capture", deps);
+}
