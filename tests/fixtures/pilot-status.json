@@ -1,0 +1,43 @@
+{
+  "schema_version": "qsl.pilot_status_summary.v1",
+  "generated_at": "2030-01-08T14:59:00Z",
+  "services": {
+    "paper": {
+      "snapshot": {
+        "sampled_at": "2030-01-08T14:44:59Z",
+        "fields": {
+          "working_orders": 3, "pilot_working_orders": 1, "pending_reservations": 0,
+          "unknown_attempts": null, "unresolved_attempts": 2, "daily_locked": false,
+          "cumulative_locked": null, "review_required": true, "lease_state": "held",
+          "permit_enabled": false, "stop_revision": 4
+        },
+        "reasons": { "unknown_attempts": "READ_FAILED", "cumulative_locked": "NO_SAMPLE" }
+      },
+      "run": { "registered": true, "awaiting": "resume" },
+      "approval": { "valid_until": "2030-01-22T15:00:00+00:00", "days_left": 14 },
+      "monitor": { "last_run_at": "2030-01-08T14:58:59.000123Z", "missing_calls": 1, "failed_calls": 2, "alerts_today": 3 },
+      "decisions": [
+        { "action": "resume", "result": "refused", "reason": "REVIEW_REQUIRED", "at": "2030-01-08T14:58:00Z" },
+        { "action": "register", "result": "completed", "reason": "OK", "at": "2030-01-07T15:00:00Z" }
+      ],
+      "stop": { "last_kind": "pause", "last_result": "stopped", "at": "2030-01-08T14:57:00Z" }
+    },
+    "live": {
+      "snapshot": {
+        "sampled_at": null,
+        "fields": {
+          "working_orders": null, "pilot_working_orders": null, "pending_reservations": null,
+          "unknown_attempts": null, "unresolved_attempts": null, "daily_locked": null,
+          "cumulative_locked": null, "review_required": null, "lease_state": null,
+          "halted": null, "stop_revision": null
+        },
+        "reasons": {}
+      },
+      "run": { "registered": null, "awaiting": null },
+      "approval": { "valid_until": null, "days_left": null },
+      "monitor": { "last_run_at": "2030-01-08T14:56:00Z", "missing_calls": 0, "failed_calls": 0, "alerts_today": 0 },
+      "decisions": [],
+      "stop": { "last_kind": null, "last_result": null, "at": null }
+    }
+  }
+}

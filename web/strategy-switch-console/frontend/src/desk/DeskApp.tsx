@@ -245,7 +245,9 @@ export default function DeskApp() {
       {quotaReached && <p role="alert">{t("read.reason.kv_daily_limit")}</p>}
       {access === "open" ? (
         <>
-          {session.state === "ready" && session.result.source === "live" && session.result.data.admin && <PilotCards />}
+          {session.state === "ready" && session.result.source === "live" && session.result.data.admin && (
+            <PilotCards nowIso={nowIso} refreshToken={refreshToken} session={ribbonReady?.sessions.find(item => item.market === "US")?.state ?? "unknown"} />
+          )}
           <HomePage api={api} t={t} quotaShown={quotaReached} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme} refreshToken={refreshToken} onFreshness={setPageFreshness} onSignOut={signOut}
             onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={() => { setDrawerDecision(null); closeDrawer(); }} onTheme={setTheme} onApprovals={onApprovals} />
           <CommandPalette open={commandOpen} t={t} items={commandItems} onClose={() => setCommandOpen(false)} />

@@ -13,6 +13,9 @@ export { requireAccountDiagnosisToken, accountDiagnosisRequestId, accountDiagnos
 export { accountDiagnosisNativeIO } from "../account_diagnosis/native.js";
 export { HK_STOP_DO_ACTIONS, HK_STOP_REQUEST_ID, HK_STOP_TARGET_ID } from "../hk_stop/constants.js";
 export { hkStopDigestOrEmpty, hkStopExactObject, hkStopIdentityComplete, hkStopObservation, hkStopSourceIdentity, normalizeHkStopResult, presentHkStop } from "../hk_stop/helpers.js";
+export { PILOT_STATUS_SCHEMA, PILOT_STATUS_MAX_BYTES, PILOT_STATUS_PREFIX } from "../pilot_status/constants.js";
+export { pilotStatusRecords, storedPilotStatus } from "../pilot_status/helpers.js";
+export { pilotStatusResponse, syncPilotStatusResponse } from "./runtime_support/pilot_status.js";
 export { PILOT_RELAY_WORKFLOW, PILOT_REQUEST_MAX_BYTES, PILOT_SERVICES, PILOT_STOP_KINDS } from "../pilot_ops/constants.js";
 export { pilotRequest, pilotRelayInputs, validPilotOutcome } from "../pilot_ops/helpers.js";
 export { pilotStopResponse, pilotResumePaperResponse, pilotResetPaperResponse, pilotRegisterCaptureResponse } from "./runtime_support/pilot_ops.js";

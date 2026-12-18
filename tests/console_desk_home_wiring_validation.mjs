@@ -44,6 +44,7 @@ const plugin = { name: "home-wiring", setup(build) {
       "api-client": `
         export class AccessError extends Error { constructor(status, code = null) { super("access"); this.status = status; this.code = code; } }
         export class HttpError extends Error { constructor(status, payload) { super(payload.error); this.status = status; this.payload = payload; } }
+        export const getJson = (...args) => globalThis.__api.getJson(...args);
         export const postJson = (...args) => globalThis.__api.postJson(...args);`,
       SideCards: `import { RiskCard as Real } from ${JSON.stringify(homeDir + "SideCards.tsx")}; export * from ${JSON.stringify(homeDir + "SideCards.tsx")};
         import { createElement } from "react";
@@ -123,11 +124,72 @@ function session({ overview, masked = false, fx = {}, settings = {}, post = asyn
 }
 const plain = html => html.replace(/<[^>]*>/g, "");
 
+// One shared observation feeds both cards without creating a relay receipt.
+{
+  const sample = JSON.parse(readFileSync(new URL("./fixtures/pilot-status.json", import.meta.url)));
+  const { paper, live } = sample.services;
+  const services = {
+    paper: { generated_at: sample.generated_at, status: paper },
+    live: { generated_at: "2030-01-08T14:45:00Z", status: live },
+  };
+  const calls = [];
+  globalThis.__api = { async getJson(path) {
+    calls.push(path);
+    return { ok: true, schema_version: "qsl.desk.pilot_status.v1", services };
+  } };
+  const previousWindow = globalThis.window;
+  let poll;
+  globalThis.window = { setTimeout(fn, ms) { assert.equal(ms, 60_000); poll = fn; }, clearTimeout() {} };
+  const hooks = globalThis.__hooks = { i: 0, vals: [], effects: [] };
+  const cards = (session = "open") => {
+    hooks.i = 0;
+    return mod.exports.PilotCards({ nowIso: NOW, session, refreshToken: 0 }).props.children;
+  };
+  const render = session => cards(session).map(card => {
+    const state = globalThis.__hooks;
+    globalThis.__hooks = { i: 0, vals: [], effects: [] };
+    try { return renderToStaticMarkup(card); } finally { globalThis.__hooks = state; }
+  });
+  assert.match(render()[0], /Loading pilot status/);
+  const cleanup = hooks.effects[0].fn();
+  await settle();
+  assert.deepEqual(calls, ["/api/desk/pilot/status"]);
+  const [paperHtml, liveHtml] = render();
+  assert.match(plain(paperHtml), /Stale · Generated 1 min ago · Sampled 15 min ago/);
+  assert.match(plain(paperHtml), /unknown \(READ_FAILED\)/);
+  assert.match(plain(paperHtml), /Permit enabledno/);
+  assert.match(paperHtml, /mrd-pilot-warn">14 days left/);
+  assert.match(plain(paperHtml), /pause · stopped/);
+  assert.match(plain(paperHtml), /Missing calls 1 · Failed calls 2 · Alerts today 3/);
+  assert.match(plain(paperHtml), /resume · refused · REVIEW_REQUIRED.*register · completed · OK/);
+  assert.doesNotMatch(plain(paperHtml), /Request resume|Reset PAPER|Halted|Relay/);
+  assert.match(plain(liveHtml), /Sampled unknown.*Haltedunknown/);
+  assert.doesNotMatch(liveHtml, /Stale|Permit enabled|Capture registration/);
+  assert.doesNotMatch(render("closed")[0], /Stale/);
+  paper.snapshot.sampled_at = "2030-01-08T14:45:00Z";
+  paper.approval.days_left = 15;
+  services.live.generated_at = "2030-01-08T14:44:59Z";
+  await poll();
+  assert.doesNotMatch(render()[0], /Stale|mrd-pilot-warn/);
+  assert.match(render()[1], /Stale/);
+  paper.decisions[0].reason = "U" + "1".repeat(7);
+  await poll();
+  assert.match(render()[0], /Pilot status unknown/);
+  assert.doesNotMatch(render()[0], /U[0-9]{7}/);
+  globalThis.__api.getJson = async () => { throw Error("offline"); };
+  await poll();
+  assert.match(render()[1], /Pilot status unknown/);
+  cleanup();
+  if (previousWindow === undefined) delete globalThis.window;
+  else globalThis.window = previousWindow;
+}
+
 // Exercise the real pilot card handlers without account, risk or overview reads.
 function pilotCard(service, post) {
   globalThis.__api = { postJson: post };
   globalThis.__hooks = { i: 0, vals: [], effects: [] };
-  const card = mod.exports.PilotCards().props.children.find(item => item.props.service === service);
+  const card = mod.exports.PilotCards({ nowIso: NOW, session: "open", refreshToken: 0 }).props.children.find(item => item.props.service === service);
+  globalThis.__hooks = { i: 0, vals: [], effects: [] };
   const render = () => {
     globalThis.__hooks.i = 0;
     return card.type(card.props);
