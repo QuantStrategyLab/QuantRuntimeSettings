@@ -1,4 +1,6 @@
 export const RUNTIME_CONTROL_DO_ACTIONS = new Set([
+  "pilot_ops_claim",
+  "pilot_ops_record",
   "runtime_control_pilot_stop",
   "runtime_control_pilot_resume",
   "runtime_control_claim",

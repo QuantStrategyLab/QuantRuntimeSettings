@@ -277,8 +277,8 @@ const {
   deskAuth,
   deskTargetReadback,
   dispatchAccountDiagnosis,
-  dispatchRuntimeStop,
-  dispatchSwitch,
+  dispatchRuntimeStop, dispatchSwitch,
+  pilotStopResponse, pilotResumePaperResponse,
   effectiveAccountSettings,
   emptyAdaptiveSelectionPayload,
   emptyControlPlanePayload,
@@ -486,9 +486,9 @@ export default {
       if (url.pathname === "/api/desk/switch/targets") {
         return await deskSwitchTargetsResponse(request, env, { auth: deskAuth, options: loadAccountOptionsConfig });
       }
-      if (url.pathname === "/api/desk/observation-roles" && request.method === "POST") {
-        return await saveAccountObservationRoleResponse(request, env, runtimeControlConfigDeps());
-      }
+      if (url.pathname === "/api/desk/observation-roles" && request.method === "POST") return await saveAccountObservationRoleResponse(request, env, runtimeControlConfigDeps());
+      if (url.pathname === "/api/desk/pilot/stop" && request.method === "POST") return await pilotStopResponse(request, env);
+      if (url.pathname === "/api/desk/pilot/resume-paper" && request.method === "POST") return await pilotResumePaperResponse(request, env);
       if (url.pathname === "/api/desk/cash-flows" && request.method === "GET") {
         return await listAccountCashFlowsResponse(request, env, runtimeControlConfigDeps());
       }

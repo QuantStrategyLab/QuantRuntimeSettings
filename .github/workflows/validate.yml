@@ -228,6 +228,7 @@ jobs:
           node tests/telegram_assistant_validation.mjs
           node tests/desk_leftovers_extract_validation.mjs
           node tests/runtime_control_extract_validation.mjs
+          node tests/pilot_ops_extract_validation.mjs
           node tests/research_task_extract_validation.mjs
           node tests/control_plane_extract_validation.mjs
           node tests/account_settings_extract_validation.mjs

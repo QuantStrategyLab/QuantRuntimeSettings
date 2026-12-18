@@ -66,7 +66,7 @@ const plugin = { name: "home-wiring", setup(build) {
   });
 } };
 const compiled = (await feRequire("esbuild").build({
-  stdin: { resolveDir: homeDir, loader: "tsx", contents: `export { HomePage } from "./HomePage"; export { HttpError } from "../../api/client";` },
+  stdin: { resolveDir: homeDir, loader: "tsx", contents: `export { HomePage } from "./HomePage"; export { PilotCards } from "./pilot-cards"; export { HttpError } from "../../api/client";` },
   bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent", loader: { ".css": "empty" },
   plugins: [plugin], external: ["react-dom", "react-dom/server", "react/jsx-runtime"], write: false,
 })).outputFiles[0].text;
@@ -122,6 +122,68 @@ function session({ overview, masked = false, fx = {}, settings = {}, post = asyn
   return api;
 }
 const plain = html => html.replace(/<[^>]*>/g, "");
+
+// Exercise the real pilot card handlers without account, risk or overview reads.
+function pilotCard(service, post) {
+  globalThis.__api = { postJson: post };
+  globalThis.__hooks = { i: 0, vals: [] };
+  const card = mod.exports.PilotCards().props.children.find(item => item.props.service === service);
+  const render = () => {
+    globalThis.__hooks.i = 0;
+    return card.type(card.props);
+  };
+  const nodes = element => !element?.props ? [] :
+    [element, ...feRequire("react").Children.toArray(element.props.children).flatMap(nodes)];
+  const find = label => nodes(render()).find(n => n.type === "button" && n.props.children === label);
+  const prompt = label => {
+    find(label).props.onClick();
+    return nodes(render()).find(n => n.props.confirmLabel === label).props;
+  };
+  return { find, prompt, text: () => plain(renderToStaticMarkup(render())) };
+}
+{
+  const calls = [];
+  const accepted = body => ({
+    request_id: body.request_id ?? body.decision_id, service: body.service ?? "paper", kind: body.kind ?? "pause",
+    operation: body.decision_id ? "open-resume" : "stop", phase: "accepted", workflow_run_id: "321",
+  });
+  const post = async (path, body) => { calls.push({ path, body }); return accepted(body); };
+  const paper = pilotCard("paper", post);
+  assert.equal(paper.find("Request resume"), undefined);
+  const emergency = paper.prompt("Emergency stop");
+  assert.match(emergency.body, /Cancel All in the broker app now/);
+  emergency.onCancel();
+  assert.equal(calls.length, 0);
+  await paper.prompt("Pause").onConfirm();
+  assert.equal(calls[0].path, "/api/desk/pilot/stop");
+  assert.equal(calls[0].body.service, "paper");
+  assert.match(paper.text(), /Relay accepted.*Run 321/);
+  const resume = paper.prompt("Request resume");
+  assert.match(resume.body, /decision PR.*Telegram.*GitHub app/);
+  await resume.onConfirm();
+  assert.equal(calls[1].path, "/api/desk/pilot/resume-paper");
+  assert.equal(calls[1].body.stop_request_id, calls[0].body.request_id);
+  assert.ok(calls[1].body.decision_id);
+  assert.equal(paper.find("Request resume"), undefined);
+
+  const live = pilotCard("live", post);
+  await live.prompt("Pause").onConfirm();
+  assert.equal(live.find("Request resume"), undefined);
+  const waiting = Promise.withResolvers();
+  const racing = pilotCard("paper", async (_, body) => {
+    if (body.kind === "pause") await waiting.promise;
+    return accepted(body);
+  });
+  const paused = racing.prompt("Pause").onConfirm();
+  await racing.prompt("Emergency stop").onConfirm();
+  waiting.resolve();
+  await paused;
+  assert.match(racing.text(), /Emergency stop.*Relay accepted/);
+  assert.equal(racing.find("Request resume"), undefined);
+  const uncertain = pilotCard("paper", async (_, body) => ({ ...accepted(body), phase: "unknown" }));
+  await uncertain.prompt("Pause").onConfirm();
+  assert.equal(uncertain.find("Request resume"), undefined);
+}
 
 // ---- observed live total: sign, FX rates, the account menu, and an unknown book
 const base = fixture("n1-overview.ok");

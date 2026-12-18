@@ -49,6 +49,8 @@ export const PUBLIC_ROUTES = Object.freeze([
   { id: "/api/desk/credentials", match: 'url.pathname === "/api/desk/credentials"', handler: "deskCredentialsResponse", effects: { GET: "B0" }, scope: "undeclared" },
   { id: "/api/desk/switch/targets", match: 'url.pathname === "/api/desk/switch/targets"', handler: "deskSwitchTargetsResponse", effects: { GET: "B0" }, scope: "undeclared" },
   { id: "/api/desk/observation-roles", match: 'url.pathname === "/api/desk/observation-roles" && request.method === "POST"', handler: "saveAccountObservationRoleResponse", effects: { POST: "command" }, scope: "command" },
+  { id: "/api/desk/pilot/stop", match: 'url.pathname === "/api/desk/pilot/stop" && request.method === "POST"', handler: "pilotStopResponse", effects: { POST: "command" }, scope: "command" },
+  { id: "/api/desk/pilot/resume-paper", match: 'url.pathname === "/api/desk/pilot/resume-paper" && request.method === "POST"', handler: "pilotResumePaperResponse", effects: { POST: "command" }, scope: "command" },
   { id: "/api/desk/cash-flows GET", match: 'url.pathname === "/api/desk/cash-flows" && request.method === "GET"', handler: "listAccountCashFlowsResponse", effects: { GET: "observation" }, scope: N1 },
   { id: "/api/desk/cash-flows", match: 'url.pathname === "/api/desk/cash-flows" && request.method === "POST"', handler: "saveAccountCashFlowResponse", effects: { POST: "command" }, scope: "command" },
   { id: "/api/desk/ribbon", match: 'url.pathname === "/api/desk/ribbon"', handler: "deskRibbonResponse", effects: { GET: "observation" }, scope: N1 },
@@ -286,6 +288,8 @@ export const INTERNAL_OPERATIONS = Object.freeze({
   "action:market_benchmark_read": read(),
   "action:market_benchmark_revise": write(),
   // RUNTIME_CONTROL_DO_ACTIONS
+  "action:pilot_ops_claim": write(),
+  "action:pilot_ops_record": write(),
   "action:runtime_control_pilot_stop": write(),
   "action:runtime_control_pilot_resume": write(),
   "action:runtime_control_pilot_read": { effect: "observation", scope: "contract:docs/pilot-runtime-control.md" },

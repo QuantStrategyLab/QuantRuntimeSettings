@@ -7,6 +7,7 @@ import { HK_STOP_REQUEST_ID, HK_STOP_TARGET_ID } from "../../hk_stop/constants.j
 import { hkStopDigestOrEmpty, hkStopIdentityComplete, hkStopSourceIdentity } from "../../hk_stop/helpers.js";
 import { canonicalResearchTaskJson } from "../../research_task/helpers.js";
 import { readConfigJson, writeConfigJson } from "../../config_kv.js";
+import { pilotOpsCommand } from "./pilot_ops.js";
 import { pilotRoleMatches, runtimeControlIdentityIsComplete } from "../../runtime_control/helpers.js";
 
 function latestPilotStop(sql, platform, key) {
@@ -132,6 +133,9 @@ export const runtime_controlMethods = {
   },
 
   runtimeControlCommand(command) {
+    if (command.action === "pilot_ops_claim" || command.action === "pilot_ops_record") {
+      return pilotOpsCommand(this.sql, command);
+    }
     const platform = command?.platform;
     const key = command?.key;
     if (!["ibkr", "schwab"].includes(platform) || typeof key !== "string" || !key) throw new HttpError("runtime_control_target_invalid", 400);
