@@ -208,7 +208,7 @@ def report_slot(headers, configuration, now):
     if stamp.tzinfo is None:
         raise ValueError('digest_schedule_timezone_required')
     local = stamp.astimezone(SGT)
-    if (local.hour, local.minute) not in {(7, 0), (7, 30)} or stamp > now:
+    if (local.hour, local.minute) not in {(8, 0), (8, 30)} or stamp > now:
         raise ValueError('digest_schedule_slot_invalid')
     report_date, day, check = business_slot(stamp)
     return report_date, day, stamp, check
@@ -393,9 +393,9 @@ def _classify_send_error(error: Exception) -> str:
 
 
 def _maybe_send_deadline_alert(report_date, day, schedule_record, configuration, store, send, *, now=utc_now):
-    """Send at most one short operator alert when 07:30 SGT deadline check sees no confirmed receipt."""
+    """Send at most one short operator alert when 08:30 SGT deadline check sees no confirmed receipt."""
     text = (
-        f'⚠️ Daily account report unconfirmed | {day}\nNo valid delivery receipt was found at the 07:30 UTC+8 deadline check.'
+        f'⚠️ Daily account report unconfirmed | {day}\nNo valid delivery receipt was found at the 08:30 UTC+8 deadline check.'
     )
     key = f'{configuration.recipient_scope}/deadline-alerts/{report_date.isoformat()}.json'
     record = {
@@ -452,11 +452,11 @@ def execute_slot(report_date, day, check, schedule_record, configuration, store,
         confirmed = matches and record.get('delivery') == 'accepted' and record.get('late') is False
         if not confirmed and getattr(configuration, 'deadline_alert_enabled', False) is True:
             _maybe_send_deadline_alert(report_date, day, schedule_record, configuration, store, send, now=now)
-        # The 07:30 check fails visibly when the report was not confirmed on time.
+        # The 08:30 check fails visibly when the report was not confirmed on time.
         return (200 if confirmed else 502), {**safe, 'delivery': 'confirmed' if confirmed else 'receipt_unverified',
                                              'phase': 'deadline_check'}
-    stop = datetime.combine(report_date, time(7, 20), SGT)
-    deadline_at = datetime.combine(report_date, time(7, 30), SGT)
+    stop = datetime.combine(report_date, time(8, 20), SGT)
+    deadline_at = datetime.combine(report_date, time(8, 30), SGT)
     late = now() + timedelta(seconds=30) >= deadline_at
     evidence = None if preview else []
     if late and not preview:

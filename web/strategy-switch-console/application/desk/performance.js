@@ -168,7 +168,42 @@ function sumCashFlowsBetween(flows, currency, previous, current) {
  * matched subset of accounts present on both consecutive dates so newly onboarded accounts
  * never create synthetic vertical jumps.
  */
-export function buildObservedCurves(members, cashFlowsByTarget = null) {
+function fxUsdRate(currency, fxMap) {
+  if (currency === "USD") return 1;
+  const rate = fxMap?.[currency];
+  return typeof rate === "number" && Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+function normalizeTargetCashFlows(flows, seriesCurrency, fxMap) {
+  if (!Array.isArray(flows) || !seriesCurrency) return [];
+  const target = String(seriesCurrency).trim().toUpperCase();
+  const targetUsd = fxUsdRate(target, fxMap);
+  const normalized = [];
+  for (const item of flows) {
+    if (!item || !["deposit", "withdrawal"].includes(item.type)) continue;
+    const amount = Number(item.amount);
+    if (!Number.isFinite(amount)) continue;
+    const from = String(item.currency || "").trim().toUpperCase();
+    if (from === target) {
+      normalized.push(item);
+      continue;
+    }
+    const conv = item.fx_conversion;
+    if (conv && String(conv.to || "").trim().toUpperCase() === target && Number.isFinite(Number(conv.rate)) && Number(conv.rate) > 0) {
+      normalized.push({ ...item, currency: target, amount: amount * Number(conv.rate) });
+      continue;
+    }
+    if (item.origin === "auto" && (conv === undefined || conv === null)) {
+      const fromUsd = fxUsdRate(from, fxMap);
+      if (fromUsd !== null && targetUsd !== null) {
+        normalized.push({ ...item, currency: target, amount: amount * (fromUsd / targetUsd) });
+      }
+    }
+  }
+  return normalized;
+}
+
+export function buildObservedCurves(members, cashFlowsByTarget = null, fxMap = null) {
   const byTarget = {};
   const usdEntries = [];
   for (const member of members) {
@@ -186,7 +221,7 @@ export function buildObservedCurves(members, cashFlowsByTarget = null) {
     const points = dates.map(date => byDate.get(date));
     const values = points.map(point => point.value);
     const targetFlows = cashFlowsByTarget && Array.isArray(cashFlowsByTarget[member.target_id])
-      ? cashFlowsByTarget[member.target_id].filter((item) => item?.currency === series.currency)
+      ? normalizeTargetCashFlows(cashFlowsByTarget[member.target_id], series.currency, fxMap)
       : [];
     const hasFlows = targetFlows.length > 0;
     let indexed;
@@ -296,7 +331,7 @@ export function buildObservedCurves(members, cashFlowsByTarget = null) {
  * Pure performance projection over cohort member series. `members` entries carry
  * `{target_id, failure, truncated, series:[{currency, points:[{date,value,externalFlow}]}]}`.
  */
-export function performanceProjection({ members, range, end, now, readable = true, failure = "read_failed", cashFlowsByTarget = null }) {
+export function performanceProjection({ members, range, end, now, readable = true, failure = "read_failed", cashFlowsByTarget = null, fxMap = null }) {
   const unknownAll = (reason) => unknown(reason, coverage("unavailable", 0, null, [reason]));
   const excludedUnsupported = members.filter(isExcludedObservationMember);
   const curveMembers = members.filter(member => !isExcludedObservationMember(member));
@@ -397,7 +432,7 @@ export function performanceProjection({ members, range, end, now, readable = tru
     const reason = equity.reason;
     risk = Object.fromEntries(Object.keys(risk).map(key => [key, unknown(reason, equity.coverage)]));
   }
-  const observedCurves = readable ? buildObservedCurves(members, cashFlowsByTarget) : null;
+  const observedCurves = readable ? buildObservedCurves(members, cashFlowsByTarget, fxMap) : null;
   return {
     range,
     scope: "all",
@@ -432,7 +467,20 @@ export async function readPerformanceSources(env, deps, { range, now, config, fa
   const cashFlowsByTarget = typeof deps.cashFlows === "function"
     ? await deps.cashFlows(env, members.map(m => m.target_id))
     : null;
-  return { end, members, performance: performanceProjection({ members, range, end, now, cashFlowsByTarget }) };
+  const needsLiveFx = Boolean(cashFlowsByTarget) && members.some(member => {
+    const currency = member?.series?.length === 1 ? member.series[0]?.currency : null;
+    const flows = currency ? cashFlowsByTarget[member.target_id] : null;
+    return Array.isArray(flows) && flows.some(item =>
+      item?.origin === "auto"
+      && item?.currency && item.currency !== currency
+      && (item.fx_conversion === undefined || item.fx_conversion === null));
+  });
+  let fxMap = null;
+  if (needsLiveFx && typeof deps.readFxToBase === "function") {
+    const fx = await deps.readFxToBase(env);
+    fxMap = fx?.fx_to_base ?? null;
+  }
+  return { end, members, performance: performanceProjection({ members, range, end, now, cashFlowsByTarget, fxMap }) };
 }
 
 export async function readPerformance(env, deps, options) {

@@ -19,7 +19,7 @@ from daily_digest_notify import DailyDigestInput
 from test_daily_digest_ux import config
 from test_notification_consolidation import candidate
 
-NOW = datetime.fromisoformat('2026-10-16T07:00:00+08:00')
+NOW = datetime.fromisoformat('2026-10-16T08:00:00+08:00')
 JOB = 'projects/synthetic/locations/synthetic/jobs/daily-digest'
 HEADERS = {'X-CloudScheduler-JobName': JOB, 'X-CloudScheduler-ScheduleTime': NOW.isoformat()}
 ROW = candidate()
@@ -530,8 +530,8 @@ class CloudRunDigestTests(unittest.TestCase):
 
     def test_wrong_job_missing_time_future_or_wrong_slot_is_rejected(self):
         for headers in ({'X-CloudScheduler-JobName': 'wrong'},
-                        {**HEADERS, 'X-CloudScheduler-ScheduleTime': '2026-10-16T08:00:00+08:00'},
-                        {**HEADERS, 'X-CloudScheduler-ScheduleTime': '2026-10-17T07:00:00+08:00'}):
+                        {**HEADERS, 'X-CloudScheduler-ScheduleTime': '2026-10-16T07:00:00+08:00'},
+                        {**HEADERS, 'X-CloudScheduler-ScheduleTime': '2026-10-17T08:00:00+08:00'}):
             status, _ = self.run_request(headers=headers, configuration=self.enable())
             self.assertEqual(status, 400)
         self.assertFalse(self.sent or self.store.records)

@@ -46,14 +46,20 @@ export function usdRateFor(currency, fxToBase) {
   return typeof rate === "number" && Number.isFinite(rate) && rate > 0 ? rate : null;
 }
 
-// A flow is booked in the account's own currency. A flow in another currency is accepted only when it
-// carries a documented conversion into the account currency (`fx_conversion: { to, rate }`).
+// A flow is booked in the account's own currency. A manual flow in another currency is accepted only
+// when it carries an explicit conversion (`fx_conversion: { to, rate }`), guarding against misfiled
+// manual entries. An auto-synced broker flow (`origin: "auto"`) without an explicit override falls
+// back to the live FX table (still checked by `convertCashFlows` and flagged as `unconverted` if no
+// rate is available for the pair).
 function accountCurrencyFlow(item, accountCurrency) {
   const from = String(item.currency || "").trim().toUpperCase();
   if (!accountCurrency || from === accountCurrency) return { from, amount: Number(item.amount) };
   const conversion = item.fx_conversion;
   if (conversion && conversion.to === accountCurrency && Number.isFinite(conversion.rate) && conversion.rate > 0) {
     return { from: accountCurrency, amount: Number(item.amount) * conversion.rate };
+  }
+  if (item.origin === "auto" && (conversion === undefined || conversion === null)) {
+    return { from, amount: Number(item.amount) };
   }
   return null;
 }

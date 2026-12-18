@@ -8,7 +8,7 @@ import { DESK_SOURCES, DeskContractError, DeskNotConnectedError, createDeskApi }
 import { mockRibbonFreshness, ribbonFromMock } from "../web/strategy-switch-console/frontend/src/desk/api/n1.ts";
 import { resolveMockScenario } from "../web/strategy-switch-console/frontend/src/desk/api/mock.ts";
 import * as ribbonFixtures from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/ribbon.ts";
-import { brokersFreshness, needsRefreshPrompt, shouldRefreshOnVisible, readFreshness } from "../web/strategy-switch-console/frontend/src/desk/home/freshnessModel.ts";
+import { accountsFreshness, brokersFreshness, needsRefreshPrompt, shouldRefreshOnVisible, readFreshness } from "../web/strategy-switch-console/frontend/src/desk/home/freshnessModel.ts";
 import { asOfFrom, asOfText } from "../web/strategy-switch-console/frontend/src/desk/home/asOf.ts";
 import { hasMoreToScroll } from "../web/strategy-switch-console/frontend/src/desk/home/useScrollMore.ts";
 import { drawdownBasisText } from "../web/strategy-switch-console/frontend/src/desk/home/drawdownBasis.ts";
@@ -32,7 +32,16 @@ assert.equal(needsRefreshPrompt(read("stale", 1)), true);
 assert.equal(needsRefreshPrompt(read("ready", 1)), false);
 assert.equal(needsRefreshPrompt({ kind: "failed" }), false, "an unknown read is not a stale prompt");
 const brokers = value => ({ brokers: { status: "known", value } });
-assert.equal(brokersFreshness(brokers([{ data_freshness: { data_status: "ready", age_seconds: 5 } }, { data_freshness: { data_status: "stale", age_seconds: 9 } }])).data_status, "stale", "one stale broker makes the accounts block stale");
+assert.equal(brokersFreshness(brokers([{ platform: "ibkr", data_freshness: { data_status: "ready", age_seconds: 5 } }, { platform: "schwab", data_freshness: { data_status: "stale", age_seconds: 9 } }])).data_status, "stale", "one stale broker makes the accounts block stale");
+assert.equal(brokersFreshness(brokers([{ platform: "ibkr", data_freshness: { data_status: "ready", age_seconds: 5 } }, { platform: "binance", data_freshness: { data_status: "unavailable", age_seconds: null } }])).data_status, "ready", "retired binance does not degrade active broker freshness");
+assert.equal(
+  accountsFreshness(
+    { state: "ready", result: { data: brokers([{ platform: "ibkr", data_freshness: { data_status: "ready", age_seconds: 120 } }, { platform: "schwab", data_freshness: { data_status: "stale", age_seconds: 9000 } }, { platform: "binance", data_freshness: { data_status: "unavailable", age_seconds: null } }]) } },
+    { state: "ready", result: { data: { freshness: { data_status: "ready", age_seconds: 120 }, dormant: [], book: { status: "known", value: [{ platform: "ibkr", observation_role: "paused", nav: { status: "known" } }, { platform: "schwab", observation_role: "paused", nav: { status: "stale" } }, { platform: "binance", observation_role: "snapshot_only", nav: { status: "unknown" } }] } } } },
+  ).data_status,
+  "ready",
+  "retired binance snapshot_only row does not force accounts block unavailable",
+);
 assert.equal(brokersFreshness({ brokers: { status: "unknown", reason: "read_failed" } }).kind, "failed");
 assert.equal(readFreshness({ kind: "loading" }), null);
 

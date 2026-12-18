@@ -620,8 +620,10 @@ export async function readAccountCashFlows(env, targetIds, readConfigJson, readC
       readSafe(`${CASH_FLOW_KEY_PREFIX}${targetId}`),
     ]);
     const { mergedAuto, mergedManual } = mergeAutoAndManualCashFlows(autoList, manualList);
-    const merged = [...mergedAuto, ...mergedManual]
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const merged = [
+      ...mergedAuto.map((item) => ({ ...item, origin: "auto" })),
+      ...mergedManual.map((item) => ({ ...item, origin: "manual" })),
+    ].sort((a, b) => String(a.date).localeCompare(String(b.date)));
     return [targetId, merged];
   }));
   return Object.fromEntries(entries.filter(([, list]) => list.length > 0));
