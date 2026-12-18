@@ -154,15 +154,19 @@ assert.equal(constants.DO_ERRORS.size, 16);
 // runtime_support exposes no inventory API: the compatibility baseline is
 // empty, no wrapper or forwarding route is added, and its exports are intact.
 const runtimeSupport = await import(new URL("application/worker/runtime_support.js", CONSOLE));
-const supportNames = Object.keys(runtimeSupport).sort();
+const allSupportNames = Object.keys(runtimeSupport).sort();
 const INVENTORY_COMPATIBILITY_EXPORTS = [];
-assert.deepEqual(supportNames.filter(name => /inventory/i.test(name) || Object.values(modules).some(module => module[name] === runtimeSupport[name])),
+assert.deepEqual(allSupportNames.filter(name => /inventory/i.test(name) || Object.values(modules).some(module => module[name] === runtimeSupport[name])),
   INVENTORY_COMPATIBILITY_EXPORTS, "runtime_support inventory compatibility baseline is empty");
 // Its own `sha256Hex` is an unrelated shared helper, not an inventory re-export.
-assert.deepEqual(supportNames.filter(name => Object.values(modules).some(module => Object.hasOwn(module, name))), ["sha256Hex"]);
-// 808 includes resetCurrentStrategiesMemo, the test-only memo reset exposed via worker.__test (B7 dedup test);
-// the retired strategy-health receiver removed 26 exports and the shared daily-registry validator added one;
-// retiring the Binance resume wiring removed binanceResumeTarget and dispatchBinanceResume.
+assert.deepEqual(allSupportNames.filter(name => Object.values(modules).some(module => Object.hasOwn(module, name))), ["sha256Hex"]);
+// Check the new pilot exports explicitly and keep the prior export baseline pinned.
+const pilotExports = [
+  "PILOT_RELAY_WORKFLOW", "PILOT_REQUEST_MAX_BYTES", "PILOT_SERVICES", "PILOT_STOP_KINDS",
+  "pilotRelayInputs", "pilotRequest", "pilotResumePaperResponse", "pilotStopResponse", "validPilotOutcome",
+];
+assert.deepEqual(allSupportNames.filter(name => pilotExports.includes(name)), pilotExports);
+const supportNames = allSupportNames.filter(name => !pilotExports.includes(name));
 assert.equal(supportNames.length, 806);
 assert.equal(sha(supportNames), "917df5618691fd30d3b111a6ed95ba9aa8fbe3d6ccefdcf6e63c379b2aeb12c4", "runtime_support exports intact");
 assert.doesNotMatch(source(new URL("application/worker/runtime_support.js", CONSOLE)), /account_identity_inventory/, "runtime_support does not import the inventory");

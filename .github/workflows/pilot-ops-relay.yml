@@ -1,0 +1,76 @@
+name: Pilot operations relay
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Pilot operation
+        type: choice
+        options: [stop, open-resume]
+        required: true
+      service:
+        description: Pilot service
+        type: choice
+        options: [paper, live]
+        required: true
+      kind:
+        description: Stop kind
+        type: choice
+        options: [pause, emergency]
+        required: true
+      request_id:
+        description: Stop or decision UUID
+        type: string
+        required: true
+      stop_request_id:
+        description: PAPER pause UUID for open-resume only
+        type: string
+        required: false
+
+permissions: {}
+
+jobs:
+  relay:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    environment: pilot-ops-relay
+    steps:
+      - name: Dispatch one pilot operation
+        env:
+          TARGET_REPO: ${{ vars.PILOT_OPS_QIO_REPOSITORY }}
+          DISPATCH_TOKEN: ${{ secrets.PILOT_OPS_QIO_DISPATCH_TOKEN }}
+          ACTION: ${{ inputs.action }}
+          SERVICE: ${{ inputs.service }}
+          KIND: ${{ inputs.kind }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          STOP_ID: ${{ inputs.stop_request_id }}
+        run: |
+          node --input-type=module <<'NODE'
+          const { TARGET_REPO: repo, DISPATCH_TOKEN: token, ACTION: action, SERVICE: service,
+            KIND: kind, REQUEST_ID: request_id, STOP_ID: stop_request_id } = process.env;
+          const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+          if (!token || !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$/.test(repo)) {
+            throw new Error("Invalid relay configuration");
+          }
+          if (!uuid.test(request_id) || !["paper", "live"].includes(service) || !["pause", "emergency"].includes(kind)) {
+            throw new Error("Invalid pilot request");
+          }
+          let workflow, inputs;
+          if (action === "stop" && stop_request_id === "") {
+            workflow = "pilot-stop.yml";
+            inputs = { service, kind, request_id };
+          } else if (action === "open-resume" && service === "paper" && kind === "pause"
+              && uuid.test(stop_request_id) && stop_request_id !== request_id) {
+            workflow = "pilot-decision-open.yml";
+            inputs = { decision_id: request_id, stop_request_id };
+          } else {
+            throw new Error("Invalid pilot operation");
+          }
+          const result = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`, {
+            method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
+            headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+            body: JSON.stringify({ ref: "main", inputs }),
+          }).catch(() => null);
+          if (!result?.ok) throw new Error("Pilot dispatch unconfirmed");
+          NODE

@@ -7,6 +7,34 @@ stable. With no pilot configured, strict reads fail and ordinary role handling
 continues. A new pilot starts without a permit. It needs a recorded stop and
 an explicitly approved resume.
 
+## Pilot service controls
+
+On the Desk, the Owner can choose **Pause** or **Emergency stop** for PAPER
+or LIVE. For an emergency, run **Cancel All** in the broker app immediately.
+Stopping a service does not cancel open orders.
+
+The cards show the relay phase and run ID for the current page. An
+`accepted` receipt confirms dispatch only. Verify the stop independently.
+After an accepted PAPER pause, **Request resume** asks for a decision PR.
+Review the Telegram link and approve in the GitHub app. LIVE and emergency
+stops have no resume action here.
+
+Both commands require a same-origin administrator POST. Send `service`
+(`paper` or `live`), `kind` (`pause` or `emergency`) and an optional
+`request_id` to `/api/desk/pilot/stop`. For `/api/desk/pilot/resume-paper`, send the
+accepted PAPER pause's `request_id` as `stop_request_id` and optionally
+supply a new `decision_id`. Use lowercase UUIDs. Replaying a request with
+the same ID returns its receipt without dispatching again. A newer PAPER
+stop supersedes the pause.
+
+For setup, restrict the `pilot-ops-relay` environment to the `main` branch.
+Set its protected variable `PILOT_OPS_QIO_REPOSITORY` to the operations
+repository in `owner/repository` format. Store a token with Actions write
+access to that repository only in the environment secret
+`PILOT_OPS_QIO_DISPATCH_TOKEN`. The Worker uses its existing console
+dispatch token. The relay targets only `pilot-stop.yml` and
+`pilot-decision-open.yml` on `main`.
+
 ## Administrative changes
 
 Send a same-origin administrator POST to `/api/desk/observation-roles` with
