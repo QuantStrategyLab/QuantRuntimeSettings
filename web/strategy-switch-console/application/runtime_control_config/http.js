@@ -1,7 +1,14 @@
 import { pilotRoleMatches } from "../runtime_control/helpers.js";
 import { json } from "../http_response.js";
 import { targetObservationRole } from "../desk/readback.js";
-import { dormantAccount, resolveCashFlowEntry, sanitizeCashFlowForRead } from "./helpers.js";
+import {
+  cashFlowFingerprint,
+  dormantAccount,
+  mergeAutoAndManualCashFlows,
+  normalizeCashFlowFxConversion,
+  resolveCashFlowEntry,
+  sanitizeCashFlowForRead,
+} from "./helpers.js";
 import { PLATFORM_CONFIG } from "../../config.js";
 import { isPlatformPaperAccountId } from "../../platform_adapters.js";
 
@@ -508,10 +515,6 @@ function validStoredCashFlow(item) {
   );
 }
 
-function cashFlowFingerprint(item) {
-  return `${item.date}|${item.type}|${item.currency}|${Math.round(Number(item.amount) * 100)}`;
-}
-
 export async function mirrorExternalFlowsToKv(env, { targetId, externalFlow, readConfigJson, writeConfigJson } = {}) {
   if (
     typeof targetId !== "string" || !targetId.includes("/")
@@ -616,11 +619,9 @@ export async function readAccountCashFlows(env, targetIds, readConfigJson, readC
       readSafe(`${AUTO_CASH_FLOW_KEY_PREFIX}${targetId}`),
       readSafe(`${CASH_FLOW_KEY_PREFIX}${targetId}`),
     ]);
-    const autoFingerprints = new Set(autoList.map(cashFlowFingerprint));
-    const merged = [
-      ...autoList,
-      ...manualList.filter((item) => !autoFingerprints.has(cashFlowFingerprint(item))),
-    ].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const { mergedAuto, mergedManual } = mergeAutoAndManualCashFlows(autoList, manualList);
+    const merged = [...mergedAuto, ...mergedManual]
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
     return [targetId, merged];
   }));
   return Object.fromEntries(entries.filter(([, list]) => list.length > 0));
@@ -674,12 +675,10 @@ export async function listAccountCashFlowsResponse(request, env, deps = {}) {
   }
   const autoList = Array.isArray(autoRaw) ? autoRaw.filter(validStoredCashFlow) : [];
   const manualList = Array.isArray(manualRaw) ? manualRaw.filter(validStoredCashFlow) : [];
-  const autoFingerprints = new Set(autoList.map(cashFlowFingerprint));
+  const { mergedAuto, mergedManual } = mergeAutoAndManualCashFlows(autoList, manualList);
   const flows = [
-    ...autoList.map((item) => sanitizeCashFlowForRead(item, "auto")),
-    ...manualList
-      .filter((item) => !autoFingerprints.has(cashFlowFingerprint(item)))
-      .map((item) => sanitizeCashFlowForRead(item, "manual")),
+    ...mergedAuto.map((item) => sanitizeCashFlowForRead(item, "auto")),
+    ...mergedManual.map((item) => sanitizeCashFlowForRead(item, "manual")),
   ].sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
   return json({ ok: true, target_id: canonicalTargetId, flows }, 200, PRIVATE_NO_STORE);
@@ -774,6 +773,8 @@ export async function saveAccountCashFlowResponse(request, env, deps = {}) {
     const currency = cleanString(body?.currency).toUpperCase();
     const note = cleanString(body?.note).slice(0, 120);
     const parsedDate = Date.parse(`${date}T00:00:00Z`);
+    const hasFx = body?.fx_conversion !== undefined && body?.fx_conversion !== null;
+    const fxConversion = hasFx ? normalizeCashFlowFxConversion(body.fx_conversion, currency) : null;
     if (
       !CASH_FLOW_DATE_PATTERN.test(date)
       || !Number.isFinite(parsedDate)
@@ -781,6 +782,7 @@ export async function saveAccountCashFlowResponse(request, env, deps = {}) {
       || !CASH_FLOW_TYPES.has(type)
       || !Number.isFinite(amount) || amount <= 0 || amount > 1e10
       || !CASH_FLOW_CURRENCY_PATTERN.test(currency)
+      || (hasFx && !fxConversion)
     ) {
       return json({ ok: false, error: "invalid_cash_flow_request" }, 400, PRIVATE_NO_STORE);
     }
@@ -791,10 +793,15 @@ export async function saveAccountCashFlowResponse(request, env, deps = {}) {
       amount: Math.round(amount * 100) / 100,
       currency,
       ...(note ? { note } : {}),
+      ...(fxConversion ? { fx_conversion: fxConversion } : {}),
       created_at: nowIso,
       created_by: session.login,
     };
-    nextList = [...currentList, savedEntry]
+    const savedFp = fxConversion ? cashFlowFingerprint(savedEntry) : null;
+    const baseList = savedFp
+      ? currentList.filter((item) => cashFlowFingerprint(item) !== savedFp)
+      : currentList;
+    nextList = [...baseList, savedEntry]
       .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   } else {
     return json({ ok: false, error: "invalid_cash_flow_request" }, 400, PRIVATE_NO_STORE);

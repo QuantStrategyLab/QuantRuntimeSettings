@@ -68,7 +68,7 @@ import { NOW, account, historyDays, get, body, assertNoPrivate, conforms } from 
     globalThis.fetch = realFetch;
   }
   // The Desk totals follow the shared management cohort, read through the object's fixed read-only path.
-  assert.deepEqual([...new Set(actions)].sort(), ["account_facts_history_read", "account_facts_list", "account_management_read", "credential_maintenance_read", "desk_readback_latest"]);
+  assert.deepEqual([...new Set(actions)].sort(), ["account_facts_list", "account_management_read", "credential_maintenance_read", "desk_readback_latest"]);
   assert.equal(kvPuts, 0, "zero config-store writes");
   assert.equal(outbound, 0, "zero outbound provider/collector fetches");
   assert.deepEqual([...__test.DESK_N1_READ_COMMANDS], ["account_facts_list", "account_facts_history_read", "credential_maintenance_read", "desk_readback_latest", "runtime_control_pilot_read"]);

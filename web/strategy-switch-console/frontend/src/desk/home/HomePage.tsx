@@ -287,7 +287,7 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
     }
   };
 
-  const recordCashFlow = async (entry: { target_id: string; date: string; type: "deposit" | "withdrawal"; amount: number; currency: string; note?: string }) => {
+  const recordCashFlow = async (entry: { target_id: string; date: string; type: "deposit" | "withdrawal"; amount: number; currency: string; note?: string; fx_conversion?: { to: string; rate: number } }) => {
     if (mock) return;
     await postJson("/api/desk/cash-flows", { action: "add", ...entry });
     overview.reload();

@@ -12,7 +12,6 @@ import { managementCohort } from "../account_mapping/management_cohort.js";
 import { credentialItems } from "./credentials.js";
 import { defaultCredentialCalendarProjection } from "../credential_calendar/defaults.js";
 import { DeskError } from "./http.js";
-import { targetObservationRole } from "./readback.js";
 
 function optionsByPlatform(targets) {
   const options = {};
@@ -373,12 +372,12 @@ export async function readFactsModel(env, deps, config, now, scope = null) {
     let pausedModel;
     let quietPausedIds;
     if (scope?.paused?.length) {
+      const pausedIds = new Set(scope.paused.map(target => target.id));
       const quietPaused = [];
       const effectiveMonitored = [];
       for (const target of scope.active) {
         const row = factsRowFor(fullActiveModel, target);
-        const role = targetObservationRole(target);
-        const quiet = (role === "paused" || role === "archived") && row?.data_status !== "fresh";
+        const quiet = pausedIds.has(target.id) && row?.data_status !== "fresh";
         (quiet ? quietPaused : effectiveMonitored).push(target);
       }
       if (quietPaused.length) {

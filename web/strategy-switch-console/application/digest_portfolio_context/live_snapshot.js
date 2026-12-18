@@ -248,7 +248,7 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
   const { equity, liveTargetIds } = summarizeEquity({
     targets: (targets ?? []).filter(target => target
       && !isDormantTarget(target, runtimeTargets)
-      && !isQuietPausedTarget(target, factsModel ? factsRowFor(factsModel, target) : null)),
+      && !isQuietPausedTarget(target, factsModel ? factsRowFor(factsModel, target) : null, runtimeTargets)),
     factsModel,
     fxMap,
   });

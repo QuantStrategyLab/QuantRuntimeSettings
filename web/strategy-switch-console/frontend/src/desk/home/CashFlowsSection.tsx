@@ -9,6 +9,7 @@ export interface StoredCashFlow {
   currency: string;
   note?: string;
   fx_conversion?: { to: string; rate: number };
+  fx_override_id?: string;
   origin: "auto" | "manual";
   deletable: boolean;
 }
@@ -25,6 +26,7 @@ export interface CashFlowEntryInput {
   amount: number;
   currency: string;
   note?: string;
+  fx_conversion?: { to: string; rate: number };
 }
 
 function isCurrencyMismatch(flow: StoredCashFlow, accountCurrency: string): boolean {
@@ -34,11 +36,12 @@ function isCurrencyMismatch(flow: StoredCashFlow, accountCurrency: string): bool
   return !(flow.fx_conversion && flow.fx_conversion.to === target && flow.fx_conversion.rate > 0);
 }
 
-export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts, onLoadCashFlows, onRecordCashFlow, onDeleteCashFlow }: {
+export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts, usdRates = {}, onLoadCashFlows, onRecordCashFlow, onDeleteCashFlow }: {
   open: boolean;
   targetId: string;
   accountCurrency: string;
   hideAmounts: boolean;
+  usdRates?: Readonly<Record<string, string>>;
   onLoadCashFlows?: (targetId: string) => Promise<CashFlowsReadResult>;
   onRecordCashFlow: (entry: CashFlowEntryInput) => Promise<void>;
   onDeleteCashFlow?: (targetId: string, id: string) => Promise<void>;
@@ -56,6 +59,7 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
   const [canonicalTargetId, setCanonicalTargetId] = useState(targetId);
   const [flowsState, setFlowsState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [fxEdit, setFxEdit] = useState<{ id: string; rate: string } | null>(null);
   const [reloadSeq, setReloadSeq] = useState(0);
 
   useEffect(() => {
@@ -105,42 +109,137 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
           {flows.map(flow => {
             const mismatch = isCurrencyMismatch(flow, accountCurrency);
             const signed = `${flow.type === "deposit" ? "+" : "−"}${formatMoney(flow.amount, flow.currency, { digits: 2 }) ?? `${flow.amount} ${flow.currency}`}`;
+            const editingFx = fxEdit?.id === flow.id;
+            const suggestedRate = accountCurrency === "USD" && usdRates[flow.currency]
+              ? String(Number(Number(usdRates[flow.currency]).toFixed(6)))
+              : "";
             return (
-              <li key={flow.id} className="mrd-v5setting" style={{ alignItems: "center", gap: 8 }}>
+              <li key={flow.id} className="mrd-v5setting" style={{ flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                 <span>
                   {flow.date} · {flow.type === "deposit" ? "Deposit" : "Withdrawal"} · {hideAmounts ? "••••" : signed}
                   {" "}
                   <span className="mrd-v5tag">{flow.origin}</span>
+                  {flow.fx_conversion ? <> <span className="mrd-v5tag">{`FX ${flow.fx_conversion.rate} → ${flow.fx_conversion.to}`}</span></> : null}
                   {mismatch ? <> <span className="mrd-v5tag mrd-v5attn">Currency mismatch · not applied</span></> : null}
                   {flow.note ? <> · {flow.note}</> : null}
                 </span>
-                {flow.deletable && onDeleteCashFlow ? (
-                  <button
-                    type="button"
-                    className="mrd-v5pill"
-                    disabled={deletingId === flow.id}
-                    onClick={async () => {
-                      setDeletingId(flow.id);
-                      setCfMsg(null);
-                      try {
-                        await onDeleteCashFlow(canonicalTargetId, flow.id);
-                        setReloadSeq(n => n + 1);
-                      } catch (err) {
-                        const msg = err instanceof Error ? err.message : String(err);
-                        setCfMsg({ ok: false, text: `Delete failed (${msg})` });
-                      } finally {
-                        setDeletingId(null);
-                      }
-                    }}
-                  >
-                    {deletingId === flow.id ? "Deleting…" : "Delete"}
-                  </button>
+                <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                  {mismatch && !editingFx ? (
+                    <button
+                      type="button"
+                      className="mrd-v5pill"
+                      onClick={() => {
+                        setCfMsg(null);
+                        setFxEdit({ id: flow.id, rate: suggestedRate });
+                      }}
+                    >
+                      Set FX rate
+                    </button>
+                  ) : null}
+                  {flow.fx_override_id && onDeleteCashFlow ? (
+                    <button
+                      type="button"
+                      className="mrd-v5pill"
+                      disabled={deletingId === flow.fx_override_id}
+                      onClick={async () => {
+                        if (!flow.fx_override_id) return;
+                        setDeletingId(flow.fx_override_id);
+                        setCfMsg(null);
+                        try {
+                          await onDeleteCashFlow(canonicalTargetId, flow.fx_override_id);
+                          setReloadSeq(n => n + 1);
+                        } catch (err) {
+                          const msg = err instanceof Error ? err.message : String(err);
+                          setCfMsg({ ok: false, text: `Clear FX failed (${msg})` });
+                        } finally {
+                          setDeletingId(null);
+                        }
+                      }}
+                    >
+                      {deletingId === flow.fx_override_id ? "Clearing…" : "Clear FX"}
+                    </button>
+                  ) : null}
+                  {flow.deletable && onDeleteCashFlow ? (
+                    <button
+                      type="button"
+                      className="mrd-v5pill"
+                      disabled={deletingId === flow.id}
+                      onClick={async () => {
+                        setDeletingId(flow.id);
+                        setCfMsg(null);
+                        try {
+                          await onDeleteCashFlow(canonicalTargetId, flow.id);
+                          setReloadSeq(n => n + 1);
+                        } catch (err) {
+                          const msg = err instanceof Error ? err.message : String(err);
+                          setCfMsg({ ok: false, text: `Delete failed (${msg})` });
+                        } finally {
+                          setDeletingId(null);
+                        }
+                      }}
+                    >
+                      {deletingId === flow.id ? "Deleting…" : "Delete"}
+                    </button>
+                  ) : null}
+                </span>
+                {editingFx ? (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", width: "100%" }}>
+                    <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: "0.85em" }}>
+                      <span>{`1 ${flow.currency} =`}</span>
+                      <input
+                        type="number"
+                        min="0.000001"
+                        step="0.0001"
+                        value={fxEdit.rate}
+                        disabled={cfBusy}
+                        onChange={e => setFxEdit({ id: flow.id, rate: e.target.value })}
+                        placeholder="0.1285"
+                        style={{ width: 96 }}
+                      />
+                      <span>{accountCurrency}</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="mrd-v5pill mrd-v5solid"
+                      disabled={cfBusy || !(Number(fxEdit.rate) > 0)}
+                      onClick={async () => {
+                        const rate = Number(fxEdit.rate);
+                        if (!Number.isFinite(rate) || rate <= 0) return;
+                        setCfBusy(true);
+                        setCfMsg(null);
+                        try {
+                          await onRecordCashFlow({
+                            target_id: canonicalTargetId,
+                            date: flow.date,
+                            type: flow.type,
+                            amount: flow.amount,
+                            currency: flow.currency,
+                            fx_conversion: { to: accountCurrency, rate },
+                          });
+                          setFxEdit(null);
+                          setReloadSeq(n => n + 1);
+                          setCfMsg({ ok: true, text: `Saved FX rate (${rate} ${accountCurrency}/${flow.currency}).` });
+                        } catch (err) {
+                          const msg = err instanceof Error ? err.message : String(err);
+                          setCfMsg({ ok: false, text: `Save FX failed (${msg})` });
+                        } finally {
+                          setCfBusy(false);
+                        }
+                      }}
+                    >
+                      {cfBusy ? "Saving…" : "Save FX"}
+                    </button>
+                    <button type="button" className="mrd-v5pill" disabled={cfBusy} onClick={() => setFxEdit(null)}>
+                      Cancel
+                    </button>
+                  </div>
                 ) : null}
               </li>
             );
           })}
         </ul>
       ) : null}
+      {cfMsg && !cfOpen ? <p className={cfMsg.ok ? "mrd-v5note mrd-v5ok" : "mrd-v5note mrd-v5dn"} role="status">{cfMsg.text}</p> : null}
       {cfOpen ? (
         <div className="mrd-v5rot" data-testid="cash-flow-form" ref={cfForm}>
           <div className="mrd-v5rot-row">

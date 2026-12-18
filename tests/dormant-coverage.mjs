@@ -120,4 +120,12 @@ export async function validateDormantCoverage({ account, world, conforms, golden
   assert.equal(pausedDigest.dormant[0].platform, "firstrade");
   assert.equal(pausedDigest.dormant[0].count, 2);
   assert.equal(pausedDigest.dormant[0].all_paused, undefined, "platform has active/fresh rows alongside quiet paused rows");
+
+  // A managed target that omits observation_role fails closed to paused and stays quiet when stale/missing.
+  delete accounts[1].option.observation_role;
+  deps.runtimeTargets["firstrade.primary"] = { desired_state: "managed" };
+  const unsetManagedView = await overview();
+  assert.equal(unsetManagedView.book.value[1].observation_role, "paused");
+  assert.equal(unsetManagedView.freshness.data_status, "ready");
+  assert.deepEqual(unsetManagedView.totals.coverage, { state: "complete", included: 2, total: 2, reasons: [] });
 }
