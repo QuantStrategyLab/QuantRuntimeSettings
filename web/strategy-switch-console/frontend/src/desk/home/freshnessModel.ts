@@ -2,7 +2,7 @@
  * Freshness of the page's own reads (overview, accounts), as chip states, plus the refresh policy.
  * Pure, so the rules are testable without a DOM; the server decides what is stale (session-aware).
  */
-import type { N1Accounts, N1Overview } from "../contract/n1";
+import type { N1Accounts, N1Overview, N1Ribbon } from "../contract/n1";
 import type { Freshness } from "../contract/types";
 import type { FreshnessChipState } from "../components/stateModel.ts";
 import { worstFreshness } from "../components/stateModel.ts";
@@ -20,6 +20,26 @@ function loadState<T>(load: Loadable<DeskResult<T>>, pick: (data: T) => Freshnes
 
 export function overviewFreshness(load: Loadable<DeskResult<N1Overview>>): FreshnessChipState {
   return loadState(load, data => read(data.freshness));
+}
+
+/**
+ * Ribbon freshness for the page-level dot and refresh banner. When every account is paused
+ * (`tape.coverage.total === 0`) and no read error occurred, an empty run tape carries no
+ * observation instant (`time_basis_unavailable`) by design and must not degrade a healthy
+ * overview/accounts read into a false "Some data on this page is not current" banner.
+ */
+export function effectiveRibbonFreshness(
+  load: { state: "loading" } | { state: "failed" } | { state: "ready"; result: DeskResult<N1Ribbon> },
+): FreshnessChipState {
+  if (load.state === "loading") return { kind: "loading" };
+  if (load.state === "failed") return { kind: "failed" };
+  const data = load.result.data;
+  const tape = data.tape;
+  const idleNoScheduled = data.freshness.data_status === "unavailable"
+    && tape.coverage.total === 0
+    && (tape.status === "known" || (tape.status === "unknown" && tape.reason === "time_basis_unavailable"));
+  if (idleNoScheduled) return { kind: "read", data_status: "ready", age_seconds: null };
+  return read(data.freshness);
 }
 
 /** The worst active broker: one stale or unavailable active broker makes the accounts block not current. */

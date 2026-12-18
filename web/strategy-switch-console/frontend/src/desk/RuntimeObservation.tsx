@@ -1,9 +1,16 @@
 import type { N1BookRow } from "./contract/n1";
 
 export function RuntimeObservation({ row }: { row: N1BookRow }) {
-  const { desired_state, observed_state, observed_reason } = row;
+  const { desired_state, observed_state, observed_reason, observation_role } = row;
   if (!observed_state) return null;
   if (observed_state === "no_runtime") return <small>Dormant · No runtime · Observation not applicable</small>;
+  if (
+    (observation_role === "paused" || observation_role === "archived")
+    && desired_state !== "dormant"
+    && observed_state === "unknown"
+  ) {
+    return <small>Paused · No active trading runtime</small>;
+  }
   const issue = observed_state === "drift" || observed_state === "unknown";
   return (
     <small>

@@ -34,9 +34,25 @@ function relative(iso: string | null | undefined): string | null {
   return `${Math.round(hours / 24)} d ago`;
 }
 
+function credentialForRow(
+  row: N1BookRow,
+  urgent: readonly CredentialItem[],
+  allCredentials: readonly CredentialItem[],
+): CredentialItem | undefined {
+  const rowLabel = accountName(row).trim().toLowerCase();
+  const exactUrgent = urgent.find(item => item.platform === row.platform && item.label.trim().toLowerCase() === rowLabel);
+  if (exactUrgent) return exactUrgent;
+  // If this specific account has its own non-urgent credential entry (e.g. LongBridge Paper
+  // valid for months while SG/HK expire soon), do not inherit a sibling account's expiry warning.
+  const hasDedicatedCredential = allCredentials.some(
+    item => item.platform === row.platform && item.label.trim().toLowerCase() === rowLabel,
+  );
+  if (hasDedicatedCredential) return undefined;
+  return urgent.find(item => item.platform === row.platform);
+}
+
 export function AccountsList({ asOf = null, timeZone, book, dormant, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, usdRates = {}, onOpen }: AccountsListProps) {
   const urgent = credentialsUnknown ? [] : attentionCredentials(credentials, credentialsReadAt);
-  const credentialByPlatform = new Map(urgent.map(item => [item.platform, item]));
   return (
     <section className="mrd-v5accounts" aria-labelledby="mrd-home-accounts" data-stale={asOf && asOf.status !== "ready" ? "true" : undefined}>
       <h2 id="mrd-home-accounts" className="mrd-v5sec">Accounts</h2>
@@ -54,10 +70,11 @@ export function AccountsList({ asOf = null, timeZone, book, dormant, credentials
           const snapshot = row.nav.status === "known" || row.nav.status === "stale" ? row.nav.observed_at : null;
           const when = relative(snapshot);
           const base = accountRunStateLabel(row);
-          const credential = credentialByPlatform.get(row.platform);
+          const credential = credentialForRow(row, urgent, credentials);
           const credDays = credential && credential.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, credentialsReadAt) : null;
           const isPaused = row.observation_role === "paused" || row.observation_role === "archived";
           const stale = row.nav.status === "stale" && !isPaused;
+          const pausedLastNav = isPaused && row.nav.status === "stale";
           const drift = row.config.state === "drift" && row.config.drift_count.status === "known" && row.config.drift_count.value > 0;
           const navAmount = row.nav.status === "unknown" ? null : row.nav.amount;
           const navCurrency = row.nav.status === "unknown" ? null : row.nav.currency;
@@ -75,7 +92,7 @@ export function AccountsList({ asOf = null, timeZone, book, dormant, credentials
                   {badge ? <span className="mrd-v5role" data-role={badge.kind}>{badge.label}</span> : null}
                 </span>
                 <small>
-                  {base}{when ? ` · ${when} reconciled` : ""}
+                  {base}{when ? (pausedLastNav ? ` · Last NAV ${when}` : ` · ${when} reconciled`) : ""}
                   {stale ? <> · <em className="mrd-v5warn">No new data</em></> : null}
                   {credential && credDays !== null ? <> · <em className="mrd-v5warn">{credDays < 0 || credential.phase === "expired" ? "Token expired" : `Token in ${credDays} d`}</em></> : null}
                   {drift ? <> · <em className="mrd-v5warn">Settings differ from broker</em></> : null}

@@ -14,7 +14,7 @@ import { AccessCard, DeskShell } from "./shell/DeskShell";
 import { CommandPalette, type CommandItem } from "./shell/CommandPalette";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
 import { worstFreshness, type FreshnessChipState } from "./components/stateModel.ts";
-import { needsRefreshPrompt, shouldRefreshOnVisible } from "./home/freshnessModel.ts";
+import { effectiveRibbonFreshness, needsRefreshPrompt, shouldRefreshOnVisible } from "./home/freshnessModel.ts";
 import { liveHref } from "./shell/liveHref.ts";
 import { HomePage } from "./home/HomePage";
 import { resolvedFleetMode } from "./home/model";
@@ -215,9 +215,7 @@ export default function DeskApp() {
   const serverClock = session.state === "ready" && offsetMs !== null;
   const nowIso = serverNowIso(serverClock ? offsetMs : null, clientNow);
   const timeZone = session.state === "ready" ? resolveTimeZone(session.result.data.time_zone) : resolveTimeZone(null);
-  const ribbonFreshness: FreshnessChipState = ribbon.state === "loading" ? { kind: "loading" }
-    : ribbon.state === "failed" ? { kind: "failed" }
-    : { kind: "read", ...ribbon.result.data.freshness };
+  const ribbonFreshness: FreshnessChipState = effectiveRibbonFreshness(ribbon);
   // One dot for the whole page: the worst of the ribbon, the overview and the accounts.
   const freshness = worstFreshness([ribbonFreshness, ...pageFreshness]);
 
