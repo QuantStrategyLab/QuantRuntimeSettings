@@ -17,7 +17,8 @@ type PilotRecord = {
     approval: { valid_until: string | null; days_left: number | null };
     monitor: { last_run_at: string; missing_calls: number; failed_calls: number; alerts_today: number };
     decisions: { at: string; action: string; result: string; reason: string }[];
-    stop: { last_kind: string | null; last_result: string | null; at: string | null };
+    stop: { last_kind: string | null; last_result: string | null; at: string | null;
+      zero_checks?: Array<{ sampled_at: string; all_zero: boolean | null }> };
   };
 };
 type Services = Record<Service, PilotRecord | null>;
@@ -92,6 +93,7 @@ export function PilotStatus({ record, nowIso, session }: StatusProps) {
       </dd></div>
     </dl>
     <div>Last stop · {display(stop.last_kind)} · {stop.last_result?.replaceAll("_", " ") ?? "unknown"} · {ago(stop.at)}</div>
+    {stop.zero_checks && <div>Zero checks · {stop.zero_checks.length < 2 ? "incomplete" : stop.zero_checks.every(c => c.all_zero === true) ? "both zero" : stop.zero_checks.some(c => c.all_zero === false) ? "not zero" : "unknown"} · {stop.zero_checks.map(c => ago(c.sampled_at)).join(", ")}</div>}
     <div>Monitor {ago(monitor.last_run_at)} · Missing calls {monitor.missing_calls} · Failed calls {monitor.failed_calls} · Alerts today {monitor.alerts_today}</div>
     {decisions.length === 0 ? <div>No recent decisions</div> : <details>
       <summary>Recent decisions ({decisions.length})</summary>

@@ -105,6 +105,22 @@ const liveOnly = { ...sample, services: { live: { ...sample.services.live, decis
   { action: "reset-paper", result: "unknown", reason: "no_result", at: "2030-01-08T14:58:00.000001+00:00" },
 ] } } };
 assert.ok(helpers.pilotStatusRecords(liveOnly));
+// An emergency latch requires a PAPER reset; the producer reports it as awaiting reset.
+const awaitingReset = structuredClone(sample);
+awaitingReset.services.paper.run.awaiting = "reset";
+assert.ok(helpers.pilotStatusRecords(awaitingReset));
+// Double-zero evidence from the last stop is optional, at most two samples, null when incomplete.
+const zeroChecks = structuredClone(sample);
+zeroChecks.services.paper.stop.zero_checks = [
+  { sampled_at: "2030-01-08T14:50:00Z", all_zero: true }, { sampled_at: "2030-01-08T14:51:05Z", all_zero: null },
+];
+assert.ok(helpers.pilotStatusRecords(zeroChecks));
+for (const bad of [[{ sampled_at: "x", all_zero: true }], [{ sampled_at: "2030-01-08T14:50:00Z", all_zero: 1 }],
+  Array(3).fill({ sampled_at: "2030-01-08T14:50:00Z", all_zero: true }), "both"]) {
+  const changed = structuredClone(sample);
+  changed.services.paper.stop.zero_checks = bad;
+  assert.equal(helpers.pilotStatusRecords(changed), null);
+}
 liveOnly.services.live.decisions.reverse();
 assert.equal(helpers.pilotStatusRecords(liveOnly), null);
 
