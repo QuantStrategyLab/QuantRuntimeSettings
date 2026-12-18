@@ -9,7 +9,7 @@
 // a combined NAV. Missing sources stay unknown; empty lists are never offered
 // as "nothing to do" or "no accounts".
 import { RUNTIME_DAILY_TIMEZONE } from "../../runtime_daily_contract.js";
-import { dormantRoster, dormantSummary, driftNeed, isQuietPausedTarget, optionsForTargets, portfolioScope } from "./dormant.js";
+import { dormantRoster, dormantSummary, driftNeed, isPausedTarget, isQuietPausedTarget, optionsForTargets, portfolioScope } from "./dormant.js";
 import { AMOUNT_TEXT, bookNav, overviewTotals } from "./overview-totals.js";
 export { bookNav, overviewTotals };
 import { displayName } from "../../display_names.js";
@@ -260,7 +260,9 @@ function bookRow(target, configured, inputs) {
     || target.config?.snapshot_only === true
     || resolvedObservationRole !== "active"
     ? resolvedObservationRole
-    : null;
+    : isPausedTarget(target, inputs.scope?.registry)
+      ? "paused"
+      : null;
   return {
     target_id: target.id,
     platform: target.platform,
@@ -290,7 +292,7 @@ export function overviewProjection(inputs) {
   if (!config.ok) return unavailableOverview(inputs);
   const targets = scope.active;
   const quietPausedIds = facts.quietPausedIds ?? (facts.ok && scope.paused?.length
-    ? new Set(scope.paused.filter(target => isQuietPausedTarget(target, factsRowFor(facts.model, target))).map(target => target.id))
+    ? new Set(scope.paused.filter(target => isQuietPausedTarget(target, factsRowFor(facts.model, target), scope.registry)).map(target => target.id))
     : new Set());
   const monitoredTargets = quietPausedIds.size ? scope.active.filter(target => !quietPausedIds.has(target.id)) : scope.active;
   const monitoredConfig = quietPausedIds.size

@@ -142,6 +142,7 @@ export function AccountDrawer({ open, row, credentials, readAt, timeZone, hideAm
           targetId={row.target_id}
           accountCurrency={row.nav.currency}
           hideAmounts={hideAmounts}
+          usdRates={usdRates}
           onLoadCashFlows={onLoadCashFlows}
           onRecordCashFlow={onRecordCashFlow}
           onDeleteCashFlow={onDeleteCashFlow}

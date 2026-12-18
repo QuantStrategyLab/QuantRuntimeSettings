@@ -1,4 +1,4 @@
-import { dormantAccount } from "../runtime_control_config/helpers.js";
+import { dormantAccount, managedAccount } from "../runtime_control_config/helpers.js";
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { factsObservedAt, factsRowFor, platformLabel } from "./accounts.js";
 import { readbackTargets, targetObservationRole } from "./readback.js";
@@ -12,13 +12,27 @@ export function isDormantTarget(target, registry = RUNTIME_TARGETS) {
   return dormantAccount(platform, key, registry);
 }
 
-export function isPausedTarget(target) {
+export function isManagedTarget(target, registry = RUNTIME_TARGETS) {
+  const { platform, key, config } = target;
+  const id = config?.runtime_status_target_id;
+  if (id?.startsWith(platform + ".") && registry[id]) return registry[id].desired_state === "managed";
+  return managedAccount(platform, key, registry);
+}
+
+export function isPausedTarget(target, registry = RUNTIME_TARGETS) {
+  const declared = typeof target?.config?.observation_role === "string"
+    ? target.config.observation_role.trim().toLowerCase()
+    : "";
+  // Managed targets without an explicit role fail closed to paused, matching runtime_control_config.
+  if (!declared && target?.config?.snapshot_only !== true && isManagedTarget(target, registry)) {
+    return true;
+  }
   const role = targetObservationRole(target);
   return role === "paused" || role === "archived";
 }
 
-export function isQuietPausedTarget(target, row) {
-  return isPausedTarget(target) && row?.data_status !== "fresh";
+export function isQuietPausedTarget(target, row, registry = RUNTIME_TARGETS) {
+  return isPausedTarget(target, registry) && row?.data_status !== "fresh";
 }
 
 export function optionsForTargets(targets) {
@@ -35,7 +49,7 @@ export function portfolioScope(config, registry = RUNTIME_TARGETS) {
       dormant.push(target);
     } else {
       active.push(target);
-      (isPausedTarget(target) ? paused : monitored).push(target);
+      (isPausedTarget(target, registry) ? paused : monitored).push(target);
     }
   }
   const activeConfig = { ...config, value: { ...config.value, options: optionsForTargets(active) } };

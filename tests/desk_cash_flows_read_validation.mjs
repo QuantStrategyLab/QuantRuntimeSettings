@@ -83,6 +83,43 @@ function makeReq(query = "?target_id=ibkr/soxl", method = "GET") {
   const delBody = await delRes.json();
   assert.equal(delBody.ok, true);
   assert.equal(delBody.target_id, "ibkr/soxl");
+
+  // Save fx_conversion overlay for the auto-synced HKD deposit and verify GET merges it without duplicating.
+  const fxSave = await saveAccountCashFlowResponse(
+    new Request("https://console.example/api/desk/cash-flows", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://console.example" },
+      body: JSON.stringify({
+        action: "add",
+        target_id: "ibkr/soxl-live",
+        date: "2026-12-05",
+        type: "deposit",
+        amount: 50,
+        currency: "HKD",
+        fx_conversion: { to: "USD", rate: 0.1285 },
+      }),
+    }),
+    {},
+    {
+      requireSameOrigin: () => {},
+      readSession: async () => ({ login: "owner", admin: true }),
+      loadAccountOptions: async () => OPTIONS,
+      readConfigJson: async (_env, key) => store.get(key) ?? null,
+      writeConfigJson: async (_env, key, val) => { store.set(key, val); },
+    },
+  );
+  assert.equal(fxSave.status, 200);
+  const fxRead = await listAccountCashFlowsResponse(makeReq("?target_id=ibkr/soxl"), {}, {
+    readSession: async () => ({ login: "owner", admin: true }),
+    loadAccountOptions: async () => OPTIONS,
+    readConfigJson: async (_env, key) => store.get(key) ?? null,
+  });
+  const fxBody = await fxRead.json();
+  assert.equal(fxBody.flows.length, 2, "FX overlay merges onto auto row without duplicating");
+  const hkdFlow = fxBody.flows.find((f) => f.currency === "HKD");
+  assert.equal(hkdFlow.origin, "auto");
+  assert.deepEqual(hkdFlow.fx_conversion, { to: "USD", rate: 0.1285 });
+  assert.ok(hkdFlow.fx_override_id, "returns manual fx_override_id so it can be cleared");
 }
 
 console.log("desk_cash_flows_read_validation: PASS");
