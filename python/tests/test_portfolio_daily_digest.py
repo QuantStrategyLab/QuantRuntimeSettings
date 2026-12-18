@@ -23,7 +23,7 @@ import cloud_run_daily_digest as app  # noqa: E402
 JOB = 'projects/example-proj/locations/us-central1/jobs/daily-digest'
 REPORT_DATE = '2026-12-04'
 DAY = '2026-12-03'
-NOW = datetime.fromisoformat('2026-12-04T07:00:00+08:00')
+NOW = datetime.fromisoformat('2026-12-04T08:00:00+08:00')
 TOKEN = 'synthetic-read-only-token-for-tests'
 PORTFOLIO_ENDPOINT = 'https://console.example' + app.PORTFOLIO_CONTEXT_PATH
 STALE_CONTEXT = {
@@ -556,7 +556,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
 
     def test_dynamic_fetch_skips_when_time_budget_is_exhausted(self):
         self.store = MemoryStore()
-        self.now = datetime.fromisoformat('2026-12-04T07:21:00+08:00')
+        self.now = datetime.fromisoformat('2026-12-04T08:21:00+08:00')
         opener = _Opener(body=json.dumps({'ok': True, 'business_day': DAY,
                                           'portfolio_context': {'risk_tier': 'balanced'}}).encode())
         status, result, _ = self._execute(_configuration(), opener)
@@ -702,7 +702,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             'notification_events': [],
         }
         cfg = _configuration(expected=[binding])
-        end = datetime.fromisoformat(f'{REPORT_DATE}T07:10:00+08:00')
+        end = datetime.fromisoformat(f'{REPORT_DATE}T08:10:00+08:00')
         slot = binding['candidate_slot']
         with patch.dict(os.environ, {'QRS_UNIFIED_NOTIFICATION_ENABLED': 'true'}, clear=False):
             ok_store = MemoryStore({f'schwab/{DAY}/{slot}.json': {'schema_version': 'qsl.digest_candidates.v1', 'producer_status': 'projected', 'runs': [paused_row]}})

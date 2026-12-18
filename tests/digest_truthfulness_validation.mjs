@@ -2,6 +2,7 @@
 // the cash-flow currency guard. All data is synthetic.
 import assert from "node:assert/strict";
 import { buildPortfolioContext } from "../web/strategy-switch-console/application/digest_portfolio_context/http.js";
+import { buildObservedCurves } from "../web/strategy-switch-console/application/desk/performance.js";
 import {
   computePortfolioDigestMetrics as projectMetrics,
   convertCashFlows,
@@ -174,6 +175,44 @@ const oneTarget = [targets[0]];
   assert.deepEqual(result.unconverted, []);
   // Without an account currency the legacy conversion is unchanged.
   assert.equal(convertCashFlows([hkd], "USD", FX).converted.length, 1);
+
+  // Auto-synced broker flows (`origin: "auto"`) fall back to live FX when unpinned, while manual
+  // flows without `fx_conversion` remain guarded and explicit overrides always take precedence.
+  const autoHkd = { ...hkd, id: "f6", origin: "auto" };
+  const autoPinned = { ...hkd, id: "f7", origin: "auto", fx_conversion: { to: "USD", rate: 0.13 } };
+  const autoNoRate = { id: "f8", type: "deposit", amount: 100, currency: "CHF", date: "2026-12-08", origin: "auto" };
+  const autoRes = convertCashFlows([autoHkd, autoPinned, autoNoRate], "USD", FX, "USD");
+  assert.deepEqual(autoRes.converted.map(f => f.id), ["f6", "f7"]);
+  assert.ok(Math.abs(autoRes.converted[0].amount - 2000 * FX.HKD) < 1e-9);
+  assert.equal(autoRes.converted[1].amount, 2000 * 0.13);
+  assert.deepEqual(autoRes.unconverted.map(f => f.id), ["f8"]);
+  assert.deepEqual(autoRes.mismatched, []);
+
+  // Desk observed curves apply both pinned fx_conversion and auto-synced live FX consistently.
+  const deskMember = {
+    target_id: "ibkr/soxl",
+    platform: "ibkr",
+    failure: null,
+    series: [{ currency: "USD", points: [usd("2026-12-07", 1000), usd("2026-12-08", 1100)] }],
+  };
+  const hkdDeposit = { id: "d1", type: "deposit", amount: 780, currency: "HKD", date: "2026-12-08", origin: "auto" };
+  const autoCurve = buildObservedCurves([deskMember], { "ibkr/soxl": [hkdDeposit] }, { HKD: 1 / 7.8 });
+  assert.equal(autoCurve.by_target["ibkr/soxl"].basis, "cash_flow_adjusted");
+  assert.equal(Number(autoCurve.by_target["ibkr/soxl"].indexed[1]), 100, "780 HKD deposit at 7.8 HKD/USD nets out $100 gain");
+
+  const pinnedCurve = buildObservedCurves(
+    [deskMember],
+    { "ibkr/soxl": [{ id: "d2", type: "deposit", amount: 780, currency: "HKD", date: "2026-12-08", origin: "manual", fx_conversion: { to: "USD", rate: 1 / 7.8 } }] },
+  );
+  assert.equal(pinnedCurve.by_target["ibkr/soxl"].basis, "cash_flow_adjusted");
+  assert.equal(Number(pinnedCurve.by_target["ibkr/soxl"].indexed[1]), 100, "pinned manual fx_conversion nets out gain in Desk curves");
+
+  const manualUnpinned = buildObservedCurves(
+    [deskMember],
+    { "ibkr/soxl": [{ id: "d3", type: "deposit", amount: 780, currency: "HKD", date: "2026-12-08", origin: "manual" }] },
+    { HKD: 1 / 7.8 },
+  );
+  assert.equal(manualUnpinned.by_target["ibkr/soxl"].basis, "nav_change_unadjusted", "unpinned manual mismatch is never silently applied");
 }
 
 // Replay: synthetic fixture shaped like the 12-09 withdrawal (a third of the portfolio leaves a HKD account)

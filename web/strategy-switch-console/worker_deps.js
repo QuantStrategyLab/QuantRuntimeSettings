@@ -99,6 +99,7 @@ export function buildDeskN1BaseDeps(options) {
       return res?.readbacks || {};
     },
     cashFlows: (e, targetIds) => readAccountCashFlows(e, targetIds, readConfigJson, readConfigJsonBatch),
+    readFxToBase: (e) => digestFxToBase(e),
   };
 }
 

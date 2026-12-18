@@ -185,11 +185,11 @@ authentic broker outcomes and real notification delivery remain unproven.
 > configuration is not recorded in this repository.
 
 The standalone notification image uses `python/Dockerfile.digest`. Cloud Scheduler
-calls its authenticated `POST /daily-digest` endpoint at `0,30 7 * * *`, timezone
+calls its authenticated `POST /daily-digest` endpoint at `0,30 8 * * *`, timezone
 `Asia/Singapore`, with an OIDC service identity. Set minimum instances to zero,
 maximum instances and concurrency to one, and request timeout to 300 seconds.
 Instance limits are capacity settings, not deduplication guarantees.
-The 07:00 slot sends the report. The 07:30 slot only checks the persisted receipt
+The 08:00 slot sends the report. The 08:30 slot only checks the persisted receipt
 and emits a fixed error status when it cannot confirm on-time acceptance; it
 never reads financial inputs, reserves a send or produces a second report.
 
@@ -204,7 +204,7 @@ on a later calendar day is expired, not relabelled as a new report. Only the
 Cloud Run invoker identity authenticates a request; Scheduler headers alone
 are not authentication.
 
-The approved slots are the 07:00 and 07:30 minutes. RFC3339 seconds and fractional
+The approved slots are the 08:00 and 08:30 minutes. RFC3339 seconds and fractional
 seconds within those minutes are accepted and retained in the original scheduled
 timestamp; other minutes and future timestamps remain invalid. Rejected requests
 log a fixed reason code at error severity without recording header values.
@@ -227,8 +227,8 @@ risk block is present. These display details do not rewrite execution status,
 known order/fill counts, routing, receipt keys or send reservations. An observed
 run alone is not proof that its evidence was stored or delivered successfully.
 
-Upstream reads share at most 120 seconds and stop no later than 07:20. Check the
-07:30 deadline again after reads and rendering. A late invocation sends only
+Upstream reads share at most 120 seconds and stop no later than 08:20. Check the
+08:30 deadline again after reads and rendering. A late invocation sends only
 the existing late notice. It must not send a normal stale report or backfill
 another day. `POST /preview` may validate explicitly selected archived inputs
 after cutoff; it returns only delivery/coverage status, never message text or
@@ -307,9 +307,9 @@ Telegram accepted the report (`accepted`) or an earlier attempt already did
 `expired_slot`) also returns 200 without sending, so read `delivery`, not the
 status alone. An uncertain send, a failed receipt write and an earlier
 unconfirmed attempt return HTTP 502; their reservation still blocks a second
-message. An unconfirmed 07:30 check (`receipt_unverified`) also returns 502,
+message. An unconfirmed 08:30 check (`receipt_unverified`) also returns 502,
 but it does not show whether any reservation exists, for example when the
-07:00 run never started. No 502 is permission to clear a reservation or
+08:00 run never started. No 502 is permission to clear a reservation or
 resend; recovery follows the uncertain-delivery rules above. Monitor the
 structured `delivery` field, source coverage, deadline and missing scheduled
 execution separately, using the existing operations alert channel.

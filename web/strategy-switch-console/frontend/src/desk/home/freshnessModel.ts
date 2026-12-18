@@ -8,6 +8,7 @@ import type { FreshnessChipState } from "../components/stateModel.ts";
 import { worstFreshness } from "../components/stateModel.ts";
 import type { DeskResult } from "../api/endpoints.ts";
 import type { Loadable } from "../components/useDeskLoad.ts";
+import { isPlatformRetired } from "../../../../platform_adapters.js";
 
 const read = (freshness: Freshness): FreshnessChipState => ({ kind: "read", ...freshness });
 
@@ -21,16 +22,17 @@ export function overviewFreshness(load: Loadable<DeskResult<N1Overview>>): Fresh
   return loadState(load, data => read(data.freshness));
 }
 
-/** The worst broker: one stale or unavailable broker makes the accounts block not current. */
+/** The worst active broker: one stale or unavailable active broker makes the accounts block not current. */
 export function brokersFreshness(data: N1Accounts): FreshnessChipState {
   if (data.brokers.status === "unknown") return { kind: "failed" };
-  return worstFreshness(data.brokers.value.map(broker => read(broker.data_freshness)));
+  const activeBrokers = data.brokers.value.filter(broker => !isPlatformRetired(broker.platform));
+  return worstFreshness(activeBrokers.map(broker => read(broker.data_freshness)));
 }
 
 export function accountsFreshness(load: Loadable<DeskResult<N1Accounts>>, overview?: Loadable<DeskResult<N1Overview>>): FreshnessChipState {
   const data = overview?.state === "ready" ? overview.result.data : null;
   if (!data || data.book.status === "unknown") return loadState(load, brokersFreshness);
-  const rows = data.book.value;
+  const rows = data.book.value.filter(row => !isPlatformRetired(row.platform));
   const pausedByPlatform = new Map<string, { total: number; paused: number }>();
   for (const row of rows) {
     const entry = pausedByPlatform.get(row.platform) ?? { total: 0, paused: 0 };
@@ -49,7 +51,9 @@ export function accountsFreshness(load: Loadable<DeskResult<N1Accounts>>, overvi
   return loadState(load, accounts => {
     if (accounts.brokers.status === "unknown") return { kind: "failed" };
     if (missing) return read({ data_status: "unavailable", age_seconds: null });
-    const unaffected = accounts.brokers.value.filter(broker => !quietPlatforms.has(broker.platform));
+    const unaffected = accounts.brokers.value.filter(
+      broker => !isPlatformRetired(broker.platform) && !quietPlatforms.has(broker.platform),
+    );
     return worstFreshness([read(data.freshness), ...unaffected.map(broker => read(broker.data_freshness))]);
   });
 }

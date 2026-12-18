@@ -31,7 +31,7 @@ def stamp(clock):
 
 
 class Clock:
-    def __init__(self, clock='07:00:00'):
+    def __init__(self, clock='08:00:00'):
         self.stamp, self.elapsed = stamp(clock), 0.0
     def now(self): return self.stamp + timedelta(seconds=self.elapsed)
     def monotonic(self): return self.elapsed
@@ -53,7 +53,7 @@ class FetchTests(unittest.TestCase):
                 os.chdir(previous)
 
     def test_after_cutoff_and_late_start_never_run_upstream(self):
-        for clock in ['07:20:00', '07:30:00', '08:00:00']:
+        for clock in ['08:20:00', '08:30:00', '09:00:00']:
             runner = mock.Mock(side_effect=AssertionError('upstream must not run'))
             result, _ = self.execute(runner, Clock(clock))
             self.assertEqual(result['attempts'], 0)
@@ -81,7 +81,7 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(result['attempts'], 0)
 
     def test_total_120s_and_cutoff_cancel_further_commands(self):
-        for clock, expected in [(Clock('07:19:55'), 5), (Clock(), 120)]:
+        for clock, expected in [(Clock('08:19:55'), 5), (Clock(), 120)]:
             def blocked(args, **kwargs):
                 self.assertLessEqual(kwargs['timeout'], 20)
                 clock.sleep(kwargs['timeout'])
@@ -136,27 +136,27 @@ class FetchTests(unittest.TestCase):
 
     def test_cross_process_upstream_budget_does_not_reset(self):
         runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, '', ''))
-        clock = Clock('07:01:59')
-        result, _ = self.execute(runner, clock, {'DIGEST_UPSTREAM_END_AT': stamp('07:02:00').isoformat()})
+        clock = Clock('08:01:59')
+        result, _ = self.execute(runner, clock, {'DIGEST_UPSTREAM_END_AT': stamp('08:02:00').isoformat()})
         self.assertEqual(clock.elapsed, 1)
         self.assertLessEqual(runner.call_count, 1)
 
 
 class WindowTests(unittest.TestCase):
     def test_fixed_date_dst_and_weekend(self):
-        for value in ['2026-01-03T07:10:00+08:00', '2026-07-04T07:10:00+08:00', '2026-10-25T07:10:00+08:00']:
+        for value in ['2026-01-03T08:10:00+08:00', '2026-07-04T08:10:00+08:00', '2026-10-25T08:10:00+08:00']:
             now = datetime.fromisoformat(value)
             with mock.patch.dict(os.environ, {}, clear=True):
                 frozen = deadline.freeze({'INPUT_EVENT_NAME': 'schedule'}, now=now)
             self.assertEqual(frozen['DIGEST_REPORT_DATE'], now.date().isoformat())
-            self.assertEqual(deadline.cutoff(frozen, 7, 30).hour, 7)
+            self.assertEqual(deadline.cutoff(frozen, 8, 30).hour, 8)
             self.assertEqual(frozen['DIGEST_BUSINESS_DAY'], (now.date() - timedelta(days=1)).isoformat())
 
     def test_cross_date_schedule_is_unknown_and_explicit_manual_date_is_preserved(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(ValueError, 'schedule_identity_unknown'):
-                deadline.freeze({'INPUT_EVENT_NAME': 'schedule', 'INPUT_BUSINESS_DAY': '2026-10-20'}, now=stamp('07:10:00'))
-            frozen = deadline.freeze({'INPUT_EVENT_NAME': 'workflow_dispatch', 'INPUT_BUSINESS_DAY': '2026-10-20'}, now=stamp('07:10:00'))
+                deadline.freeze({'INPUT_EVENT_NAME': 'schedule', 'INPUT_BUSINESS_DAY': '2026-10-20'}, now=stamp('08:10:00'))
+            frozen = deadline.freeze({'INPUT_EVENT_NAME': 'workflow_dispatch', 'INPUT_BUSINESS_DAY': '2026-10-20'}, now=stamp('08:10:00'))
         self.assertEqual(frozen['DIGEST_REPORT_DATE'], '2026-10-21')
 
     def test_guard_uses_frozen_report_date_even_after_midnight(self):
@@ -175,7 +175,7 @@ class WindowTests(unittest.TestCase):
 
 
 class SenderTests(unittest.TestCase):
-    def execute(self, clock='07:31:00', *, missing=False, decision=None, accepted=True,
+    def execute(self, clock='08:31:00', *, missing=False, decision=None, accepted=True,
                 builder=None, maintenance_client=None, write_failure=False, phase_clock=None):
         captured = []
         env = dict(ENV)
@@ -225,7 +225,7 @@ class SenderTests(unittest.TestCase):
         self.assertNotIn('receipt_persisted_at', receipt)
 
     def test_before_deadline_cutoff_failure_is_single_nonlate_notice(self):
-        code, receipt, sent, calls, _, _ = self.execute('07:20:00')
+        code, receipt, sent, calls, _, _ = self.execute('08:20:00')
         self.assertEqual((code, calls, len(sent)), (1, 0, 1))
         self.assertNotIn('late', sent[0])
         self.assertFalse(receipt['late'])
@@ -246,7 +246,7 @@ class SenderTests(unittest.TestCase):
 
     def test_api_acceptance_time_is_captured_before_maintenance_ack(self):
         from types import SimpleNamespace
-        clock = Clock('07:20:00')
+        clock = Clock('08:20:00')
         reminder = SimpleNamespace(phase='7', block=lambda locale: 'synthetic maintenance')
         def ack(*args):
             clock.sleep(660)
@@ -254,7 +254,7 @@ class SenderTests(unittest.TestCase):
         client = SimpleNamespace(diagnostic=sender.maintenance.empty_diagnostic(),
             read_due=lambda: reminder, reserve=lambda reminder: True, ack=ack)
         code, receipt, sent, _, _, _ = self.execute(maintenance_client=client, phase_clock=clock.now)
-        self.assertEqual(receipt['accepted_at'], stamp('07:20:00').isoformat())
+        self.assertEqual(receipt['accepted_at'], stamp('08:20:00').isoformat())
         self.assertFalse(receipt['late'])
         self.assertEqual(len(sent), 1)
 
@@ -280,10 +280,10 @@ class SenderTests(unittest.TestCase):
         payload = SimpleNamespace(locale='zh', business_day=DAY, runs=[], notification_summary={})
         def builder(**kwargs):
             return payload, 'synthetic normal digest', []
-        times = iter([stamp('07:10:00'), stamp('07:10:00'), stamp('07:10:00'), stamp('07:29:31')])
-        now = lambda: next(times, stamp('07:29:31'))
+        times = iter([stamp('08:10:00'), stamp('08:10:00'), stamp('08:10:00'), stamp('08:29:31')])
+        now = lambda: next(times, stamp('08:29:31'))
         with mock.patch.object(sender.aggregator, 'build_receipt', return_value={'total_fills': 0, 'total_fills_status': 'known'}):
-            code, receipt, sent, calls, _, _ = self.execute('07:10:00', builder=builder, phase_clock=now)
+            code, receipt, sent, calls, _, _ = self.execute('08:10:00', builder=builder, phase_clock=now)
         self.assertEqual((calls, len(sent), code), (1, 1, 1))
         self.assertIn('late', sent[0])
         self.assertNotIn('normal digest', sent[0])
@@ -305,7 +305,7 @@ class SenderTests(unittest.TestCase):
         self.assertEqual(result.history_error, 'guard_read_budget_exhausted')
 
     def test_public_timing_fields_never_copy_private_prose(self):
-        projected = public.project_public_receipt({'accepted_at': 'private-token', 'deadline_at': stamp('07:30:00').astimezone(deadline.timezone.utc).isoformat(), 'late': True, 'business_digest_failed': True})
+        projected = public.project_public_receipt({'accepted_at': 'private-token', 'deadline_at': stamp('08:30:00').astimezone(deadline.timezone.utc).isoformat(), 'late': True, 'business_digest_failed': True})
         self.assertIsNone(projected['accepted_at'])
         self.assertTrue(projected['late'])
         self.assertNotIn('private-token', json.dumps(projected))

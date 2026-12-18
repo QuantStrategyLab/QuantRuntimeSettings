@@ -24,13 +24,13 @@ def enabled(env):
     return env.get('DIGEST_DEADLINE_ENABLED') == 'true'
 
 
-def cutoff(env, hour=7, minute=20):
+def cutoff(env, hour=8, minute=20):
     day = date.fromisoformat(env['DIGEST_REPORT_DATE'])
     return datetime.combine(day, time(hour, minute), SGT)
 
 
 def late(env, *, now=None, reserve_seconds=0):
-    return enabled(env) and (now or utc_now()) + timedelta(seconds=reserve_seconds) >= cutoff(env, 7, 30)
+    return enabled(env) and (now or utc_now()) + timedelta(seconds=reserve_seconds) >= cutoff(env, 8, 30)
 
 
 def upstream_seconds(env, *, now=None):
@@ -77,8 +77,8 @@ def failure_text(env, *, is_late, locale='en'):
             locale='zh' if zh else 'en',
             result=['本次日报未完成验证，已停止等待上游；成交与资产状态未知。' if zh else
                     'The digest was not verified in time. Upstream waiting has stopped. Trades and asset state remain unknown.'],
-            scope=[f"业务日：{env['DIGEST_BUSINESS_DAY']}；截止：07:30 Asia/Singapore。" if zh else
-                   f"Business day: {env['DIGEST_BUSINESS_DAY']}; deadline: 07:30 Asia/Singapore."],
+            scope=[f"业务日：{env['DIGEST_BUSINESS_DAY']}；截止：08:30 Asia/Singapore。" if zh else
+                   f"Business day: {env['DIGEST_BUSINESS_DAY']}; deadline: 08:30 Asia/Singapore."],
             evidence=['运行链接：不可用' if zh else 'Run link: unavailable'],
             coverage=['来源覆盖未核验' if zh else 'Source coverage unverified'],
             next_step=['本窗口仅发送本条通知，不再自动补发。' if zh else
@@ -88,10 +88,10 @@ def failure_text(env, *, is_late, locale='en'):
         return (f"QRS daily digest{title} | {env['DIGEST_REPORT_DATE']}\n"
                 'The digest was not verified in time. Upstream waiting has stopped.\n'
                 'Trades and asset state remain unknown; no automatic follow-up will be sent.\n'
-                f"Business day: {env['DIGEST_BUSINESS_DAY']}; deadline: 07:30 Asia/Singapore.")
+                f"Business day: {env['DIGEST_BUSINESS_DAY']}; deadline: 08:30 Asia/Singapore.")
     return (f"⚠️ QRS 日报{title}｜{env['DIGEST_REPORT_DATE']}\n"
             '本次日报未完成验证，已停止等待上游；成交与资产状态未知。\n'
-            f"业务日：{env['DIGEST_BUSINESS_DAY']}；截止：07:30 Asia/Singapore。\n"
+            f"业务日：{env['DIGEST_BUSINESS_DAY']}；截止：08:30 Asia/Singapore。\n"
             '本窗口仅发送本条通知，不再自动补发。')
 
 

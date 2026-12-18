@@ -29,7 +29,17 @@ export interface CashFlowEntryInput {
   fx_conversion?: { to: string; rate: number };
 }
 
-function isCurrencyMismatch(flow: StoredCashFlow, accountCurrency: string): boolean {
+function livePairRate(fromCurrency: string, toCurrency: string, usdRates: Readonly<Record<string, string>>): number | null {
+  const from = fromCurrency.trim().toUpperCase();
+  const to = toCurrency.trim().toUpperCase();
+  if (!from || !to || from === to) return null;
+  const fromUsd = from === "USD" ? 1 : Number(usdRates[from]);
+  const toUsd = to === "USD" ? 1 : Number(usdRates[to]);
+  if (!Number.isFinite(fromUsd) || fromUsd <= 0 || !Number.isFinite(toUsd) || toUsd <= 0) return null;
+  return Number((fromUsd / toUsd).toFixed(6));
+}
+
+function isCrossCurrencyUnpinned(flow: StoredCashFlow, accountCurrency: string): boolean {
   const from = flow.currency.trim().toUpperCase();
   const target = accountCurrency.trim().toUpperCase();
   if (!target || from === target) return false;
@@ -107,12 +117,13 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
       {flowsState === "ready" && flows.length > 0 ? (
         <ul className="mrd-v5list" data-testid="cash-flow-list" style={{ listStyle: "none", padding: 0, margin: "8px 0" }}>
           {flows.map(flow => {
-            const mismatch = isCurrencyMismatch(flow, accountCurrency);
+            const unpinnedCross = isCrossCurrencyUnpinned(flow, accountCurrency);
+            const liveRate = unpinnedCross ? livePairRate(flow.currency, accountCurrency, usdRates) : null;
+            const autoLiveFx = unpinnedCross && flow.origin === "auto" && liveRate !== null;
+            const mismatch = unpinnedCross && !autoLiveFx;
             const signed = `${flow.type === "deposit" ? "+" : "−"}${formatMoney(flow.amount, flow.currency, { digits: 2 }) ?? `${flow.amount} ${flow.currency}`}`;
             const editingFx = fxEdit?.id === flow.id;
-            const suggestedRate = accountCurrency === "USD" && usdRates[flow.currency]
-              ? String(Number(Number(usdRates[flow.currency]).toFixed(6)))
-              : "";
+            const suggestedRate = liveRate !== null ? String(liveRate) : "";
             return (
               <li key={flow.id} className="mrd-v5setting" style={{ flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                 <span>
@@ -120,11 +131,12 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
                   {" "}
                   <span className="mrd-v5tag">{flow.origin}</span>
                   {flow.fx_conversion ? <> <span className="mrd-v5tag">{`FX ${flow.fx_conversion.rate} → ${flow.fx_conversion.to}`}</span></> : null}
+                  {autoLiveFx ? <> <span className="mrd-v5tag">{`Auto FX ${liveRate} → ${accountCurrency}`}</span></> : null}
                   {mismatch ? <> <span className="mrd-v5tag mrd-v5attn">Currency mismatch · not applied</span></> : null}
                   {flow.note ? <> · {flow.note}</> : null}
                 </span>
                 <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                  {mismatch && !editingFx ? (
+                  {unpinnedCross && !editingFx ? (
                     <button
                       type="button"
                       className="mrd-v5pill"
@@ -133,7 +145,7 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
                         setFxEdit({ id: flow.id, rate: suggestedRate });
                       }}
                     >
-                      Set FX rate
+                      {autoLiveFx ? "Pin FX rate" : "Set FX rate"}
                     </button>
                   ) : null}
                   {flow.fx_override_id && onDeleteCashFlow ? (
