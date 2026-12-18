@@ -3,7 +3,7 @@ import type { N1BookRow, N1Overview } from "../contract/n1";
 import { formatMoney, moneyParts } from "../format.ts";
 import { convertObservedLiveTotals, convertOverviewAmount, DISPLAY_CURRENCIES, type DisplayCurrency } from "../overview/fx.ts";
 import { Chart, type ChartSeries } from "./Chart";
-import { accountName, fxConversionTitle, RANGES, sampleLabel, type RangeId } from "./model";
+import { accountDisplayBadge, accountName, fxConversionTitle, RANGES, sampleLabel, type RangeId } from "./model";
 import { asOfText, type AsOf } from "./asOf.ts";
 import { useScrollMore } from "./useScrollMore.ts";
 
@@ -84,6 +84,16 @@ export function Hero(props: HeroProps) {
   const dayAmount = day ? formatMoney(day.amount, currency, { digits: 0, signed: true }) : null;
   const included = usingObserved ? observed.included : totals.coverage.included;
   const total = usingObserved ? observed.eligible : totals.coverage.total;
+  const liveBookCount = book.filter(item => accountDisplayBadge(item)?.kind !== "paper").length;
+  const pausedExcludedLive = !row && total !== null && liveBookCount > total
+    ? Math.min(
+      liveBookCount - total,
+      book.filter(item =>
+        accountDisplayBadge(item)?.kind !== "paper"
+        && (item.observation_role === "paused" || item.observation_role === "archived")
+        && item.nav.status !== "known").length,
+    )
+    : 0;
   const stale = row ? row.nav.status === "stale" : freshness.data_status === "stale" || (usingObserved && observed.hasStale);
 
   useEffect(() => { setOpen(menuOpen); }, [menuOpen]);
@@ -142,6 +152,7 @@ export function Hero(props: HeroProps) {
               ) : null}
             </div>
             <span className="mrd-v5tag">{row ? "1 account" : `${included} / ${total ?? "?"} live accounts included`}</span>
+            {pausedExcludedLive > 0 ? <span className="mrd-v5tag">{`${pausedExcludedLive} paused · last NAV only`}</span> : null}
             <span className={asOf.status === "ready" ? "mrd-v5tag mrd-v5ok" : "mrd-v5tag mrd-v5stale-tag"} data-asof={asOf.status}><i />{asOfText(asOf, timeZone)}</span>
           </div>
           <p className="mrd-v5big">

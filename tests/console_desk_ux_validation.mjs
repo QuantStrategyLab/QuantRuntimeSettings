@@ -8,7 +8,7 @@ import { DESK_SOURCES, DeskContractError, DeskNotConnectedError, createDeskApi }
 import { mockRibbonFreshness, ribbonFromMock } from "../web/strategy-switch-console/frontend/src/desk/api/n1.ts";
 import { resolveMockScenario } from "../web/strategy-switch-console/frontend/src/desk/api/mock.ts";
 import * as ribbonFixtures from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/ribbon.ts";
-import { accountsFreshness, brokersFreshness, needsRefreshPrompt, shouldRefreshOnVisible, readFreshness } from "../web/strategy-switch-console/frontend/src/desk/home/freshnessModel.ts";
+import { accountsFreshness, brokersFreshness, effectiveRibbonFreshness, needsRefreshPrompt, shouldRefreshOnVisible, readFreshness } from "../web/strategy-switch-console/frontend/src/desk/home/freshnessModel.ts";
 import { asOfFrom, asOfText } from "../web/strategy-switch-console/frontend/src/desk/home/asOf.ts";
 import { hasMoreToScroll } from "../web/strategy-switch-console/frontend/src/desk/home/useScrollMore.ts";
 import { drawdownBasisText } from "../web/strategy-switch-console/frontend/src/desk/home/drawdownBasis.ts";
@@ -43,6 +43,30 @@ assert.equal(
   "retired binance snapshot_only row does not force accounts block unavailable",
 );
 assert.equal(brokersFreshness({ brokers: { status: "unknown", reason: "read_failed" } }).kind, "failed");
+assert.equal(
+  effectiveRibbonFreshness({
+    state: "ready",
+    result: { data: { freshness: { data_status: "unavailable", age_seconds: null }, tape: { status: "unknown", reason: "time_basis_unavailable", coverage: { state: "unavailable", included: 0, total: 0, reasons: ["time_basis_unavailable"] } } } },
+  }).data_status,
+  "ready",
+  "empty all-paused ribbon (total=0, time_basis_unavailable) does not trigger a false stale banner",
+);
+assert.equal(
+  effectiveRibbonFreshness({
+    state: "ready",
+    result: { data: { freshness: { data_status: "unavailable", age_seconds: null }, tape: { status: "unknown", reason: "read_failed", coverage: { state: "unavailable", included: 0, total: 0, reasons: ["read_failed"] } } } },
+  }).data_status,
+  "unavailable",
+  "ribbon read failure still reports unavailable",
+);
+assert.equal(
+  effectiveRibbonFreshness({
+    state: "ready",
+    result: { data: { freshness: { data_status: "unavailable", age_seconds: null }, tape: { status: "unknown", reason: "time_basis_unavailable", coverage: { state: "unavailable", included: 0, total: 2, reasons: ["time_basis_unavailable"] } } } },
+  }).data_status,
+  "unavailable",
+  "ribbon with active scheduled targets (total>0) still reports unavailable",
+);
 assert.equal(readFreshness({ kind: "loading" }), null);
 
 // 2. The mock ribbon carries real freshness: degraded is stale, a fully observed ribbon is ready.
