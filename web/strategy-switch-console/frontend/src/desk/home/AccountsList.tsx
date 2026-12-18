@@ -3,7 +3,7 @@ import type { DormantGroup, N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
 import { convertOverviewAmount } from "../overview/fx.ts";
-import { AsOfLine } from "./AsOf";
+import { AsOfLine } from "./AsOf.tsx";
 import type { AsOf } from "./asOf.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
 import { accountDisplayBadge, accountName, accountShort, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, accountRunStateLabel } from "./model";

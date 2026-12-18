@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { listAccountCashFlowsResponse } from "../web/strategy-switch-console/application/runtime_control_config/cash_flows_read.js";
+
+const OPTIONS = {
+  options: {
+    ibkr: [{ key: "soxl", target_name: "soxl-live" }],
+    firstrade: [{ key: "live", target_name: "firstrade-live" }],
+  },
+};
+
+function makeReq(query = "?target_id=ibkr/soxl", method = "GET") {
+  return new Request(`https://console.example/api/desk/cash-flows${query}`, { method });
+}
+
+{
+  const res = await listAccountCashFlowsResponse(makeReq("", "POST"), {}, {});
+  assert.equal(res.status, 405);
+}
+{
+  const res = await listAccountCashFlowsResponse(makeReq(), {}, { readSession: async () => null });
+  assert.equal(res.status, 401);
+}
+{
+  const res = await listAccountCashFlowsResponse(makeReq(), {}, { readSession: async () => ({ login: "u", admin: false }) });
+  assert.equal(res.status, 403);
+}
+{
+  const res = await listAccountCashFlowsResponse(makeReq("?target_id=bad"), {}, {
+    readSession: async () => ({ login: "owner", admin: true }),
+    loadAccountOptions: async () => OPTIONS,
+  });
+  assert.equal(res.status, 400);
+}
+{
+  const res = await listAccountCashFlowsResponse(makeReq("?target_id=ibkr/missing"), {}, {
+    readSession: async () => ({ login: "owner", admin: true }),
+    loadAccountOptions: async () => OPTIONS,
+  });
+  assert.equal(res.status, 404);
+}
+{
+  const store = new Map([
+    ["account_external_flows_auto:ibkr/soxl", [
+      { id: "auto:ref1", source_ref: "ref1", date: "2026-12-05", type: "deposit", amount: 50, currency: "HKD" },
+      { id: "auto:ref2", source_ref: "ref2", date: "2026-12-10", type: "deposit", amount: 100, currency: "USD" },
+    ]],
+    ["account_cash_flows:ibkr/soxl", [
+      { id: "cf_dup", date: "2026-12-10", type: "deposit", amount: 100, currency: "USD", note: "duplicate of auto" },
+      { id: "cf_manual_1", date: "2026-12-12", type: "withdrawal", amount: 25, currency: "USD", note: "manual test" },
+    ]],
+  ]);
+  const res = await listAccountCashFlowsResponse(makeReq("?target_id=ibkr/soxl-live"), {}, {
+    readSession: async () => ({ login: "owner", admin: true }),
+    loadAccountOptions: async () => OPTIONS,
+    readConfigJson: async (_env, key) => store.get(key) ?? null,
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.target_id, "ibkr/soxl");
+  assert.equal(body.flows.length, 3);
+  assert.deepEqual(body.flows.map((f) => [f.date, f.origin, f.currency, f.deletable]), [
+    ["2026-12-12", "manual", "USD", true],
+    ["2026-12-10", "auto", "USD", false],
+    ["2026-12-05", "auto", "HKD", false],
+  ]);
+}
+
+console.log("desk_cash_flows_read_validation: PASS");
