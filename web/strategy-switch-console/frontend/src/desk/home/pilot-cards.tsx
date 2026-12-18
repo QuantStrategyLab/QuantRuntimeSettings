@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { HttpError, postJson } from "../../api/client";
 import { ConfirmDialog } from "./Drawer";
+import { PilotStatus, usePilotStatus, type Service, type StatusProps } from "./pilot-status";
 
-type Service = "paper" | "live";
 type Action = "pause" | "emergency" | "resume" | "reset" | "capture";
 type Receipt = {
   request_id: string;
@@ -65,7 +65,7 @@ async function send(service: Service, action: Action, id: string, stop: Receipt 
 
 type Attempt = { action: Action; id: string; receipt?: Receipt | null };
 
-function PilotCard({ service }: { service: Service }) {
+function PilotCard({ service, ...status }: { service: Service } & StatusProps) {
   const [prompt, setPrompt] = useState<Action | null>(null);
   const [cancelAll, setCancelAll] = useState(false);
   const [last, setLast] = useState<Attempt | null>(null);
@@ -105,6 +105,7 @@ function PilotCard({ service }: { service: Service }) {
         {labels[last.action]} · Relay {receipt?.phase ?? (receipt === null ? "unconfirmed" : "pending")}
         {receipt?.workflow_run_id && ` · Run ${receipt.workflow_run_id}`}
       </p>}
+      <PilotStatus {...status} />
       {prompt && <ConfirmDialog open title={prompt === "reset" ? "Reset PAPER?" : `${labels[prompt]} for ${label}?`} body={instructions[prompt]}
         confirmLabel={labels[prompt]} cancelLabel="Cancel" onCancel={closePrompt}
         confirmDisabled={prompt === "reset" && emergency && !cancelAll}
@@ -118,6 +119,12 @@ function PilotCard({ service }: { service: Service }) {
   );
 }
 
-export function PilotCards() {
-  return <div className="mrd-pilots"><PilotCard service="paper" /><PilotCard service="live" /></div>;
+type PilotCardsProps = Pick<StatusProps, "nowIso" | "session"> & { refreshToken: number };
+
+export function PilotCards({ nowIso, session, refreshToken }: PilotCardsProps) {
+  const services = usePilotStatus(refreshToken);
+  return <div className="mrd-pilots">
+    <PilotCard service="paper" record={services?.paper} nowIso={nowIso} session={session} />
+    <PilotCard service="live" record={services?.live} nowIso={nowIso} session={session} />
+  </div>;
 }

@@ -53,24 +53,6 @@ import {
 import { DEFAULT_STRATEGY_PROFILES } from "./strategy_profiles_asset.js";
 import { canonicalStrategyProfile, sameStrategyProfile } from "./strategy_identity.js";
 import {
-  DCA_SUPPORTED_PLATFORMS,
-  DEFAULT_VARIABLE_SCOPES as DEFAULT_VARIABLE_SCOPE,
-  PLATFORM_REPOSITORIES,
-  DOMAIN_LABELS,
-  PLATFORM_MIN_RESERVED_CASH_VARIABLES,
-  PLATFORM_RESERVED_CASH_RATIO_VARIABLES,
-  PLATFORM_CONFIG,
-  PLATFORM_META,
-  DEFAULT_ACCOUNT_OPTIONS,
-  FALLBACK_INCOME_LAYER_DEFAULTS,
-  FALLBACK_OPTION_OVERLAY_DEFAULTS,
-  DCA_PROFILE_DEFAULTS,
-  RUNTIME_CATALOG_PROJECTION,
-  STRATEGY_FEATURES,
-  PLATFORM_REPOSITORY_ENV_KEYS,
-  OBSERVABILITY_PLATFORMS,
-} from "./config.js";
-import {
   DEFAULT_PLATFORM_REPOSITORIES,
   PLATFORM_REPOSITORY_ENV,
   PLATFORM_CASH_ONLY_EXECUTION_VARIABLES_MAP as PLATFORM_CASH_ONLY_EXECUTION_VARIABLES,
@@ -278,6 +260,7 @@ const {
   deskTargetReadback,
   dispatchAccountDiagnosis,
   dispatchRuntimeStop, dispatchSwitch, effectiveAccountSettings, emptyAdaptiveSelectionPayload,
+  pilotStatusResponse, syncPilotStatusResponse,
   pilotStopResponse, pilotResumePaperResponse, pilotResetPaperResponse, pilotRegisterCaptureResponse,
   emptyControlPlanePayload,
   emptyExecutionEvidencePayload,
@@ -485,6 +468,7 @@ export default {
         return await deskSwitchTargetsResponse(request, env, { auth: deskAuth, options: loadAccountOptionsConfig });
       }
       if (url.pathname === "/api/desk/observation-roles" && request.method === "POST") return await saveAccountObservationRoleResponse(request, env, runtimeControlConfigDeps());
+      if (url.pathname === "/api/desk/pilot/status" && request.method === "GET") return await pilotStatusResponse(request, env);
       if (url.pathname === "/api/desk/pilot/stop" && request.method === "POST") return await pilotStopResponse(request, env);
       if (url.pathname === "/api/desk/pilot/resume-paper" && request.method === "POST") return await pilotResumePaperResponse(request, env);
       if (url.pathname === "/api/desk/pilot/reset-paper" && request.method === "POST") return await pilotResetPaperResponse(request, env);
@@ -557,6 +541,7 @@ export default {
         if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
         return await claimAccountSettingsProfileApplicationFromGitHub(request, env);
       }
+      if (url.pathname === "/api/internal/sync-pilot-status" && request.method === "POST") return await syncPilotStatusResponse(request, env);
       if (url.pathname === "/api/internal/sync-account-default" && request.method === "POST") {
         return await syncAccountDefaultResponse(request, env);
       }

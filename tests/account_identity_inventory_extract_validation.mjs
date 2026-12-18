@@ -162,9 +162,11 @@ assert.deepEqual(allSupportNames.filter(name => /inventory/i.test(name) || Objec
 assert.deepEqual(allSupportNames.filter(name => Object.values(modules).some(module => Object.hasOwn(module, name))), ["sha256Hex"]);
 // Check the new pilot exports explicitly and keep the prior export baseline pinned.
 const pilotExports = [
-  "PILOT_RELAY_WORKFLOW", "PILOT_REQUEST_MAX_BYTES", "PILOT_SERVICES", "PILOT_STOP_KINDS",
+  "PILOT_RELAY_WORKFLOW", "PILOT_REQUEST_MAX_BYTES", "PILOT_SERVICES", "PILOT_STATUS_MAX_BYTES",
+  "PILOT_STATUS_PREFIX", "PILOT_STATUS_SCHEMA", "PILOT_STOP_KINDS",
   "pilotRegisterCaptureResponse", "pilotRelayInputs", "pilotRequest", "pilotResetPaperResponse",
-  "pilotResumePaperResponse", "pilotStopResponse", "validPilotOutcome",
+  "pilotResumePaperResponse", "pilotStatusRecords", "pilotStatusResponse", "pilotStopResponse",
+  "storedPilotStatus", "syncPilotStatusResponse", "validPilotOutcome",
 ];
 assert.deepEqual(allSupportNames.filter(name => pilotExports.includes(name)), pilotExports);
 const supportNames = allSupportNames.filter(name => !pilotExports.includes(name));

@@ -54,6 +54,28 @@ dispatch token. On `main`, the relay sends stops to `pilot-stop.yml`,
 resume requests to `pilot-decision-open.yml` and both PAPER actions
 `reset-paper` and `register-capture` to `pilot-redeploy-open.yml`.
 
+## Pilot status panel
+
+The scheduled QIO pilot monitor reads protected evidence and posts a
+`qsl.pilot_status_summary.v1` JSON summary to
+`POST /api/internal/sync-pilot-status`. Set the same dedicated
+`PILOT_STATUS_SYNC_TOKEN` in the Worker secrets and the monitor's protected
+secret store. Send it as a Bearer token. Never reuse a console or dispatch
+token. The body limit is 16 KiB. Include only PAPER or LIVE observations,
+or both, with UTC timestamps. Use reason codes of at most 48 characters,
+with uppercase or lowercase words separated by underscores. Omit
+identifiers, links, digests and amounts.
+
+Administrator sessions read `GET /api/desk/pilot/status` without triggering
+collection or repair. Each service retains its own generation time in KV.
+Publish serially because KV reads can lag. An older or conflicting update
+to a visible record returns 409. The Desk marks missing or invalid records
+unknown. In `qsl.desk.pilot_status.v1`, `complete` means both records are
+available. Each covers at most the five latest decisions. During the US
+session, either a summary or sample older than 15 minutes is stale.
+Approval warnings start at 14 days left. These observations grant no
+authority to stop, resume or trade.
+
 ## Administrative changes
 
 Send a same-origin administrator POST to `/api/desk/observation-roles` with
