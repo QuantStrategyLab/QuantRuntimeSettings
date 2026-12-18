@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { listAccountCashFlowsResponse } from "../web/strategy-switch-console/application/runtime_control_config/cash_flows_read.js";
+import { listAccountCashFlowsResponse, saveAccountCashFlowResponse } from "../web/strategy-switch-console/application/runtime_control_config/http.js";
 
 const OPTIONS = {
   options: {
@@ -64,6 +64,25 @@ function makeReq(query = "?target_id=ibkr/soxl", method = "GET") {
     ["2026-12-10", "auto", "USD", false],
     ["2026-12-05", "auto", "HKD", false],
   ]);
+  const delRes = await saveAccountCashFlowResponse(
+    new Request("https://console.example/api/desk/cash-flows", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://console.example" },
+      body: JSON.stringify({ action: "delete", target_id: "ibkr/soxl-live", id: "cf_manual_1" }),
+    }),
+    {},
+    {
+      requireSameOrigin: () => {},
+      readSession: async () => ({ login: "owner", admin: true }),
+      loadAccountOptions: async () => OPTIONS,
+      readConfigJson: async (_env, key) => store.get(key) ?? null,
+      writeConfigJson: async (_env, key, val) => { store.set(key, val); },
+    },
+  );
+  assert.equal(delRes.status, 200);
+  const delBody = await delRes.json();
+  assert.equal(delBody.ok, true);
+  assert.equal(delBody.target_id, "ibkr/soxl");
 }
 
 console.log("desk_cash_flows_read_validation: PASS");

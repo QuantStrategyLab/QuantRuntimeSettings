@@ -13,7 +13,7 @@ import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
 import { upcomingRun } from "../components/stateModel.ts";
 import { NativeCredentialRotation } from "./NativeCredentialRotation";
-import { CashFlowsSection, type CashFlowEntryInput, type StoredCashFlow } from "./CashFlowsSection";
+import { CashFlowsSection, type CashFlowEntryInput, type CashFlowsReadResult } from "./CashFlowsSection";
 
 /** Only an https: URL becomes an external button; anything else (javascript:, data:, http:) renders none. */
 export function safeHttpsUrl(value: unknown): string | null {
@@ -68,7 +68,7 @@ export function AccountDrawer({ open, row, credentials, readAt, timeZone, hideAm
   /** The amount mask: NAV renders as •••• while it is on. */
   hideAmounts?: boolean;
   usdRates?: Readonly<Record<string, string>>;
-  onLoadCashFlows?: (targetId: string) => Promise<StoredCashFlow[]>;
+  onLoadCashFlows?: (targetId: string) => Promise<CashFlowsReadResult>;
   onRecordCashFlow?: (entry: CashFlowEntryInput) => Promise<void>;
   onDeleteCashFlow?: (targetId: string, id: string) => Promise<void>;
   onClose: () => void;
@@ -136,7 +136,7 @@ export function AccountDrawer({ open, row, credentials, readAt, timeZone, hideAm
       <dl className="mrd-v5kv">
         {facts.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
       </dl>
-      {onRecordCashFlow && row.nav.status !== "unknown" && accountRoleBadge(row).kind !== "paper" ? (
+      {open && onRecordCashFlow && row.nav.status !== "unknown" && accountRoleBadge(row).kind !== "paper" ? (
         <CashFlowsSection
           open={open}
           targetId={row.target_id}
@@ -265,8 +265,7 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
   onOpenCred: () => void;
 }) {
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
-  const [pausingId, setPausingId] = useState<string | null>(null);
-  const [pauseErr, setPauseErr] = useState<string | null>(null);
+  const [pauseState, setPauseState] = useState<{ id: string | null; err: string | null }>({ id: null, err: null });
   const rawItems = (needs ?? []).filter(item => !done.has(item.id));
   const matchesTarget = (item: NeedsYouItem) => Boolean(
     highlightedDecisionId && (decisionIdOf(item) === highlightedDecisionId || item.id === highlightedDecisionId),
@@ -306,7 +305,7 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
             ) : (
               <p className="mrd-v5note-consequence">Review opens the next step. Nothing is approved or declined until you confirm there.</p>
             )}
-            {pauseErr && canPauseDormant ? <p className="mrd-v5note mrd-v5dn" role="alert">{pauseErr}</p> : null}
+            {pauseState.err && canPauseDormant ? <p className="mrd-v5note mrd-v5dn" role="alert">{pauseState.err}</p> : null}
             <div className="mrd-v5decision-actions">
               {decisionId ? <button type="button" className="mrd-v5pill mrd-v5decline" onClick={() => decide(item, decisionId)}>Decline</button> : null}
               <button type="button" className="mrd-v5pill" title="Hidden on this page only; it reappears after a reload."
@@ -315,21 +314,19 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
                 <button
                   type="button"
                   className="mrd-v5pill mrd-v5solid"
-                  disabled={pausingId === item.id}
+                  disabled={pauseState.id === item.id}
                   onClick={async () => {
                     if (!onPauseDormant || !item.target_id) return;
-                    setPausingId(item.id);
-                    setPauseErr(null);
+                    setPauseState({ id: item.id, err: null });
                     try {
                       await onPauseDormant(item.target_id);
+                      setPauseState({ id: null, err: null });
                     } catch (err) {
-                      setPauseErr(`Failed to set paused (${err instanceof Error ? err.message : String(err)})`);
-                    } finally {
-                      setPausingId(null);
+                      setPauseState({ id: null, err: `Failed to set paused (${err instanceof Error ? err.message : String(err)})` });
                     }
                   }}
                 >
-                  {pausingId === item.id ? "Saving…" : "Set role paused"}
+                  {pauseState.id === item.id ? "Saving…" : "Set role paused"}
                 </button>
               ) : (item.kind !== "decision_pending" || decisionId ? <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => decide(item, decisionId ?? undefined)}>Review</button> : null)}
             </div>
