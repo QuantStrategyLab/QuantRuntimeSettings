@@ -258,7 +258,7 @@ assert.deepEqual(violations(base, "http.js"), []);
 // The injected bot dependency object: exact keys, no session reader, read-only storage commands.
 const botDeps = __test.deskN1Deps(BOT_READ_SESSION);
 const REVIEWED_KEYS = ["auth", "now", "options", "profiles", "domains", "eligibility", "command", "factsBindings", "factsStored", "binanceFacts",
-  "runtimeLifecycle", "ownerQueueSources", "readbacks9a", "cashFlows", "managementReadback", "daily", "runtimeDay"].sort();
+  "runtimeLifecycle", "ownerQueueSources", "readbacks9a", "cashFlows", "readFxToBase", "managementReadback", "daily", "runtimeDay"].sort();
 assert.deepEqual(Object.keys(botDeps).sort(), REVIEWED_KEYS);
 assert.equal(botDeps.ownerQueueSources, undefined);
 assert.equal(botDeps.readbacks9a, undefined);
@@ -273,7 +273,7 @@ const calledIn = (fn) => { const names = new Set(); (function v(n) { if (ts.isCa
 const STORAGE_READS = new Set(["loadAccountOptionsConfig", "loadStrategyProfilesConfig", "loadAccountFactsBindings", "loadStoredAccountFactsMap",
   "loadStoredBinanceAccountFacts", "aggregateRuntimeTargetLifecycleSources", "readAccountCashFlows", "deskN1ReadCommand", "readConfigJson",
   "readConfigJsonBatch", "readOwnerQueueSources12A", "deskReadbackSessionOwner", "supportedDomainsForAccount", "runtimeDailyReadModelEnabled",
-  "runtimeDailyPublicBindings", "runtimeDailyRegisteredBindings", "runtimeDailyResponse", "todaySummary", "buildDeskN1BaseDeps", "buildDailyDeps", "readRegistered"]);
+  "runtimeDailyPublicBindings", "runtimeDailyRegisteredBindings", "runtimeDailyResponse", "todaySummary", "buildDeskN1BaseDeps", "buildDailyDeps", "readRegistered", "digestFxToBase"]);
 for (const name of ["buildDeskN1BaseDeps", "buildDailyDeps", "buildDeskN1Deps"]) {
   for (const callee of calledIn(fnBody(name))) {
     assert.ok(STORAGE_READS.has(callee) || /^[a-z]+$/.test(callee) && ["options", "daily", "dailyBindings"].includes(callee) || callee === "Date", `${name} calls ${callee}`);
