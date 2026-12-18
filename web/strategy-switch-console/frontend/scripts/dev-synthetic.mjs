@@ -42,6 +42,7 @@ async function deskFixture(vite, pathname, name) {
   if (pathname === '/api/desk/credentials') return { body: await pick('credentials') };
   if (pathname === '/api/desk/switch/targets') return { body: await pick('switchTargets') };
   if (pathname === '/api/desk/alerts/delivery') return { body: await pick('alertDelivery') };
+  if (pathname === '/api/desk/pilot/status') return { body: { ok: true, schema_version: 'qsl.desk.pilot_status.v1', generated_at: serverTime(), services: { paper: null, live: null }, complete: false } };
   const strategies = pathname.match(/^\/api\/desk\/switch\/targets\/([^/]+)\/strategies$/);
   if (strategies) return { body: n1.switchStrategiesFromMock((await load('switchStrategies')).forTarget(decodeURIComponent(strategies[1]), kind)) };
   return { status: 503, body: { error: 'synthetic_endpoint_unavailable' } };
