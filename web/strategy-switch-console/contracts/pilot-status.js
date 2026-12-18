@@ -47,7 +47,7 @@ export function validPilotRecord(service, record) {
       || !exact(record.status, ["snapshot", "run", "approval", "monitor", "decisions", "stop"])) return false;
   const { snapshot, run, approval, monitor, decisions, stop } = record.status;
   return snapshotValid(service, snapshot)
-    && exact(run, ["registered", "awaiting"]) && flag(run.registered) && [null, "registration", "resume"].includes(run.awaiting)
+    && exact(run, ["registered", "awaiting"]) && flag(run.registered) && [null, "registration", "resume", "reset"].includes(run.awaiting)
     && exact(approval, ["valid_until", "days_left"]) && nullable(pilotTimestamp)(approval.valid_until)
     && nullable(Number.isSafeInteger)(approval.days_left)
     && exact(monitor, ["last_run_at", "missing_calls", "failed_calls", "alerts_today"]) && pilotTimestamp(monitor.last_run_at)

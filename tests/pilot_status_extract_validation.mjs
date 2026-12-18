@@ -105,6 +105,10 @@ const liveOnly = { ...sample, services: { live: { ...sample.services.live, decis
   { action: "reset-paper", result: "unknown", reason: "no_result", at: "2030-01-08T14:58:00.000001+00:00" },
 ] } } };
 assert.ok(helpers.pilotStatusRecords(liveOnly));
+// An emergency latch requires a PAPER reset; the producer reports it as awaiting reset.
+const awaitingReset = structuredClone(sample);
+awaitingReset.services.paper.run.awaiting = "reset";
+assert.ok(helpers.pilotStatusRecords(awaitingReset));
 liveOnly.services.live.decisions.reverse();
 assert.equal(helpers.pilotStatusRecords(liveOnly), null);
 
