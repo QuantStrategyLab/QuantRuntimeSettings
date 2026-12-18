@@ -260,7 +260,7 @@ for (const key of ["read.reason.coverage_incomplete", "read.reason.mixed_currenc
 // Source checks for wiring that has no pure export.
 const src = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${path}`, import.meta.url), "utf8");
 const app = src("DeskApp.tsx");
-assert.match(app, /\{ kind: "read", \.\.\.ribbon\.result\.data\.freshness \}/, "freshness comes from the stored observations");
+assert.match(app, /effectiveRibbonFreshness\(ribbon\)/, "freshness comes from the stored observations");
 assert.doesNotMatch(app, /generated_at/, "generated_at never drives data freshness");
 assert.doesNotMatch(src("home/HomePage.tsx"), /computeStats/, "no UI-side metric fallback");
 assert.doesNotMatch(src("api/endpoints.ts"), /\/api\/desk\/logs"\s*,\s*isN1/, "logs are not an N1 read");
