@@ -273,11 +273,39 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
     }
   };
 
+  const loadCashFlows = async (targetId: string) => {
+    if (mock || typeof fetch !== "function") return [];
+    const res = await fetch(`/api/desk/cash-flows?target_id=${encodeURIComponent(targetId)}`, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) throw new Error(`http_${res.status}`);
+    const body = await res.json() as { ok?: boolean; flows?: import("./CashFlowsSection").StoredCashFlow[] };
+    return Array.isArray(body?.flows) ? body.flows : [];
+  };
+
   const recordCashFlow = async (entry: { target_id: string; date: string; type: "deposit" | "withdrawal"; amount: number; currency: string; note?: string }) => {
     if (mock) return;
     await postJson("/api/desk/cash-flows", { action: "add", ...entry });
     overview.reload();
     performance.reload();
+  };
+
+  const deleteCashFlow = async (targetId: string, id: string) => {
+    if (mock) return;
+    await postJson("/api/desk/cash-flows", { action: "delete", target_id: targetId, id });
+    overview.reload();
+    performance.reload();
+  };
+
+  const pauseDormantTarget = async (targetId: string) => {
+    if (mock) return;
+    await postJson("/api/desk/observation-roles", {
+      target_id: targetId,
+      target_kind: "account_key",
+      observation_role: "paused",
+    });
+    overview.reload();
   };
 
   const readAt = credentialsData?.generated_at ?? "";
@@ -328,10 +356,12 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
       </div>
 
       <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} timeZone={timeZone} hideAmounts={masked} usdRates={usdRates}
+        onLoadCashFlows={mock ? undefined : loadCashFlows}
         onRecordCashFlow={mock ? undefined : recordCashFlow}
+        onDeleteCashFlow={mock ? undefined : deleteCashFlow}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onRotated={credentials.reload} onClose={onCloseDrawer} />
-      <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} highlightedDecisionId={drawerDecision} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
+      <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} highlightedDecisionId={drawerDecision} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} onPauseDormant={mock ? undefined : pauseDormantTarget} onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <RunDrawer open={drawer === "run"} ribbon={ribbonData} totals={overviewData.totals} accounts={book}
         alerts={null}
         logs={null}

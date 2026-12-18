@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { parseRoute } from "../../app/router";
 import type { N1BookRow, N1Overview, N1Ribbon } from "../contract/n1";
 import { readValue } from "../api/n1.ts";
@@ -13,6 +13,7 @@ import { calendarState, renewalLine } from "./calendar";
 import { signedDaysLeft } from "../credentials/table.ts";
 import { upcomingRun } from "../components/stateModel.ts";
 import { NativeCredentialRotation } from "./NativeCredentialRotation";
+import { CashFlowsSection, type CashFlowEntryInput, type StoredCashFlow } from "./CashFlowsSection";
 
 /** Only an https: URL becomes an external button; anything else (javascript:, data:, http:) renders none. */
 export function safeHttpsUrl(value: unknown): string | null {
@@ -57,7 +58,7 @@ function zoneSubtitle(timeZone: string | undefined): string {
   return `Times in ${zoneLabel(zone)}`;
 }
 
-export function AccountDrawer({ open, row, credentials, readAt, timeZone, hideAmounts = false, usdRates = {}, onRecordCashFlow, onClose, onOpenCred }: {
+export function AccountDrawer({ open, row, credentials, readAt, timeZone, hideAmounts = false, usdRates = {}, onLoadCashFlows, onRecordCashFlow, onDeleteCashFlow, onClose, onOpenCred }: {
   open: boolean;
   row: N1BookRow | null;
   credentials: readonly CredentialItem[];
@@ -67,28 +68,12 @@ export function AccountDrawer({ open, row, credentials, readAt, timeZone, hideAm
   /** The amount mask: NAV renders as •••• while it is on. */
   hideAmounts?: boolean;
   usdRates?: Readonly<Record<string, string>>;
-  onRecordCashFlow?: (entry: { target_id: string; date: string; type: "deposit" | "withdrawal"; amount: number; currency: string; note?: string }) => Promise<void>;
+  onLoadCashFlows?: (targetId: string) => Promise<StoredCashFlow[]>;
+  onRecordCashFlow?: (entry: CashFlowEntryInput) => Promise<void>;
+  onDeleteCashFlow?: (targetId: string, id: string) => Promise<void>;
   onClose: () => void;
   onOpenCred: () => void;
 }) {
-  const [cfOpen, setCfOpen] = useState(false);
-  const cfForm = useRef<HTMLDivElement>(null);
-  // Opening the form scrolls it fully above the drawer footer.
-  useEffect(() => { if (cfOpen) cfForm.current?.scrollIntoView({ block: "nearest" }); }, [cfOpen]);
-  const [cfDate, setCfDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [cfType, setCfType] = useState<"deposit" | "withdrawal">("withdrawal");
-  const [cfAmount, setCfAmount] = useState("");
-  const [cfNote, setCfNote] = useState("");
-  const [cfBusy, setCfBusy] = useState(false);
-  const [cfMsg, setCfMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  useEffect(() => {
-    if (!open) {
-      setCfOpen(false);
-      setCfMsg(null);
-      setCfAmount("");
-      setCfNote("");
-    }
-  }, [open]);
   if (!row) return null;
   const zone = resolveTimeZone(timeZone);
   const credential = credentials.find(item => item.platform === row.platform) ?? null;
@@ -152,75 +137,15 @@ export function AccountDrawer({ open, row, credentials, readAt, timeZone, hideAm
         {facts.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
       </dl>
       {onRecordCashFlow && row.nav.status !== "unknown" && accountRoleBadge(row).kind !== "paper" ? (
-        <section>
-          <div className="mrd-v5setting">
-            <span>Cash flow (adjusts curve)</span>
-            <button type="button" className="mrd-v5pill" onClick={() => setCfOpen(v => !v)}>
-              {cfOpen ? "Close" : "Record flow"}
-            </button>
-          </div>
-          {cfOpen ? (
-            <div className="mrd-v5rot" data-testid="cash-flow-form" ref={cfForm}>
-              <div className="mrd-v5rot-row">
-                <label className="mrd-v5rot-field">
-                  <span>Type</span>
-                  <select value={cfType} onChange={e => setCfType(e.target.value as "deposit" | "withdrawal")} disabled={cfBusy}>
-                    <option value="withdrawal">Withdrawal</option>
-                    <option value="deposit">Deposit</option>
-                  </select>
-                </label>
-                <label className="mrd-v5rot-field">
-                  <span>Date</span>
-                  <input type="date" value={cfDate} onChange={e => setCfDate(e.target.value)} disabled={cfBusy} />
-                </label>
-              </div>
-              <div className="mrd-v5rot-row">
-                <label className="mrd-v5rot-field">
-                  <span>{`Amount (${row.nav.currency})`}</span>
-                  <input type="number" min="0.01" step="0.01" value={cfAmount} onChange={e => setCfAmount(e.target.value)} disabled={cfBusy} placeholder="0.00" />
-                </label>
-                <label className="mrd-v5rot-field">
-                  <span>Note (optional)</span>
-                  <input type="text" maxLength={120} value={cfNote} onChange={e => setCfNote(e.target.value)} disabled={cfBusy} />
-                </label>
-              </div>
-              {cfMsg ? <p className={cfMsg.ok ? "mrd-v5note mrd-v5ok" : "mrd-v5note mrd-v5dn"} role="status">{cfMsg.text}</p> : null}
-              <div className="mrd-v5rot-acts">
-                <button
-                  type="button"
-                  className="mrd-v5pill mrd-v5solid"
-                  disabled={cfBusy || !cfDate || !(Number(cfAmount) > 0)}
-                  onClick={async () => {
-                    const num = Number(cfAmount);
-                    if (!Number.isFinite(num) || num <= 0 || row.nav.status === "unknown") return;
-                    setCfBusy(true);
-                    setCfMsg(null);
-                    try {
-                      await onRecordCashFlow({
-                        target_id: row.target_id,
-                        date: cfDate,
-                        type: cfType,
-                        amount: num,
-                        currency: row.nav.currency,
-                        note: cfNote.trim() || undefined,
-                      });
-                      setCfAmount("");
-                      setCfNote("");
-                      setCfMsg({ ok: true, text: "Saved. Curve recalculated excluding this cash flow." });
-                    } catch (err) {
-                      const msg = err instanceof Error ? err.message : String(err);
-                      setCfMsg({ ok: false, text: `Save failed (${msg})` });
-                    } finally {
-                      setCfBusy(false);
-                    }
-                  }}
-                >
-                  {cfBusy ? "Saving…" : "Save"}
-                </button>
-              </div>
-            </div>
-          ) : null}
-        </section>
+        <CashFlowsSection
+          open={open}
+          targetId={row.target_id}
+          accountCurrency={row.nav.currency}
+          hideAmounts={hideAmounts}
+          onLoadCashFlows={onLoadCashFlows}
+          onRecordCashFlow={onRecordCashFlow}
+          onDeleteCashFlow={onDeleteCashFlow}
+        />
       ) : null}
     </Drawer>
   );
@@ -323,7 +248,7 @@ export function hideNeed(id: string, hideLocally: (id: string) => void, onHide?:
   onHide?.(id);
 }
 
-export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sample = false, onHide, onNavigate = url => window.location.assign(url), onClose, onOpenCred }: {
+export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sample = false, onHide, onPauseDormant, onNavigate = url => window.location.assign(url), onClose, onOpenCred }: {
   open: boolean;
   /** Optional decision id carried from a ?page=decisions&decision=<id> deep link. */
   highlightedDecisionId?: string | null;
@@ -331,6 +256,8 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
   sample?: boolean;
   /** Called when an item is hidden for now, so the page can keep its pending count in step. */
   onHide?: (id: string) => void;
+  /** Clears a dormant target's stored active role by setting observation_role=paused. */
+  onPauseDormant?: (targetId: string) => Promise<void>;
   /** Where the decisions page link goes; defaults to a full navigation. */
   onNavigate?: (url: string) => void;
   needs: readonly NeedsYouItem[];
@@ -338,6 +265,8 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
   onOpenCred: () => void;
 }) {
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
+  const [pausingId, setPausingId] = useState<string | null>(null);
+  const [pauseErr, setPauseErr] = useState<string | null>(null);
   const rawItems = (needs ?? []).filter(item => !done.has(item.id));
   const matchesTarget = (item: NeedsYouItem) => Boolean(
     highlightedDecisionId && (decisionIdOf(item) === highlightedDecisionId || item.id === highlightedDecisionId),
@@ -364,17 +293,45 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
       {items.map(item => {
         const decisionId = decisionIdOf(item);
         const selected = matchesTarget(item);
+        const canPauseDormant = Boolean(
+          onPauseDormant && !sample && item.id.startsWith("dormant:") && item.target_id
+          && item.detail.toLowerCase().includes("stored role active"),
+        );
         return (
           <article key={item.id} className="mrd-v5decision" data-kind={item.kind} data-selected-decision={selected ? "true" : undefined}>
             <div className="mrd-v5decision-head"><b>{deskText(item.title)}</b><span className="mrd-v5tag">{item.severity === "critical" ? "Critical" : "Open"}</span></div>
             <p>{deskText(item.detail)}</p>
-            <p className="mrd-v5note-consequence">Review opens the next step. Nothing is approved or declined until you confirm there.</p>
+            {canPauseDormant ? (
+              <p className="mrd-v5note-consequence">Sets the stored console role for this dormant target to paused. It does not enable trading.</p>
+            ) : (
+              <p className="mrd-v5note-consequence">Review opens the next step. Nothing is approved or declined until you confirm there.</p>
+            )}
+            {pauseErr && canPauseDormant ? <p className="mrd-v5note mrd-v5dn" role="alert">{pauseErr}</p> : null}
             <div className="mrd-v5decision-actions">
               {decisionId ? <button type="button" className="mrd-v5pill mrd-v5decline" onClick={() => decide(item, decisionId)}>Decline</button> : null}
               <button type="button" className="mrd-v5pill" title="Hidden on this page only; it reappears after a reload."
                 onClick={() => hideNeed(item.id, id => setDone(prev => new Set(prev).add(id)), onHide)}>Hide for now</button>
-              {/* A pending decision is confirmed by its own decision id; without one there is nothing to confirm. */}
-              {item.kind !== "decision_pending" || decisionId ? <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => decide(item, decisionId ?? undefined)}>Review</button> : null}
+              {canPauseDormant && item.target_id ? (
+                <button
+                  type="button"
+                  className="mrd-v5pill mrd-v5solid"
+                  disabled={pausingId === item.id}
+                  onClick={async () => {
+                    if (!onPauseDormant || !item.target_id) return;
+                    setPausingId(item.id);
+                    setPauseErr(null);
+                    try {
+                      await onPauseDormant(item.target_id);
+                    } catch (err) {
+                      setPauseErr(`Failed to set paused (${err instanceof Error ? err.message : String(err)})`);
+                    } finally {
+                      setPausingId(null);
+                    }
+                  }}
+                >
+                  {pausingId === item.id ? "Saving…" : "Set role paused"}
+                </button>
+              ) : (item.kind !== "decision_pending" || decisionId ? <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => decide(item, decisionId ?? undefined)}>Review</button> : null)}
             </div>
           </article>
         );

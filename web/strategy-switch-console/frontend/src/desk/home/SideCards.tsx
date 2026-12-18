@@ -1,7 +1,7 @@
 import type { N1BookRow, N1Overview } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatZonedTime } from "../format.ts";
-import { AsOfLine } from "./AsOf";
+import { AsOfLine } from "./AsOf.tsx";
 import type { AsOf } from "./asOf.ts";
 import { drawdownBasisText, type DrawdownBasis } from "./drawdownBasis.ts";
 import { riskNoticeText, type RiskNotice } from "./risk";

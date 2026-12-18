@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState } from "react";
+import { formatMoney } from "../format.ts";
+
+export interface StoredCashFlow {
+  id: string;
+  date: string;
+  type: "deposit" | "withdrawal";
+  amount: number;
+  currency: string;
+  note?: string;
+  fx_conversion?: { to: string; rate: number };
+  origin: "auto" | "manual";
+  deletable: boolean;
+}
+
+export interface CashFlowEntryInput {
+  target_id: string;
+  date: string;
+  type: "deposit" | "withdrawal";
+  amount: number;
+  currency: string;
+  note?: string;
+}
+
+function isCurrencyMismatch(flow: StoredCashFlow, accountCurrency: string): boolean {
+  const from = flow.currency.trim().toUpperCase();
+  const target = accountCurrency.trim().toUpperCase();
+  if (!target || from === target) return false;
+  return !(flow.fx_conversion && flow.fx_conversion.to === target && flow.fx_conversion.rate > 0);
+}
+
+export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts, onLoadCashFlows, onRecordCashFlow, onDeleteCashFlow }: {
+  open: boolean;
+  targetId: string;
+  accountCurrency: string;
+  hideAmounts: boolean;
+  onLoadCashFlows?: (targetId: string) => Promise<StoredCashFlow[]>;
+  onRecordCashFlow: (entry: CashFlowEntryInput) => Promise<void>;
+  onDeleteCashFlow?: (targetId: string, id: string) => Promise<void>;
+}) {
+  const [cfOpen, setCfOpen] = useState(false);
+  const cfForm = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (cfOpen) cfForm.current?.scrollIntoView({ block: "nearest" }); }, [cfOpen]);
+  const [cfDate, setCfDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [cfType, setCfType] = useState<"deposit" | "withdrawal">("withdrawal");
+  const [cfAmount, setCfAmount] = useState("");
+  const [cfNote, setCfNote] = useState("");
+  const [cfBusy, setCfBusy] = useState(false);
+  const [cfMsg, setCfMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [flows, setFlows] = useState<StoredCashFlow[]>([]);
+  const [flowsState, setFlowsState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [reloadSeq, setReloadSeq] = useState(0);
+
+  useEffect(() => {
+    if (!open) {
+      setCfOpen(false);
+      setCfMsg(null);
+      setCfAmount("");
+      setCfNote("");
+      setFlows([]);
+      setFlowsState("idle");
+      return;
+    }
+    if (!onLoadCashFlows) {
+      setFlows([]);
+      setFlowsState("idle");
+      return;
+    }
+    let active = true;
+    setFlowsState("loading");
+    onLoadCashFlows(targetId)
+      .then((items) => {
+        if (!active) return;
+        setFlows(Array.isArray(items) ? items : []);
+        setFlowsState("ready");
+      })
+      .catch(() => {
+        if (!active) return;
+        setFlows([]);
+        setFlowsState("error");
+      });
+    return () => { active = false; };
+  }, [open, targetId, reloadSeq, onLoadCashFlows]);
+
+  return (
+    <section>
+      <div className="mrd-v5setting">
+        <span>Cash flow (adjusts curve)</span>
+        <button type="button" className="mrd-v5pill" onClick={() => setCfOpen(v => !v)}>
+          {cfOpen ? "Close" : "Record flow"}
+        </button>
+      </div>
+      {flowsState === "ready" && flows.length > 0 ? (
+        <ul className="mrd-v5list" data-testid="cash-flow-list" style={{ listStyle: "none", padding: 0, margin: "8px 0" }}>
+          {flows.map(flow => {
+            const mismatch = isCurrencyMismatch(flow, accountCurrency);
+            const signed = `${flow.type === "deposit" ? "+" : "−"}${formatMoney(flow.amount, flow.currency, { digits: 2 }) ?? `${flow.amount} ${flow.currency}`}`;
+            return (
+              <li key={flow.id} className="mrd-v5setting" style={{ alignItems: "center", gap: 8 }}>
+                <span>
+                  {flow.date} · {flow.type === "deposit" ? "Deposit" : "Withdrawal"} · {hideAmounts ? "••••" : signed}
+                  {" "}
+                  <span className="mrd-v5tag">{flow.origin}</span>
+                  {mismatch ? <> <span className="mrd-v5tag mrd-v5attn">Currency mismatch · not applied</span></> : null}
+                  {flow.note ? <> · {flow.note}</> : null}
+                </span>
+                {flow.deletable && onDeleteCashFlow ? (
+                  <button
+                    type="button"
+                    className="mrd-v5pill"
+                    disabled={deletingId === flow.id}
+                    onClick={async () => {
+                      setDeletingId(flow.id);
+                      setCfMsg(null);
+                      try {
+                        await onDeleteCashFlow(targetId, flow.id);
+                        setReloadSeq(n => n + 1);
+                      } catch (err) {
+                        const msg = err instanceof Error ? err.message : String(err);
+                        setCfMsg({ ok: false, text: `Delete failed (${msg})` });
+                      } finally {
+                        setDeletingId(null);
+                      }
+                    }}
+                  >
+                    {deletingId === flow.id ? "Deleting…" : "Delete"}
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {cfOpen ? (
+        <div className="mrd-v5rot" data-testid="cash-flow-form" ref={cfForm}>
+          <div className="mrd-v5rot-row">
+            <label className="mrd-v5rot-field">
+              <span>Type</span>
+              <select value={cfType} onChange={e => setCfType(e.target.value as "deposit" | "withdrawal")} disabled={cfBusy}>
+                <option value="withdrawal">Withdrawal</option>
+                <option value="deposit">Deposit</option>
+              </select>
+            </label>
+            <label className="mrd-v5rot-field">
+              <span>Date</span>
+              <input type="date" value={cfDate} onChange={e => setCfDate(e.target.value)} disabled={cfBusy} />
+            </label>
+          </div>
+          <div className="mrd-v5rot-row">
+            <label className="mrd-v5rot-field">
+              <span>{`Amount (${accountCurrency})`}</span>
+              <input type="number" min="0.01" step="0.01" value={cfAmount} onChange={e => setCfAmount(e.target.value)} disabled={cfBusy} placeholder="0.00" />
+            </label>
+            <label className="mrd-v5rot-field">
+              <span>Note (optional)</span>
+              <input type="text" maxLength={120} value={cfNote} onChange={e => setCfNote(e.target.value)} disabled={cfBusy} />
+            </label>
+          </div>
+          {cfMsg ? <p className={cfMsg.ok ? "mrd-v5note mrd-v5ok" : "mrd-v5note mrd-v5dn"} role="status">{cfMsg.text}</p> : null}
+          <div className="mrd-v5rot-acts">
+            <button
+              type="button"
+              className="mrd-v5pill mrd-v5solid"
+              disabled={cfBusy || !cfDate || !(Number(cfAmount) > 0)}
+              onClick={async () => {
+                const num = Number(cfAmount);
+                if (!Number.isFinite(num) || num <= 0) return;
+                setCfBusy(true);
+                setCfMsg(null);
+                try {
+                  await onRecordCashFlow({
+                    target_id: targetId,
+                    date: cfDate,
+                    type: cfType,
+                    amount: num,
+                    currency: accountCurrency,
+                    note: cfNote.trim() || undefined,
+                  });
+                  setCfAmount("");
+                  setCfNote("");
+                  setReloadSeq(n => n + 1);
+                  setCfMsg({ ok: true, text: "Saved. Curve recalculated excluding this cash flow." });
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : String(err);
+                  setCfMsg({ ok: false, text: `Save failed (${msg})` });
+                } finally {
+                  setCfBusy(false);
+                }
+              }}
+            >
+              {cfBusy ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}

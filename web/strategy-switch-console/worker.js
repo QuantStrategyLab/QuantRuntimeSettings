@@ -12,6 +12,7 @@ import { deskOverviewResponse } from "./application/desk/overview.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
 import { runtimeControlConfigResponse, saveAccountCashFlowResponse, saveAccountObservationRoleResponse } from "./application/runtime_control_config/http.js";
+import { listAccountCashFlowsResponse } from "./application/runtime_control_config/cash_flows_read.js";
 import { deskRibbonResponse } from "./application/desk/ribbon.js";
 import { deskSwitchStrategiesResponse } from "./application/desk/switch_strategies.js";
 import { auditPageQuery, auditEventInPage, auditEventOrder, auditNextCursor } from "./application/console_api/audit_pagination.js";
@@ -488,6 +489,9 @@ export default {
       }
       if (url.pathname === "/api/desk/observation-roles" && request.method === "POST") {
         return await saveAccountObservationRoleResponse(request, env, runtimeControlConfigDeps());
+      }
+      if (url.pathname === "/api/desk/cash-flows" && request.method === "GET") {
+        return await listAccountCashFlowsResponse(request, env, runtimeControlConfigDeps());
       }
       if (url.pathname === "/api/desk/cash-flows" && request.method === "POST") {
         return await saveAccountCashFlowResponse(request, env, runtimeControlConfigDeps());
