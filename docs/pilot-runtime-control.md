@@ -19,21 +19,40 @@ After an accepted PAPER pause, **Request resume** asks for a decision PR.
 Review the Telegram link and approve in the GitHub app. LIVE and emergency
 stops have no resume action here.
 
-Both commands require a same-origin administrator POST. Send `service`
-(`paper` or `live`), `kind` (`pause` or `emergency`) and an optional
-`request_id` to `/api/desk/pilot/stop`. For `/api/desk/pilot/resume-paper`, send the
-accepted PAPER pause's `request_id` as `stop_request_id` and optionally
-supply a new `decision_id`. Use lowercase UUIDs. Replaying a request with
-the same ID returns its receipt without dispatching again. A newer PAPER
-stop supersedes the pause.
+After a confirmed PAPER pause or emergency stop, wait for orders to drain
+before choosing **Reset PAPER**. If any emergency occurred in this run,
+confirm that you ran **Cancel All** in the broker app, even after a later
+pause. Reset opens a decision PR. After approval and a successful reset,
+acceptance restarts and old run data stays intact. PAPER stays stopped.
+
+For the first run after a confirmed stop, or once reset reports **awaiting
+registration**, choose **Capture registration** during an open market
+session other than the month's first trading day. Review the candidate
+summary on the Telegram card and approve the decision PR in the GitHub
+app during that same session.
+
+All commands require a same-origin administrator POST with a JSON object.
+Use lowercase UUIDs. Replaying the same request with the same ID returns
+its receipt without dispatching again. A newer PAPER stop supersedes the
+previous stop for new decisions.
+
+- `/api/desk/pilot/stop` takes `service` (`paper` or `live`), `kind` (`pause`
+  or `emergency`) and an optional `request_id`.
+- `/api/desk/pilot/resume-paper` takes the latest accepted PAPER pause's
+  `request_id` as `stop_request_id` and an optional `decision_id`.
+- `/api/desk/pilot/reset-paper` takes the latest console PAPER stop's
+  `request_id` as `stop_request_id`, a boolean `cancel_all` and an optional
+  `decision_id`. The stop must be accepted. An emergency requires `true`.
+- `/api/desk/pilot/register-capture` takes only an optional `decision_id`.
 
 For setup, restrict the `pilot-ops-relay` environment to the `main` branch.
 Set its protected variable `PILOT_OPS_QIO_REPOSITORY` to the operations
 repository in `owner/repository` format. Store a token with Actions write
 access to that repository only in the environment secret
 `PILOT_OPS_QIO_DISPATCH_TOKEN`. The Worker uses its existing console
-dispatch token. The relay targets only `pilot-stop.yml` and
-`pilot-decision-open.yml` on `main`.
+dispatch token. On `main`, the relay sends stops to `pilot-stop.yml`,
+resume requests to `pilot-decision-open.yml` and both PAPER actions
+`reset-paper` and `register-capture` to `pilot-redeploy-open.yml`.
 
 ## Administrative changes
 

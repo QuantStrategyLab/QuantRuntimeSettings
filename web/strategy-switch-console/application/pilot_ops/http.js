@@ -1,6 +1,6 @@
 import { HttpError } from "../http_error.js";
 import { githubHeaders } from "../auth/github.js";
-import { PILOT_RELAY_WORKFLOW, PILOT_REQUEST_MAX_BYTES } from "./constants.js";
+import { PILOT_RELAY_WORKFLOW, PILOT_REQUEST_MAX_BYTES, PILOT_STOP_KINDS } from "./constants.js";
 import { pilotRequest, pilotRelayInputs, validPilotOutcome } from "./helpers.js";
 
 async function dispatchRelay(env, request, deps) {
@@ -46,6 +46,13 @@ export async function pilotOpsResponse(request, env, operation, deps) {
   const claim = await command(env, { action: "pilot_ops_claim", ...args });
   if (!claim.ok || Object.keys(input).some(key => claim.record?.[key] !== input[key])) {
     throw new HttpError("pilot_claim_unconfirmed", 503);
+  }
+  if (operation === "reset-paper") {
+    const { kind } = claim.record;
+    if (!PILOT_STOP_KINDS.includes(kind) || (kind === "emergency" && !input.cancel_all)) {
+      throw new HttpError("pilot_claim_unconfirmed", 503);
+    }
+    input.kind = kind;
   }
   if (claim.state === "replay") return receipt(json, input, claim.record, true);
   if (claim.state !== "reserved" || claim.record.phase !== "reserved" || claim.record.workflow_run_id !== null) {

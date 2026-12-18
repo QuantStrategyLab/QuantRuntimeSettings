@@ -51,6 +51,8 @@ export const PUBLIC_ROUTES = Object.freeze([
   { id: "/api/desk/observation-roles", match: 'url.pathname === "/api/desk/observation-roles" && request.method === "POST"', handler: "saveAccountObservationRoleResponse", effects: { POST: "command" }, scope: "command" },
   { id: "/api/desk/pilot/stop", match: 'url.pathname === "/api/desk/pilot/stop" && request.method === "POST"', handler: "pilotStopResponse", effects: { POST: "command" }, scope: "command" },
   { id: "/api/desk/pilot/resume-paper", match: 'url.pathname === "/api/desk/pilot/resume-paper" && request.method === "POST"', handler: "pilotResumePaperResponse", effects: { POST: "command" }, scope: "command" },
+  { id: "/api/desk/pilot/reset-paper", match: 'url.pathname === "/api/desk/pilot/reset-paper" && request.method === "POST"', handler: "pilotResetPaperResponse", effects: { POST: "command" }, scope: "command" },
+  { id: "/api/desk/pilot/register-capture", match: 'url.pathname === "/api/desk/pilot/register-capture" && request.method === "POST"', handler: "pilotRegisterCaptureResponse", effects: { POST: "command" }, scope: "command" },
   { id: "/api/desk/cash-flows GET", match: 'url.pathname === "/api/desk/cash-flows" && request.method === "GET"', handler: "listAccountCashFlowsResponse", effects: { GET: "observation" }, scope: N1 },
   { id: "/api/desk/cash-flows", match: 'url.pathname === "/api/desk/cash-flows" && request.method === "POST"', handler: "saveAccountCashFlowResponse", effects: { POST: "command" }, scope: "command" },
   { id: "/api/desk/ribbon", match: 'url.pathname === "/api/desk/ribbon"', handler: "deskRibbonResponse", effects: { GET: "observation" }, scope: N1 },
