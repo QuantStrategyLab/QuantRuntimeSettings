@@ -57,10 +57,10 @@ function observation(entry, readback, now, intent) {
   return { ...evidence, ...compareDeployment(deployment, intent, readback.execution_mode) };
 }
 
-export function runtimeObservation(account, entry, readback, now) {
+export function runtimeObservation(account, entry, readback, now, registry = RUNTIME_TARGETS) {
   const id = account.runtime_status_target_id;
-  const intent = id?.startsWith(account.platform + ".") ? RUNTIME_TARGETS[id] : undefined;
-  const dormant = dormantAccount(account.platform, account.key);
+  const intent = id?.startsWith(account.platform + ".") ? registry[id] : undefined;
+  const dormant = dormantAccount(account.platform, account.key, registry);
   return {
     desired_state: dormant ? "dormant" : null,
     observation_ttl_seconds: RUNTIME_OBSERVATION_TTL_SECONDS,

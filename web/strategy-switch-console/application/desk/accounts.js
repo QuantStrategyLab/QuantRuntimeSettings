@@ -12,6 +12,13 @@ import { managementCohort } from "../account_mapping/management_cohort.js";
 import { credentialItems } from "./credentials.js";
 import { defaultCredentialCalendarProjection } from "../credential_calendar/defaults.js";
 import { DeskError } from "./http.js";
+import { targetObservationRole } from "./readback.js";
+
+function optionsByPlatform(targets) {
+  const options = {};
+  for (const target of targets) (options[target.platform] ??= []).push(target.config);
+  return options;
+}
 import { ibkrAccountId, readbackTargets } from "./readback.js";
 import {
   isPlatformPaperAccountId,
@@ -361,9 +368,29 @@ export async function readFactsModel(env, deps, config, now, scope = null) {
     const build = accountOptions => buildAccountFactsReadModel({
       accountOptions, bindings, storedByAccount, now, management, binanceFacts,
     });
+    const fullActiveModel = build(scope?.activeConfig.value.options ?? config.value.options);
+    let model = fullActiveModel;
+    let pausedModel;
+    let quietPausedIds;
+    if (scope?.paused?.length) {
+      const quietPaused = [];
+      const effectiveMonitored = [];
+      for (const target of scope.active) {
+        const row = factsRowFor(fullActiveModel, target);
+        const role = targetObservationRole(target);
+        const quiet = (role === "paused" || role === "archived") && row?.data_status !== "fresh";
+        (quiet ? quietPaused : effectiveMonitored).push(target);
+      }
+      if (quietPaused.length) {
+        model = build(optionsByPlatform(effectiveMonitored));
+        pausedModel = build(optionsByPlatform(quietPaused));
+        quietPausedIds = new Set(quietPaused.map(target => target.id));
+      }
+    }
     return {
       bindings,
-      model: build(scope?.activeConfig.value.options ?? config.value.options),
+      model,
+      ...(pausedModel ? { pausedModel, quietPausedIds } : {}),
       ...(scope?.dormant.length ? { dormantModel: build(scope.dormantOptions) } : {}),
     };
   });

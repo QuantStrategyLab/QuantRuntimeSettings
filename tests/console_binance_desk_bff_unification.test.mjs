@@ -543,11 +543,11 @@ test("Real worker wiring: /api/desk/accounts exercises production deskN1Deps Bin
   }), env);
   assert.equal(overviewRes.status, 200);
   const overviewPayload = await overviewRes.json();
-  assert.equal(overviewPayload.book.value.some(row => row.platform === "binance"), false);
-  const group = overviewPayload.dormant.find(row => row.platform === "binance");
-  assert.equal(group.count, 1);
-  assert.equal(group.last_nav[0].currency, "USDT");
-  assert.equal(group.last_nav[0].amount, "250.5");
+  const binanceBookRow = overviewPayload.book.value.find(row => row.platform === "binance");
+  assert.ok(binanceBookRow, "expected binance row in /api/desk/overview book");
+  assert.equal(binanceBookRow.nav.status, "known");
+  assert.equal(binanceBookRow.nav.currency, "USDT");
+  assert.equal(binanceBookRow.nav.amount, "250.5");
 });
 
 test("Frontend/Backend separation guardrail: Desk frontend modules never call raw platform-specific endpoints", () => {

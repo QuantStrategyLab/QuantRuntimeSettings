@@ -1,7 +1,7 @@
 import { dormantAccount } from "../runtime_control_config/helpers.js";
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { factsObservedAt, factsRowFor, platformLabel } from "./accounts.js";
-import { readbackTargets } from "./readback.js";
+import { readbackTargets, targetObservationRole } from "./readback.js";
 import { displayName } from "../../display_names.js";
 import { RUNTIME_TARGETS } from "../../config.js";
 
@@ -12,20 +12,66 @@ export function isDormantTarget(target, registry = RUNTIME_TARGETS) {
   return dormantAccount(platform, key, registry);
 }
 
-function optionsFor(targets) {
+export function isPausedTarget(target) {
+  const role = targetObservationRole(target);
+  return role === "paused" || role === "archived";
+}
+
+export function isQuietPausedTarget(target, row) {
+  return isPausedTarget(target) && row?.data_status !== "fresh";
+}
+
+export function optionsForTargets(targets) {
   const options = {};
   for (const target of targets) (options[target.platform] ??= []).push(target.config);
   return options;
 }
 
 export function portfolioScope(config, registry = RUNTIME_TARGETS) {
-  if (!config.ok) return { activeConfig: config, active: [], dormant: [] };
-  const active = [], dormant = [];
+  if (!config.ok) return { activeConfig: config, monitoredConfig: config, active: [], monitored: [], paused: [], dormant: [] };
+  const active = [], monitored = [], paused = [], dormant = [];
   for (const target of readbackTargets(config.value)) {
-    (isDormantTarget(target, registry) ? dormant : active).push(target);
+    if (isDormantTarget(target, registry)) {
+      dormant.push(target);
+    } else {
+      active.push(target);
+      (isPausedTarget(target) ? paused : monitored).push(target);
+    }
   }
-  const activeConfig = { ...config, value: { ...config.value, options: optionsFor(active) } };
-  return { activeConfig, active, dormant, registry, dormantOptions: optionsFor(dormant) };
+  const activeConfig = { ...config, value: { ...config.value, options: optionsForTargets(active) } };
+  const monitoredConfig = { ...config, value: { ...config.value, options: optionsForTargets(monitored) } };
+  return {
+    activeConfig,
+    monitoredConfig,
+    active,
+    monitored,
+    paused,
+    pausedOptions: optionsForTargets(paused),
+    dormant,
+    registry,
+    dormantOptions: optionsForTargets(dormant),
+  };
+}
+
+export function pausedDigestGroups(pausedTargets, activeTargets, model) {
+  if (!pausedTargets?.length) return [];
+  const totalByPlatform = new Map();
+  for (const target of activeTargets ?? []) {
+    totalByPlatform.set(target.platform, (totalByPlatform.get(target.platform) ?? 0) + 1);
+  }
+  const groups = new Map();
+  for (const target of pausedTargets) {
+    const { platform } = target;
+    const group = groups.get(platform) ?? { platform, count: 0, last_nav: [], drift_count: 0 };
+    group.count++;
+    const nav = model ? lastNav(target, model) : null;
+    if (nav) group.last_nav.push(nav);
+    groups.set(platform, group);
+  }
+  return [...groups.values()].map(group => ({
+    ...group,
+    ...(group.count === (totalByPlatform.get(group.platform) ?? 0) ? { all_paused: true } : {}),
+  }));
 }
 
 function lastNav(target, model) {
@@ -66,7 +112,7 @@ export function dormantRoster(groups, registry = RUNTIME_TARGETS) {
 }
 
 // The full roster must participate in runtime binding checks, even for a single dormant target.
-export function dormantSummary(targets, model, accounts, snapshot, now) {
+export function dormantSummary(targets, model, accounts, snapshot, now, registry = RUNTIME_TARGETS) {
   const groups = new Map(), drift = [];
   for (const target of targets) {
     const { platform, key } = target;
@@ -76,7 +122,7 @@ export function dormantSummary(targets, model, accounts, snapshot, now) {
     if (nav) group.last_nav.push(nav);
     groups.set(platform, group);
     const account = { ...target.config, platform, key };
-    const rt = runtimeReadbackProjection(account, accounts, snapshot, now);
+    const rt = runtimeReadbackProjection(account, accounts, snapshot, now, registry);
     const reason = driftReason(rt);
     if (reason) drift.push({ target, reason });
   }

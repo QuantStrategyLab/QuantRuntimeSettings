@@ -15,7 +15,7 @@ import {
 import { platformSupportsHistory } from "../../platform_adapters.js";
 import { aggregateEquity, chainReturns, cleanPoints, dateMs, isAggregateAssetAccount, rangeStart } from "../../performance_math.js";
 import { factsRowFor, readConfig, readFactsModel } from "./accounts.js";
-import { portfolioScope } from "./dormant.js";
+import { optionsForTargets, portfolioScope } from "./dormant.js";
 import { DeskError } from "./http.js";
 import { readbackTargets, targetObservationRole } from "./readback.js";
 import {
@@ -443,8 +443,12 @@ export async function deskPerformanceResponse(request, env, deps) {
   return n1Route(request, env, deps, async (url, _session, env) => {
     const { range } = performanceQuery(url);
     const now = deps.now();
-    const { activeConfig: config } = portfolioScope(await readConfig(env, deps), deps.runtimeTargets);
-    const facts = await readFactsModel(env, deps, config, now);
+    const rawConfig = await readConfig(env, deps);
+    const scope = portfolioScope(rawConfig, deps.runtimeTargets);
+    const facts = await readFactsModel(env, deps, rawConfig, now, scope);
+    const config = facts.quietPausedIds?.size
+      ? { ...rawConfig, value: { ...rawConfig.value, options: optionsForTargets(scope.active.filter(target => !facts.quietPausedIds.has(target.id))) } }
+      : scope.activeConfig;
     const body = await readPerformance(env, deps, { range, now, config, facts });
     return n1Response("performance", {
       time_basis: timeBasis(PERFORMANCE_TIMEZONE, [["account_facts_history", PERFORMANCE_TIMEZONE]]),

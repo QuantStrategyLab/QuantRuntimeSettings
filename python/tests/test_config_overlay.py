@@ -321,6 +321,11 @@ class ConfigOverlayTests(unittest.TestCase):
                     self.assertEqual(runtime_settings.validate_target(target), [])
 
 
+    def _dormant_config(self):
+        from intent import dormant_inventory
+        base = build_config.load_config()
+        return {**base, "targets": dormant_inventory()}
+
     def test_dormant_floor_is_per_target_and_cannot_be_removed_or_overlaid(self):
         expected = {
             "schwab.primary", "firstrade.primary", "longbridge.sg", "longbridge.hk",
@@ -329,41 +334,41 @@ class ConfigOverlayTests(unittest.TestCase):
         base = build_config.load_config()
         self.assertEqual(set(base["targets"]), expected)
         for key in expected:
-            self.assertEqual(base["targets"][key]["desired_state"], "dormant")
+            self.assertEqual(base["targets"][key]["desired_state"], "managed")
             config = {**base, "targets": dict(base["targets"])}
             del config["targets"][key]
-            self.assertIn("Owner authorization", " ".join(build_config.validate(config)))
-            with self.assertRaisesRegex(ValueError, "Owner authorization"):
+            self.assertIn("desired_state", " ".join(build_config.validate(config)))
+            with self.assertRaisesRegex(ValueError, "desired_state"):
                 build_platform_config.build_config_module(config)
         for row in [{}, {"desired_state": None}, {"desired_state": "live"}, {"desired_state": "paper"}]:
             changed = {**base, "targets": {**base["targets"], "schwab.primary": row}}
-            changed["owner_authorization"] = {"target_id": "schwab.primary", "nonce": "fake"}
-            self.assertIn("Owner authorization", " ".join(build_config.validate(changed)))
+            self.assertIn("desired_state", " ".join(build_config.validate(changed)))
         overlay = {"targets": {"longbridge.sg": {"desired_state": None}}}
         with patch.dict(os.environ, {"QSL_CONFIG_OVERLAY_JSON": json.dumps(overlay)}):
-            self.assertIn("Owner authorization", " ".join(build_config.validate(build_config.load_config())))
+            self.assertIn("desired_state", " ".join(build_config.validate(build_config.load_config())))
 
     def test_switch_and_apply_reject_live_before_writing_anything(self):
         args = build_runtime_switch.build_parser().parse_args([
             "--platform", "schwab", "--target-name", "alias", "--strategy-profile", "tqqq_growth_income",
         ])
-        with patch.dict(os.environ, {"APPLY_SWITCH": "false"}):
-            target = build_runtime_switch.build_switch_target(args)
-        with patch.dict(os.environ, {"APPLY_SWITCH": "true"}):
-            with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
-                build_runtime_switch.build_switch_target(args)
-            args.variable_scope = "environment"
-            args.github_environment = "custom"
-            with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
-                build_runtime_switch.build_switch_target(args)
-            args.execution_mode = "dry_run"
-            safe = build_runtime_switch.build_switch_target(args)
-        apply = runtime_settings.build_parser().parse_args(["apply", "--yes"])
-        with patch.object(runtime_settings, "load_targets", return_value=[(None, safe), (None, target)]), \
-                patch.object(runtime_settings.subprocess, "run") as write:
-            with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
-                runtime_settings.command_apply(apply)
-            write.assert_not_called()
+        with patch("intent.load_platform_config", return_value=self._dormant_config()):
+            with patch.dict(os.environ, {"APPLY_SWITCH": "false"}):
+                target = build_runtime_switch.build_switch_target(args)
+            with patch.dict(os.environ, {"APPLY_SWITCH": "true"}):
+                with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
+                    build_runtime_switch.build_switch_target(args)
+                args.variable_scope = "environment"
+                args.github_environment = "custom"
+                with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
+                    build_runtime_switch.build_switch_target(args)
+                args.execution_mode = "dry_run"
+                safe = build_runtime_switch.build_switch_target(args)
+            apply = runtime_settings.build_parser().parse_args(["apply", "--yes"])
+            with patch.object(runtime_settings, "load_targets", return_value=[(None, safe), (None, target)]), \
+                    patch.object(runtime_settings.subprocess, "run") as write:
+                with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
+                    runtime_settings.command_apply(apply)
+                write.assert_not_called()
 
     def test_shared_repository_cannot_enable_dormant_sibling_from_ibkr(self):
         mapping = {"RUNTIME_SETTINGS_SCHWAB_REPO": "example/synthetic-shared",
@@ -380,28 +385,29 @@ class ConfigOverlayTests(unittest.TestCase):
 
     def test_dormant_disallows_gate_overrides_in_either_scope(self):
         from intent import require_tightening
-        for platform in ("longbridge", "schwab", "binance", "qmt", "firstrade"):
-            with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
-                require_tightening(enable={"runtime_target": {"platform_id": platform},
-                                           "github": {"repository": runtime_settings.platform_repository(platform)}})
-        dry = {"platform_id": "longbridge", "execution_mode": "dry_run", "dry_run_only": True}
-        repo = runtime_settings.platform_repository("longbridge")
-        target = {"target_id": "longbridge/sg", "runtime_target": dry,
-                  "github": {"repository": repo, "variable_scope": "environment", "environment": "longbridge-sg"}}
-        for scope in ("extra_variables", "repository_variables"):
-            for variables in [
-                {"RUNTIME_TARGET_ENABLED": "true"}, {"QSL_RUNTIME_TARGET_ENABLED": "1"},
-                {"QSL_LONGBRIDGE_DRY_RUN_ONLY": False}, {"LONGBRIDGE_DRY_RUN_ONLY": "false"},
-                {"QSL_RUNTIME_TARGET_JSON": json.dumps({**dry, "dry_run_only": False})},
-                {"CLOUD_RUN_SERVICE_TARGETS_JSON": [{"runtime_target": dry, "env": {"QSL_RUNTIME_TARGET_ENABLED": "true"}}]},
-            ]:
+        with patch("intent.load_platform_config", return_value=self._dormant_config()):
+            for platform in ("longbridge", "schwab", "binance", "qmt", "firstrade"):
                 with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
-                    environment = "longbridge-sg" if scope == "extra_variables" else None
-                    variable_scope = "environment" if environment else "repository"
-                    writes = [runtime_settings.Assignment(target["target_id"], repo, variable_scope, environment,
-                                                          key, runtime_settings.env_string(value))
-                              for key, value in variables.items()]
-                    require_tightening([target], writes)
+                    require_tightening(enable={"runtime_target": {"platform_id": platform},
+                                               "github": {"repository": runtime_settings.platform_repository(platform)}})
+            dry = {"platform_id": "longbridge", "execution_mode": "dry_run", "dry_run_only": True}
+            repo = runtime_settings.platform_repository("longbridge")
+            target = {"target_id": "longbridge/sg", "runtime_target": dry,
+                      "github": {"repository": repo, "variable_scope": "environment", "environment": "longbridge-sg"}}
+            for scope in ("extra_variables", "repository_variables"):
+                for variables in [
+                    {"RUNTIME_TARGET_ENABLED": "true"}, {"QSL_RUNTIME_TARGET_ENABLED": "1"},
+                    {"QSL_LONGBRIDGE_DRY_RUN_ONLY": False}, {"LONGBRIDGE_DRY_RUN_ONLY": "false"},
+                    {"QSL_RUNTIME_TARGET_JSON": json.dumps({**dry, "dry_run_only": False})},
+                    {"CLOUD_RUN_SERVICE_TARGETS_JSON": [{"runtime_target": dry, "env": {"QSL_RUNTIME_TARGET_ENABLED": "true"}}]},
+                ]:
+                    with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
+                        environment = "longbridge-sg" if scope == "extra_variables" else None
+                        variable_scope = "environment" if environment else "repository"
+                        writes = [runtime_settings.Assignment(target["target_id"], repo, variable_scope, environment,
+                                                              key, runtime_settings.env_string(value))
+                                  for key, value in variables.items()]
+                        require_tightening([target], writes)
 
     def test_ibkr_alone_cannot_enable_shared_custom_longbridge_environment(self):
         # Platforms may not share a repository, so a shared custom environment cannot exist.
@@ -421,16 +427,17 @@ class ConfigOverlayTests(unittest.TestCase):
         from intent import require_tightening
         repo = runtime_settings.platform_repository("schwab")
         write = runtime_settings.Assignment
-        require_tightening(assignments=[
-            write("ibkr/sample", repo, "environment", "isolated", "RUNTIME_TARGET_ENABLED", "true"),
-            write("ibkr/sample", repo, "repository", None, "QSL_IBKR_DRY_RUN_ONLY", "false"),
-            write("ibkr/sample", "example/other", "repository", None, "RUNTIME_TARGET_ENABLED", "true"),
-            write("ibkr/sample", repo, "repository", None, "QSL_RUNTIME_TARGET_ENABLED", "false"),
-        ])
-        with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
+        with patch("intent.load_platform_config", return_value=self._dormant_config()):
             require_tightening(assignments=[
-                write("ibkr/sample", repo.lower(), "repository", None, "qsl_runtime_target_enabled", "true"),
+                write("ibkr/sample", repo, "environment", "isolated", "RUNTIME_TARGET_ENABLED", "true"),
+                write("ibkr/sample", repo, "repository", None, "QSL_IBKR_DRY_RUN_ONLY", "false"),
+                write("ibkr/sample", "example/other", "repository", None, "RUNTIME_TARGET_ENABLED", "true"),
+                write("ibkr/sample", repo, "repository", None, "QSL_RUNTIME_TARGET_ENABLED", "false"),
             ])
+            with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
+                require_tightening(assignments=[
+                    write("ibkr/sample", repo.lower(), "repository", None, "qsl_runtime_target_enabled", "true"),
+                ])
 
 
 if __name__ == "__main__":

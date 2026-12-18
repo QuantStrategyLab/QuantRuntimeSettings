@@ -29,13 +29,23 @@ const quiet = async (fn) => {
   try { return await fn(); } finally { console.warn = warn; }
 };
 
-// Generated intent excludes both exact dormant keys and aliases on fully dormant platforms.
+// Explicit dormant intent and console-paused roles exclude both exact keys and aliases from digest coverage.
 {
   const active = { id: "ibkr/demo", platform: "ibkr", key: "demo", config: {} };
   const factsModel = factsFor([row("ibkr", "demo", "USD", "75"), row("firstrade", "a", "USD", "500", "stale"),
     row("longbridge", "hk", "HKD", "200")]);
-  const { equity } = projectMetrics({ targets: [active, ...targets], factsModel, members: [] });
+  const dormantTargets = {
+    "firstrade.primary": { desired_state: "dormant" },
+    "longbridge.hk": { desired_state: "dormant" },
+    "longbridge.sg": { desired_state: "dormant" },
+  };
+  const { equity } = projectMetrics({ targets: [active, ...targets], factsModel, members: [], runtimeTargets: dormantTargets });
   assert.deepEqual(equity, { total_equity: 75, currency: "USD", covered_accounts: 1, total_accounts: 1 });
+  const staleFacts = factsFor([row("ibkr", "demo", "USD", "75"), row("firstrade", "a", "USD", "500", "stale"),
+    row("longbridge", "hk", "HKD", "200", "stale")]);
+  const pausedTargets = targets.map(t => ({ ...t, config: { ...(t.config || {}), observation_role: "paused" } }));
+  const { equity: pausedEquity } = projectMetrics({ targets: [active, ...pausedTargets], factsModel: staleFacts, members: [] });
+  assert.deepEqual(pausedEquity, { total_equity: 75, currency: "USD", covered_accounts: 1, total_accounts: 1 });
 }
 
 // The remaining FX and return cases use synthetic active targets.

@@ -243,11 +243,17 @@ export async function digestPortfolioContextResponse(request, env, url, deps = {
 
 // Only display fields may cross the digest boundary, never a binding or a raw deployment.
 function dormantGroup(value) {
-  const { platform, count, drift_count, last_nav } = record(value);
+  const { platform, count, drift_count, last_nav, all_paused } = record(value);
   if (typeof platform !== "string" || !/^[a-z][a-z0-9_]{0,31}$/.test(platform)) return [];
   if (!Number.isSafeInteger(count) || count < 1 || !Array.isArray(last_nav)) return [];
   if (!Number.isSafeInteger(drift_count) || drift_count < 0 || drift_count > count) return [];
-  return [{ platform, count, drift_count, last_nav: last_nav.slice(0, count).flatMap(dormantNav) }];
+  return [{
+    platform,
+    count,
+    drift_count,
+    last_nav: last_nav.slice(0, count).flatMap(dormantNav),
+    ...(all_paused === true ? { all_paused: true } : {}),
+  }];
 }
 
 function dormantNav(value) {

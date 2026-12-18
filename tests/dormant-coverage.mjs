@@ -101,4 +101,23 @@ export async function validateDormantCoverage({ account, world, conforms, golden
   assert.deepEqual(incomplete.book.value.map(row => row.nav.status), ["known", "stale", "unknown"]);
   const partial = await context(env, deps);
   assert.deepEqual([partial.total_accounts, partial.covered_accounts, partial.stale_accounts], [3, 2, 1]);
+
+  // Console-paused managed targets remain visible in overview.book for interactive switching:
+  // stale/missing paused rows stay quiet, while a fresh paused row still contributes its observed balance.
+  accounts[1].option.observation_role = "paused";
+  accounts[2].option.observation_role = "paused";
+  deps.runtimeTargets["firstrade.fake-3"] = { desired_state: "managed" };
+  accounts[3].option.observation_role = "paused";
+  const pausedView = await overview();
+  assert.equal(pausedView.book.value.length, 4, "all managed accounts appear in book for console switching");
+  assert.equal(pausedView.book.value[1].observation_role, "paused");
+  assert.equal(pausedView.book.value[1].nav.amount, "7000", "paused rows still display last known NAV");
+  assert.equal(pausedView.freshness.data_status, "ready", "paused stale/missing rows never degrade freshness");
+  assert.deepEqual(pausedView.totals.coverage, { state: "complete", included: 2, total: 2, reasons: [] });
+  assert.equal(pausedView.totals.nav, "2000");
+  const pausedDigest = await context(env, deps);
+  assert.deepEqual([pausedDigest.total_accounts, pausedDigest.covered_accounts, pausedDigest.stale_accounts], [2, 2, undefined]);
+  assert.equal(pausedDigest.dormant[0].platform, "firstrade");
+  assert.equal(pausedDigest.dormant[0].count, 2);
+  assert.equal(pausedDigest.dormant[0].all_paused, undefined, "platform has active/fresh rows alongside quiet paused rows");
 }
