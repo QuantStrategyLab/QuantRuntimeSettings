@@ -28,6 +28,20 @@ import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTierSafely, type 
 
 const DEFAULT_BENCHMARKS = ["spx", "ndx"];
 
+async function fetchAccountCashFlows(targetId: string) {
+  if (typeof fetch !== "function") return { targetId, flows: [] };
+  const res = await fetch(`/api/desk/cash-flows?target_id=${encodeURIComponent(targetId)}`, {
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) throw new Error(`http_${res.status}`);
+  const body = await res.json() as { ok?: boolean; target_id?: string; flows?: import("./CashFlowsSection").StoredCashFlow[] };
+  return {
+    targetId: typeof body?.target_id === "string" && body.target_id ? body.target_id : targetId,
+    flows: Array.isArray(body?.flows) ? body.flows : [],
+  };
+}
+
 export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAccount, drawerDecision = null, timeZone, nowIso, refreshToken = 0, onToggleMask, onDrawer, onCloseDrawer, onTheme, onApprovals, onFreshness, onSignOut }: {
   api: DeskApi;
   quotaShown?: boolean;
@@ -273,17 +287,6 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
     }
   };
 
-  const loadCashFlows = async (targetId: string) => {
-    if (mock || typeof fetch !== "function") return [];
-    const res = await fetch(`/api/desk/cash-flows?target_id=${encodeURIComponent(targetId)}`, {
-      credentials: "same-origin",
-      headers: { Accept: "application/json" },
-    });
-    if (!res.ok) throw new Error(`http_${res.status}`);
-    const body = await res.json() as { ok?: boolean; flows?: import("./CashFlowsSection").StoredCashFlow[] };
-    return Array.isArray(body?.flows) ? body.flows : [];
-  };
-
   const recordCashFlow = async (entry: { target_id: string; date: string; type: "deposit" | "withdrawal"; amount: number; currency: string; note?: string }) => {
     if (mock) return;
     await postJson("/api/desk/cash-flows", { action: "add", ...entry });
@@ -302,7 +305,7 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
     if (mock) return;
     await postJson("/api/desk/observation-roles", {
       target_id: targetId,
-      target_kind: "account_key",
+      target_kind: "desk",
       observation_role: "paused",
     });
     overview.reload();
@@ -356,7 +359,7 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
       </div>
 
       <AccountDrawer open={drawer === "acct"} row={drawerName} credentials={items} readAt={readAt} timeZone={timeZone} hideAmounts={masked} usdRates={usdRates}
-        onLoadCashFlows={mock ? undefined : loadCashFlows}
+        onLoadCashFlows={mock ? undefined : fetchAccountCashFlows}
         onRecordCashFlow={mock ? undefined : recordCashFlow}
         onDeleteCashFlow={mock ? undefined : deleteCashFlow}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />

@@ -13,6 +13,11 @@ export interface StoredCashFlow {
   deletable: boolean;
 }
 
+export interface CashFlowsReadResult {
+  targetId: string;
+  flows: StoredCashFlow[];
+}
+
 export interface CashFlowEntryInput {
   target_id: string;
   date: string;
@@ -34,7 +39,7 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
   targetId: string;
   accountCurrency: string;
   hideAmounts: boolean;
-  onLoadCashFlows?: (targetId: string) => Promise<StoredCashFlow[]>;
+  onLoadCashFlows?: (targetId: string) => Promise<CashFlowsReadResult>;
   onRecordCashFlow: (entry: CashFlowEntryInput) => Promise<void>;
   onDeleteCashFlow?: (targetId: string, id: string) => Promise<void>;
 }) {
@@ -48,6 +53,7 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
   const [cfBusy, setCfBusy] = useState(false);
   const [cfMsg, setCfMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [flows, setFlows] = useState<StoredCashFlow[]>([]);
+  const [canonicalTargetId, setCanonicalTargetId] = useState(targetId);
   const [flowsState, setFlowsState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [reloadSeq, setReloadSeq] = useState(0);
@@ -64,15 +70,18 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
     }
     if (!onLoadCashFlows) {
       setFlows([]);
+      setCanonicalTargetId(targetId);
       setFlowsState("idle");
       return;
     }
     let active = true;
+    setCanonicalTargetId(targetId);
     setFlowsState("loading");
     onLoadCashFlows(targetId)
-      .then((items) => {
+      .then((res) => {
         if (!active) return;
-        setFlows(Array.isArray(items) ? items : []);
+        setCanonicalTargetId(res?.targetId || targetId);
+        setFlows(Array.isArray(res?.flows) ? res.flows : []);
         setFlowsState("ready");
       })
       .catch(() => {
@@ -114,7 +123,7 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
                       setDeletingId(flow.id);
                       setCfMsg(null);
                       try {
-                        await onDeleteCashFlow(targetId, flow.id);
+                        await onDeleteCashFlow(canonicalTargetId, flow.id);
                         setReloadSeq(n => n + 1);
                       } catch (err) {
                         const msg = err instanceof Error ? err.message : String(err);
