@@ -29,14 +29,27 @@ export function brokersFreshness(data: N1Accounts): FreshnessChipState {
 
 export function accountsFreshness(load: Loadable<DeskResult<N1Accounts>>, overview?: Loadable<DeskResult<N1Overview>>): FreshnessChipState {
   const data = overview?.state === "ready" ? overview.result.data : null;
-  if (!data?.dormant?.length || data.book.status === "unknown") return loadState(load, brokersFreshness);
-  // The inventory endpoint includes dormant siblings in its per-broker clock.
-  const missing = data.book.value.some(row => row.nav.status === "unknown");
-  const dormant = new Set(data.dormant.map(group => group.platform));
+  if (!data || data.book.status === "unknown") return loadState(load, brokersFreshness);
+  const rows = data.book.value;
+  const pausedByPlatform = new Map<string, { total: number; paused: number }>();
+  for (const row of rows) {
+    const entry = pausedByPlatform.get(row.platform) ?? { total: 0, paused: 0 };
+    entry.total += 1;
+    if (row.observation_role === "paused" || row.observation_role === "archived") entry.paused += 1;
+    pausedByPlatform.set(row.platform, entry);
+  }
+  const quietPlatforms = new Set<string>((data.dormant ?? []).map(group => group.platform));
+  for (const [platform, counts] of pausedByPlatform) {
+    if (counts.total > 0 && counts.paused === counts.total) quietPlatforms.add(platform);
+  }
+  if (!quietPlatforms.size) return loadState(load, brokersFreshness);
+  // The inventory endpoint includes dormant or paused siblings in its per-broker clock.
+  const monitoredRows = rows.filter(row => row.observation_role !== "paused" && row.observation_role !== "archived");
+  const missing = monitoredRows.some(row => row.nav.status === "unknown");
   return loadState(load, accounts => {
     if (accounts.brokers.status === "unknown") return { kind: "failed" };
     if (missing) return read({ data_status: "unavailable", age_seconds: null });
-    const unaffected = accounts.brokers.value.filter(broker => !dormant.has(broker.platform));
+    const unaffected = accounts.brokers.value.filter(broker => !quietPlatforms.has(broker.platform));
     return worstFreshness([read(data.freshness), ...unaffected.map(broker => read(broker.data_freshness))]);
   });
 }

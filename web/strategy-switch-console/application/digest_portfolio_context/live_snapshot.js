@@ -1,7 +1,7 @@
 import { isPlatformPaperAccountId, isPlatformRetired } from "../../platform_adapters.js";
 import { factsRowFor, readConfig, readFactsModel } from "../desk/accounts.js";
 import { buildObservedCurves, cashFlowInInterval, readCohortHistories } from "../desk/performance.js";
-import { dormantSummary, isDormantTarget, portfolioScope } from "../desk/dormant.js";
+import { dormantSummary, isDormantTarget, isQuietPausedTarget, optionsForTargets, pausedDigestGroups, portfolioScope } from "../desk/dormant.js";
 import { configuredAccounts } from "../desk/ribbon.js";
 import { readOnce } from "../desk/n1.js";
 
@@ -246,7 +246,11 @@ function performanceFromCurve(observed, nowMs) {
 export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase, cashFlowsByTarget, nowMs, runtimeTargets } = {}) {
   const fxMap = fxToBase && typeof fxToBase === "object" ? fxToBase : {};
   const { equity, liveTargetIds } = summarizeEquity({
-    targets: (targets ?? []).filter(target => target && !isDormantTarget(target, runtimeTargets)), factsModel, fxMap,
+    targets: (targets ?? []).filter(target => target
+      && !isDormantTarget(target, runtimeTargets)
+      && !isQuietPausedTarget(target, factsModel ? factsRowFor(factsModel, target) : null)),
+    factsModel,
+    fxMap,
   });
   const { usdMembers, usdFlows, missingFlowFx, mismatchedFlows } = toUsdCohort({
     members, liveTargetIds, fxMap, cashFlowsByTarget,
@@ -290,16 +294,25 @@ export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase } = {}
   }
   const scope = portfolioScope(config, deps.runtimeTargets);
   const facts = await readFactsModel(env, deps, config, now, scope);
-  const dormant = await dormantContext(env, deps, config, scope.dormant, facts.dormantModel, now);
+  const quietPausedIds = facts.quietPausedIds ?? new Set();
+  const quietPausedTargets = quietPausedIds.size ? scope.active.filter(target => quietPausedIds.has(target.id)) : [];
+  const monitoredTargets = quietPausedIds.size ? scope.active.filter(target => !quietPausedIds.has(target.id)) : scope.active;
+  const monitoredConfig = quietPausedIds.size
+    ? { ...config, value: { ...config.value, options: optionsForTargets(monitoredTargets) } }
+    : scope.activeConfig;
+  const hardDormant = await dormantContext(env, deps, config, scope.dormant, facts.dormantModel, now);
+  const pausedGroups = pausedDigestGroups(quietPausedTargets, scope.active, facts.pausedModel ?? (facts.ok ? facts.model : null));
+  const combinedDormant = [...(hardDormant.dormant ?? []), ...pausedGroups];
+  const dormant = combinedDormant.length ? { dormant: combinedDormant } : {};
   if (!facts.ok) {
     console.warn("digest_portfolio_context_snapshot_read_failed", "facts_unreadable");
     return dormant.dormant ? dormant : undefined;
   }
-  const members = await readCohortHistories(env, deps, { config: scope.activeConfig, facts });
+  const members = await readCohortHistories(env, deps, { config: monitoredConfig, facts });
   const flows = typeof deps.cashFlows === "function"
     ? await readOnce(() => deps.cashFlows(env, members.map(member => member.target_id))) : null;
   const metrics = computePortfolioDigestMetrics({
-    targets: scope.active, runtimeTargets: deps.runtimeTargets,
+    targets: monitoredTargets, runtimeTargets: deps.runtimeTargets,
     factsModel: facts.model,
     members,
     fxToBase,

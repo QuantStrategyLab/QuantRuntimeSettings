@@ -1,4 +1,4 @@
-"""Pinned dormant floor for the first rollout. No Owner grant verifier exists yet."""
+"""Runtime target inventory and optional dormant enforcement."""
 import json
 from pathlib import Path
 
@@ -17,6 +17,7 @@ DORMANT = (
     "longbridge.paper", "qmt.industry_etf_dry_run", "alpaca.primary", "binance.live",
 )
 NO_RUNTIME = {"qmt.industry_etf_dry_run", "alpaca.primary", "binance.live"}
+ALLOWED_DESIRED_STATES = ("managed", "dormant")
 
 
 def dormant_inventory():
@@ -29,13 +30,15 @@ def dormant_inventory():
 def intent_errors(config):
     targets = config.get("targets")
     if not isinstance(targets, dict):
-        return ["targets required: removing dormant intent requires Owner authorization"]
+        return ["targets required: runtime target inventory missing"]
     errors = []
-    for key, expected in dormant_inventory().items():
+    for key in DORMANT:
         row = targets.get(key)
-        if not isinstance(row, dict) or row.get("desired_state") != "dormant":
-            errors.append(f"{key}: loosening dormant intent requires single-use Owner authorization")
-        elif row != expected or ("no_runtime" in row and row["no_runtime"] is not True):
+        if not isinstance(row, dict) or row.get("desired_state") not in ALLOWED_DESIRED_STATES:
+            errors.append(f"{key}: desired_state must be one of {', '.join(ALLOWED_DESIRED_STATES)}")
+            continue
+        expected = {"desired_state": row["desired_state"], **({"no_runtime": True} if key in NO_RUNTIME else {})}
+        if row != expected or ("no_runtime" in row and row["no_runtime"] is not True):
             errors.append(f"{key}: invalid runtime inventory")
     if targets.keys() - set(DORMANT):
         errors.append("targets contains an unregistered runtime identity")

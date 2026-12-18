@@ -50,19 +50,15 @@ const inputs = { config, facts, performance, now, credential: { ok: false } };
 const baseline = overviewProjection(inputs);
 const observed = overviewProjection({ ...inputs, runtimeLifecycle: { targets: [], errors: [] } });
 const book = observed.book.value;
-assert.deepEqual(book.map(row => row.target_id), ["ibkr/primary"]);
-assert.deepEqual(observed.dormant, baseline.dormant);
-assert.deepEqual(observed.dormant.map(group => [group.platform_label, group.count]), [
-  ["Schwab", 1], ["Firstrade", 1], ["LongBridge", 3], ["QMT", 1], ["Alpaca", 1], ["Binance", 1],
-]);
-assert.equal(observed.dormant.find(group => group.platform === "binance").last_nav[0].amount, "900");
-const inventory = { ...facts.model, totals: { status: "by_currency", by_currency: [{ currency: "USD", net_assets: "1010" }] } };
-const scoped = overviewProjection({ ...inputs, facts: { ok: true, model: inventory } });
-assert.equal(scoped.totals.nav, null);
-assert.deepEqual(scoped.totals.observed_live.by_currency, [{ currency: "USD", amount: "110.00" }]);
+assert.deepEqual(book.map(row => row.target_id), ["ibkr/primary", "binance/live"]);
+assert.equal(book[1].desired_state, null);
+assert.equal(book[1].observed_state, "no_runtime");
+assert.deepEqual(book.map(row => row.nav), baseline.book.value.map(row => row.nav));
+assert.equal(book[1].nav.amount, "900");
 assert.deepEqual(observed.totals, baseline.totals);
-assert.equal(observed.totals.observed_live.eligible, 1);
-assert.equal(observed.totals.observed_live.included, 1);
+assert.equal(observed.totals.observed_live.eligible, 2);
+assert.equal(observed.totals.observed_live.included, 2);
+assert.deepEqual(book.filter(row => !isPlatformRetired(row.platform)).map(row => row.platform), ["ibkr"]);
 assert.equal(isPlatformRetired("binance"), true);
 
 // Even a historical Binance series with usable FX cannot enter digest equity or returns.

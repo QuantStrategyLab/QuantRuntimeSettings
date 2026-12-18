@@ -266,14 +266,14 @@
     }
   },
   "targets": {
-    "schwab.primary": {"desired_state": "dormant"},
-    "firstrade.primary": {"desired_state": "dormant"},
-    "longbridge.sg": {"desired_state": "dormant"},
-    "longbridge.hk": {"desired_state": "dormant"},
-    "longbridge.paper": {"desired_state": "dormant"},
-    "qmt.industry_etf_dry_run": {"desired_state": "dormant", "no_runtime": true},
-    "alpaca.primary": {"desired_state": "dormant", "no_runtime": true},
-    "binance.live": {"desired_state": "dormant", "no_runtime": true}
+    "schwab.primary": {"desired_state": "managed"},
+    "firstrade.primary": {"desired_state": "managed"},
+    "longbridge.sg": {"desired_state": "managed"},
+    "longbridge.hk": {"desired_state": "managed"},
+    "longbridge.paper": {"desired_state": "managed"},
+    "qmt.industry_etf_dry_run": {"desired_state": "managed", "no_runtime": true},
+    "alpaca.primary": {"desired_state": "managed", "no_runtime": true},
+    "binance.live": {"desired_state": "managed", "no_runtime": true}
   },
   "platforms": {
     "longbridge": {

@@ -9,11 +9,25 @@ from account_daily_digest import _format_money_amount
 from display_names import display_name
 
 
-def target_groups(config):
+def target_groups(config, context=None):
     groups = {}
     for name, intent in config.get('targets', {}).items():
         platform, _, key = name.partition('.')
         groups.setdefault(platform, {})[key] = intent.get('desired_state') == 'dormant'
+    observations = (context or {}).get('dormant')
+    if isinstance(observations, list):
+        for entry in observations:
+            if not isinstance(entry, dict) or entry.get('all_paused') is not True:
+                continue
+            platform = entry.get('platform')
+            if not isinstance(platform, str) or not platform:
+                continue
+            existing = groups.get(platform)
+            if existing:
+                for key in list(existing):
+                    existing[key] = True
+            else:
+                groups[platform] = {'*': True}
     return groups
 
 
@@ -68,10 +82,20 @@ def dormant_lines(groups, context, facts):
                    if isinstance(entry, dict) and isinstance(entry.get('platform'), str)
                    } if isinstance(observations, list) else {}
     labels, drift = [], []
+    platforms = []
+    seen = set()
     for platform, targets in groups.items():
         count = sum(targets.values())
-        if not count:
+        if count:
+            platforms.append((platform, count))
+            seen.add(platform)
+    for platform, entry in by_platform.items():
+        if platform in seen:
             continue
+        count = entry.get('count')
+        if type(count) is int and count > 0:
+            platforms.append((platform, count))
+    for platform, count in platforms:
         label = display_name('platforms', platform, 'en', fallback=platform.capitalize())
         entry = by_platform.get(platform, {})
         values = _context_values(entry, count) or _candidate_values(platform, facts)

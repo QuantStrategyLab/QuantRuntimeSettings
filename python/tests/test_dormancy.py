@@ -81,3 +81,21 @@ class DormantDigestTests(unittest.TestCase):
         self.assertEqual(coverage, 'unavailable')
         self.assertIn('Dormant: Schwab', text)
         self.assertNotRegex(text, r'No trades|Equity|⚠️|missing|unconfirmed')
+
+    def test_managed_console_paused_platform_is_quiet_via_worker_context(self):
+        self.config['targets'] = {
+            'schwab.primary': {'desired_state': 'managed'},
+            'longbridge.hk': {'desired_state': 'managed'},
+        }
+        context = {
+            'total_accounts': 1, 'covered_accounts': 1, 'total_equity': 100.0, 'currency': 'USD',
+            'dormant': [{
+                'platform': 'schwab', 'count': 1, 'drift_count': 0, 'all_paused': True,
+                'last_nav': [{'currency': 'USD', 'amount': '50.00'}],
+            }],
+        }
+        text, coverage = self.report([_candidate(self.live, 100)], ['present', 'missing'], portfolio_context=context)
+        self.assertEqual(coverage, 'complete')
+        self.assertIn('Equity: USD 100.00', text)
+        self.assertIn('Dormant: Schwab · last NAV USD 50.00', text)
+        self.assertNotRegex(text, r'missing|stale|unconfirmed|1/2')

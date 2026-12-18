@@ -9,7 +9,7 @@
 // a combined NAV. Missing sources stay unknown; empty lists are never offered
 // as "nothing to do" or "no accounts".
 import { RUNTIME_DAILY_TIMEZONE } from "../../runtime_daily_contract.js";
-import { dormantRoster, dormantSummary, driftNeed, portfolioScope } from "./dormant.js";
+import { dormantRoster, dormantSummary, driftNeed, isQuietPausedTarget, optionsForTargets, portfolioScope } from "./dormant.js";
 import { AMOUNT_TEXT, bookNav, overviewTotals } from "./overview-totals.js";
 export { bookNav, overviewTotals };
 import { displayName } from "../../display_names.js";
@@ -249,7 +249,8 @@ function bookRuntime(target, configured, runtimeLifecycle, now) {
 function bookRow(target, configured, inputs) {
   const { facts, historyEnd, members = [], performance, runtimeLifecycle, now, readbacks9a, summary, pilot } = inputs;
   const label = platformLabel(target.platform);
-  const row = facts.ok ? factsRowFor(facts.model, target) : null;
+  const usePausedModel = Boolean(facts.pausedModel && facts.quietPausedIds?.has(target.id));
+  const row = facts.ok ? factsRowFor(usePausedModel ? facts.pausedModel : facts.model, target) : null;
   const nav = bookNav(row, facts, now);
   const member = historyEnd ? members.find(item => item.target_id === target.id) ?? null : null;
   const { rowReturnBasis, rowDayChange } = bookPerformance(target, performance, nav);
@@ -288,14 +289,21 @@ export function overviewProjection(inputs) {
     ownerQueueSources, readbacks9a, scope = portfolioScope(config, inputs.runtimeTargets) } = inputs;
   if (!config.ok) return unavailableOverview(inputs);
   const targets = scope.active;
+  const quietPausedIds = facts.quietPausedIds ?? (facts.ok && scope.paused?.length
+    ? new Set(scope.paused.filter(target => isQuietPausedTarget(target, factsRowFor(facts.model, target))).map(target => target.id))
+    : new Set());
+  const monitoredTargets = quietPausedIds.size ? scope.active.filter(target => !quietPausedIds.has(target.id)) : scope.active;
+  const monitoredConfig = quietPausedIds.size
+    ? { ...config, value: { ...config.value, options: optionsForTargets(monitoredTargets) } }
+    : scope.activeConfig;
   const configured = configuredAccounts(config.value);
-  const dormant = dormantSummary(scope.dormant, facts.dormantModel ?? facts.model, configured, runtimeLifecycle, now);
-  const { reporting, totals } = overviewTotals({ targets, facts: portfolioFacts(scope, facts), now });
-  const { fresh, snapshot } = overviewFreshness(targets, facts, now);
+  const dormant = dormantSummary(scope.dormant, facts.dormantModel ?? facts.model, configured, runtimeLifecycle, now, scope.registry);
+  const { reporting, totals } = overviewTotals({ targets: monitoredTargets, facts: portfolioFacts(scope, facts, quietPausedIds), now });
+  const { fresh, snapshot } = overviewFreshness(monitoredTargets, facts, now);
   const rows = targets.map(target => bookRow(target, configured, inputs));
   const book = rows.length ? known(rows, now, coverage("complete", rows.length, rows.length)) : known([], now, coverage("verified_empty", 0, 0));
   const fleetModeSummary = runtimeLifecycle !== undefined
-    ? projectFleetExecutionMode({ accounts: configured, voters: configuredAccounts(scope.activeConfig.value), snapshot: runtimeLifecycle, now })
+    ? projectFleetExecutionMode({ accounts: configured, voters: configuredAccounts(monitoredConfig.value), snapshot: runtimeLifecycle, now })
     : undefined;
   const ownerQueue12a = ownerQueueSources !== undefined
     ? projectUnifiedOwnerQueue12A({ sources: ownerQueueSources, now })
@@ -310,8 +318,8 @@ export function overviewProjection(inputs) {
       day_change: observedDayChange,
       runs_today: runsToday({ targets, summary, businessDate, now }),
       // Aggregate stored, identity-bound readback comparisons when available; otherwise stay not_supported.
-      config_drift: overviewConfigDriftFromReadbacks9a(targets, readbacks9a, now)
-        ?? unknown("not_supported", coverage("unavailable", 0, targets.length, ["not_supported"])),
+      config_drift: overviewConfigDriftFromReadbacks9a(monitoredTargets, readbacks9a, now)
+        ?? unknown("not_supported", coverage("unavailable", 0, monitoredTargets.length, ["not_supported"])),
       data_age_seconds: fresh.age_seconds,
     },
     book,
@@ -338,7 +346,10 @@ export async function deskOverviewResponse(request, env, deps) {
       const read = await readOnce(() => deps.runtimeDay(request, env, accounts, businessDate));
       summary = daySummary(read, accounts);
     }
-    const { performance, members, end } = await readPerformanceSources(env, deps, { range: OVERVIEW_RANGE, now, config: scope.activeConfig, facts });
+    const perfConfig = facts.quietPausedIds?.size
+      ? { ...config, value: { ...config.value, options: optionsForTargets(scope.active.filter(target => !facts.quietPausedIds.has(target.id))) } }
+      : scope.activeConfig;
+    const { performance, members, end } = await readPerformanceSources(env, deps, { range: OVERVIEW_RANGE, now, config: perfConfig, facts });
     const auxiliary = config.ok ? await overviewSources({ request, env, session, deps, credential, now }) : {};
     const pilot = await readPilotStop(env, deps, scope.activeConfig);
     return n1Response("overview", {
@@ -424,9 +435,11 @@ function portfolioDayChange(totals, reporting, performance) {
 
 // Standalone callers may supply an inventory-wide model without the original
 // bindings. Never reuse its total across scopes or infer physical identities.
-function portfolioFacts(scope, facts) {
-  if (!facts.ok || facts.dormantModel || !facts.model.totals) return facts;
-  if (!scope.dormant.some(target => factsRowFor(facts.model, target))) return facts;
+function portfolioFacts(scope, facts, quietPausedIds = new Set()) {
+  if (!facts.ok || !facts.model.totals) return facts;
+  const extraDormant = !facts.dormantModel && scope.dormant.some(target => factsRowFor(facts.model, target));
+  const extraPaused = !facts.pausedModel && scope.active.some(target => quietPausedIds.has(target.id) && factsRowFor(facts.model, target));
+  if (!extraDormant && !extraPaused) return facts;
   return { ...facts, model: { ...facts.model, totals: null } };
 }
 

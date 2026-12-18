@@ -1,7 +1,7 @@
 import { pilotRoleMatches } from "../runtime_control/helpers.js";
 import { json } from "../http_response.js";
 import { targetObservationRole } from "../desk/readback.js";
-import { dormantAccount } from "./helpers.js";
+import { dormantAccount, resolveCashFlowEntry, sanitizeCashFlowForRead } from "./helpers.js";
 import { PLATFORM_CONFIG } from "../../config.js";
 import { isPlatformPaperAccountId } from "../../platform_adapters.js";
 
@@ -624,36 +624,6 @@ export async function readAccountCashFlows(env, targetIds, readConfigJson, readC
     return [targetId, merged];
   }));
   return Object.fromEntries(entries.filter(([, list]) => list.length > 0));
-}
-
-function sanitizeCashFlowForRead(item, origin) {
-  const fx = item.fx_conversion && typeof item.fx_conversion === "object"
-    && typeof item.fx_conversion.to === "string"
-    && CASH_FLOW_CURRENCY_PATTERN.test(item.fx_conversion.to.trim().toUpperCase())
-    && Number.isFinite(Number(item.fx_conversion.rate)) && Number(item.fx_conversion.rate) > 0
-    ? { to: item.fx_conversion.to.trim().toUpperCase(), rate: Number(item.fx_conversion.rate) }
-    : undefined;
-  return {
-    id: cleanString(item.id) || `${origin}:${cashFlowFingerprint(item)}`,
-    date: item.date,
-    type: item.type,
-    amount: Math.round(Number(item.amount) * 100) / 100,
-    currency: item.currency.toUpperCase(),
-    ...(cleanString(item.note) ? { note: cleanString(item.note).slice(0, 120) } : {}),
-    ...(fx ? { fx_conversion: fx } : {}),
-    origin,
-    deletable: origin === "manual" && Boolean(cleanString(item.id)),
-  };
-}
-
-function resolveCashFlowEntry(entries, accountKey) {
-  if (!Array.isArray(entries)) return { entry: null, conflict: false };
-  const byKey = entries.filter((item) => cleanString(item?.key) === accountKey);
-  if (byKey.length > 1) return { entry: null, conflict: true };
-  if (byKey.length === 1) return { entry: byKey[0], conflict: false };
-  const byTarget = entries.filter((item) => cleanString(item?.target_name) === accountKey);
-  if (byTarget.length > 1) return { entry: null, conflict: true };
-  return { entry: byTarget[0] ?? null, conflict: false };
 }
 
 export async function listAccountCashFlowsResponse(request, env, deps = {}) {

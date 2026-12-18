@@ -3,11 +3,11 @@ import { runtimeObservation } from "./runtime-observation.js";
 // A read-only projection of producer observations. Configuration is not evidence.
 const EXECUTION_MODES = new Set(["dry_run", "paper", "live"]);
 
-export function runtimeReadbackProjection(account, accounts, snapshot, now = Date.now()) {
+export function runtimeReadbackProjection(account, accounts, snapshot, now = Date.now(), registry) {
   const result = emptyReadback(account, now);
   const binding = boundDeployment(account, accounts, snapshot);
   const readback = binding.entry ? deploymentReadback(result, binding.entry, now) : { ...result, reason: binding.reason };
-  return { ...readback, ...runtimeObservation(account, binding.entry, readback, now) };
+  return { ...readback, ...runtimeObservation(account, binding.entry, readback, now, registry) };
 }
 
 function emptyReadback(account, now) {

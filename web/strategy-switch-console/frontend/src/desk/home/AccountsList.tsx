@@ -45,14 +45,19 @@ export function AccountsList({ asOf = null, timeZone, book, dormant, credentials
       <div className="mrd-v5card mrd-v5list">
         {credentialsUnknown ? <p className="mrd-v5note mrd-v5unk" role="status" data-unknown="true">{credentialsUnknownLabel()}</p> : null}
         {book.length === 0 ? <p className="mrd-v5note">No accounts to show yet.</p> : null}
-        {book.map(row => {
+        {[...book].sort((a, b) => {
+          const ap = a.observation_role === "paused" || a.observation_role === "archived" ? 1 : 0;
+          const bp = b.observation_role === "paused" || b.observation_role === "archived" ? 1 : 0;
+          return ap - bp;
+        }).map(row => {
           const badge = accountDisplayBadge(row);
           const snapshot = row.nav.status === "known" || row.nav.status === "stale" ? row.nav.observed_at : null;
           const when = relative(snapshot);
           const base = accountRunStateLabel(row);
           const credential = credentialByPlatform.get(row.platform);
           const credDays = credential && credential.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, credentialsReadAt) : null;
-          const stale = row.nav.status === "stale";
+          const isPaused = row.observation_role === "paused" || row.observation_role === "archived";
+          const stale = row.nav.status === "stale" && !isPaused;
           const drift = row.config.state === "drift" && row.config.drift_count.status === "known" && row.config.drift_count.value > 0;
           const navAmount = row.nav.status === "unknown" ? null : row.nav.amount;
           const navCurrency = row.nav.status === "unknown" ? null : row.nav.currency;

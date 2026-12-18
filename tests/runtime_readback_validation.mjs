@@ -74,9 +74,14 @@ for (const invalid of [
   }));
 }
 
-function compare(deployment, extra = {}, errors = [], cohort = [bound]) {
+const dormantRegistry = {
+  "longbridge.sg": { desired_state: "dormant" },
+  "longbridge.hk": { desired_state: "dormant" },
+  "longbridge.paper": { desired_state: "dormant" },
+};
+function compare(deployment, extra = {}, errors = [], cohort = [bound], registry = dormantRegistry) {
   const row = { ...entry, evidence_valid_for_seconds: 36 * 3600, target: { ...boundTarget, deployment }, ...extra };
-  return runtimeReadbackProjection(bound, cohort, { targets: [row], errors }, now);
+  return runtimeReadbackProjection(bound, cohort, { targets: [row], errors }, now, registry);
 }
 const matching = compare(complete);
 assert.equal(matching.desired_state, "dormant");
@@ -117,13 +122,15 @@ for (const result of [
 const absent = { key: "synthetic", platform: "alpaca", runtime_status_target_id: "alpaca.primary" };
 assert.equal(runtimeReadbackProjection(absent, [absent], null, now).observed_state, "no_runtime");
 assert.equal(runtimeReadbackProjection(absent, [absent, absent], null, now).observed_state, "unknown");
-assert.equal(project().desired_state, "dormant");
+assert.equal(project().desired_state, null);
+assert.equal(runtimeReadbackProjection(account, [account], snapshot, now, dormantRegistry).desired_state, "dormant");
 assert.equal(project().observed_state, "unknown");
 
 const overview = overviewProjection({
   now, config: { ok: true, value: { options: { longbridge: [{ ...bound, target_name: "demo" }] } } },
   facts: { ok: false }, credential: { ok: false }, performance: { equity: { status: "unknown" } },
   runtimeLifecycle: { targets: [{ ...entry, target: { ...boundTarget, deployment: enabled } }], errors: [] },
+  runtimeTargets: dormantRegistry,
 });
 assert.deepEqual(overview.book.value, []);
 assert.equal(overview.dormant.find(group => group.platform === "longbridge").count, 3);
@@ -159,8 +166,9 @@ try {
   env.STRATEGY_SWITCH_CONFIG.list = async () => { throw Error("list failure"); };
   assert.equal((await worker.fetch(request(), env, {})).status, 503);
 } finally { globalThis.fetch = originalFetch; }
-// Both the original bound account and a later admin save without a binding
-// must remain paused for the platform, while Desk reports the stored conflict.
+// Managed platforms obey live console observation_role (failing closed to paused),
+// while an explicit dormant registry still reports stored-role-active conflicts.
+const schwabDormantRegistry = { "schwab.primary": { desired_state: "dormant" } };
 for (const variant of ["bound", "unbound", "existing", "legacy", "instance"]) {
   const row = { ...fixture.schwab[0], default_execution_mode: "live", default_strategy_profile: "schd_dividend",
     observation_role: variant === "legacy" ? undefined : "paused" };
@@ -181,15 +189,15 @@ for (const variant of ["bound", "unbound", "existing", "legacy", "instance"]) {
     }), env, {});
     assert.equal(response.status, 200, path);
   }
-  async function readControl() {
+  async function readControl(expectedEnabled, expectedMode) {
     const req = new Request(origin + "/api/internal/runtime-control-config?platform=schwab&account=live",
       { headers: { Authorization: "Bearer " + env.RUNTIME_CONTROL_CONFIG_READ_TOKEN } });
     const response = await worker.fetch(req, env, {});
     assert.equal(response.status, 200);
     const { control } = await response.json();
     assert.equal(control.found, true);
-    assert.equal(control.trading_enabled, false, variant);
-    assert.equal(control.execution_mode, "paused", variant);
+    assert.equal(control.trading_enabled, expectedEnabled, variant);
+    assert.equal(control.execution_mode, expectedMode, variant);
   }
   if (variant === "existing") kv.set(roleKey, JSON.stringify({ observation_role: "active" }));
   if (variant === "legacy") kv.set("account_observation_roles", JSON.stringify({ "schwab/live": "active" }));
@@ -198,18 +206,21 @@ for (const variant of ["bound", "unbound", "existing", "legacy", "instance"]) {
       Response.json({ initialized: true, revision: 1, account_options: { schwab: [{ ...row, observation_role: "active" }] } }) }) };
   } else {
     await post("/api/admin/config", { account_options: { schwab: [row] } });
-    await readControl();
     if (variant === "bound" || variant === "unbound") {
+      await readControl(false, "paused");
       await post("/api/desk/observation-roles", { target_id: "schwab/live", observation_role: "active" });
     }
   }
-  await readControl();
+  await readControl(true, "live");
   const config = { ok: true, value: await loadAccountOptionsConfig(env) };
-  const result = overviewProjection({ now, config, runtimeLifecycle: null,
+  const managedResult = overviewProjection({ now, config, runtimeLifecycle: null,
     facts: { ok: false }, credential: { ok: false }, performance: { equity: { status: "unknown" } } });
-  assert.deepEqual(result.book.value, [], variant);
-  assert.equal(result.needs_you.value.length, 1, variant);
-  assert.match(result.needs_you.value[0].detail, /stored role active/, variant);
+  assert.equal(managedResult.book.value.length, 1, variant);
+  const dormantResult = overviewProjection({ now, config, runtimeLifecycle: null, runtimeTargets: schwabDormantRegistry,
+    facts: { ok: false }, credential: { ok: false }, performance: { equity: { status: "unknown" } } });
+  assert.deepEqual(dormantResult.book.value, [], variant);
+  assert.equal(dormantResult.needs_you.value.length, 1, variant);
+  assert.match(dormantResult.needs_you.value[0].detail, /stored role active/, variant);
 }
 
 {
@@ -219,7 +230,8 @@ for (const variant of ["bound", "unbound", "existing", "legacy", "instance"]) {
   ]);
   const env = { STRATEGY_SWITCH_CONFIG: { get: async key => kv.get(key) ?? null, put: async () => assert.fail("unexpected write") } };
   const response = await deskPerformanceResponse(new Request("https://example.invalid/api/desk/performance"), env,
-    { auth: async () => ({ login: "example" }), now: () => now, options: loadAccountOptionsConfig });
+    { auth: async () => ({ login: "example" }), now: () => now, options: loadAccountOptionsConfig,
+      runtimeTargets: { "schwab.primary": { desired_state: "dormant" }, "binance.live": { desired_state: "dormant", no_runtime: true } } });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).equity.coverage.total, 0);
 }

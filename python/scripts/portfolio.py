@@ -161,7 +161,7 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
     if portfolio_context is None and not configuration.portfolio_context_endpoint:
         portfolio_context = configuration.portfolio_context
     config = deepcopy(platform_config or aggregator.load_platform_config())
-    groups = target_groups(config)
+    groups = target_groups(config, portfolio_context)
     active, statuses, dormant = [], [], []
     for binding, outcome in zip(configuration.expected, outcomes, strict=True):
         if is_dormant(binding, groups):

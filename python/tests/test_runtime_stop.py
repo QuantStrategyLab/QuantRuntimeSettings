@@ -457,13 +457,17 @@ class RuntimeStopTests(unittest.TestCase):
 
 
     def test_dormant_cannot_enable_via_stop_control_or_dispatch(self):
+        import build_config
+        from intent import dormant_inventory
+        dormant_cfg = {**build_config.load_config(), "targets": dormant_inventory()}
         self.request.update(target_id="schwab/alias")
         self.request["runtime_target"]["platform_id"] = "schwab"
         self.request["github"]["repository"] = runtime_settings.platform_repository("schwab")
         variables = {"RUNTIME_TARGET_JSON": json.dumps(self.request["runtime_target"])}
         self.assertEqual(self.build(variables)[0].value, "false")
         request_id = "11111111-1111-4111-8111-111111111111"
-        with patch.object(runtime_settings.subprocess, "run") as external:
+        with patch("intent.load_platform_config", return_value=dormant_cfg), \
+                patch.object(runtime_settings.subprocess, "run") as external:
             with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
                 runtime_settings.execute_stop(self.request, enabled=True, apply=True)
             with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):

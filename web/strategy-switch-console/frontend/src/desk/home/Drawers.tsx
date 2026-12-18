@@ -785,11 +785,13 @@ export function SettingsDrawer({ open, theme, masked, onToggleMask, onOpenRun, o
                   const isBusy = switchBusyTarget === acct.target_id;
                   const label = accountName(acct);
                   const stateKind = !obsRole ? "unknown" : isArchived ? "readonly" : obsRole === "snapshot_only" ? "snapshot" : isActive ? "active" : "paused";
-                  // LongBridge HK/SG currently run on read-only OAuth2: the switch alone
-                  // cannot place live orders until trading auth and the /run scheduler are wired.
+                  // LongBridge HK/SG currently run on read-only OAuth2; no-runtime platforms
+                  // record control-plane mode only until a cloud runtime is wired.
                   const readOnlyOAuthHint = acct.platform === "longbridge"
                     ? "Read-only authorisation today; live orders also need trading auth and a /run scheduler"
-                    : null;
+                    : acct.observed_state === "no_runtime"
+                      ? "No automated cloud runtime; records control-plane mode only"
+                      : null;
                   return (
                     <div key={acct.target_id} className="mrd-v5switch-row" data-switch-target={acct.target_id} data-switch-state={stateKind}>
                       <span className="mrd-v5switch-info">
