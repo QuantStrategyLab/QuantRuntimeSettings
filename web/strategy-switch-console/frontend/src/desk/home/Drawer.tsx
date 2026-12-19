@@ -72,7 +72,7 @@ export function ConfirmDialog({ open, title, body, children, confirmLabel, cance
   }, [open]);
   return (
     // Escape closes the native dialog; report it so the open state stays in sync.
-    <dialog ref={ref} className="mrd-v5final" aria-modal="true" onClose={() => { if (open) onCancel(); }}>
+    <dialog ref={ref} className="mrd-v5final" aria-label={title} aria-modal="true" onClose={() => { if (open) onCancel(); }}>
       <h3>{title}</h3>
       <p>{body}</p>
       {children}

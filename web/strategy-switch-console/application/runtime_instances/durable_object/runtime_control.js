@@ -133,7 +133,7 @@ export const runtime_controlMethods = {
   },
 
   runtimeControlCommand(command) {
-    if (command.action === "pilot_ops_claim" || command.action === "pilot_ops_record") {
+    if (command.action === "pilot_ops_confirm" || command.action === "pilot_ops_claim" || command.action === "pilot_ops_record") {
       return pilotOpsCommand(this.sql, command);
     }
     const platform = command?.platform;

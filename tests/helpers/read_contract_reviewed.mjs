@@ -47,7 +47,7 @@ export const REVIEWED = {
       "syncResearchTaskSourceResponse", "researchTaskResponse", "syncResearchPromotionTicketResponse",
       "fetchResearchPromotionTicketResponse", "researchPromotionTicketsResponse", "recordResearchPromotionDecisionResponse",
       "ux1DraftGet", "ux1DraftPost", "ux1PreviewPost", "ux1IntentPost", "ux1JobClaimPost", "ux1JobResultPost", "dispatchSwitch",
-      "pilotStatusResponse", "syncPilotStatusResponse", "pilotStopResponse", "pilotResumePaperResponse", "pilotResetPaperResponse", "pilotRegisterCaptureResponse", "dispatchRuntimeStop"].map(target => [`${target}(request, env)`, 1]),
+      "pilotStatusResponse", "syncPilotStatusResponse", "pilotCommandResponse", "dispatchRuntimeStop"].map(target => [`${target}(request, env)`, 1]),
     // The read-only inventory route; its only dependency is the session reader.
     ["accountIdentityInventoryResponse(request, env, { readSession })", 1],
     // The registered management readback route; its only dependency is the session reader.
@@ -121,7 +121,7 @@ export const REVIEWED = {
       "binanceAccountFactsResponse", "binanceDetailArchiveResponse", "binanceDigestSnapshotResponse", "binancePrivateScopeResponse",
       "binanceWalletHistoryResponse", "claimAccountSettingsProfileApplicationFromGitHub", "configPayload", "consoleRunControls",
       "controlPlaneResponse", "credentialMaintenanceResponse", "decisionActionResponse", "decisionReviewResponse", "deskAuth",
-      "dispatchRuntimeStop", "dispatchSwitch", "executionEvidenceResponse", "pilotStatusResponse", "syncPilotStatusResponse", "pilotStopResponse", "pilotResumePaperResponse", "pilotResetPaperResponse", "pilotRegisterCaptureResponse",
+      "dispatchRuntimeStop", "dispatchSwitch", "executionEvidenceResponse", "pilotStatusResponse", "syncPilotStatusResponse", "pilotCommandResponse",
       "fetchResearchPromotionTicketResponse", "json", "loadAccountOptionsConfig", "loadAuditLog", "loadStrategyProfilesConfig", "logout",
       "m0ResearchLedgerResponse", "marketBenchmarkResponse", "overviewFxResponse", "ownerDecisionQueueResponse",
       "readBoundAccountExecutions", "readCurrentStrategies", "readRuntimeStop", "reconciliationRecoveryControllerReadResponse",

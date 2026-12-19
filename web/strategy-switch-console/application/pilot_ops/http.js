@@ -27,7 +27,10 @@ function receipt(json, input, record, replayed) {
   const reserved = record?.phase === "reserved" && record.workflow_run_id === null;
   const phase = valid || reserved ? record.phase : "unknown";
   const rejected = phase === "rejected";
-  return json({ ...input, phase, workflow_run_id: valid ? record.workflow_run_id : null,
+  const identity = input.operation === "zero-check"
+    ? { operation: input.operation, service: input.service, kind: input.kind, request_id: input.stop_request_id, check_id: input.request_id }
+    : input;
+  return json({ ...identity, phase, workflow_run_id: valid ? record.workflow_run_id : null,
     ok: !rejected, replayed, ...(rejected ? { error: "pilot_dispatch_rejected" } : {}) },
     rejected ? 502 : 200);
 }
@@ -42,12 +45,20 @@ export async function pilotOpsResponse(request, env, operation, deps) {
 
   const body = await readBoundedJson(request, PILOT_REQUEST_MAX_BYTES);
   const input = pilotRequest(operation, body, () => crypto.randomUUID());
-  const args = { operation, body: { ...body, [operation === "stop" ? "request_id" : "decision_id"]: input.request_id } };
-  const claim = await command(env, { action: "pilot_ops_claim", ...args });
+  if (operation === "cancel-all") {
+    const result = await command(env, { action: "pilot_ops_confirm", operation, body });
+    return json(result);
+  }
+  const field = operation === "stop" ? "request_id" : operation === "zero-check" ? "check_id" : "decision_id";
+  const args = { operation, body: { ...body, [field]: input.request_id } };
+  // The stop path has no dependency on the status cache.
+  const status = ["open-resume", "reset-paper", "reconcile-reset", "zero-check"].includes(operation)
+    ? await deps.paperStatus(env) : null;
+  const claim = await command(env, { action: "pilot_ops_claim", ...args, status });
   if (!claim.ok || Object.keys(input).some(key => claim.record?.[key] !== input[key])) {
     throw new HttpError("pilot_claim_unconfirmed", 503);
   }
-  if (operation === "reset-paper") {
+  if (operation === "reset-paper" || operation === "reconcile-reset") {
     const { kind } = claim.record;
     if (!PILOT_STOP_KINDS.includes(kind) || (kind === "emergency" && !input.cancel_all)) {
       throw new HttpError("pilot_claim_unconfirmed", 503);

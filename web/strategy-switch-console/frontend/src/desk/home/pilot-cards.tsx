@@ -1,130 +1,256 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { pilotObservation, pilotTimestamp, pilotTimeKey, pilotZeroConfirmed } from "../../../../contracts/pilot-status.js";
 import { HttpError, postJson } from "../../api/client";
+import type { FreshnessChipState } from "../components/stateModel.ts";
 import { ConfirmDialog } from "./Drawer";
-import { PilotStatus, usePilotStatus, type Service, type StatusProps } from "./pilot-status";
-
-type Action = "pause" | "emergency" | "resume" | "reset" | "capture";
-type Receipt = {
-  request_id: string;
-  operation: "stop" | "open-resume" | "reset-paper" | "register-capture";
-  stop_request_id?: string | null;
-  cancel_all?: boolean;
-  service: Service;
-  kind: "pause" | "emergency";
-  phase: "reserved" | "accepted" | "unknown" | "rejected";
-  workflow_run_id: string | null;
-};
+import {
+  approvalSteps, display, pilotFreshness, PilotStatus, sampleFields, usePilotStatus,
+  type CardProps, type Controls, type Receipt, type Service, type StatusProps, type StopReceipt, type StopResult,
+} from "./pilot-status";
 
 const labels = {
-  pause: "Pause", emergency: "Emergency stop", resume: "Request resume",
-  reset: "Reset PAPER", capture: "Capture registration",
+  pause: "Pause", emergency: "Emergency stop", resume: "Request resume", reset: "Reset PAPER",
+  capture: "Capture registration", reconcile: "Reconcile reset", confirm: "I ran Cancel All", check: "Check zero now",
 };
+type Action = keyof typeof labels;
+const decision = `Review the decision PR from Telegram. ${approvalSteps} Check expiry in the PR (up to 24 hours).`;
 const instructions = {
   pause: "Request a pause. Check the workflow result before assuming the service has stopped.",
   emergency: "Run Cancel All in the broker app now. This stop does not cancel open orders.",
-  resume: "A decision PR will arrive in Telegram for approval in the GitHub app. This request alone cannot resume PAPER.",
-  reset: "Acceptance restarts. Old run data stays. For an emergency confirm you ran Cancel All in the broker app.",
-  capture: "A Telegram card with the candidate summary and a decision PR will follow. Approve the PR in the GitHub app during the same market session.",
+  resume: decision,
+  reset: `Acceptance restarts. Old run data stays. Confirm Cancel All in the broker app after any emergency. ${decision}`,
+  reconcile: `Verify the original reset request. This requests a record review only. ${decision}`,
+  capture: `Review the Telegram card with the candidate summary and decision PR. ${approvalSteps} Expires at the close of this same market session.`,
+  confirm: "Record the time you confirmed broker cancellation.",
+  check: "Request two new PAPER samples for this stop.",
 };
 
 const operations = {
   pause: "stop", emergency: "stop", resume: "open-resume", reset: "reset-paper", capture: "register-capture",
+  reconcile: "reconcile-reset", confirm: "cancel-all", check: "zero-check",
 } as const;
 
-async function send(service: Service, action: Action, id: string, stop: Receipt | undefined, cancelAll: boolean): Promise<Receipt | null> {
-  try {
-    let receipt: Receipt;
-    let kind: Receipt["kind"] = "pause";
-    if (action === "capture") {
-      receipt = await postJson<Receipt>("/api/desk/pilot/register-capture", { decision_id: id });
-    } else if (action === "reset") {
-      if (!stop) return null;
-      kind = stop.kind;
-      receipt = await postJson<Receipt>("/api/desk/pilot/reset-paper", {
-        stop_request_id: stop.request_id, cancel_all: cancelAll, decision_id: id,
-      });
-      if (receipt.stop_request_id !== stop.request_id || receipt.cancel_all !== cancelAll) return null;
-    } else if (action === "resume") {
-      receipt = await postJson<Receipt>("/api/desk/pilot/resume-paper", { stop_request_id: stop?.request_id, decision_id: id });
-    } else {
-      kind = action;
-      receipt = await postJson<Receipt>("/api/desk/pilot/stop", { service, kind, request_id: id });
-    }
-    if (receipt.request_id !== id || receipt.service !== service || receipt.operation !== operations[action]
-        || receipt.kind !== kind) return null;
-    if (receipt.phase === "accepted" && !/^[1-9][0-9]*$/.test(receipt.workflow_run_id ?? "")) return null;
-    return receipt;
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 502) {
-      const receipt = error.payload as Receipt;
-      if (receipt?.request_id === id && receipt.phase === "rejected") return receipt;
-    }
-    return null;
+type Prompt = { action: Action; target?: string };
+type Attempt = { action: Action; id: string; started: string; message?: string };
+type CommandResult = Receipt & {
+  service: Service; confirmed_at?: string; check_id?: string; stop_request_id?: string;
+  reset_decision_id?: string; cancel_all?: boolean;
+};
+
+function refusal(code: string) {
+  switch (code) {
+    case "pilot_paper_pause_required": return "A current PAPER pause is required. Check for a newer stop or emergency.";
+    case "pilot_paper_stop_required": return "Check the latest PAPER stop and permit.";
+    case "pilot_cancel_all_required": return "Confirm broker Cancel All first.";
+    case "pilot_request_conflict": return "This request conflicts with an earlier one.";
+    case "pilot_controls_unavailable": return "Wait for fresh control evidence.";
+    default: return "Check the original request.";
   }
 }
 
-type Attempt = { action: Action; id: string; receipt?: Receipt | null };
+async function send(service: Service, { action, target }: Prompt, id: string, cancelAll: boolean) {
+  const operation = operations[action];
+  const path = "/api/desk/pilot/" + (action === "resume" ? "resume-paper" : operation);
+  const body = action === "pause" || action === "emergency" ? { service, kind: action, request_id: id }
+    : action === "confirm" ? { request_id: target }
+    : action === "check" ? { request_id: target, check_id: id }
+    : action === "capture" ? { decision_id: id }
+    : action === "reconcile" ? { decision_id: id, reset_decision_id: target, cancel_all: cancelAll }
+    : { decision_id: id, stop_request_id: target, ...(action === "reset" && { cancel_all: cancelAll }) };
+  const unknown = "Outcome unknown. Refresh and check the original request.";
+  try {
+    const row = await postJson<CommandResult>(path, body);
+    if (action === "confirm") return row.request_id === target && pilotTimestamp(row.confirmed_at) ? "Confirmation recorded" : unknown;
+    const matches = action === "check" ? row.request_id === target && row.check_id === id : row.request_id === id;
+    if (!matches || row.service !== service || row.operation !== operation
+        || (operation === "stop" && row.kind !== action)
+        || (["resume", "reset"].includes(action) && row.stop_request_id !== target)
+        || (action === "reconcile" && row.reset_decision_id !== target)
+        || (["reset", "reconcile"].includes(action) && row.cancel_all !== cancelAll)) return unknown;
+    return row.phase === "accepted" && /^[1-9][0-9]*$/.test(row.workflow_run_id ?? "")
+      ? "Relay accepted" : unknown;
+  } catch (error) {
+    if (error instanceof HttpError) {
+      if (error.status === 409 || error.status === 400) return `Refused · ${refusal(error.message)} Refresh status.`;
+      const rejected = error.payload as CommandResult;
+      if (error.status === 502 && rejected?.phase === "rejected"
+          && (action === "check" ? rejected.request_id === target && rejected.check_id === id : rejected.request_id === id)) {
+        return "Relay refused";
+      }
+    }
+    return unknown;
+  }
+}
 
-function PilotCard({ service, ...status }: { service: Service } & StatusProps) {
-  const [prompt, setPrompt] = useState<Action | null>(null);
+function BreakGlass({ repository }: Pick<CardProps, "repository">) {
+  const href = repository ? `https://github.com/${repository}/actions/workflows/pilot-stop.yml`
+    : "https://github.com/search?q=path%3A.github%2Fworkflows%2Fpilot-stop.yml&type=code";
+  return <a className="mrd-v5pill" href={href} target="_blank" rel="noreferrer">
+    {repository ? "Run pilot-stop.yml on GitHub" : "Find pilot-stop.yml on GitHub"}
+  </a>;
+}
+
+const verifyStop = "Stop not confirmed. Verify controls now. Use a NEW stop request if needed or the independent workflow.";
+const unavailable = "Cannot confirm stop state — if this is an emergency, run Cancel All in the broker app now";
+const liveScope = "scheduler only — verify the runtime stop separately";
+
+function StopHistory({ stop, result, service, nowIso, act, busy, controls, historical }: {
+  stop: StopReceipt; result?: StopResult; act: (prompt: Prompt) => void; busy: boolean;
+  controls?: Controls; historical: boolean;
+} & Pick<CardProps, "service" | "nowIso">) {
+  const { requested_at, request_id: target, phase, confirmed_at, check } = stop;
+  const emergency = stop.kind === "emergency";
+  const timedOut = Date.parse(nowIso) - Date.parse(requested_at) >= 180_000;
+  const warn = !historical && (result ? result.result !== "stopped" : phase === "rejected" || timedOut);
+  const state = result ? result.result === "stopped" ? "stopped" : "unconfirmed"
+    : historical ? "outside current evidence" : phase === "rejected" ? "not delivered"
+    : timedOut ? "unconfirmed" : "running or awaiting delivery";
+  const evidence = result?.check;
+  const verified = check?.phase !== "rejected" && pilotZeroConfirmed(evidence, check?.request_id, confirmed_at);
+  const pending = emergency && controls?.zero_check_pending && !verified;
+  return <div className="mrd-pilot-status">
+    <strong>{service.toUpperCase()} · {labels[stop.kind]} · Relay {phase === "rejected" ? "refused" : phase}
+      {historical ? " · History · " : " · QIO "}{state}{service === "live" && ` · ${liveScope}`}</strong>
+    <div>{requested_at}</div>
+    {warn && <div role="alert" className="mrd-pilot-warn">{verifyStop}</div>}
+    {result && <div>Readback {result.at} · {service === "paper" && `Permit disabled ${display(result.permit_disabled)} · `}
+      Jobs paused {display(result.jobs_paused)}</div>}
+    {emergency && !confirmed_at && (!historical || pending) && <div role="alert" className="mrd-pilot-warn">
+      Run Cancel All in the broker app.{" "}
+      <button type="button" className="mrd-v5pill" disabled={busy} onClick={() => act({ action: "confirm", target })}>I ran Cancel All</button>
+    </div>}
+    {confirmed_at && <div>Cancel All confirmed {confirmed_at}{" "}
+      {pending && <button type="button" className="mrd-v5pill" disabled={busy}
+        onClick={() => act({ action: "check", target })}>Check zero now</button>}
+    </div>}
+    {check && <div>Zero check · Relay {check.phase === "rejected" ? "refused" : check.phase} · {check.requested_at}</div>}
+    {verified && <strong>Two post-cancellation samples verified zero.</strong>}
+    {evidence && <div>
+      <strong>{!evidence.check_id ? "Automatic samples" : evidence.check_id === check?.request_id ? "Requested samples" : "Other check · historical"}</strong>
+      {evidence.samples.map((sample, index) => <div key={index}>Sample {index + 1} · {sample.sampled_at}
+        <dl>{sampleFields.map(key => <div key={key}><dt>{key.replaceAll("_", " ")}</dt>
+          <dd>{display(sample[key])} · {sample.reasons[key] ?? "no reason"}</dd></div>)}</dl>
+      </div>)}
+    </div>}
+  </div>;
+}
+
+function PilotCard({ service, ops, repository, reload, ...status }: CardProps) {
+  const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [cancelAll, setCancelAll] = useState(false);
   const [last, setLast] = useState<Attempt | null>(null);
-  const receipt = last?.receipt;
-  const stop = service === "paper" && receipt?.operation === "stop" && receipt.phase === "accepted" ? receipt : undefined;
-  const emergency = stop?.kind === "emergency";
+  const busy = !!last && !last.message;
+  const untracked = last && (last.action === "emergency" || last.action === "pause")
+    && !ops?.stops.some(row => row.request_id === last.id);
+  const overdue = last && Date.parse(status.nowIso) - Date.parse(last.started) >= 180_000;
+  const paper = service === "paper";
   const label = service.toUpperCase();
+  const summary = status.record?.status;
+  const observation = pilotObservation(status.record, ops?.latest_request_at, status.nowIso);
+  const asOf = summary?.controls?.as_of ?? status.record?.generated_at;
+  const pending = observation.pending || !!(last
+    && (busy || !asOf || pilotTimeKey(last.started) > pilotTimeKey(asOf)));
+  const available = observation.available && !pending;
+  const controls = paper && available ? summary?.controls : undefined;
+  const target = summary?.stops?.[0]?.request_id;
+  const resume = controls?.resume_allowed && target;
+  const reset = controls?.reset_allowed && target;
+  const reconcile = controls?.reconcile_reset_allowed
+    && ops?.decisions?.find(row => row.operation === "reset-paper" && row.phase !== "rejected");
+  const attest = prompt?.action === "reset" || prompt?.action === "reconcile";
+  const emergencyReset = controls?.cancel_all_required;
+  const disabled = !!(attest && emergencyReset && !cancelAll)
+    || (prompt?.action === "resume" && prompt.target !== resume)
+    || (prompt?.action === "reset" && prompt.target !== reset)
+    || (prompt?.action === "reconcile" && (!reconcile || prompt.target !== reconcile.request_id));
 
   function closePrompt() {
     setPrompt(null);
     setCancelAll(false);
   }
 
-  async function confirm() {
-    if (!prompt || (prompt === "resume" && stop?.kind !== "pause")
-        || (prompt === "reset" && (!stop || (emergency && !cancelAll)))) return;
+  async function submit(next: Prompt) {
+    const id = next.action === "confirm" ? next.target! : crypto.randomUUID();
+    const started = new Date(Math.max(Date.now(), Date.parse(status.nowIso))).toISOString();
+    setLast({ action: next.action, id, started });
     closePrompt();
-    const id = crypto.randomUUID();
-    setLast({ action: prompt, id });
-    const result = await send(service, prompt, id, stop, cancelAll);
+    const message = await send(service, next, id, cancelAll);
     // An emergency stop can overtake a pending pause or decision.
-    setLast(current => current?.id === id ? { ...current, receipt: result } : current);
+    setLast(current => current?.id === id ? { ...current, message } : current);
+    reload();
   }
 
   return (
     <section className="mrd-v5card mrd-pilot" aria-label={`Pilot ${label}`}>
       <h2>Pilot <span className="mrd-v5tag">{label}</span></h2>
       <div className="mrd-v5ap-acts">
-        <button type="button" className="mrd-v5pill" onClick={() => setPrompt("pause")}>Pause</button>
-        <button type="button" className="mrd-v5pill mrd-v5act-stop" onClick={() => setPrompt("emergency")}>Emergency stop</button>
-        {stop?.kind === "pause" && <button type="button" className="mrd-v5pill mrd-v5act-resume" onClick={() => setPrompt("resume")}>Request resume</button>}
-        {stop && <button type="button" className="mrd-v5pill" onClick={() => setPrompt("reset")}>Reset PAPER</button>}
-        {service === "paper" && <button type="button" className="mrd-v5pill" disabled={last !== null && receipt === undefined}
-          onClick={() => setPrompt("capture")}>Capture registration</button>}
+        <button type="button" className="mrd-v5pill" onClick={() => setPrompt({ action: "pause" })}>Pause</button>
+        <button type="button" className="mrd-v5pill mrd-v5act-stop" onClick={() => setPrompt({ action: "emergency" })}>Emergency stop</button>
+        <BreakGlass repository={repository} />
+        {resume && <button type="button" className="mrd-v5pill mrd-v5act-resume" disabled={busy} onClick={() => setPrompt({ action: "resume", target: resume })}>Request resume</button>}
+        {reset && <button type="button" className="mrd-v5pill" disabled={busy} onClick={() => setPrompt({ action: "reset", target: reset })}>Reset PAPER</button>}
+        {reconcile && <button type="button" className="mrd-v5pill" disabled={busy}
+          onClick={() => setPrompt({ action: "reconcile", target: reconcile.request_id })}>Reconcile reset</button>}
+        {paper && <button type="button" className="mrd-v5pill" disabled={busy} onClick={() => setPrompt({ action: "capture" })}>Capture registration</button>}
+        <button type="button" className="mrd-v5pill" onClick={reload}>Refresh status</button>
       </div>
-      {last && <p role="status" className="mrd-v5note">
-        {labels[last.action]} · Relay {receipt?.phase ?? (receipt === null ? "unconfirmed" : "pending")}
-        {receipt?.workflow_run_id && ` · Run ${receipt.workflow_run_id}`}
-      </p>}
-      <PilotStatus {...status} />
-      {prompt && <ConfirmDialog open title={prompt === "reset" ? "Reset PAPER?" : `${labels[prompt]} for ${label}?`} body={instructions[prompt]}
-        confirmLabel={labels[prompt]} cancelLabel="Cancel" onCancel={closePrompt}
-        confirmDisabled={prompt === "reset" && emergency && !cancelAll}
-        confirmClass={prompt === "resume" ? "mrd-v5act-resume" : prompt === "capture" ? "mrd-v5solid" : "mrd-v5act-stop"} onConfirm={confirm}>
-        {prompt === "reset" && <p><label>
-          <input type="checkbox" required={emergency} checked={cancelAll} onChange={event => setCancelAll(event.target.checked)} />
-          {" "}I ran Cancel All in the broker app.{!emergency && " (Only for an emergency in this run.)"}
+      {!paper && <div className="mrd-v5note">LIVE · {liveScope}</div>}
+      {(!ops || !summary) && <div role="alert" className="mrd-pilot-warn">{unavailable}</div>}
+      {pending && <div role="alert" className="mrd-pilot-warn">Pending — current state unknown, may be enabled</div>}
+      {last && <div role="status" className="mrd-pilot-status">
+        {label} · {labels[last.action]} · {last.message ?? "Pending"} · {last.started}
+        {untracked && last.action === "emergency" && <strong>Run Cancel All in the broker app</strong>}
+        {untracked && (overdue || (last.message && !last.message.startsWith("Relay accepted"))) &&
+          <strong className="mrd-pilot-warn">{verifyStop}</strong>}
+      </div>}
+      {controls?.open_emergency && <strong className="mrd-pilot-warn">Emergency open. Confirm Cancel All before reset.</strong>}
+      {controls?.zero_check_pending && <div className="mrd-pilot-warn">Incident open · Post-cancellation zero unconfirmed.</div>}
+      {controls?.open_emergency && !controls.zero_check_pending && <div>No pending zero check reported by QIO.</div>}
+      {ops?.stops.map(stop => {
+        const result = summary?.stops?.find(item => item.request_id === stop.request_id && item.kind === stop.kind);
+        const outside = !result && (summary?.stops?.length === 3 && summary.stops.every(row =>
+          pilotTimeKey(row.at) > pilotTimeKey(stop.requested_at)));
+        const priorEmergency = !result && stop.confirmed_at && controls && !controls.open_emergency
+          && (controls.resume_allowed || controls.awaiting === "registration");
+        const historical = !!(outside || priorEmergency || (result && !available)
+          || (!result && stop.check && controls && !controls.zero_check_pending));
+        return <StopHistory key={stop.request_id} stop={stop} service={service} controls={controls}
+          nowIso={status.nowIso} busy={busy} act={submit} result={result} historical={historical} />;
+      })}
+      {ops && !ops.complete && <div className="mrd-v5note">Recent stops only · Older requests omitted</div>}
+      {paper && ops?.decisions?.length ? <details className="mrd-pilot-status">
+        <summary>Recent decision requests ({ops.decisions.length})</summary>
+        {ops.decisions.map(row => <div key={row.request_id}>
+          PAPER · {row.operation} · Relay {row.phase === "rejected" ? "refused" : row.phase} · {row.requested_at}
+        </div>)}
+        {approvalSteps} Check PR expiry (up to 24 hours, or session close for registration).
+      </details> : null}
+      <PilotStatus {...status} ops={ops} available={available} pending={pending} />
+      {prompt && <ConfirmDialog open title={`${labels[prompt.action]} for ${label}?`} body={instructions[prompt.action]}
+        confirmLabel={labels[prompt.action]} cancelLabel="Cancel" onCancel={closePrompt} confirmDisabled={disabled}
+        confirmClass={prompt.action === "resume" ? "mrd-v5act-resume" : prompt.action === "capture" ? "mrd-v5solid" : "mrd-v5act-stop"}
+        onConfirm={() => !disabled && submit(prompt)}>
+        {prompt.action === "reconcile" && reconcile && <p>Original PAPER reset · {reconcile.requested_at}</p>}
+        {attest && <p><label>
+          <input type="checkbox" required={emergencyReset} checked={cancelAll} onChange={event => setCancelAll(event.target.checked)} />
+          {" "}I ran Cancel All in the broker app.{!emergencyReset && " (Only for an emergency in this run.)"}
         </label></p>}
       </ConfirmDialog>}
     </section>
   );
 }
 
-type PilotCardsProps = Pick<StatusProps, "nowIso" | "session"> & { refreshToken: number };
+type PilotCardsProps = Pick<StatusProps, "nowIso" | "session"> & {
+  refreshToken: number; onFreshness?: (reads: readonly FreshnessChipState[]) => void;
+};
 
-export function PilotCards({ nowIso, session, refreshToken }: PilotCardsProps) {
-  const services = usePilotStatus(refreshToken);
-  return <div className="mrd-pilots">
-    <PilotCard service="paper" record={services?.paper} nowIso={nowIso} session={session} />
-    <PilotCard service="live" record={services?.live} nowIso={nowIso} session={session} />
-  </div>;
+export function PilotCards({ nowIso, session, refreshToken, onFreshness }: PilotCardsProps) {
+  const { read, reload } = usePilotStatus(refreshToken);
+  const cards = (["paper", "live"] as const).map(service => ({
+    service, record: read?.services[service], ops: read?.ops?.[service], repository: read?.stop_repository, reload, nowIso, session,
+  }));
+  const reads = cards.filter(card => card.record !== null || card.ops?.stops?.length).map(pilotFreshness);
+  const key = JSON.stringify(reads);
+  useEffect(() => { onFreshness?.(reads); }, [key, onFreshness]);
+  return <div className="mrd-pilots">{cards.map(props => <PilotCard key={props.service} {...props} />)}</div>;
 }

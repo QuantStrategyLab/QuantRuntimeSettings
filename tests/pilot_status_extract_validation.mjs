@@ -1,3 +1,5 @@
+import { phoneSummary, confirmedAt, checkId, stopId } from "./helpers/pilot-phone.mjs";
+import { pilotZeroConfirmed } from "../web/strategy-switch-console/contracts/pilot-status.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
@@ -124,6 +126,79 @@ for (const bad of [[{ sampled_at: "x", all_zero: true }], [{ sampled_at: "2030-0
 liveOnly.services.live.decisions.reverse();
 assert.equal(helpers.pilotStatusRecords(liveOnly), null);
 
+const phone = phoneSummary(sample);
+assert.ok(helpers.pilotStatusRecords(phone));
+for (const key of ["controls", "current", "stops", "calls", "counter_state", "delivery", "heartbeat"]) {
+  const body = structuredClone(sample);
+  if (key === "heartbeat") body.heartbeat = phone.heartbeat;
+  else if (key in phone.services.paper) body.services.paper[key] = phone.services.paper[key];
+  else body.services.paper.monitor[key] = phone.services.paper.monitor[key];
+  assert.ok(helpers.pilotStatusRecords(body), key);
+}
+for (const path of ["heartbeat", "heartbeat.delivery", "services.paper.controls", "services.paper.current", "services.paper.stops.0",
+  "services.paper.stops.0.check", "services.paper.stops.0.check.samples.0", "services.paper.stops.0.check.samples.1.reasons",
+  "services.paper.calls.0", "services.paper.monitor.delivery"]) {
+  const body = structuredClone(phone);
+  const item = path.split(".").reduce((row, key) => row[key], body);
+  item.account = "private";
+  assert.equal((await post(body)).status, 400, path);
+  delete item.account;
+  delete item[Object.keys(item)[0]];
+  assert.equal((await post(body)).status, 400, path);
+}
+for (const mutate of [
+  p => p.controls = null, p => p.controls.as_of = "2026-01-11", p => p.controls.jobs = "stopped",
+  p => p.controls.permit = true, p => p.controls.awaiting = "unknown",
+  ...["resume_allowed", "reset_allowed", "reconcile_reset_allowed", "cancel_all_required", "open_emergency",
+    "zero_check_pending"].map(key => p => p.controls[key] = 1),
+  p => p.stops = Array(4).fill(p.stops[0]), p => p.stops.push(p.stops[0]),
+  p => p.stops[0].request_id = "invalid", p => p.stops[0].permit_disabled = false,
+  p => p.stops[0].permit_disabled = null, p => p.stops[0].permit_generation = "01",
+  p => p.stops[0].permit_generation = "1".repeat(21), p => p.stops[0].jobs_paused = 0,
+  p => p.stops[0].check.check_id = "invalid", p => p.stops[0].check.samples.pop(),
+  p => p.stops[0].check.samples[0].reasons.working_orders = "UNKNOWN",
+  p => p.stops[0].check.samples[0].working_orders = -1, p => p.current.source = "approve",
+  p => p.current.permit = true, p => p.current.jobs_at = "yesterday", p => p.current.snapshot_historical = null,
+  p => p.monitor.delivery.pending = Number.MAX_SAFE_INTEGER + 1, p => p.monitor.delivery.overdue = -1,
+  p => p.monitor.counter_state = "unknown", p => p.monitor.delivery.oldest_pending_seconds = 1.2,
+  p => p.calls = Array(6).fill(p.calls[0]), p => p.calls[0].orders = [], p => p.calls[0].orders = ["settled"],
+  p => p.calls[0].orders = ["terminal", "terminal"], p => p.calls[0].reasons.push("PILOT_SMOKE_REVIEW"),
+  p => p.calls[0].reasons = ["PRIVATE"], p => p.calls[0].outcome = "invalid",
+  p => p.calls.push({ ...p.calls[0], at: phone.generated_at }),
+]) {
+  const body = structuredClone(phone);
+  mutate(body.services.paper);
+  assert.equal((await post(body)).status, 400, String(mutate));
+}
+const withLiveControls = structuredClone(phone);
+withLiveControls.services.live.controls = phone.services.paper.controls;
+assert.equal((await post(withLiveControls)).status, 400);
+const livePhone = structuredClone(phone);
+const liveStatus = livePhone.services.live;
+liveStatus.stops = structuredClone(phone.services.paper.stops);
+assert.equal(helpers.pilotStatusRecords(livePhone), null);
+Object.assign(liveStatus.stops[0], { permit_generation: null, permit_disabled: null });
+assert.equal(helpers.pilotStatusRecords(livePhone), null);
+liveStatus.stops[0].check = null;
+liveStatus.current = { ...phone.services.paper.current, permit: null };
+assert.ok(helpers.pilotStatusRecords(livePhone));
+liveStatus.current.permit = "enabled";
+assert.equal(helpers.pilotStatusRecords(livePhone), null);
+const evidence = phone.services.paper.stops[0].check;
+assert.equal(pilotZeroConfirmed(evidence, checkId, confirmedAt), true);
+assert.equal(pilotZeroConfirmed(evidence, stopId, confirmedAt), false);
+assert.equal(pilotZeroConfirmed(evidence, checkId, evidence.samples[0].sampled_at), false);
+for (const mutate of [
+  check => check.check_id = null, check => check.samples[1].sampled_at = "2030-01-08T14:56:00Z",
+  check => check.samples[0].working_orders = 1, check => check.samples[1].pending_reservations = null,
+  check => check.samples[0].reasons.pilot_working_orders = "READ_FAILED",
+]) {
+  const copy = structuredClone(evidence);
+  mutate(copy);
+  assert.equal(pilotZeroConfirmed(copy, checkId, confirmedAt), false);
+}
+assert.deepEqual(writes, []);
+
 const paperKey = constants.PILOT_STATUS_PREFIX + "paper";
 const liveKey = constants.PILOT_STATUS_PREFIX + "live";
 const first = await post(JSON.stringify(sample).padEnd(16384));
@@ -147,7 +222,19 @@ for (const bad of [null, "{", kv[liveKey], { ...result.services.paper, run_id: "
   assert.deepEqual(partial.services, { paper: null, live: result.services.live });
 }
 assert.deepEqual((await get(kv, "owner", true)).services, { paper: null, live: null });
+phone.generated_at = "2030-01-08T15:01:00Z";
+assert.equal((await post(phone)).status, 200);
+const synced = await get(kv);
+assert.deepEqual(synced.services.paper.status, phone.services.paper);
+assert.deepEqual(synced.services.paper.heartbeat, phone.heartbeat);
 let reads = 0;
+// One merged dual-directory failure must not block the LIVE observation.
+const merged = structuredClone(phone);
+merged.generated_at = merged.services.paper.controls.as_of = "2030-01-08T15:02:00Z";
+merged.services.paper.stops[0].result = "stop_unconfirmed";
+merged.services.paper.controls.zero_check_pending = true;
+assert.deepEqual(await (await post(merged)).json(), { ok: true, updated: 2 });
+assert.equal((await get(kv)).services.paper.status.stops[0].result, "stop_unconfirmed");
 const denied = await pilotStatusResponseImpl({ authorize() { throw Error("private"); }, read() { reads++; } });
 assert.equal(reads, 0);
 assert.equal(denied.status, 502);

@@ -52,6 +52,7 @@ export default function DeskApp() {
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [approvals, setApprovals] = useState<number | null>(null);
   // The page's own freshness reads (overview, accounts) until it reports them: unknown, never fresh.
+  const [pilotFreshness, setPilotFreshness] = useState<readonly FreshnessChipState[]>([]);
   const [pageFreshness, setPageFreshness] = useState<readonly FreshnessChipState[]>([{ kind: "loading" }]);
   const [refreshToken, setRefreshToken] = useState(0);
   const lastLoadedAt = useRef(Date.now());
@@ -217,8 +218,8 @@ export default function DeskApp() {
   const nowIso = serverNowIso(serverClock ? offsetMs : null, clientNow);
   const timeZone = session.state === "ready" ? resolveTimeZone(session.result.data.time_zone) : resolveTimeZone(null);
   const ribbonFreshness: FreshnessChipState = effectiveRibbonFreshness(ribbon);
-  // One dot for the whole page: the worst of the ribbon, the overview and the accounts.
-  const freshness = worstFreshness([ribbonFreshness, ...pageFreshness]);
+  const showPilot = access === "open" && session.state === "ready" && session.result.source === "live" && session.result.data.admin;
+  const freshness = worstFreshness([ribbonFreshness, ...pageFreshness, ...(showPilot ? pilotFreshness : [])]);
 
   return (
     <DeskShell
@@ -245,8 +246,8 @@ export default function DeskApp() {
       {quotaReached && <p role="alert">{t("read.reason.kv_daily_limit")}</p>}
       {access === "open" ? (
         <>
-          {session.state === "ready" && session.result.source === "live" && session.result.data.admin && (
-            <PilotCards nowIso={nowIso} refreshToken={refreshToken} session={ribbonReady?.sessions.find(item => item.market === "US")?.state ?? "unknown"} />
+          {showPilot && (
+            <PilotCards onFreshness={setPilotFreshness} nowIso={nowIso} refreshToken={refreshToken} session={ribbonReady?.sessions.find(item => item.market === "US")?.state ?? "unknown"} />
           )}
           <HomePage api={api} t={t} quotaShown={quotaReached} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme} refreshToken={refreshToken} onFreshness={setPageFreshness} onSignOut={signOut}
             onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={() => { setDrawerDecision(null); closeDrawer(); }} onTheme={setTheme} onApprovals={onApprovals} />
