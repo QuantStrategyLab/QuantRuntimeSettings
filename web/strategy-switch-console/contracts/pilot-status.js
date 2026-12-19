@@ -114,6 +114,32 @@ function stopsValid(service, rows) {
     && new Set(rows.map(row => row.request_id)).size === rows.length;
 }
 
+const controlFlags = ["resume_allowed", "reset_allowed", "reconcile_reset_allowed", "cancel_all_required",
+  "open_emergency", "zero_check_pending"];
+
+function controlsValid(value) {
+  return exact(value, ["as_of", "permit", "jobs", "awaiting", ...controlFlags])
+    && pilotTimestamp(value.as_of)
+    && ["enabled", "disabled", "may_be_enabled", "unknown"].includes(value.permit)
+    && ["paused", "enabled", "mixed", "unknown"].includes(value.jobs)
+    && [null, "registration", "resume", "reset", "reconcile"].includes(value.awaiting)
+    && controlFlags.every(key => typeof value[key] === "boolean");
+}
+
+// Shared by the transaction and Desk. Missing receipts differ from an empty store (null).
+export function pilotObservation(record, latestRequestAt, nowIso) {
+  const asOf = record?.status.controls?.as_of ?? record?.generated_at;
+  const known = latestRequestAt === null || pilotTimestamp(latestRequestAt);
+  if (!record || !pilotTimestamp(nowIso)) return { available: false, pending: false, stale: false };
+  const times = [asOf, record.generated_at];
+  const pending = known && latestRequestAt !== null && times.some(at => pilotTimeKey(latestRequestAt) > pilotTimeKey(at));
+  const stale = times.some(at => {
+    const age = Date.parse(nowIso) - Date.parse(at);
+    return age < 0 || age > 900_000;
+  });
+  return { available: known && !pending && !stale, pending, stale };
+}
+
 function currentValid(service, value) {
   return exact(value, ["at", "source", "permit", "jobs_paused", "jobs_at", "snapshot_historical"])
     && nullable(pilotTimestamp)(value.at) && nullable(pilotTimestamp)(value.jobs_at)
@@ -148,6 +174,7 @@ export function pilotZeroConfirmed(check, checkId, confirmedAt) {
 export function validPilotRecord(service, record) {
   if (!["paper", "live"].includes(service) || !withOptions(record, ["generated_at", "status"], { heartbeat: validPilotHeartbeat }) || !pilotTimestamp(record.generated_at)
       || !withOptions(record.status, ["snapshot", "run", "approval", "monitor", "decisions", "stop"], {
+        controls: value => service === "paper" && controlsValid(value),
         stops: rows => stopsValid(service, rows), current: value => currentValid(service, value), calls: callsValid,
       })) return false;
   const { snapshot, run, approval, monitor, decisions, stop } = record.status;

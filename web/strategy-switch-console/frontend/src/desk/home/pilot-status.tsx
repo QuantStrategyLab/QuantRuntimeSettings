@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { pilotTimestamp, validPilotRecord } from "../../../../contracts/pilot-status.js";
+import { pilotObservation, pilotTimestamp, validPilotRecord } from "../../../../contracts/pilot-status.js";
 import { getJson } from "../../api/client";
 import type { FreshnessChipState } from "../components/stateModel.ts";
 import type { MarketSessionState } from "../contract/types";
@@ -18,7 +18,7 @@ export type StopReceipt = Receipt & { confirmed_at: string | null; check: Receip
 type Operations = {
   stops: StopReceipt[];
   complete: boolean;
-  controls?: { resume_id: string | null; reset_id: string | null; latched: boolean };
+  latest_request_at: string | null;
   decisions?: Receipt[];
 };
 type Delivery = { pending: number; failed: number; oldest_pending_seconds: number | null; overdue: number };
@@ -30,10 +30,23 @@ export type StopResult = {
   permit_disabled: true | null; permit_generation: string | null; jobs_paused: boolean | null;
   check: { check_id: string | null; samples: Sample[] } | null;
 };
+export type Controls = {
+  as_of: string;
+  permit: "enabled" | "disabled" | "may_be_enabled" | "unknown";
+  jobs: "paused" | "enabled" | "mixed" | "unknown";
+  resume_allowed: boolean;
+  reset_allowed: boolean;
+  reconcile_reset_allowed: boolean;
+  cancel_all_required: boolean;
+  open_emergency: boolean;
+  zero_check_pending: boolean;
+  awaiting: "registration" | "resume" | "reset" | "reconcile" | null;
+};
 type PilotRecord = {
   generated_at: string;
   heartbeat?: { checked_at: string; delivery?: Delivery };
   status: {
+    controls?: Controls;
     snapshot: {
       sampled_at: string | null;
       fields: Record<string, boolean | number | string | null>;
@@ -56,8 +69,8 @@ type PilotRead = {
   ops?: Record<Service, Operations> | null;
   stop_repository?: string | null;
 };
-export type StatusProps = { record: PilotRecord | null | undefined; nowIso: string; session: MarketSessionState };
-export type CardProps = StatusProps & { service: Service; ops?: Operations; repository?: string | null; reload: () => void };
+export type StatusProps = { record: PilotRecord | null | undefined; nowIso: string; session: MarketSessionState; ops?: Operations };
+export type CardProps = StatusProps & { service: Service; repository?: string | null; reload: () => void };
 
 const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
 function validReceipt(row: Receipt) {
@@ -67,14 +80,12 @@ function validReceipt(row: Receipt) {
 }
 
 function validOps(ops: Operations, service: Service) {
-  const controls = ops?.controls;
   return Array.isArray(ops?.stops) && ops.stops.length <= 4 && typeof ops.complete === "boolean"
+    && (ops.latest_request_at === null || pilotTimestamp(ops.latest_request_at))
     && ops.stops.every(stop => validReceipt(stop) && stop.operation === "stop"
       && (stop.confirmed_at === null || pilotTimestamp(stop.confirmed_at))
       && (stop.check === null || (validReceipt(stop.check) && stop.check.operation === "zero-check")))
-    && (service === "live" || (controls && typeof controls.latched === "boolean"
-      && [controls.resume_id, controls.reset_id].every(key => key === null || (id(key) && key === ops.stops[0]?.request_id))
-      && Array.isArray(ops.decisions) && ops.decisions.length <= 5 && ops.decisions.every(row =>
+    && (service === "live" || (Array.isArray(ops.decisions) && ops.decisions.length <= 5 && ops.decisions.every(row =>
         validReceipt(row) && ["open-resume", "reset-paper", "register-capture", "reconcile-reset"].includes(row.operation))));
 }
 
@@ -102,7 +113,7 @@ export function usePilotStatus(refreshToken: number) {
         // Drop old observations on a failed read. Never retry a command from a poll.
       }
       if (active) {
-        setRead(next);
+        setRead(previous => ({ stop_repository: previous?.stop_repository, ...next }));
         timer = window.setTimeout(load, 60_000);
       }
     }
@@ -112,16 +123,17 @@ export function usePilotStatus(refreshToken: number) {
   return { read, reload: () => setRevision(value => value + 1) };
 }
 
-export function pilotFreshness({ record, nowIso, session }: StatusProps): FreshnessChipState {
+export function pilotFreshness({ record, nowIso, session, ops }: StatusProps): FreshnessChipState {
   if (record === undefined) return { kind: "loading" };
   if (!record) return { kind: "read", data_status: "unavailable", age_seconds: null };
   const age = (at: string) => Math.floor((Date.parse(nowIso) - Date.parse(at)) / 1000);
   const { monitor, snapshot, current } = record.status;
   const syncAge = Math.max(age(record.generated_at), age(monitor.last_run_at));
-  const fast = session === "open" || session === "unknown";
+  const observation = pilotObservation(record, ops?.latest_request_at, nowIso);
   const age_seconds = session === "open" && snapshot.sampled_at && !current?.snapshot_historical
     ? Math.max(syncAge, age(snapshot.sampled_at)) : syncAge;
-  return { kind: "read", data_status: age_seconds > (fast ? 900 : 5400) ? "stale" : "ready", age_seconds };
+  const stale = observation.pending || observation.stale || age_seconds > 900;
+  return { kind: "read", data_status: stale ? "stale" : "ready", age_seconds };
 }
 
 const fields = [
@@ -129,7 +141,7 @@ const fields = [
   ["pending_reservations", "Pending reservations"], ["unknown_attempts", "Unknown attempts"],
   ["unresolved_attempts", "Unresolved attempts"], ["daily_locked", "Daily lock"],
   ["cumulative_locked", "Cumulative lock"], ["review_required", "Review required"],
-  ["lease_state", "Lease"], ["halted", "Halted"], ["stop_revision", "Stop revision"],
+  ["lease_state", "Lease"], ["halted", "Halted"],
 ];
 
 export function display(value: boolean | number | string | null | undefined) {
@@ -151,7 +163,7 @@ function DeliveryHealth({ value }: { value?: Delivery }) {
 export const approvalSteps = "Approve = add owner-approved once in the GitHub app, then squash merge unchanged after checks pass.";
 export const resetReminder = "Reset the broker PAPER account. Verify flat positions, cash and net value before capture.";
 
-export function PilotStatus(props: StatusProps) {
+export function PilotStatus(props: StatusProps & { available: boolean; pending: boolean }) {
   const { record, nowIso, session } = props;
   if (!record) return <p className="mrd-v5note">{record === undefined ? "Loading pilot status…" : "Pilot status unknown"}</p>;
   const { snapshot, current, run, approval, monitor, decisions, stop, calls } = record.status;
@@ -159,21 +171,25 @@ export function PilotStatus(props: StatusProps) {
   const freshness = pilotFreshness(props);
   const days = approval.days_left;
   const paper = Object.hasOwn(snapshot.fields, "permit_enabled");
-  const historical = current?.snapshot_historical || !current;
-  const lastChange = decisions.find(item => item.result === "completed" || item.result === "unknown");
-  const resetComplete = (lastChange?.action === "reset-paper" && lastChange.result === "completed")
-    || (current?.source === "reset-paper" && current.permit === "disabled" && run.awaiting === "registration");
+  const controls = props.available ? record.status.controls : undefined;
+  const historical = !props.available || current?.snapshot_historical || !current;
+  const resetComplete = controls?.awaiting === "registration"
+    && (current?.source === "reset-paper" || decisions.some(item => item.action === "reset-paper" && item.result === "completed"));
   return <div className="mrd-pilot-status">
     <div>
       {freshness.kind === "read" && freshness.data_status === "stale" && <strong className="mrd-pilot-warn">Stale · </strong>}
       Generated {ago(record.generated_at)} · Sampled {ago(snapshot.sampled_at)}
       {session === "unknown" && " · Session unknown"}
     </div>
-    <div className={current?.permit === "may_be_enabled" ? "mrd-pilot-warn" : undefined}>
-      {paper && <strong>Permit {current?.permit?.replaceAll("_", " ") ?? "unknown"} · </strong>}
-      Source {display(current?.source)} · {display(current?.at)}
-      <div>Jobs paused · {display(current?.jobs_paused)} · {display(current?.jobs_at)}</div>
-    </div>
+    {(!props.available || (paper && !controls)) ? <div className="mrd-pilot-warn">
+      {!props.pending && <strong>Current state unknown</strong>}
+      <div>{paper && "Permit unknown · "}Jobs unknown · Last evidence {record.status.controls?.as_of ?? record.generated_at}</div>
+      {current?.at && <div>Last readback · {current.at} · Scheduler {display(current.jobs_at)}</div>}
+    </div> : controls ? <div className={controls.permit === "may_be_enabled" ? "mrd-pilot-warn" : undefined}>
+      <strong>Permit {controls.permit.replaceAll("_", " ")} · Jobs {controls.jobs}</strong>
+      <div>As of {controls.as_of} · Source {display(current?.source)} · {display(current?.at)}</div>
+      {controls.awaiting && <div>Awaiting {controls.awaiting}</div>}
+    </div> : <div>Scheduler paused · {display(current?.jobs_paused)} · {display(current?.jobs_at)}</div>}
     {resetComplete && <strong>{resetReminder}</strong>}
     <DeliveryHealth value={monitor.delivery ?? record.heartbeat?.delivery} />
     {monitor.delivery && record.heartbeat?.delivery && <div>Heartbeat {record.heartbeat.checked_at}
@@ -182,11 +198,13 @@ export function PilotStatus(props: StatusProps) {
     <div>Monitor {ago(monitor.last_run_at)} · {monitor.counter_state === "checked"
       ? `Missing calls ${monitor.missing_calls} · Failed calls ${monitor.failed_calls} · Alerts today ${monitor.alerts_today}`
       : monitor.counter_state === "read_failed" ? "Counters read failed" : "Counters not checked"}</div>
-    <div>Registered · {display(run.registered)} · Awaiting {display(run.awaiting)}</div>
+    <div>Registration at sync · {display(run.registered)}</div>
     <div>Approval · <span className={days !== null && days <= 14 ? "mrd-pilot-warn" : undefined}>
       {days === null ? "unknown" : days < 0 ? "Expired" : `${days} day${days === 1 ? "" : "s"} left`}
     </span> {approval.valid_until}</div>
-    <div>Stop history · {display(stop.last_kind)} · {stop.last_result?.replaceAll("_", " ") ?? "unknown"} · {ago(stop.at)}</div>
+    <div>Stop history · {display(stop.last_kind)} · {stop.last_result?.replaceAll("_", " ") ?? "unknown"} · {ago(stop.at)}
+      {!paper && " · scheduler only — verify the runtime stop separately"}
+    </div>
     {calls?.length ? <details open>
       <summary>Recent calls ({calls.length})</summary>
       {calls.map(({ at, outcome, reasons, orders }, index) => <div key={index}>

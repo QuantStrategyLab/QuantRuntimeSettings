@@ -54,7 +54,7 @@ export async function pilotStatusResponseImpl({ authorize, read, readOps, reposi
   const services = Object.fromEntries(entries);
   let ops = null;
   try {
-    const result = await readOps(services.paper?.status ?? null);
+    const result = await readOps();
     if (result.ok) ops = result.services;
   } catch { /* The summary remains useful when receipts are unavailable. */ }
   const stop_repository = typeof repository === "string" && /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$/.test(repository)

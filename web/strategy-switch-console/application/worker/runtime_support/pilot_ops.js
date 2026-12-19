@@ -10,7 +10,7 @@ import { json, readBoundedJson, requireSameOrigin } from "./http_utils.js";
 const deps = {
   async paperStatus(env) {
     try {
-      return storedPilotStatus("paper", await env.STRATEGY_SWITCH_CONFIG?.get(PILOT_STATUS_PREFIX + "paper"))?.status ?? null;
+      return storedPilotStatus("paper", await env.STRATEGY_SWITCH_CONFIG?.get(PILOT_STATUS_PREFIX + "paper"));
     } catch {
       return null;
     }

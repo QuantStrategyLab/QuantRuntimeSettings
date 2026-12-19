@@ -128,14 +128,14 @@ assert.equal(helpers.pilotStatusRecords(liveOnly), null);
 
 const phone = phoneSummary(sample);
 assert.ok(helpers.pilotStatusRecords(phone));
-for (const key of ["current", "stops", "calls", "counter_state", "delivery", "heartbeat"]) {
+for (const key of ["controls", "current", "stops", "calls", "counter_state", "delivery", "heartbeat"]) {
   const body = structuredClone(sample);
   if (key === "heartbeat") body.heartbeat = phone.heartbeat;
   else if (key in phone.services.paper) body.services.paper[key] = phone.services.paper[key];
   else body.services.paper.monitor[key] = phone.services.paper.monitor[key];
   assert.ok(helpers.pilotStatusRecords(body), key);
 }
-for (const path of ["heartbeat", "heartbeat.delivery", "services.paper.current", "services.paper.stops.0",
+for (const path of ["heartbeat", "heartbeat.delivery", "services.paper.controls", "services.paper.current", "services.paper.stops.0",
   "services.paper.stops.0.check", "services.paper.stops.0.check.samples.0", "services.paper.stops.0.check.samples.1.reasons",
   "services.paper.calls.0", "services.paper.monitor.delivery"]) {
   const body = structuredClone(phone);
@@ -147,6 +147,10 @@ for (const path of ["heartbeat", "heartbeat.delivery", "services.paper.current",
   assert.equal((await post(body)).status, 400, path);
 }
 for (const mutate of [
+  p => p.controls = null, p => p.controls.as_of = "2026-01-11", p => p.controls.jobs = "stopped",
+  p => p.controls.permit = true, p => p.controls.awaiting = "unknown",
+  ...["resume_allowed", "reset_allowed", "reconcile_reset_allowed", "cancel_all_required", "open_emergency",
+    "zero_check_pending"].map(key => p => p.controls[key] = 1),
   p => p.stops = Array(4).fill(p.stops[0]), p => p.stops.push(p.stops[0]),
   p => p.stops[0].request_id = "invalid", p => p.stops[0].permit_disabled = false,
   p => p.stops[0].permit_disabled = null, p => p.stops[0].permit_generation = "01",
@@ -166,6 +170,9 @@ for (const mutate of [
   mutate(body.services.paper);
   assert.equal((await post(body)).status, 400, String(mutate));
 }
+const withLiveControls = structuredClone(phone);
+withLiveControls.services.live.controls = phone.services.paper.controls;
+assert.equal((await post(withLiveControls)).status, 400);
 const livePhone = structuredClone(phone);
 const liveStatus = livePhone.services.live;
 liveStatus.stops = structuredClone(phone.services.paper.stops);
@@ -221,6 +228,13 @@ const synced = await get(kv);
 assert.deepEqual(synced.services.paper.status, phone.services.paper);
 assert.deepEqual(synced.services.paper.heartbeat, phone.heartbeat);
 let reads = 0;
+// One merged dual-directory failure must not block the LIVE observation.
+const merged = structuredClone(phone);
+merged.generated_at = merged.services.paper.controls.as_of = "2030-01-08T15:02:00Z";
+merged.services.paper.stops[0].result = "stop_unconfirmed";
+merged.services.paper.controls.zero_check_pending = true;
+assert.deepEqual(await (await post(merged)).json(), { ok: true, updated: 2 });
+assert.equal((await get(kv)).services.paper.status.stops[0].result, "stop_unconfirmed");
 const denied = await pilotStatusResponseImpl({ authorize() { throw Error("private"); }, read() { reads++; } });
 assert.equal(reads, 0);
 assert.equal(denied.status, 502);

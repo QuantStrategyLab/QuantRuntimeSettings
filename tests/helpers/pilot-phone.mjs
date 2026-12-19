@@ -11,6 +11,11 @@ export function phoneSummary(base) {
   const paper = result.services.paper;
   result.heartbeat = { checked_at: result.generated_at, delivery: { ...delivery } };
   Object.assign(paper.monitor, { counter_state: "checked", delivery: { ...delivery } });
+  paper.controls = {
+    as_of: result.generated_at, permit: "disabled", jobs: "paused",
+    resume_allowed: false, reset_allowed: true, reconcile_reset_allowed: false,
+    cancel_all_required: true, open_emergency: true, zero_check_pending: false, awaiting: "reset",
+  };
   paper.current = { source: "stop", at: confirmedAt, permit: "disabled", jobs_paused: true,
     jobs_at: confirmedAt, snapshot_historical: true };
   paper.stops = [{

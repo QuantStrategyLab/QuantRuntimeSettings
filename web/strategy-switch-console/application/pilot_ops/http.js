@@ -52,7 +52,7 @@ export async function pilotOpsResponse(request, env, operation, deps) {
   const field = operation === "stop" ? "request_id" : operation === "zero-check" ? "check_id" : "decision_id";
   const args = { operation, body: { ...body, [field]: input.request_id } };
   // The stop path has no dependency on the status cache.
-  const status = ["open-resume", "reset-paper", "reconcile-reset"].includes(operation)
+  const status = ["open-resume", "reset-paper", "reconcile-reset", "zero-check"].includes(operation)
     ? await deps.paperStatus(env) : null;
   const claim = await command(env, { action: "pilot_ops_claim", ...args, status });
   if (!claim.ok || Object.keys(input).some(key => claim.record?.[key] !== input[key])) {

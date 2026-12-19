@@ -1,4 +1,4 @@
-import { pilotTimestamp, pilotTimeKey } from "../../../contracts/pilot-status.js";
+import { pilotTimestamp, pilotObservation } from "../../../contracts/pilot-status.js";
 import { HK_STOP_REQUEST_ID } from "../../hk_stop/constants.js";
 import { HttpError } from "../../http_error.js";
 import { PILOT_SERVICES, PILOT_STOP_KINDS } from "../../pilot_ops/constants.js";
@@ -45,37 +45,43 @@ function recentStops(sql, service) {
   }) };
 }
 
-function paperControls(stops, status) {
-  const latest = stops[0];
-  const reset = status?.decisions.find(item => item.action === "reset-paper" && item.result === "completed");
-  const emergency = stops.find(stop => stop.kind === "emergency");
-  const latched = status?.run.awaiting === "reset" || !!(emergency &&
-    (!reset || pilotTimeKey(reset.at) <= pilotTimeKey(emergency.requested_at)));
-  const result = status?.stops?.[0];
-  const current = status?.current;
-  const eligible = !!status && latest?.phase === "accepted" && (!reset || pilotTimeKey(reset.at) < pilotTimeKey(latest.requested_at))
-    && (!status?.stops || (result?.request_id === latest.request_id && result.kind === latest.kind && result.result === "stopped"))
-    && (!current || (current.source && current.permit === "disabled" && current.jobs_paused !== false));
-  return {
-    latched,
-    reset_id: eligible ? latest.request_id : null,
-    resume_id: eligible && !latched && latest.kind === "pause" && status?.run.awaiting === "resume" ? latest.request_id : null,
-  };
+function latestRequest(sql, service) {
+  // Commands store canonical UTC ISO strings. Include all operations, even
+  // reservations and checks outside both receipt display windows.
+  const row = sql.exec(`SELECT * FROM pilot_ops_receipt WHERE service = ?
+    ORDER BY requested_at DESC LIMIT 1`, service).toArray()[0];
+  if (!row) return null;
+  // Confirmation is an update to the original stop. Old tables lack this column.
+  const confirmed = row.confirmed_at === undefined ? null : sql.exec(
+    "SELECT MAX(confirmed_at) AS at FROM pilot_ops_receipt WHERE service = ?", service).toArray()[0].at;
+  if (!pilotTimestamp(row.requested_at) || (confirmed !== null && !pilotTimestamp(confirmed))) {
+    throw new HttpError("pilot_receipt_invalid", 503);
+  }
+  return confirmed && confirmed > row.requested_at ? confirmed : row.requested_at;
+}
+
+function recentDecisions(sql) {
+  const rows = sql.exec(`SELECT * FROM pilot_ops_receipt WHERE service = 'paper'
+    AND operation IN ('reset-paper', 'register-capture', 'open-resume', 'reconcile-reset')
+    ORDER BY rowid DESC LIMIT 5`).toArray();
+  // Preserve a routing target for reconciliation even after five unrelated requests.
+  if (rows.length === 5 && !rows.some(row => row.operation === "reset-paper" && row.phase !== "rejected")) {
+    const reset = sql.exec(`SELECT * FROM pilot_ops_receipt WHERE service = 'paper'
+      AND operation = 'reset-paper' AND phase != 'rejected' ORDER BY rowid DESC LIMIT 1`).toArray()[0];
+    if (reset) rows[4] = reset;
+  }
+  return rows.map(project);
 }
 
 // Called on the SELECT-only Desk path. An absent table means no console receipts yet.
-export function readPilotOps(sql, status) {
+export function readPilotOps(sql) {
   const ready = exists(sql);
   const services = {};
   for (const service of PILOT_SERVICES) {
     const history = ready ? recentStops(sql, service) : { stops: [], complete: true };
+    history.latest_request_at = ready ? latestRequest(sql, service) : null;
+    if (service === "paper") history.decisions = ready ? recentDecisions(sql) : [];
     services[service] = history;
-    if (service === "paper") {
-      history.controls = paperControls(history.stops, status);
-      history.decisions = ready ? sql.exec(`SELECT * FROM pilot_ops_receipt WHERE service = 'paper'
-        AND operation IN ('reset-paper', 'register-capture', 'open-resume', 'reconcile-reset')
-        ORDER BY rowid DESC LIMIT 5`).toArray().map(project) : [];
-    }
   }
   return { ok: true, services };
 }
@@ -97,30 +103,34 @@ function confirmCancel(sql, id) {
   return { ok: true, request_id: id, confirmed_at };
 }
 
-function claimedKind(sql, input, status) {
+function claimedKind(sql, input, record) {
+  if (!input.stop_request_id && !input.reset_decision_id) return input.kind;
+  const controls = record?.status.controls;
+  if (!controls || !pilotObservation(record, latestRequest(sql, "paper"), new Date().toISOString()).available) {
+    throw new HttpError("pilot_controls_unavailable", 409);
+  }
   if (input.operation === "zero-check") {
     const stop = requireEmergency(sql, input.stop_request_id);
-    if (stop.service !== "paper" || !pilotTimestamp(stop.confirmed_at)) throw new HttpError("pilot_cancel_all_required", 409);
+    if (!controls.zero_check_pending || stop.service !== "paper") throw new HttpError("pilot_emergency_required", 409);
+    if (!pilotTimestamp(stop.confirmed_at)) throw new HttpError("pilot_cancel_all_required", 409);
     return stop.kind;
   }
-  if (!input.stop_request_id && !input.reset_decision_id) return input.kind;
-  const { stops } = recentStops(sql, "paper");
-  const controls = paperControls(stops, status);
+  if (controls.cancel_all_required && !input.cancel_all) throw new HttpError("pilot_cancel_all_required", 409);
   if (input.operation === "reconcile-reset") {
     const original = readReceipt(sql, input.reset_decision_id);
-    if (original?.operation !== "reset-paper" || original.service !== "paper" || original.phase === "rejected"
-        || !PILOT_STOP_KINDS.includes(original.kind)) throw new HttpError("pilot_reset_required", 409);
-    if ((!status || controls.latched || original.cancel_all || original.kind === "emergency") && !input.cancel_all) {
-      throw new HttpError("pilot_cancel_all_required", 409);
+    if (!controls.reconcile_reset_allowed || original?.operation !== "reset-paper" || original.service !== "paper"
+        || original.phase === "rejected" || !PILOT_STOP_KINDS.includes(original.kind)) {
+      throw new HttpError("pilot_reset_required", 409);
     }
     return original.kind;
   }
   const resume = input.operation === "open-resume";
-  if ((resume ? controls.resume_id : controls.reset_id) !== input.stop_request_id) {
+  const stop = record.status.stops?.[0];
+  if (!(resume ? controls.resume_allowed : controls.reset_allowed) || stop?.request_id !== input.stop_request_id
+      || (resume && stop.kind !== "pause")) {
     throw new HttpError(resume ? "pilot_paper_pause_required" : "pilot_paper_stop_required", 409);
   }
-  if (controls.latched && !input.cancel_all) throw new HttpError("pilot_cancel_all_required", 409);
-  return stops[0].kind;
+  return stop.kind;
 }
 
 function reserve(sql, input, status) {

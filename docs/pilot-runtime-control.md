@@ -11,7 +11,10 @@ an explicitly approved resume.
 
 On the Desk, the Owner can choose **Pause** or **Emergency stop** for PAPER
 or LIVE. For an emergency, run **Cancel All** in the broker app immediately.
-Stopping a service does not cancel open orders.
+Stopping a service does not cancel open orders. LIVE covers the scheduler
+only. Verify the runtime stop separately. Both stop buttons and the
+independent GitHub link stay visible when status or receipt reads fail.
+In that case the Desk cannot confirm a stop.
 
 Each card pairs the relay phase with the QIO result for the same service,
 stop UUID and kind. `accepted` confirms the first dispatch only. Check the
@@ -24,7 +27,9 @@ three minutes, **Stop not confirmed** requires action. Verify the permit,
 jobs and broker independently. To retry, choose **Pause** or **Emergency
 stop** again to create a new UUID. For independent access, open
 **Run pilot-stop.yml on GitHub**, select protected `main`, and check the
-service, kind and request UUID against the incident before dispatch.
+service and kind against the incident before dispatch. Use the protected
+workflow history for exact identifiers. The Desk describes requests by
+environment, action, time and status.
 Publication may lag the stop. Missing evidence cannot establish delivery.
 
 After an emergency, run **Cancel All** in the broker app immediately.
@@ -58,15 +63,17 @@ and merge before that session closes. Check the decision outcome on Desk.
 All commands require a same-origin administrator POST with a JSON object.
 Use lowercase UUIDs. Replaying the same request with the same ID returns
 its receipt without dispatching again. A newer PAPER stop supersedes the
-previous stop for new decisions.
+previous stop for new decisions. Each new resume, reset, reconciliation or
+zero check is gated again in the receipt transaction before dispatch.
+Stop dispatch does not read the summary.
 
 - `/api/desk/pilot/stop` takes `service` (`paper` or `live`), `kind` (`pause`
   or `emergency`) and an optional `request_id`.
-- `/api/desk/pilot/resume-paper` takes the latest accepted PAPER pause's
+- `/api/desk/pilot/resume-paper` takes the latest QIO PAPER pause's
   `request_id` as `stop_request_id` and an optional `decision_id`.
-- `/api/desk/pilot/reset-paper` takes the latest console PAPER stop's
+- `/api/desk/pilot/reset-paper` takes the latest QIO PAPER stop's
   `request_id` as `stop_request_id`, a boolean `cancel_all` and an optional
-  `decision_id`. The stop must be accepted. An emergency requires `true`.
+  `decision_id`. An emergency requires `true`.
 - `/api/desk/pilot/cancel-all` takes only the emergency stop `request_id`.
   The first confirmation sets `confirmed_at`. A replay returns that time.
 - `/api/desk/pilot/zero-check` takes the original PAPER emergency stop
@@ -80,7 +87,8 @@ For setup, restrict the `pilot-ops-relay` environment to the `main` branch.
 Set its protected variable `PILOT_OPS_QIO_REPOSITORY` to the operations
 repository in `owner/repository` format. Set the Worker variable
 `PILOT_STOP_REPOSITORY` to the same value for the independent GitHub link.
-Without a valid value the card gives manual directions. Store a token
+If no valid value has been read, the link searches GitHub for the workflow.
+Verify the operations repository before opening it. Store a token
 with Actions write access to that repository only in the environment
 secret
 `PILOT_OPS_QIO_DISPATCH_TOKEN`. The Worker uses its existing console
@@ -109,10 +117,26 @@ The v1 extensions are independently optional. Each service may supply
 in descending receipt time. Each call shows only time, outcome, up to
 three public reasons and one to four distinct order lifecycle states.
 An empty timeline cannot rule out submission. LIVE carries null permit
-and check fields. Use `current` for permit and job observations. An older
-snapshot is historical. Legacy summaries remain readable with unknown
-current controls. Only `monitor.counter_state=checked` establishes measured
-counts. The other states are `not_checked` and `read_failed`.
+and check fields. Each stop UUID appears at most once per service.
+Conflicting evidence retains the emergency and unconfirmed result.
+`current` and snapshots provide dated observations. Legacy records remain
+readable with unknown PAPER controls. Only `monitor.counter_state=checked`
+establishes measured counts. The other states are `not_checked` and `read_failed`.
+
+PAPER alone can include `controls`. All its fields are required together.
+QIO evaluates the full history before truncating display lists.
+
+- `as_of` is a UTC timestamp. `permit` is `enabled`, `disabled`,
+  `may_be_enabled` or `unknown`. `jobs` is `paused`, `enabled`, `mixed` or `unknown`.
+- `resume_allowed`, `reset_allowed`, `reconcile_reset_allowed`,
+  `cancel_all_required`, `open_emergency` and `zero_check_pending` are booleans.
+- `awaiting` is `registration`, `resume`, `reset`, `reconcile` or null.
+
+The Desk uses the QIO flags for proposals and zero checks. A new request
+can only suppress actions until a fresh observation arrives. The original
+emergency receipt and server confirmation identify a recheck. A reset
+receipt identifies a reconciliation even if the relay phase is still
+reserved or accepted. Neither a missing row nor a reset proves zero.
 
 `monitor.delivery` and the optional heartbeat's `delivery` carry pending
 and failed counts, nullable `oldest_pending_seconds` and the count
@@ -126,20 +150,22 @@ Publish serially because KV reads can lag. An older or conflicting update
 to a visible record returns 409. The Desk marks missing or invalid records
 unknown. In `qsl.desk.pilot_status.v1`, `complete` means both records are
 available. Each covers at most the five latest decisions. The page freshness
-indicator includes pilot generation and monitor age. Allow 15 minutes
-during the US session or when the session is unknown and 90 minutes for
-the hourly off-session sync. An active snapshot older than 15 minutes
-during the open session is stale.
+indicator includes pilot generation and monitor age. Current state becomes
+unknown when either the summary or control evidence is older than 15
+minutes, including outside the session. A newer console request for that
+service also makes the state unknown and potentially enabled. The Desk
+shows the last evidence time. Stop access remains available.
 
 The independent `ops` projection uses SELECT-only Durable Object reads.
 A missing table means no receipts yet. A failed read returns null.
-Per service it includes the three newest console stops, the latest
-emergency if older, and the latest check per confirmed emergency.
-`ops.<service>.complete` is false when the three-stop window overflows.
-PAPER also shows up to five recent decision requests and control
-availability. Decision outcomes carry no UUID, so verify the exact
-original decision in GitHub. Command transactions recheck the current
-receipt and latch. No observation creates a table or claims a request.
+Per service `latest_request_at` covers every retained request, including
+reservations and Cancel All confirmations, and is null for an empty store.
+The display includes the three newest console stops, the latest emergency if older, and the latest
+check per confirmed emergency. `ops.<service>.complete` is false when the
+three-stop window overflows. PAPER shows up to five decision requests,
+reserving one slot for the latest non-rejected reset if needed.
+Decision outcomes carry no UUID, so verify the exact original decision
+in GitHub. No observation creates a table or claims a request.
 
 Approval warnings start at 14 days left. These observations grant no
 authority to stop, resume or trade.

@@ -53,7 +53,7 @@ export function pilotRequest(operation, body, newId) {
   if (!uuid(body.stop_request_id) || request_id === body.stop_request_id) invalid();
   if (operation === "reset-paper") {
     if (typeof body.cancel_all !== "boolean") invalid();
-    // Only the durable stop receipt can supply the kind.
+    // The synchronized QIO stop supplies the kind.
     return { operation, service: "paper", request_id, stop_request_id: body.stop_request_id, cancel_all: body.cancel_all };
   }
   return { operation, service: "paper", kind: "pause", request_id, stop_request_id: body.stop_request_id };

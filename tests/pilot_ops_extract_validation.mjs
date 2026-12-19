@@ -24,6 +24,14 @@ const check = "/api/desk/pilot/zero-check";
 const reconcile = "/api/desk/pilot/reconcile-reset";
 const sample = JSON.parse(await readFile(new URL("./fixtures/pilot-status.json", import.meta.url)));
 const summary = sample.services.paper;
+function observe(stop, emergency = false, extra = {}) {
+  const at = sample.generated_at = new Date().toISOString();
+  summary.controls = { as_of: at, permit: "disabled", jobs: "paused", resume_allowed: !emergency,
+    reset_allowed: true, cancel_all_required: emergency, open_emergency: emergency, zero_check_pending: emergency,
+    reconcile_reset_allowed: false, awaiting: emergency ? "reset" : "resume", ...extra };
+  summary.stops = [{ request_id: stop.request_id, kind: stop.kind, at, result: "stopped", permit_disabled: true,
+    permit_generation: "1", jobs_paused: true, check: null }];
+}
 const capture = "/api/desk/pilot/register-capture";
 const store = createStore({ seed: false, init: false });
 let commands = 0;
@@ -140,12 +148,21 @@ assert.deepEqual(calls, [{ action: "stop", ...paper }]);
 assert.deepEqual(await post(stop, paper), { ...first, replayed: true });
 assert.equal((await post(stop, { ...paper, service: "live" })).status, 409);
 assert.equal((await post(stop, { ...paper, kind: "emergency" })).status, 409);
-assert.equal((await readOps()).paper.controls.resume_id, paper.request_id);
+assert.equal((await readOps()).paper.controls, undefined);
+assert.ok((await readOps()).paper.latest_request_at);
+assert.equal((await post(resume, decision(paper.request_id))).status, 409, "legacy summary cannot enable actions");
 assert.equal((await post(confirm, { request_id: paper.request_id })).status, 409);
 summary.run.awaiting = "reset";
-assert.equal((await readOps()).paper.controls.resume_id, null);
+observe(paper, true);
 assert.equal((await post(resume, decision(paper.request_id))).status, 409);
 assert.equal((await post(reset, resetBody(paper.request_id))).error, "pilot_cancel_all_required");
+observe(paper);
+summary.controls.as_of = new Date(Date.now() - 1000).toISOString();
+assert.equal((await post(resume, decision(paper.request_id))).error, "pilot_controls_unavailable");
+observe(paper);
+sample.generated_at = new Date(Date.now() - 901000).toISOString();
+assert.equal((await post(resume, decision(paper.request_id))).error, "pilot_controls_unavailable");
+observe(paper);
 summary.run.awaiting = "resume";
 const open = decision(paper.request_id);
 const opened = await post(resume, open);
@@ -168,6 +185,7 @@ for (const body of [pause("live"), pause("live", "emergency"), emergency]) {
 }
 assert.equal((await post(resume, decision(paper.request_id))).status, 409, "a newer PAPER stop supersedes the pause");
 assert.equal((await post(reset, resetBody(paper.request_id, true))).status, 409);
+observe(emergency, true);
 assert.equal((await post(reset, resetBody(emergency.request_id))).error, "pilot_cancel_all_required");
 assert.equal(calls.length, 5);
 
@@ -189,6 +207,7 @@ assert.equal(calls.length, 7);
 for (const [path, body] of [[reset, resetBody(emergency.request_id, true)], [capture, { decision_id: uuid() }]]) {
   const before = calls.length;
   reply = () => { throw Error("timeout"); };
+  observe(emergency, true);
   const lost = await post(path, body);
   assert.equal(lost.phase, "unknown");
   reply = accepted;
@@ -240,25 +259,28 @@ const generated = await post(stop, { service: "paper", kind: "pause" });
 assert.equal(generated.phase, "accepted");
 // A later pause never clears the emergency latch. Only verified reset evidence can retire it.
 assert.equal((await post(resume, { stop_request_id: generated.request_id })).status, 409);
+observe(generated, true);
 assert.equal((await post(reset, resetBody(generated.request_id))).error, "pilot_cancel_all_required");
-const earlier = "2020-12-31T00:00:00.000Z";
-store.db.prepare("UPDATE pilot_ops_receipt SET requested_at = ? WHERE operation = 'stop' AND kind = 'emergency'").run("2020-12-30T00:00:00Z");
-store.db.prepare("UPDATE pilot_ops_receipt SET requested_at = ? WHERE request_id = ?").run("2021-01-01T00:00:00Z", generated.request_id);
-summary.decisions.push({ action: "reset-paper", result: "completed", at: earlier, reason: "verified" });
+// A retired emergency cannot return when the reset drops out of the display window.
+summary.decisions = Array(5).fill(summary.decisions[0]);
+observe(generated);
 const generatedDecision = await post(resume, { stop_request_id: generated.request_id });
 assert.equal(generatedDecision.phase, "accepted");
 assert.notEqual(generatedDecision.request_id, generated.request_id);
 assert.equal((await post(stop, pause("live", "emergency"))).phase, "accepted");
+observe(generated);
 const afterPause = await post(reset, { stop_request_id: generated.request_id, cancel_all: false });
 assert.equal(afterPause.phase, "accepted");
 assert.deepEqual(calls.at(-1), { action: "reset-paper", service: "paper", kind: "pause",
   request_id: afterPause.request_id, stop_request_id: generated.request_id, cancel_all: false });
 assert.equal((await post(reset, { ...resetBody(generated.request_id, true), decision_id: afterPause.request_id })).status, 409);
 // A pause may follow an emergency in the same run. Preserve an explicit attestation.
+observe(generated, true);
 assert.equal((await post(reset, resetBody(generated.request_id, true))).phase, "accepted");
 assert.equal(calls.at(-1).kind, "pause");
 assert.equal(calls.at(-1).cancel_all, true);
 store.db.prepare("UPDATE pilot_ops_receipt SET workflow_run_id = NULL WHERE request_id = ?").run(generated.request_id);
+observe(generated, false, { resume_allowed: false, reset_allowed: false });
 assert.equal((await post(resume, decision(generated.request_id))).status, 409);
 assert.equal((await post(reset, resetBody(generated.request_id))).status, 409);
 const corrupt = await post(stop, { ...paper, request_id: generated.request_id });
@@ -279,15 +301,20 @@ await post(stop, incident);
 await post(stop, liveIncident);
 const beforeChecks = calls.length;
 const zero = checkBody(incident.request_id);
+observe(incident, true);
 assert.equal((await post(check, zero)).status, 409);
 assert.equal((await post(confirm, { request_id: uuid() })).status, 409);
 assert.equal((await post(confirm, { request_id: liveIncident.request_id })).status, 200);
 assert.equal((await post(check, checkBody(liveIncident.request_id))).status, 409);
 const confirmation = await post(confirm, { request_id: incident.request_id });
 assert.equal(confirmation.status, 200);
+assert.equal((await readOps()).paper.latest_request_at, confirmation.confirmed_at);
 assert.ok(Number.isFinite(Date.parse(confirmation.confirmed_at)));
 assert.deepEqual(await post(confirm, { request_id: incident.request_id }), confirmation);
 assert.equal(calls.length, beforeChecks);
+observe(incident, true, { zero_check_pending: false });
+assert.equal((await post(check, zero)).status, 409);
+observe(incident, true);
 const checked = await post(check, zero);
 assert.equal(checked.phase, "accepted");
 assert.equal(checked.request_id, incident.request_id);
@@ -299,38 +326,36 @@ assert.equal(calls.length, beforeChecks + 1);
 const history = (await readOps()).paper;
 assert.equal(history.stops[0].confirmed_at, confirmation.confirmed_at);
 assert.equal(history.stops[0].check.request_id, zero.check_id);
-assert.equal(history.controls.latched, true);
-assert.equal(history.controls.resume_id, null);
+assert.equal(history.latest_request_at, history.stops[0].check.requested_at);
 assert.equal(history.complete, false);
-// A later pause can be reset, but the same run's emergency still blocks resume.
 const following = pause();
 assert.equal((await post(stop, following)).phase, "accepted");
-const result = { request_id: following.request_id, kind: "pause", result: "stopped", at: new Date().toISOString(),
-  permit_disabled: true, permit_generation: "1", jobs_paused: true, check: null };
-summary.stops = [{ ...result, request_id: uuid() }];
-summary.current = { at: result.at, source: "stop", permit: "disabled", jobs_paused: true,
-  jobs_at: result.at, snapshot_historical: true };
-assert.equal((await readOps()).paper.controls.reset_id, null);
+observe(following, true);
+summary.stops[0].request_id = uuid();
 assert.equal((await post(reset, resetBody(following.request_id, true))).status, 409);
-summary.stops = [result];
-assert.deepEqual((await readOps()).paper.controls, { resume_id: null, reset_id: following.request_id, latched: true });
+observe(following, true);
 assert.equal((await post(resume, decision(following.request_id))).status, 409);
 assert.equal((await post(reset, resetBody(following.request_id))).error, "pilot_cancel_all_required");
-summary.current.permit = "may_be_enabled";
-assert.equal((await readOps()).paper.controls.reset_id, null);
-summary.current.permit = "disabled";
-assert.equal((await post(reset, resetBody(following.request_id, true))).phase, "accepted");
+const approvedReset = resetBody(following.request_id, true);
+assert.equal((await post(reset, approvedReset)).phase, "accepted");
 const beforeReconcile = calls.length;
-const recon = reconcileBody(confirmed.decision_id);
+const recon = reconcileBody(approvedReset.decision_id);
+assert.equal((await post(reconcile, recon)).status, 409);
+observe(following, true, { reconcile_reset_allowed: true, reset_allowed: false, awaiting: "reconcile" });
 assert.equal((await post(reconcile, { ...recon, cancel_all: false })).status, 409);
 assert.equal((await post(reconcile, reconcileBody(paper.request_id))).status, 409);
 const reconciled = await post(reconcile, recon);
 assert.equal(reconciled.phase, "accepted");
-assert.deepEqual(calls.at(-1), { action: "reconcile-reset", service: "paper", kind: "emergency",
-  request_id: recon.decision_id, reset_decision_id: confirmed.decision_id, cancel_all: true });
+assert.deepEqual(calls.at(-1), { action: "reconcile-reset", service: "paper", kind: "pause",
+  request_id: recon.decision_id, reset_decision_id: approvedReset.decision_id, cancel_all: true });
 assert.deepEqual(await post(reconcile, recon), { ...reconciled, replayed: true });
 assert.equal((await post(reconcile, { ...recon, reset_decision_id: uuid() })).status, 409);
 assert.equal(calls.length, beforeReconcile + 1);
+// A claimed reset can outlive the five most recent console decisions.
+for (let i = 0; i < 5; i++) await post(capture, {});
+const retained = (await readOps()).paper.decisions;
+assert.equal(retained.length, 5);
+assert.equal(retained.at(-1).request_id, approvedReset.decision_id);
 store.db.close();
 
 const deps = {
