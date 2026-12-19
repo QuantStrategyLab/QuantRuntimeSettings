@@ -46,11 +46,11 @@ Only the five registered platform slugs are valid in canonical schemas:
 
 | Slug | Status | Human label (EN / ZH) | Legacy aliases |
 | --- | --- | --- | --- |
-| `schwab` | `active` | Schwab / 嘉信理财 | `charles-schwab`, `charles_schwab` |
-| `firstrade` | `active` | Firstrade / 第一证券 | — |
-| `ibkr` | `active` | IBKR / 盈透证券 | `interactive-brokers`, `interactive_brokers` |
-| `longbridge` | `active` | LongBridge / 长桥证券 | `longport`, `lb` |
-| `binance` | `dormant` | Binance / 币安 | — |
+| `schwab` | `active` | Schwab | `charles-schwab`, `charles_schwab` |
+| `firstrade` | `active` | Firstrade | — |
+| `ibkr` | `active` | IBKR | `interactive-brokers`, `interactive_brokers` |
+| `longbridge` | `active` | LongBridge | `longport`, `lb` |
+| `binance` | `dormant` | Binance | — |
 
 Notes:
 

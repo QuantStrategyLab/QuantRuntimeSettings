@@ -72,35 +72,35 @@ The sections below define acceptance contracts and boundaries; they do not claim
 
 `platform-config.json` remains the single source of truth for catalog labels through the existing generator. Four strategy label pairs (V7, two US equity combos, and crypto pool rotation) were updated in [QRS #531](https://github.com/QuantStrategyLab/QuantRuntimeSettings/pull/531), leaving the other 23 pairs unchanged and keeping all parameters, accounts, IDs, and permissions intact. Recalculating catalog `content_sha256` reflects label regeneration, not a frozen strategy config hash.
 
-| Stable profile / key (unchanged) | Chinese display name | English display name |
-| --- | --- | --- |
-| `tqqq_growth_income` | 纳斯达克增长收益 | NASDAQ Growth Income |
-| `soxl_soxx_trend_income` | 半导体趋势收益 | Semiconductor Trend Income |
-| `soxl_soxx_core_only_p2_v7_longterm_compounding_cash_reserve` | SOXL/SOXX 核心复利（现金保留） | SOXL/SOXX Core Compounding (Cash Reserve) |
-| `nasdaq_sp500_smart_dca` | 纳指标普定投 | NASDAQ/S&P 500 DCA |
-| `ibit_smart_dca` | IBIT比特币定投 | IBIT Bitcoin DCA |
-| `global_etf_rotation` | 全球ETF轮动 | Global ETF Rotation |
-| `russell_top50_leader_rotation` | 罗素Top50领涨 | Russell Top50 Leaders |
-| `tecl_xlk_trend_income` | TECL/XLK趋势收益 | TECL/XLK Trend Income |
-| `us_equity_combo` | 美股核心收益组合 | US Core Income Combo |
-| `us_equity_combo_core` | 美股核心组合 | US Core Combo |
-| `us_equity_combo_leveraged` | 美股加速组合 | US Alpha Combo |
-| `hk_global_etf_tactical_rotation` | 港股ETF战术轮动 | HK ETF Tactical Rotation |
-| `hk_low_vol_dividend_quality_snapshot` | 港股红利质量 | HK Dividend Quality |
-| `hk_equity_combo` | 港股恒生组合 | HK Core Combo |
-| `cn_industry_etf_rotation` | A股行业ETF轮动 | CN Industry ETF Rotation |
-| `cn_industry_etf_rotation_aggressive` | A股ETF轮动 | CN ETF Rotation |
-| `cn_index_etf_tactical_rotation` | A股宽基ETF战术轮动 | CN Index ETF Tactical Rotation |
-| `cn_chinext_tactical_rotation` | 创业板战术轮动 | CN ChiNext Tactical Rotation |
-| `cn_chinext_growth_momentum_quality` | 创业板成长动量质量 | CN ChiNext Growth Momentum Quality |
-| `cn_dividend_quality_snapshot` | A股红利质量 | CN Dividend Quality |
-| `cn_chinext_growth_momentum_quality_snapshot` | 创业板成长质量快照 | CN ChiNext Growth Quality Snapshot |
-| `cn_star_growth_momentum_quality` | 科创板成长动量质量 | CN STAR Growth Momentum Quality |
-| `cn_equity_combo` | A股进取组合 | CN Alpha Combo |
-| `crypto_live_pool_rotation` | 加密池轮动 | Crypto Pool Rotation |
-| `crypto_btc_dca` | BTC定投 | BTC DCA |
-| `crypto_trend_rotation` | 山寨趋势轮动 | Altcoin Trend |
-| `crypto_equity_combo` | 加密动量组合 | Crypto Core Combo |
+| Stable profile / key (unchanged) | English display name |
+| --- | --- |
+| `tqqq_growth_income` | NASDAQ Growth Income |
+| `soxl_soxx_trend_income` | Semiconductor Trend Income |
+| `soxl_soxx_core_only_p2_v7_longterm_compounding_cash_reserve` | SOXL/SOXX Core Compounding (Cash Reserve) |
+| `nasdaq_sp500_smart_dca` | NASDAQ/S&P 500 DCA |
+| `ibit_smart_dca` | IBIT Bitcoin DCA |
+| `global_etf_rotation` | Global ETF Rotation |
+| `russell_top50_leader_rotation` | Russell Top50 Leaders |
+| `tecl_xlk_trend_income` | TECL/XLK Trend Income |
+| `us_equity_combo` | US Core Income Combo |
+| `us_equity_combo_core` | US Core Combo |
+| `us_equity_combo_leveraged` | US Alpha Combo |
+| `hk_global_etf_tactical_rotation` | HK ETF Tactical Rotation |
+| `hk_low_vol_dividend_quality_snapshot` | HK Dividend Quality |
+| `hk_equity_combo` | HK Core Combo |
+| `cn_industry_etf_rotation` | CN Industry ETF Rotation |
+| `cn_industry_etf_rotation_aggressive` | CN ETF Rotation |
+| `cn_index_etf_tactical_rotation` | CN Index ETF Tactical Rotation |
+| `cn_chinext_tactical_rotation` | CN ChiNext Tactical Rotation |
+| `cn_chinext_growth_momentum_quality` | CN ChiNext Growth Momentum Quality |
+| `cn_dividend_quality_snapshot` | CN Dividend Quality |
+| `cn_chinext_growth_momentum_quality_snapshot` | CN ChiNext Growth Quality Snapshot |
+| `cn_star_growth_momentum_quality` | CN STAR Growth Momentum Quality |
+| `cn_equity_combo` | CN Alpha Combo |
+| `crypto_live_pool_rotation` | Crypto Pool Rotation |
+| `crypto_btc_dca` | BTC DCA |
+| `crypto_trend_rotation` | Altcoin Trend |
+| `crypto_equity_combo` | Crypto Core Combo |
 
 Because release gates do not overwrite private strategy catalogs on label-only edits, the frontend normalizes those four exact IDs from the generated asset without altering private catalog versions, parameters, or runtime adoption. Unknown IDs and other private labels stay untouched.
 
@@ -114,9 +114,9 @@ The mapping below documents fixed research source and candidate configs only; it
 
 | Immutable candidate ID | Chinese / English display name | Version | Frozen UES revision | Frozen config SHA-256 |
 | --- | --- | --- | --- | --- |
-| `soxl_soxx_core_only_p2_v7_longterm_compounding_cash_reserve` | SOXL/SOXX 核心复利（现金保留） / SOXL/SOXX Core Compounding (Cash Reserve) | V7 | `<pinned-commit-sha>` | `<frozen-config-sha256-v7>` |
-| `tqqq_core_only_p2_v5` | TQQQ 核心趋势 / TQQQ Core Trend | V5 | `<pinned-commit-sha>` | `<frozen-config-sha256-v5>` |
-| `tqqq_core_only_p2_v9_benchmark_drawdown_guard` | TQQQ 基准回撤防护 / TQQQ Benchmark Drawdown Guard | V9 | `<pinned-commit-sha>` | `<frozen-config-sha256-v9>` |
+| `soxl_soxx_core_only_p2_v7_longterm_compounding_cash_reserve` | SOXL/SOXX Core Compounding (Cash Reserve) | V7 | `<pinned-commit-sha>` | `<frozen-config-sha256-v7>` |
+| `tqqq_core_only_p2_v5` | TQQQ Core Trend | V5 | `<pinned-commit-sha>` | `<frozen-config-sha256-v5>` |
+| `tqqq_core_only_p2_v9_benchmark_drawdown_guard` | TQQQ Benchmark Drawdown Guard | V9 | `<pinned-commit-sha>` | `<frozen-config-sha256-v9>` |
 
 V7 pins QPK revision `<pinned-commit-sha>`, and V5 pins `<pinned-commit-sha>`; V9 has no independent QPK pin in this index. V7's 3% figure reflects the frozen strategy's cash-reserve contract rather than live account cash readback.
 

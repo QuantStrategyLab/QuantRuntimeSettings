@@ -73,72 +73,70 @@ Reference implementation: `python/scripts/daily_digest_notify.py` (pure renderin
 
 | Locale | Fills > 0 header | Idle / zero-fill header |
 | --- | --- | --- |
-| `zh` | 量化哨兵 · 收盘日报 | 量化哨兵 · 心跳 |
-| `en` | QuantSentinel · Daily digest | QuantSentinel · Heartbeat |
+| `en` (default) | QuantSentinel · Daily digest | QuantSentinel · Heartbeat |
 
-Aggregator/preview locale lookup: `QSL_NOTIFY_LANG` → `NOTIFY_LANG` → `en`. In `cloud_run_daily_digest.py`, `Configuration.locale` uses the explicit caller value or `QSL_NOTIFY_LANG` via `Configuration.from_environment()` (default `en`), ignoring `NOTIFY_LANG` and `platform-config.json` locale fields.
+Aggregator/preview locale lookup: `QSL_NOTIFY_LANG` -> `NOTIFY_LANG` -> `en`. In `cloud_run_daily_digest.py`, `Configuration.locale` uses the explicit caller value or `QSL_NOTIFY_LANG` via `Configuration.from_environment()` (default `en`), ignoring `NOTIFY_LANG` and `platform-config.json` locale fields.
 
 Message structure examples (synthetic fixture values; window and channel lines omitted):
 
 Thin list (without observation fields):
 
 ```text
-📡 量化哨兵 · 收盘日报
-业务日: 2026-10-08
-【当日已运行】
-· ibkr / soxl_soxx_trend_income · 订单 2 · 成交 2 · 正常
-· binance / crypto_equity_combo · 周期 4 · 成交 1 · 正常
+QuantSentinel · Daily digest
+Business date: 2026-10-08
+[Active today]
+- ibkr / soxl_soxx_trend_income · orders 2 · fills 2 · ok
+- binance / crypto_equity_combo · cycles 4 · fills 1 · ok
 ```
 
 Observation heartbeat block (fields supplied by producer candidates):
 
 ```text
-📡 量化哨兵 · 心跳
-业务日: 2026-10-08
-[schwab live] 💓 【心跳检测】
-🧭 策略: 半导体趋势收益
-💰 账户总权益: USD 990.06
-💼 持仓
-- SOXL: $635.92 / 4股
-- 🎯 信号: SOXX 站上 140 日门槛线，持有 SOXL 70.0% + SOXX 20.0%
-- 小账户提示: 净值 $990 低于建议 $1,000；…
-✅ 无需调仓
-平台: schwab
+QuantSentinel · Heartbeat
+Business date: 2026-10-08
+[schwab live] Heartbeat
+Strategy: Semiconductor Trend Income
+Equity: USD 990.06
+Holdings:
+- SOXL: $635.92 / 4 sh
+- Signal: SOXX above 140d threshold, target SOXL 70.0% + SOXX 20.0%
+No rebalance needed
+Platform: schwab
 ```
 
 Multi-platform observation blocks (separated by blank lines):
 
 ```text
-📡 量化哨兵 · 心跳
-业务日: 2026-10-09
-[schwab live] 💓 【心跳检测】
-🧭 策略: 半导体趋势收益
-💰 账户总权益: USD 989.34
-✅ 无需调仓
-平台: schwab
+QuantSentinel · Heartbeat
+Business date: 2026-10-09
+[schwab live] Heartbeat
+Strategy: Semiconductor Trend Income
+Equity: USD 989.34
+No rebalance needed
+Platform: schwab
 
-[U00000000] 💓 【心跳检测】
-🧭 策略: 纳斯达克增长收益
-💰 账户总权益: USD 569.16
-💼 持仓
-- TQQQ: $312.40 / 4股
-✅ 无需调仓
-平台: ibkr
+[U00000000] Heartbeat
+Strategy: NASDAQ Growth Income
+Equity: USD 569.16
+Holdings:
+- TQQQ: $312.40 / 4 sh
+No rebalance needed
+Platform: ibkr
 ```
 
 Filled rebalance observation block (`fill_count > 0`):
 
 ```text
-📡 量化哨兵 · 收盘日报
-业务日: 2026-10-09
-[U00000000] 🔔 【调仓指令】
-🧭 策略: 纳斯达克增长收益
-💰 账户总权益: USD 569.16
-💼 持仓
-- TQQQ: $312.40 / 4股
-✅ 成交成功 1个标的: TQQQ 1
-📈 [市价买入] TQQQ: 1股 ✅ 已成交（状态: Filled）
-平台: ibkr
+QuantSentinel · Daily digest
+Business date: 2026-10-09
+[U00000000] Rebalance executed
+Strategy: NASDAQ Growth Income
+Equity: USD 569.16
+Holdings:
+- TQQQ: $312.40 / 4 sh
+Filled 1 symbol: TQQQ 1
+BUY TQQQ: 1 sh (status: Filled)
+Platform: ibkr
 ```
 
 Empty-run heartbeats distinguish three states:
@@ -150,9 +148,9 @@ Empty-run heartbeats distinguish three states:
 Receipt `total_fills` follows the same boundary: missing evidence, stale candidates, or source failures set all-source `total_fills` to `null` / `unknown` while preserving known per-run counts; verified idle and complete known run counts retain exact totals (including genuine zero).
 
 ```text
-📡 量化哨兵 · 心跳
-业务日: 2026-10-08
-今日运行证据未知或读取失败，不能判定为链路正常。
+QuantSentinel · Heartbeat
+Business date: 2026-10-08
+Run evidence unknown or unreadable; link health cannot be confirmed.
 ```
 
 ### Aggregation and delivery (platform side)
@@ -210,7 +208,7 @@ python3 python/scripts/send_daily_digest_telegram.py --route-check --probe-secre
 | `STRATEGY_PLUGIN_ALERT_TELEGRAM_CHAT_IDS` (digest fallback) | Global digest depends solely on `QSL_GLOBAL_*`; plugin multi-chat uses its own documented contract | Document plugin route before removing digest fallback |
 | Legacy platform bot secret names (`<legacy-longbridge-secret>`, etc.) | All GitHub variables point to `<sentinel-telegram-secret>`; no platform `gcloud secrets access` calls on old names; PAPER preview equality verified | See legacy secret table above |
 
-Retiring aliases does not rotate the bot: external display name ("QSL资产管家") and internal `QuantSentinel` coexist while technical secret contract stays `<sentinel-telegram-secret>`.
+Retiring aliases does not rotate the bot: the external Telegram display name and internal `QuantSentinel` coexist while the technical secret contract stays `<sentinel-telegram-secret>`.
 
 ### Unverified duplicate-send risks (public code evidence)
 

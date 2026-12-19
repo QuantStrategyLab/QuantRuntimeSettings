@@ -74,32 +74,6 @@ stale suppression, durable readback/idempotency, rejected-write preservation,
 newer position-less snapshots and retained previous-day holdings. The existing
 repository CI remains required; synthetic checks do not prove production adoption.
 
-## 中文：发布与回退边界
-
-本说明不授权合并、部署、修改发布器、生产写入、强制券商运行或交易。持仓改动不构成发布
-授权：原控制台持仓面板（#617）已合并，发布器或展示的任何改动仍需所有者单独批准。控制台
-仅通过手动触发 `deploy-strategy-switch-console.yml`（`workflow_dispatch`）部署；控制台改动
-合入 `main` 不会自动部署，发布仍需单独批准。
-
-1. 先发布兼容接收端与前端，两个发布器继续剥离持仓字段。旧载荷仍可接收，缺少
-   持仓时显示“暂无持仓数据”。旧接收端拒绝扩展字段，不能把发布器先发送持仓
-   作为接收端发布的前置条件。记录接收端版本并核验普通只读健康状态。
-2. 再核验获批的运行时版本及正常运行产生的受限报告：持仓与范围必须成对，IBKR
-   为 `stocks_only`，Schwab 为 `strategy_symbols_only`，且满足字段、十进制字符串、
-   大写唯一标的及 1–64 行限制。版本发布或合成测试不等于真实报告证据；缺失、空值
-   或格式错误不代表零持仓。证据未齐前继续剥离。
-3. 最后在另行批准的 PR 中修改两个发布器，核验正常发送及授权只读回读的范围与
-   新鲜度。不得把部分覆盖解释为账户全部持仓。实际报告、持仓、余额、账户标识与
-   凭据不得进入公开 PR、测试夹具或 CI 日志。
-
-持仓会进入最新快照和每日历史；历史最多保留 366 个 UTC 观察日。界面过期隐藏
-不等于删除。回退应先恢复发布器成对剥离；更新的无持仓快照会清除最新展示，但
-不会清除旧日期的持仓。旧接收端也会拒绝读取已持久化的扩展载荷，影响余额及历史
-可用性，因此不能直接降级。优先保留兼容接收端并停用持仓发送/展示；降级需另行
-审阅兼容或迁移方案，不能靠等待过期或未经批准删除证据解决。若其他控制台 PR
-先合入，先协调基线，再按上述构建脚本重新生成资产文件，不手工合并生成内容。
-上述测试覆盖兼容、范围、边界、持久化、拒写保护及历史保留，不证明生产已采用。
-
 ## LongBridge native cost compatibility
 
 An explicitly complete LongBridge stock inventory may include the optional pair

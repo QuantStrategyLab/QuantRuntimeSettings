@@ -46,7 +46,7 @@ Schwab may supply an optional `block_reason` object with `reason_code`,
 `consecutive_loss_limit_exceeded` observation renders the supplied numbers in
 the selected production language. The legacy renderer combines Chinese and
 English on one line. Explicit `false` adds the localized equivalent of
-`本轮未下单 / No orders submitted this run`; absent or unknown submission
+`No orders submitted this run`; absent or unknown submission
 evidence makes no such claim.
 This run observation never supplies whole-day order/fill counts. Absent,
 malformed or unknown reason fields retain the existing blocked/not-connected
@@ -84,20 +84,20 @@ For an approved release, `--output` with `--telegram-recipient-file` emits both
 private settings together from the same verified roster and configuration.
 
 When **both** fill and order counts are known and zero, the account shows
-`无交易` / `No trades`. Accounts with activity retain their fill/order counts.
+`No trades`. Accounts with activity retain their fill/order counts.
 A missing count gets an explicit reason instead of an invented zero. Any
 known positive count remains visible alongside the missing-data explanation.
 The header retains the evidence-uncovered warning if either count is missing,
 or if a configured target or source has a coverage gap.
 
-| Code | zh-CN explanation | English explanation |
-| --- | --- | --- |
-| `EVIDENCE_NOT_FOUND` | 未找到当天的成交或订单证据 | No fill or order evidence for this business day |
-| `EVIDENCE_UNREADABLE` | 证据读取失败或格式无效 | Evidence could not be read or has an invalid format |
-| `EVIDENCE_STALE_BUSINESS_DAY` | 证据业务日与日报不一致 | Evidence belongs to a different business day |
-| `SOURCE_NOT_CONFIGURED` | 未配置成交或订单证据来源 | No fill or order evidence source is configured |
+| Code | Explanation |
+| --- | --- |
+| `EVIDENCE_NOT_FOUND` | No fill or order evidence for this business day |
+| `EVIDENCE_UNREADABLE` | Evidence could not be read or has an invalid format |
+| `EVIDENCE_STALE_BUSINESS_DAY` | Evidence belongs to a different business day |
+| `SOURCE_NOT_CONFIGURED` | No fill or order evidence source is configured |
 
-The full form is `数据缺失：CODE（解释）` / `Data missing: CODE (explanation)`.
+The full form is `Data missing: CODE (explanation)`.
 Count diagnostics do not replace an execution or risk alert's original reason.
 Malformed configured inputs still fail closed; the existing failed-store
 path may render an incomplete report with `EVIDENCE_UNREADABLE`.
@@ -116,8 +116,7 @@ an idle day. None of this depends on whether a legacy injected source exists.
 The legacy aggregator/preview receipt retains suppressed row counts, which do not
 appear in the message. Cloud Run rejects rows marked `legacy: true` and excludes
 stale input before aggregation; its GCS delivery record does not retain these counts.
-The legacy gap section says `以下账户今天的数据缺失或过期` /
-`These accounts have missing or stale data today`, with a reason per target.
+The legacy gap section says `These accounts have missing or stale data today`, with a reason per target.
 It is absent when only superseded rows were removed.
 
 An intake can identify a target from its stale row. To detect a target with no

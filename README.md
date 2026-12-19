@@ -146,6 +146,8 @@ Notes:
 - [Strategy switch console Worker](web/strategy-switch-console/README.md)
 - [Strategy switch admin backend](docs/strategy-switch-admin-backend.md)
 - [Manual strategy switch permission-control plan](docs/manual-strategy-switch-permission-control.md)
+- [Display and notification names](docs/display-names.md)
+- [Documentation index](docs/README.md)
 
 ## Community and security
 
@@ -160,5 +162,3 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). AI assistants and maintainers follow [AG
 ## License
 
 See [LICENSE](LICENSE).
-
-显示与通知名称配置：[说明](docs/display-names.md)。

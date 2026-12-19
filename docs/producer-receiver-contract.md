@@ -176,33 +176,3 @@ fetches are likewise blocked and counted. Only Miniflare's local transport is
 used. CI fetch/install steps require network; projection and roundtrip assertions
 are offline. Source checkout failures fail CI; they are never reported as skipped
 or successful coverage. No generated account payload is uploaded as an artifact.
-
-## 中文说明
-
-这项测试仅使用合成报表，执行固定 SHA 的真实投影函数和字段剥离函数，再经过
-接收端鉴权、本地 SQLite、读模型和历史查询。不会运行发布器 CLI、访问实盘、
-使用凭据、改变发布开关、合并或部署。
-
-- IBKR：当前剥离载荷可接收；归档扩展载荷的 `stocks_only` 也可接收，但这只是
-  未来发布契约兼容性。更新的剥离载荷清除最新持仓，旧日期证据保留，未知资产
-  仍为历史缺口而不是零。
-- Schwab：当前剥离载荷与未修改的扩展归档载荷均可接收；每行显式
-  `currency_source: owner_confirmed` 会保留在最新读模型及每日历史。未知字段、
-  非法来源或来源搭配非 USD 货币均拒绝，且不覆盖已接收的数据。新的剥离载荷
-  清除最新持仓，但保留旧日期证据。CI 通过不代表已开启持仓发送。
-
-采用接收端窄范围兼容：该可选字段仅允许 Schwab 的显式 USD 与
-`owner_confirmed`，不补货币、不推断来源；无来源的旧行仍可读，IBKR 不变。
-发布器将运行时未知货币投影为所有者确认的 USD，删除字段会丢失这一区别，
-因此显式校验并保留；不改发布器、固定版本、存储结构或部署流程。
-继续保持剥离。接收端部署需另行批准，且控制台仅通过手动触发
-`deploy-strategy-switch-console.yml`（`workflow_dispatch`）部署，合并不触发部署；
-再核验已部署版本、只读健康和受限真实运行报告，最后单独批准发布器启用。写入带来源的历史后，
-直接降级到拒绝该字段的接收端会影响历史读取，需独立兼容或迁移方案。合成测试不证明生产
-采用，也未执行真实降级。
-
-源清单记录仓库、完整 SHA、文件路径和内容摘要；生成器检查版本及字节一致，
-不会复制生产代码或增加运行依赖。默认固定时间用于重复生成比对，集成测试在
-投影前生成当前时间的合成报表以验证时效。导入前阻断网络和子进程并清空环境，
-接收端外部请求同样阻断；CI 仅检出与依赖安装需要网络。源码取不到就失败，
-不会把未执行说成通过，也不上传生成的账户载荷。
