@@ -197,7 +197,7 @@ dependencies = [
         self.assertIn("compat/bundles/<bundle>.toml", document)
         self.assertIn("internal_dependency_matrix.json", document)
         self.assertIn("QuantPlatformKit/QPK_PIN", document)
-        self.assertIn("已保存的依赖快照", document)
+        self.assertIn("Saved dependency snapshot", document)
         self.assertIn("projection", document)
         self.assertNotIn("当前已合入版本的唯一台账", document)
         self.assertNotRegex(document, r"[0-9a-f]{40}")
