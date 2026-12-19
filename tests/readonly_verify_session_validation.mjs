@@ -83,6 +83,16 @@ function resolvePostPaths(route) {
         "/api/internal/credential-maintenance/claim",
         "/api/internal/credential-maintenance/ack",
       ];
+    case "pilot commands":
+      return [
+        "/api/desk/pilot/stop",
+        "/api/desk/pilot/resume-paper",
+        "/api/desk/pilot/reset-paper",
+        "/api/desk/pilot/register-capture",
+        "/api/desk/pilot/cancel-all",
+        "/api/desk/pilot/zero-check",
+        "/api/desk/pilot/reconcile-reset",
+      ];
     default:
       return [route.id];
   }
