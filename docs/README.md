@@ -8,14 +8,12 @@
 | --- | --- |
 | [Package architecture](ARCHITECTURE.md) | Primary entry for the configuration package, generated targets, tooling, web application and runtime-authority boundary. Read against the revision you consume; this is not deployed-state evidence. |
 | [Organization architecture](qsl-org-architecture.md) | Complementary repository governance: compatibility bundles, tiers/rings, dependency checks and release boundaries. It does not replace the package architecture or certify runtime health. |
+| [ADR 0001: console read contracts](adr/0001-console-read-contracts.md) | Baseline console read contract boundaries. |
 | [ADR 0002: observation and identity boundaries](adr/0002-observation-and-identity-boundaries.md) | Accepted rules R1–R5 for console reads, account identity and projection scope, with the finite exception register and what the decision does not change. It changes no request behaviour and certifies no current path as compliant. |
-| [Configuration-driven design, 2026-06-29](architecture-config-driven.md) | Dated Chinese design rationale and migration phases. Its file lists, deployment examples and proposed phases describe that design baseline; use the package architecture and current tooling for present interfaces. English overview below. |
-
-### English overview of the dated configuration design
-
-The June 2026 design proposed one `platform-config.json` source for platform metadata, capabilities and domains, with build-time Python generation feeding the frontend/Worker. Strategy catalog features govern which controls are shown. The purpose was to remove repeated platform/strategy constants and derive generated assets from configuration. Its extraction, frontend refactor and generation phases are a plan, not proof that each phase or example is current or deployed.
-
-The current package retains configuration and compatibility ownership. Broker credentials, order execution and strategy logic stay in their owning repositories. `RUNTIME_TARGET_JSON` is desired deployment state; settings, CI, lifecycle labels or workflow dispatch do not grant runtime, fund or stage-change authority. The complete [P0–P6 boundary](ARCHITECTURE.md#p0p6-runtime-authority-boundary) remains applicable.
+| [Configuration-driven architecture](architecture-config-driven.md) | Three-layer configuration model (`platform-config.json` -> build generator -> Worker `/api/config`), retired option overlay, frozen strategy selection, and private infrastructure inputs. |
+| [Developer standards](developer-standards.md) | Configuration-driven contributor workflow for adding platforms, strategies, and domains. |
+| [Compatibility and upgrade checklist](qsl-compat-upgrade.md) | Central compatibility bundles, repo tiers/rings, `check_qsl_compat.py`, and dependency matrix boundaries. |
+| [Version control and pin workflow](qsl-version-control.md) | Cross-repository pin cadence and release workflow. |
 
 ## Conventions
 
@@ -30,6 +28,24 @@ The current package retains configuration and compatibility ownership. Broker cr
 - [Read-only preflight baseline](console-readonly-baseline.md): pinned repository build, exact reconstruction command and pending live verification.
 - [English operator guide](../web/strategy-switch-console/README.md#reading-by-task): installation/configuration, interfaces and operations grouped without moving contract text.
 - [Console API](console-api.md): interface details.
+- [Desk N1 read projection contract](desk-n1-read-projection-contract.md): strict N1 read payloads and projection guards.
+- [Desk API contract v1 (frozen)](desk-api-contract-v1-frozen.md): frozen v1 baseline API reference.
+- [Console execution evidence](console-execution-evidence.md): `execution_evidence` projection and manual version comparison.
+- [Console performance charts](console-performance-charts.md): chart series, cashflow methods, and benchmark projections.
+- [Console P0.2 baseline capture](console-p02-baseline-capture.md): read-only baseline capture procedure.
+- [Console read troubleshooting](console-read-troubleshooting.md): diagnosing console read errors and stale states.
+- [Console synthetic development](console-synthetic-development.md): local demo and synthetic fixture workflow.
+- [Strategy switch architecture security review](strategy-switch-architecture-security-review.md): threat model and security review notes.
+- [Account facts holdings rollout](account-facts-holdings-rollout.md): holdings rollout, native cost compatibility, and scope migration.
+- [Producer-receiver contract](producer-receiver-contract.md): offline producer-to-receiver integration test boundary.
+- [IBKR period return](ibkr-period-return.md): period return calculation and ingestion contract.
+- [Market benchmark revision policy](market-benchmark-revision-policy.md): owner-approved benchmark revision rules.
+- [Fill confirmation design](fill-confirm-design.md): fill confirmation boundary and display rules.
+- [Control-plane source retirement](control-plane-source-retirement.md): retiring legacy control-plane sources safely.
+- [Offline reconciliation observation](offline-reconciliation-observation.md): read-only reconciliation observation boundary.
+- [Runtime control drift report](runtime-control-drift-report.md): drift inspection output schema.
+- [Runtime control offline preview](runtime-control-offline-preview.md): offline preview tooling for runtime control.
+- [Runtime control reference files](runtime-control-reference-files.md): reference schemas and example fixtures.
 - [Snapshot completeness](snapshot-completeness.md): cloud archive checks, daily Binance detail, and approval-bound activation.
 - [Account-identity inventory](account-identity-inventory.md): no-write enumeration of Durable Object account-identity state, collection runbook and offline assembly. Observation only; it grants no authority.
 - [Pilot runtime control](pilot-runtime-control.md) covers strict reads, stop receipts and administrator recovery.
@@ -46,6 +62,11 @@ The current package retains configuration and compatibility ownership. Broker cr
 | Document | Scope |
 | --- | --- |
 | [P0–P6 current state and driver policy](qsl-p0-p6-current-state-and-driver-policy.md) | P0–P6 lifecycle boundaries, component matrix, internal dependency checks, and dated evidence reference. |
+| [Historical roadmap pointer](quant-roadmap.md) | Historical pointer (`HISTORICAL_POINTER_ONLY`) redirecting to the canonical P0–P6 policy. |
+| [Decision data binding rollout](decision-data-binding-rollout.md) | Incremental adoption boundary for `runtime_target.decision_data`. |
+| [Execution evidence runtime projection](execution-evidence-runtime-projection.md) | Shared `runtime_report.v1` and optional `qsl_execution_receipt.v1` projection boundary. |
+| [M0 research ledger contract](m0-research-ledger-contract.md) | Read-only `qsl_m0_research_ledger.v1` aggregation and validation contract. |
+| [M0 research publisher envelope contract](m0-research-publisher-envelope-contract.md) | Offline envelope builder and scheduled QAR artifact publisher workflow. |
 | [Autonomous operating policy V2](qsl-autonomous-operating-policy-v2.md) | `PREAUTHORIZED_AUTONOMY` bounds, privilege zones, and OpenSSH/Cloud KMS verification gate. |
 | [GCP P0 control root deployment V1](qsl-gcp-p0-control-root-deployment-v1.md) | Per-domain Cloud KMS P-256 public verification roots and retired shadow-control root notes. |
 | [Deterministic execution gateway V1](qsl-deterministic-execution-gateway-v1.md) | Three-layer isolation, `PARKED` vs. `RECONCILE_ONLY` admission, and gateway acceptance rules. |
@@ -70,6 +91,9 @@ The current package retains configuration and compatibility ownership. Broker cr
 | [QuantSentinel notification architecture](notifications-quant-sentinel.md) | Unified sentinel bot secret contract, daily digest behavior, `sections_v2`, and route checks. |
 | [Daily digest candidates wiring](digest-candidates-wiring.md) | `qsl.digest_candidates.v1` schema, freshness rules, private store intake, and preflight. |
 | [Daily digest route diagnosis](digest-route-identity.md) | Read-only `digest-bot-identity.yml` token/chat resolution checks and public projection. |
+| [Daily digest display and resend](daily-digest-display-and-resend.md) | Compact no-trade formatting, missing-evidence explanations, and resend guards. |
+| [Notification routine contract](notification-routine-contract.md) | Routine notification modes and alert separation contract. |
+| [Routine daily digest migration](routine-daily-digest-migration.md) | Opt-in migration from immediate routine cycle notices to the daily digest. |
 
 ## Quant YARDSTICK & PILOT
 
@@ -82,5 +106,13 @@ The current package retains configuration and compatibility ownership. Broker cr
 | [V2 regime & compounding results](quant/v2-regime-compounding-results.md) | Audited zero-`3x` `V2` `t+1` execution, `10y` unadjusted whole-share DCA (`0%`/`30%` WHT), `20y` zero-proxy real-ETF / `27y` synthetic stress, and joint-underlying multi-block bootstrap (`live=OFF`). |
 | [Experiment ledger](quant/experiment-ledger.md) | Append-only `K_trials` registry (`L-001`–`L-062` and `R1-H3`, `K_trials = 148`). |
 | [R1 research pre-registration](quant/r1-research-preregistration.md) | Frozen `R1` batch (`H1`–`H4`, Amendment 1 with `H2c`/`H4c`), variants, gates and execution order (`live=OFF`, `no_admission=True`). |
+| [Quant definitions contract](quant/definitions-contract.md) | Core metric, return, and drawdown definitions used across research studies. |
+| [Quant dataset specification](quant/dataset.md) | Historical dataset provenance and adjustment conventions. |
+| [Quant cost model](quant/cost-model.md) | Research transaction cost, slippage, and tax assumptions. |
+| [Quant sizing unit](quant/sizing-unit.md) | Whole-share and capital-scaling sizing conventions. |
+| [Quant validation methodology](quant/validation.md) | Walk-forward, bootstrap, and statistical validation protocol. |
+| [Quant frozen baselines](quant/frozen-baselines.md) | Frozen baseline reference metrics for comparative evaluation. |
+| [Quant decisions rebase](quant/decisions-rebase.md) | Historical rebase decisions record. |
+| [Quant rebase register](quant/rebase-register.md) | Index of rebased study series and parameters. |
 
 The existing complete documents retain their interfaces and risk controls. Index links and English summaries do not authorize deployment or change data/provider rights. See [LICENSE](../LICENSE).

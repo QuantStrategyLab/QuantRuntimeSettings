@@ -23,10 +23,10 @@ Both existing `v1` and `sections_v2` templates support `zh-CN` and `en`.
 See [daily digest display and resend guard](daily-digest-display-and-resend.md)
 for compact no-trade lines, missing-data reasons, current-day gaps and test resends.
 Language is configured separately from delivery mode. A typical routine
-conclusion is `✅ 无需调仓` / `✅ No rebalance needed`; unknown fills remain
-`成交数未知` / `fill counts are unknown`. Signals and tips authored as prose
+conclusion is `No rebalance needed`; unknown fills remain
+`fill counts are unknown`. Signals and tips authored as prose
 retain their producer language; producers should use supported machine tokens
-for bilingual rendering instead of expecting free text to be translated.
+instead of expecting free text to be translated.
 
 ## Approval and rollout
 
@@ -44,7 +44,3 @@ The latest inspected public natural-run receipt had five stale candidates and
 an unknown global fill count. It does not qualify as replacement coverage.
 Inspect producer dates and the existing window before enabling suppression;
 do not remove freshness or evidence checks to make a digest appear healthy.
-
-中文：现有日报已经能把多个账户放进一条消息。消息仍分开发送，是平台周期通知、
-风控即时通知与中央日报各自发送，尚未切换正常周期的通知方式。
-本草稿复用既有存储与中英文模板；生产部署及开关变更需要负责人批准。

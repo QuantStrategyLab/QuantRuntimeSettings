@@ -1,11 +1,11 @@
-# QuantStrategyLab 路线图（历史指针）
+# QuantStrategyLab Roadmap (Historical Pointer)
 
-> 状态：`HISTORICAL_POINTER_ONLY`
+> Status: `HISTORICAL_POINTER_ONLY`
 >
-> 历史快照日期：`2026-07-10`
+> Historical snapshot date: `2026-07-10`
 >
-> 历史化日期：`2026-08-12`
+> Archived date: `2026-08-12`
 
-本文件不再代表 P0–P6 的 current state、acceptance、provider/runtime 状态或执行顺序。2026-07-09/10 的历史正文请从本文件的 Git history 读取；不要复制它建立新的路线图分叉。
+This file no longer represents the current state, acceptance status, provider/runtime state, or execution order for P0–P6. Read the historical 2026-07-09/10 snapshot from Git history rather than copying it into a new roadmap fork.
 
-架构与有日期证据参考：[P0–P6 架构与运行边界](qsl-p0-p6-current-state-and-driver-policy.md)。所有 runtime/config 事实均须在操作前 fresh readback，且任何 paper、shadow、live 或 promotion 都必须满足当期可验证的预授权自治策略与证据门槛。
+For architecture and dated evidence references, see [P0–P6 Current State and Driver Policy](qsl-p0-p6-current-state-and-driver-policy.md). Always perform a fresh readback of runtime and configuration facts before acting; any paper, shadow, live, or promotion step must satisfy the active pre-authorized autonomy policy and evidence gates.

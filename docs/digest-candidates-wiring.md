@@ -38,7 +38,7 @@ Schwab may attach a notification-only `block_reason` object (`reason_code`, `obs
         "cycle_count": "known"
       },
       "evidence_provenance": "candidates",
-      "strategy_label": "半导体趋势收益"
+      "strategy_label": "Semiconductor Trend Income"
     }
   ]
 }

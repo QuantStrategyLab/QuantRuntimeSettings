@@ -23,7 +23,7 @@ Its only data source is the existing `GET /api/account-facts` response field
 `accounts[].forward_reconciliation` (`qsl.forward_reconciliation_read.v1`).
 Rows come from the response, never from hard-coded account data. Account
 identifiers are never rendered: rows show the platform and a neutral ordinal
-(`Account 1`, `账户 1`) because no shared masking helper exists under `scripts/`.
+(`Account 1`) because no shared masking helper exists under `scripts/`.
 Only known platform names are displayed; unrecognized platform values use a dash.
 
 For a design review without a running account-facts service, use the inline
@@ -80,7 +80,7 @@ instead of the checked-in golden fixture. Paths are local synthetic files only;
 do not download real account data or September production records to this mock.
 For additional scenarios replace `matched.json` with `mismatched.json`,
 `missing-ledger.json`, `missing-reference.json` or `busy.json`.
-Missing ledger/reference displays **无法比较** (not comparable), never invented
+Missing ledger/reference displays **not comparable**, never invented
 balances. All examples are fictional, including the September 1999 recovery.
 The actual September production pack is never read or modified.
 

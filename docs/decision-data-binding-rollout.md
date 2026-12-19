@@ -1,16 +1,16 @@
-# 决策数据绑定：渐进接入说明
+# Decision Data Binding: Incremental Adoption
 
-`runtime_target.decision_data` 是策略用于计算目标仓位的**冻结历史数据**的公开安全摘要。它与下单时的报价、券商账户和订单严格分开：不包含 URL、凭据、账户、持仓、原始 bar 或私有工件位置。
+`runtime_target.decision_data` is the public-safe summary of the **frozen historical dataset** a strategy uses to compute target weights. It stays strictly separate from execution-time quotes, broker accounts, and orders: it never contains URLs, credentials, account IDs, holdings, raw bars, or private artifact locations.
 
-## 当前迁移规则
+## Rollout rules
 
-1. 已运行的策略继续沿用既有数据读取路径；没有 `decision_data` 不会改变其行为。
-2. 上游 P1/P3 自动化可通过 `build_runtime_switch.py --decision-data-json '<JSON>'` 附加已验证的摘要。控制台不提供人工填写入口，避免人为复制错误的哈希或数据截止日。
-3. `artifact_optional` 仅记录可比性和观察信息；运行端尚未读取该工件前不得把它描述为已切换数据源。
-4. 只有运行端独立读取、校验工件哈希和 assurance 后，才可逐平台将某个目标升级为 `artifact_required`。缺失、过期、降级或哈希不一致必须停车，不能回退到另一行情源。
+1. Existing strategies keep their current data read paths; omitting `decision_data` does not alter runtime behavior.
+2. Upstream P1/P3 automation attaches a verified summary via `build_runtime_switch.py --decision-data-json '<JSON>'`. The console exposes no manual input form so hashes and data cutoff dates are never hand-copied.
+3. `artifact_optional` records comparability and observation metadata only; do not describe a runtime as switched until it reads and verifies that artifact directly.
+4. Upgrade a target to `artifact_required` per platform only after the runtime independently reads and verifies the artifact hash and assurance state. Missing, stale, degraded, or mismatched artifacts must fail closed with no fallback to another market data feed.
 
-## 输入边界
+## Input boundary
 
-`--decision-data-json` 只接受下列非私密字段：稳定 binding ID、哈希、策略范围、模式、非 URL 的 source IDs、数据日期、调整口径和 assurance 状态。最终由 `runtime-target.schema.json` 与 `runtime_settings.validate_target()` 双重校验。
+`--decision-data-json` accepts only non-sensitive fields: stable binding ID, digests, strategy scope, mode, non-URL source IDs, data dates, adjustment convention, and assurance status. Values are validated by both `runtime-target.schema.json` and `runtime_settings.validate_target()`.
 
-该选项不授权交易、不创建订单，也不会把 P1/P3 结果提升为 paper、shadow 或 live。它只是为所有平台、策略和插件提供相同的可审计数据身份入口。
+This option grants no trading authority, submits no orders, and does not promote P1/P3 results to paper, shadow, or live. It provides a uniform auditable data identity contract across platforms, strategies, and plugins.
