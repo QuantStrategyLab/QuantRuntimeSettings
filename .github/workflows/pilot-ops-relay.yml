@@ -6,7 +6,7 @@ on:
       action:
         description: Pilot operation
         type: choice
-        options: [stop, open-resume, reset-paper, register-capture]
+        options: [stop, open-resume, reset-paper, register-capture, zero-check, reconcile-reset]
         required: true
       service:
         description: Pilot service
@@ -24,6 +24,14 @@ on:
         required: true
       stop_request_id:
         description: PAPER stop UUID for open-resume or reset-paper
+        type: string
+        required: false
+      check_id:
+        description: Fresh zero-check UUID for the stop in request_id
+        type: string
+        required: false
+      reset_decision_id:
+        description: Original reset decision UUID for reconciliation
         type: string
         required: false
       cancel_all:
@@ -49,11 +57,14 @@ jobs:
           KIND: ${{ inputs.kind }}
           REQUEST_ID: ${{ inputs.request_id }}
           STOP_ID: ${{ inputs.stop_request_id }}
+          CHECK_ID: ${{ inputs.check_id }}
+          RESET_ID: ${{ inputs.reset_decision_id }}
           CANCEL_ALL: ${{ inputs.cancel_all }}
         run: |
           node --input-type=module <<'NODE'
           const { TARGET_REPO: repo, DISPATCH_TOKEN: token, ACTION: action, SERVICE: service,
-            KIND: kind, REQUEST_ID: request_id, STOP_ID: stop_request_id, CANCEL_ALL: cancel } = process.env;
+            KIND: kind, REQUEST_ID: request_id, STOP_ID: stop_request_id,
+            CHECK_ID: check_id, RESET_ID: reset_decision_id, CANCEL_ALL: cancel } = process.env;
           const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
           if (!token || !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$/.test(repo)) {
             throw new Error("Invalid relay configuration");
@@ -61,8 +72,11 @@ jobs:
           if (!uuid.test(request_id) || !["paper", "live"].includes(service) || !["pause", "emergency"].includes(kind)) {
             throw new Error("Invalid pilot request");
           }
-          if (!["true", "false"].includes(cancel) || (cancel === "true" && action !== "reset-paper")) {
+          if (!["true", "false"].includes(cancel) || (cancel === "true" && !["reset-paper", "reconcile-reset"].includes(action))) {
             throw new Error("Invalid Cancel All confirmation");
+          }
+          if ((action !== "zero-check" && check_id !== "") || (action !== "reconcile-reset" && reset_decision_id !== "")) {
+            throw new Error("Unexpected pilot identifier");
           }
           const hasStop = uuid.test(stop_request_id) && stop_request_id !== request_id;
           let workflow, inputs;
@@ -76,6 +90,15 @@ jobs:
               && (kind === "pause" || cancel === "true")) {
             workflow = "pilot-redeploy-open.yml";
             inputs = { action, decision_id: request_id, stop_request_id, cancel_all: cancel === "true" };
+          } else if (action === "zero-check" && service === "paper" && kind === "emergency" && stop_request_id === ""
+              && uuid.test(check_id) && check_id !== request_id) {
+            workflow = "pilot-zero-check.yml";
+            inputs = { service, request_id, check_id };
+          } else if (action === "reconcile-reset" && service === "paper" && stop_request_id === ""
+              && uuid.test(reset_decision_id) && reset_decision_id !== request_id
+              && (kind === "pause" || cancel === "true")) {
+            workflow = "pilot-redeploy-open.yml";
+            inputs = { action, decision_id: request_id, reset_decision_id, cancel_all: cancel === "true" };
           } else if (action === "register-capture" && service === "paper" && kind === "pause" && stop_request_id === "") {
             workflow = "pilot-redeploy-open.yml";
             inputs = { action, decision_id: request_id, cancel_all: false };

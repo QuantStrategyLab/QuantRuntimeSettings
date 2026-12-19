@@ -110,7 +110,7 @@ const app = src("desk/DeskApp.tsx");
 assert.match(app, /addEventListener\("visibilitychange"/);
 assert.match(app, /document\.visibilityState === "visible"/);
 assert.match(app, /onRefresh=\{access === "open" && needsRefreshPrompt\(freshness\)/, "a stale page prompts for a refresh");
-assert.match(app, /worstFreshness\(\[ribbonFreshness, \.\.\.pageFreshness\]\)/, "the dot follows ribbon, overview and accounts");
+assert.match(app, /worstFreshness\(\[ribbonFreshness, \.\.\.pageFreshness, \.\.\.\(showPilot \? pilotFreshness : \[\]\)\]\)/, "the dot includes pilot sync for live admins");
 
 // 7. The risk card names the basis of its drawdown.
 assert.equal(drawdownBasisText(true, null), "Basis: 1-year time-weighted return, all accounts");

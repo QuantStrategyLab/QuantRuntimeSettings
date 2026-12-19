@@ -1226,6 +1226,10 @@ function extractDurable(ts, file, reviewed, ctx) {
     // The pilot observation has its own scope on the same SELECT-only transport.
     const desk = file(`${CONSOLE}/application/runtime_instances/desk_n1_readback.js`);
     const reader = topFunction(ts, desk, "deskReadResponse", ["request", "cap"], "desk read path");
+    const ops = canonicalStatements(ts, 'if (command.action === "pilot_ops_read") return respond(readPilotOps(cap.sql, command.status));')[0];
+    if (reader.body.statements[0].tryBlock?.statements.some(statement => canonical(ts, statement) === ops)) {
+      add("action:pilot_ops_read", "desk read path");
+    }
     const pilot = canonicalStatements(ts, 'if (command.action === "runtime_control_pilot_read") return respond(readPilotControl(cap.sql, readState(cap.sql), command));')[0];
     if (reader.body.statements[0].tryBlock?.statements.some(statement => canonical(ts, statement) === pilot)) {
       add("action:runtime_control_pilot_read", "desk read path");

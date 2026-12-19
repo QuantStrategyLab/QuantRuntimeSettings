@@ -1,6 +1,7 @@
 // Desk single page wiring, through the real HomePage: the observed live total (sign, FX rates, account menu, unknown
 // book) and a risk save whose account cannot be re-read. React hooks are replaced by a tiny in-memory runtime and
 // useDeskLoad by a synchronous stub, so state changes, effects and the page's own props run without a DOM.
+import { phoneSummary, stopId, checkId, confirmedAt } from "./helpers/pilot-phone.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -133,9 +134,11 @@ const plain = html => html.replace(/<[^>]*>/g, "");
     live: { generated_at: "2030-01-08T14:45:00Z", status: live },
   };
   const calls = [];
+  let ops;
+  let freshness;
   globalThis.__api = { async getJson(path) {
     calls.push(path);
-    return { ok: true, schema_version: "qsl.desk.pilot_status.v1", services };
+    return { ok: true, schema_version: "qsl.desk.pilot_status.v1", services, ops, stop_repository: "demo/ops" };
   } };
   const previousWindow = globalThis.window;
   let poll;
@@ -143,7 +146,7 @@ const plain = html => html.replace(/<[^>]*>/g, "");
   const hooks = globalThis.__hooks = { i: 0, vals: [], effects: [] };
   const cards = (session = "open") => {
     hooks.i = 0;
-    return mod.exports.PilotCards({ nowIso: NOW, session, refreshToken: 0 }).props.children;
+    return mod.exports.PilotCards({ nowIso: NOW, session, refreshToken: 0, onFreshness: value => { freshness = value; } }).props.children;
   };
   const render = session => cards(session).map(card => {
     const state = globalThis.__hooks;
@@ -157,10 +160,11 @@ const plain = html => html.replace(/<[^>]*>/g, "");
   const [paperHtml, liveHtml] = render();
   assert.match(plain(paperHtml), /Stale · Generated 1 min ago · Sampled 15 min ago/);
   assert.match(plain(paperHtml), /unknown \(READ_FAILED\)/);
-  assert.match(plain(paperHtml), /Permit enabledno/);
+  assert.match(plain(paperHtml), /Permit unknown/);
+  assert.doesNotMatch(plain(paperHtml), /Permit enabledno/);
   assert.match(paperHtml, /mrd-pilot-warn">14 days left/);
   assert.match(plain(paperHtml), /pause · stopped/);
-  assert.match(plain(paperHtml), /Missing calls 1 · Failed calls 2 · Alerts today 3/);
+  assert.match(plain(paperHtml), /Counters not checked/);
   assert.match(plain(paperHtml), /resume · refused · REVIEW_REQUIRED.*register · completed · OK/);
   assert.doesNotMatch(plain(paperHtml), /Request resume|Reset PAPER|Halted|Relay/);
   assert.match(plain(liveHtml), /Sampled unknown.*Haltedunknown/);
@@ -172,6 +176,50 @@ const plain = html => html.replace(/<[^>]*>/g, "");
   await poll();
   assert.doesNotMatch(render()[0], /Stale|mrd-pilot-warn/);
   assert.match(render()[1], /Stale/);
+  hooks.effects.at(-1).fn();
+  assert.equal(freshness[1].data_status, "stale");
+  assert.match(render("unknown")[1], /Stale/);
+  const full = phoneSummary(sample).services.paper;
+  services.paper.status = full;
+  const phase = { requested_at: "2030-01-08T14:54:00Z", phase: "accepted", workflow_run_id: "123" };
+  const stop = { ...phase, request_id: stopId, kind: "emergency", operation: "stop", confirmed_at: null, check: null };
+  ops = { paper: { complete: true, stops: [stop], decisions: [], controls: { reset_id: stopId, resume_id: null, latched: true } },
+    live: { complete: true, stops: [] } };
+  await poll();
+  const incident = plain(render()[0]);
+  assert.match(incident, /Relay accepted · Run 123 · QIO stopped/);
+  assert.match(incident, /Permit disabled yes · Generation 123 · Jobs paused yes/);
+  assert.match(incident, /Run Cancel All in the broker app.*I ran Cancel All/);
+  assert.match(incident, /Incident open/);
+  assert.match(incident, /Missing calls 1 · Failed calls 2 · Alerts today 3/);
+  assert.match(incident, /2 pending · 1 failed · 1 overdue.*12 min.*Delivery overdue/);
+  assert.match(incident, /blocked.*submitted, cancel_requested, terminal, unknown.*PILOT_SMOKE_REVIEW/);
+  assert.doesNotMatch(incident, /Request resume|Check zero now/);
+  stop.confirmed_at = confirmedAt;
+  stop.check = { ...phase, operation: "zero-check", kind: "emergency", request_id: checkId };
+  await poll();
+  assert.match(plain(render()[0]), /Check zero now.*verified zero.*Sample 1.*working orders0.*Sample 2.*pending reservations0/);
+  full.stops[0].check.samples[1].pending_reservations = null;
+  full.stops[0].check.samples[1].reasons.pending_reservations = "LEASE_UNAVAILABLE";
+  assert.match(plain(render()[0]), /Incident open.*Sample 2.*unknown · LEASE_UNAVAILABLE/);
+  full.stops[0].request_id = crypto.randomUUID();
+  full.monitor.counter_state = "read_failed";
+  full.current = { ...full.current, source: "resume", permit: "may_be_enabled", jobs_paused: null };
+  const timeout = render()[0];
+  assert.match(timeout, /Stop not confirmed.*NEW stop request/);
+  assert.match(timeout, /https:\/\/github.com\/demo\/ops\/actions\/workflows\/pilot-stop.yml/);
+  assert.match(plain(timeout), /Permit may be enabled.*Source resume.*Counters read failed.*Historical snapshot/);
+  assert.doesNotMatch(plain(timeout), /QIO stopped|Missing calls|LEASE_UNAVAILABLE/);
+  stop.requested_at = "2030-01-08T14:57:01Z";
+  assert.doesNotMatch(render()[0], /Stop not confirmed/);
+  stop.requested_at = "2030-01-08T14:57:00Z";
+  assert.match(render()[0], /Stop not confirmed/);
+  stop.phase = "rejected";
+  stop.workflow_run_id = null;
+  assert.match(plain(render()[0]), /Relay refused · QIO not delivered/);
+  full.decisions[0] = { ...full.decisions[0], action: "reset-paper", result: "completed" };
+  assert.match(plain(render()[0]), /Reset the broker PAPER account.*flat positions, cash/);
+  services.paper.status = paper;
   paper.decisions[0].reason = "U" + "1".repeat(7);
   await poll();
   assert.match(render()[0], /Pilot status unknown/);
@@ -185,16 +233,16 @@ const plain = html => html.replace(/<[^>]*>/g, "");
 }
 
 // Exercise the real pilot card handlers without account, risk or overview reads.
-function pilotCard(service, post) {
+function pilotCard(service, post, ops) {
   globalThis.__api = { postJson: post };
   globalThis.__hooks = { i: 0, vals: [], effects: [] };
   const card = mod.exports.PilotCards({ nowIso: NOW, session: "open", refreshToken: 0 }).props.children.find(item => item.props.service === service);
   globalThis.__hooks = { i: 0, vals: [], effects: [] };
   const render = () => {
     globalThis.__hooks.i = 0;
-    return card.type(card.props);
+    return card.type({ ...card.props, ops, reload() {} });
   };
-  const nodes = element => !element?.props ? [] :
+  const nodes = element => element?.type?.name === "StopHistory" ? nodes(element.type(element.props)) : !element?.props ? [] :
     [element, ...feRequire("react").Children.toArray(element.props.children).flatMap(nodes)];
   const find = label => nodes(render()).find(n => n.type === "button" && n.props.children === label);
   const dialog = () => nodes(render()).find(n => n.props.confirmLabel)?.props;
@@ -207,11 +255,15 @@ function pilotCard(service, post) {
   const calls = [];
   const accepted = body => ({
     request_id: body.request_id ?? body.decision_id, service: body.service ?? "paper", kind: body.kind ?? "pause",
-    operation: body.decision_id ? "open-resume" : "stop", phase: "accepted", workflow_run_id: "321",
+    stop_request_id: body.stop_request_id, operation: body.decision_id ? "open-resume" : "stop", phase: "accepted", workflow_run_id: "321",
   });
   const post = async (path, body) => {
     calls.push({ path, body });
+    if (path.endsWith("/cancel-all")) return { ...body, confirmed_at: confirmedAt };
+    if (path.endsWith("/zero-check")) return { ...accepted(body), request_id: body.request_id, check_id: body.check_id, operation: "zero-check" };
     const result = accepted(body);
+    if (path.endsWith("/reconcile-reset")) return { ...result, operation: "reconcile-reset", kind: "emergency",
+      reset_decision_id: body.reset_decision_id, cancel_all: body.cancel_all };
     if (path.endsWith("/register-capture")) return { ...result, operation: "register-capture" };
     if (path.endsWith("/reset-paper")) {
       const stop = calls.find(call => call.body.request_id === body.stop_request_id);
@@ -219,7 +271,12 @@ function pilotCard(service, post) {
     }
     return result;
   };
-  const paper = pilotCard("paper", post);
+  const ops = { stops: [], decisions: [], complete: true };
+  function observeStop({ body }, latched) {
+    ops.stops = [{ ...accepted(body), requested_at: NOW, confirmed_at: null, check: null }];
+    ops.controls = { resume_id: latched ? null : body.request_id, reset_id: body.request_id, latched };
+  }
+  const paper = pilotCard("paper", post, ops);
   assert.equal(paper.find("Request resume"), undefined);
   assert.equal(paper.find("Reset PAPER"), undefined);
   const emergency = paper.prompt("Emergency stop");
@@ -230,13 +287,15 @@ function pilotCard(service, post) {
   assert.equal(calls[0].path, "/api/desk/pilot/stop");
   assert.equal(calls[0].body.service, "paper");
   assert.match(paper.text(), /Relay accepted.*Run 321/);
+  assert.equal(paper.find("Request resume"), undefined, "POST response alone cannot enable resume");
+  observeStop(calls[0], false);
   const resume = paper.prompt("Request resume");
   assert.match(resume.body, /decision PR.*Telegram.*GitHub app/);
   await resume.onConfirm();
   assert.equal(calls[1].path, "/api/desk/pilot/resume-paper");
   assert.equal(calls[1].body.stop_request_id, calls[0].body.request_id);
   assert.ok(calls[1].body.decision_id);
-  assert.equal(paper.find("Request resume"), undefined);
+  assert.ok(pilotCard("paper", post, ops).find("Request resume"), "server records survive remount");
 
   const capture = paper.prompt("Capture registration");
   assert.match(capture.body, /Telegram card.*candidate summary.*decision PR.*GitHub app.*same market session/);
@@ -245,6 +304,7 @@ function pilotCard(service, post) {
   assert.deepEqual(Object.keys(calls[2].body), ["decision_id"]);
   assert.match(paper.text(), /Capture registration · Relay accepted/);
   await paper.prompt("Pause").onConfirm();
+  observeStop(calls[3], false);
   const reset = paper.prompt("Reset PAPER");
   assert.match(reset.body, /Acceptance restarts\. Old run data stays\..*Cancel All in the broker app/);
   assert.equal(reset.confirmDisabled, false);
@@ -254,6 +314,7 @@ function pilotCard(service, post) {
   assert.ok(calls[4].body.decision_id);
   assert.match(paper.text(), /Reset PAPER · Relay accepted/);
   await paper.prompt("Emergency stop").onConfirm();
+  observeStop(calls[5], true);
   assert.equal(paper.find("Request resume"), undefined);
   const blocked = paper.prompt("Reset PAPER");
   assert.equal(blocked.confirmDisabled, true);
@@ -274,6 +335,34 @@ function pilotCard(service, post) {
   assert.equal(calls[6].body.stop_request_id, calls[5].body.request_id);
   assert.match(paper.text(), /Reset PAPER · Relay accepted/);
 
+  await paper.find("I ran Cancel All").props.onClick();
+  assert.deepEqual(calls[7], { path: "/api/desk/pilot/cancel-all", body: { request_id: calls[5].body.request_id } });
+  assert.equal(paper.find("Check zero now"), undefined);
+  ops.stops[0].confirmed_at = confirmedAt;
+  const reloaded = pilotCard("paper", post, ops);
+  await reloaded.find("Check zero now").props.onClick();
+  assert.match(reloaded.text(), /Check zero now · Relay accepted/);
+  assert.equal(calls[8].path, "/api/desk/pilot/zero-check");
+  assert.equal(calls[8].body.request_id, calls[5].body.request_id);
+  assert.notEqual(calls[8].body.check_id, calls[8].body.request_id);
+  observeStop(calls[3], true);
+  assert.equal(reloaded.find("Request resume"), undefined);
+  assert.equal(reloaded.prompt("Reset PAPER").confirmDisabled, true);
+  reloaded.dialog().onCancel();
+  const original = crypto.randomUUID();
+  ops.decisions = [{ operation: "reset-paper", request_id: original, phase: "unknown", requested_at: NOW, kind: "emergency" }];
+  const reconcile = reloaded.prompt("Reconcile reset");
+  assert.match(reconcile.body, /owner-approved once.*squash merge.*24 hours/);
+  assert.equal(reconcile.confirmDisabled, true);
+  reloaded.checkbox().onChange({ target: { checked: true } });
+  await reloaded.dialog().onConfirm();
+  assert.match(reloaded.text(), /Reconcile reset · Relay accepted/);
+  assert.equal(calls[9].path, "/api/desk/pilot/reconcile-reset");
+  assert.deepEqual(calls[9].body, { reset_decision_id: original, decision_id: calls[9].body.decision_id, cancel_all: true });
+  assert.notEqual(calls[9].body.decision_id, original);
+  const refused = pilotCard("paper", async () => { throw new mod.exports.HttpError(409, { error: "pilot_paper_stop_required" }); });
+  await refused.prompt("Pause").onConfirm();
+  assert.match(refused.text(), /Refused.*latest PAPER stop.*Refresh/);
   const live = pilotCard("live", post);
   await live.prompt("Pause").onConfirm();
   assert.equal(live.find("Request resume"), undefined);
@@ -290,7 +379,7 @@ function pilotCard(service, post) {
   await paused;
   assert.match(racing.text(), /Emergency stop.*Relay accepted/);
   assert.equal(racing.find("Request resume"), undefined);
-  assert.equal(racing.prompt("Reset PAPER").confirmDisabled, true);
+  assert.equal(racing.find("Reset PAPER"), undefined, "wait for the server read");
   const uncertain = pilotCard("paper", async (_, body) => ({ ...accepted(body), phase: "unknown" }));
   await uncertain.prompt("Pause").onConfirm();
   assert.equal(uncertain.find("Request resume"), undefined);

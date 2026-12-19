@@ -38,7 +38,7 @@ export async function syncPilotStatusResponseImpl(request, env, { json, readBoun
   }
 }
 
-export async function pilotStatusResponseImpl({ authorize, read }) {
+export async function pilotStatusResponseImpl({ authorize, read, readOps, repository }) {
   try {
     await authorize();
   } catch (error) {
@@ -51,5 +51,13 @@ export async function pilotStatusResponseImpl({ authorize, read }) {
       return [service, null];
     }
   }));
-  return deskResponse("pilot_status", { services: Object.fromEntries(entries), complete: entries.every(([, record]) => record !== null) });
+  const services = Object.fromEntries(entries);
+  let ops = null;
+  try {
+    const result = await readOps(services.paper?.status ?? null);
+    if (result.ok) ops = result.services;
+  } catch { /* The summary remains useful when receipts are unavailable. */ }
+  const stop_repository = typeof repository === "string" && /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$/.test(repository)
+    ? repository : null;
+  return deskResponse("pilot_status", { services, ops, stop_repository, complete: entries.every(([, record]) => record !== null) });
 }

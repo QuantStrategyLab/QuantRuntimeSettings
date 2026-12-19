@@ -18,7 +18,7 @@ export { pilotStatusRecords, storedPilotStatus } from "../pilot_status/helpers.j
 export { pilotStatusResponse, syncPilotStatusResponse } from "./runtime_support/pilot_status.js";
 export { PILOT_RELAY_WORKFLOW, PILOT_REQUEST_MAX_BYTES, PILOT_SERVICES, PILOT_STOP_KINDS } from "../pilot_ops/constants.js";
 export { pilotRequest, pilotRelayInputs, validPilotOutcome } from "../pilot_ops/helpers.js";
-export { pilotStopResponse, pilotResumePaperResponse, pilotResetPaperResponse, pilotRegisterCaptureResponse } from "./runtime_support/pilot_ops.js";
+export { pilotCommandResponse, pilotStopResponse, pilotResumePaperResponse, pilotResetPaperResponse, pilotRegisterCaptureResponse } from "./runtime_support/pilot_ops.js";
 export { RUNTIME_CONTROL_DO_ACTIONS } from "../runtime_control/constants.js";
 export { presentRuntimeControl, runtimeControlIdentityIsComplete } from "../runtime_control/helpers.js";
 export { CONTROL_PLANE_SNAPSHOT_KEY, CONTROL_PLANE_SOURCE_PREFIX, CONTROL_PLANE_SOURCE_SCHEMA_VERSION, CONTROL_PLANE_SOURCE_RETIREMENTS_KEY, CONTROL_PLANE_ATTENTION_STATUSES, CONTROL_PLANE_MAX_SOURCES, CONTROL_PLANE_MAX_BODY_BYTES, CONTROL_PLANE_DEFAULT_STALE_TTL_SECONDS, CONTROL_PLANE_RESEARCH_SCHEDULE_UTC_DAYS, CONTROL_PLANE_RESEARCH_SCHEDULE_UTC_HOUR, CONTROL_PLANE_RESEARCH_DELIVERY_GRACE_MS, CONTROL_PLANE_CANDIDATE_KINDS, CONTROL_PLANE_STAGES, CONTROL_PLANE_AUTOMATION_STATES, FORWARD_OBSERVATION_RESEARCH_STAGES } from "../control_plane/constants.js";

@@ -164,7 +164,7 @@ assert.deepEqual(allSupportNames.filter(name => Object.values(modules).some(modu
 const pilotExports = [
   "PILOT_RELAY_WORKFLOW", "PILOT_REQUEST_MAX_BYTES", "PILOT_SERVICES", "PILOT_STATUS_MAX_BYTES",
   "PILOT_STATUS_PREFIX", "PILOT_STATUS_SCHEMA", "PILOT_STOP_KINDS",
-  "pilotRegisterCaptureResponse", "pilotRelayInputs", "pilotRequest", "pilotResetPaperResponse",
+  "pilotCommandResponse", "pilotRegisterCaptureResponse", "pilotRelayInputs", "pilotRequest", "pilotResetPaperResponse",
   "pilotResumePaperResponse", "pilotStatusRecords", "pilotStatusResponse", "pilotStopResponse",
   "storedPilotStatus", "syncPilotStatusResponse", "validPilotOutcome",
 ];
