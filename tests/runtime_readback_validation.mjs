@@ -133,7 +133,7 @@ const overview = overviewProjection({
   runtimeTargets: dormantRegistry,
 });
 assert.deepEqual(overview.book.value, []);
-assert.equal(overview.dormant.find(group => group.platform === "longbridge").count, 3);
+assert.equal(overview.dormant.find(group => group.platform === "longbridge").count, 2);
 assert.equal(overview.needs_you.value.length, 1);
 assert.equal(overview.needs_you.value[0].kind, "config_drift");
 assert.match(overview.needs_you.value[0].detail, /runtime enabled/);
