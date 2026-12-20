@@ -329,7 +329,7 @@ class ConfigOverlayTests(unittest.TestCase):
     def test_dormant_floor_is_per_target_and_cannot_be_removed_or_overlaid(self):
         expected = {
             "schwab.primary", "firstrade.primary", "longbridge.sg", "longbridge.hk",
-            "longbridge.paper", "qmt.industry_etf_dry_run", "alpaca.primary", "binance.live",
+            "longbridge.paper",
         }
         base = build_config.load_config()
         self.assertEqual(set(base["targets"]), expected)
@@ -386,7 +386,7 @@ class ConfigOverlayTests(unittest.TestCase):
     def test_dormant_disallows_gate_overrides_in_either_scope(self):
         from intent import require_tightening
         with patch("intent.load_platform_config", return_value=self._dormant_config()):
-            for platform in ("longbridge", "schwab", "binance", "qmt", "firstrade"):
+            for platform in ("longbridge", "schwab", "firstrade"):
                 with self.assertRaisesRegex(ValueError, "runtime_target_dormant"):
                     require_tightening(enable={"runtime_target": {"platform_id": platform},
                                                "github": {"repository": runtime_settings.platform_repository(platform)}})

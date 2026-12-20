@@ -210,10 +210,10 @@ function overviewFreshness(targets, facts, now) {
   return { fresh, snapshot: includedTimes.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null };
 }
 
-function bookRuntime(target, configured, runtimeLifecycle, now) {
+function bookRuntime(target, configured, runtimeLifecycle, now, runtimeTargets) {
   const rt = runtimeLifecycle === undefined ? null : runtimeReadbackProjection(
     { ...target.config, platform: target.platform, key: target.key },
-    configured, runtimeLifecycle, now,
+    configured, runtimeLifecycle, now, runtimeTargets,
   );
   const rtObservedAt = rt?.data_status === "ready" ? utcInstant(rt.deployment_observed_at) : null;
   const observedStrategy = rtObservedAt !== null && typeof rt.strategy_profile === "string" && rt.strategy_profile.trim()
@@ -270,7 +270,7 @@ function bookRow(target, configured, inputs) {
     ...overviewAccountRef(target.platform, target.config, target.key, label),
     // Configuration is not evidence of the running strategy, mode or runtime;
     // only ready producer observations from runtimeLifecycle populate them.
-    ...bookRuntime(target, configured, runtimeLifecycle, now),
+    ...bookRuntime(target, configured, runtimeLifecycle, now, inputs.runtimeTargets ?? inputs.scope?.registry),
     nav,
     day_change: rowDayChange,
     sparkline_30d: bookSparkline(member, nav, historyEnd),

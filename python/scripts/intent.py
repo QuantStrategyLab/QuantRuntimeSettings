@@ -14,9 +14,9 @@ else:
 CONFIG = Path(__file__).resolve().parents[2] / "platform-config.json"
 DORMANT = (
     "schwab.primary", "firstrade.primary", "longbridge.sg", "longbridge.hk",
-    "longbridge.paper", "qmt.industry_etf_dry_run", "alpaca.primary", "binance.live",
+    "longbridge.paper",
 )
-NO_RUNTIME = {"qmt.industry_etf_dry_run", "alpaca.primary", "binance.live"}
+NO_RUNTIME = frozenset()
 ALLOWED_DESIRED_STATES = ("managed", "dormant")
 
 
