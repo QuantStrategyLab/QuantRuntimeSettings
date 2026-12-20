@@ -12,7 +12,7 @@ import daily_digest_aggregator as aggregator
 import notification_candidate_adapter as adapter
 from account_daily_digest import render_account_daily, render_portfolio_daily
 from account_daily_facts import collect_account_facts
-from dormant import dormant_lines, is_dormant, target_groups
+from dormant import dormant_lines, is_dormant, is_paper_binding, target_groups
 from unified_daily_digest import _units
 
 
@@ -172,7 +172,8 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
     dormant_ids = {_identity(item) for item in dormant}
     active_rows = [row for row in rows if _identity(row) not in dormant_ids]
     portfolio_context = _scoped_context(portfolio_context, dormant)
-    lines = dormant_lines(groups, portfolio_context, _facts(dormant, rows, stale_observations, day))
+    live_dormant = [item for item in dormant if not is_paper_binding(item)]
+    lines = dormant_lines(groups, portfolio_context, _facts(live_dormant, rows, stale_observations, day))
     if not active:
         title = 'Daily Report' if configuration.template_version == 'portfolio' else 'Daily account report'
         return '\n'.join([f'📊 {title} · {day} (UTC+8)', 'All expected targets are dormant', *lines]), 'unavailable'

@@ -1,7 +1,7 @@
-import { isPlatformPaperAccountId, isPlatformRetired } from "../../platform_adapters.js";
+import { isPlatformRetired } from "../../platform_adapters.js";
 import { factsRowFor, readConfig, readFactsModel } from "../desk/accounts.js";
 import { buildObservedCurves, cashFlowInInterval, readCohortHistories } from "../desk/performance.js";
-import { dormantSummary, isDormantTarget, isQuietPausedTarget, optionsForTargets, pausedDigestGroups, portfolioScope } from "../desk/dormant.js";
+import { dormantSummary, isDormantTarget, isPaperTarget, isQuietPausedTarget, optionsForTargets, pausedDigestGroups, portfolioScope } from "../desk/dormant.js";
 import { configuredAccounts } from "../desk/ribbon.js";
 import { readOnce } from "../desk/n1.js";
 
@@ -9,18 +9,7 @@ const DAY_MS = 86_400_000;
 const RETURN_1D_MAX_GAP_DAYS = 4;
 const RETURN_30D_BASE_TOLERANCE_DAYS = 7;
 
-function normLower(value) {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
-}
-
-export function isPaperTarget(target, row) {
-  const selector = target?.config?.account_selector ?? row?.account_selector ?? "";
-  return normLower(target?.config?.broker_environment) === "paper"
-    || normLower(target?.config?.account_scope) === "paper"
-    || normLower(row?.broker_environment) === "paper"
-    || normLower(row?.account_scope) === "paper"
-    || isPlatformPaperAccountId(target?.platform, selector);
-}
+export { isPaperTarget };
 
 /**
  * Convert a Frankfurter USD-base response (`{ base: "USD", rates: { HKD: 7.78, SGD: 1.34 } }`)

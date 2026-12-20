@@ -128,4 +128,72 @@ export async function validateDormantCoverage({ account, world, conforms, golden
   assert.equal(unsetManagedView.book.value[1].observation_role, "paused");
   assert.equal(unsetManagedView.freshness.data_status, "ready");
   assert.deepEqual(unsetManagedView.totals.coverage, { state: "complete", included: 2, total: 2, reasons: [] });
+
+  // Paper targets (dormant or quiet-paused) must never leak virtual paper balances into Dormant NAV
+  // in either Console overview or daily digest context, while still participating in runtime drift checks.
+  const paperLive = account(0);
+  const paperAcc = {
+    ...account(1, { amount: "602842.94", staleHours: 240 }),
+    option: {
+      ...account(1).option,
+      key: "paper",
+      broker_environment: "paper",
+      account_scope: "paper",
+      observation_role: "paused",
+      runtime_status_target_id: "firstrade.paper",
+    },
+  };
+  paperAcc.current = { ...paperAcc.current, account_scope: "paper", broker_environment: "paper" };
+  const paperWorld = world({ accounts: [paperLive, paperAcc], credential: "not_due" });
+  paperWorld.env.STRATEGY_SWITCH_CONFIG = {};
+  paperWorld.env.STRATEGY_SWITCH_RUNTIME_INSTANCES = {};
+  paperWorld.deps.runtimeTargets = {
+    "firstrade.fake-0": { desired_state: "managed" },
+    "firstrade.paper": { desired_state: "managed" },
+  };
+  const paperPausedDigest = await context(paperWorld.env, paperWorld.deps);
+  assert.equal(paperPausedDigest.dormant, undefined, "quiet-paused paper account must not emit Dormant last NAV");
+
+  paperWorld.deps.runtimeTargets["firstrade.paper"] = { desired_state: "dormant" };
+  const paperOverviewResp = await deskOverviewResponse(
+    new Request("https://example.invalid/api/desk/overview"),
+    paperWorld.env,
+    paperWorld.deps,
+  );
+  const paperOverview = await paperOverviewResp.json();
+  conforms("overview", paperOverview);
+  assert.deepEqual(paperOverview.dormant, [], "dormant paper target must not appear in Console Dormant line");
+  const paperDormantDigest = await context(paperWorld.env, paperWorld.deps);
+  assert.equal(paperDormantDigest.dormant, undefined, "dormant paper target must not emit Dormant last NAV in digest");
+
+  // Retired platforms (e.g. binance) must also be omitted from Dormant display lines.
+  const retiredAcc = {
+    ...account(2),
+    platform: "binance",
+    option: {
+      ...account(2).option,
+      key: "live",
+      observation_role: "paused",
+      runtime_status_target_id: "binance.live",
+    },
+  };
+  delete retiredAcc.current;
+  const retiredWorld = world({ accounts: [paperLive, retiredAcc], credential: "not_due" });
+  retiredWorld.env.STRATEGY_SWITCH_CONFIG = {};
+  retiredWorld.env.STRATEGY_SWITCH_RUNTIME_INSTANCES = {};
+  retiredWorld.deps.runtimeTargets = {
+    "firstrade.fake-0": { desired_state: "managed" },
+    "binance.live": { desired_state: "managed", no_runtime: true },
+  };
+  const retiredDigest = await context(retiredWorld.env, retiredWorld.deps);
+  assert.equal(retiredDigest.dormant, undefined, "retired platform must not appear in Dormant digest line");
+  retiredWorld.deps.runtimeTargets["binance.live"] = { desired_state: "dormant", no_runtime: true };
+  const retiredOverviewResp = await deskOverviewResponse(
+    new Request("https://example.invalid/api/desk/overview"),
+    retiredWorld.env,
+    retiredWorld.deps,
+  );
+  const retiredOverview = await retiredOverviewResp.json();
+  conforms("overview", retiredOverview);
+  assert.deepEqual(retiredOverview.dormant, [], "retired platform must not appear in Console Dormant line");
 }

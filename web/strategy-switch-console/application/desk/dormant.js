@@ -4,6 +4,29 @@ import { factsObservedAt, factsRowFor, platformLabel } from "./accounts.js";
 import { readbackTargets, targetObservationRole } from "./readback.js";
 import { displayName } from "../../display_names.js";
 import { RUNTIME_TARGETS } from "../../config.js";
+import { isPlatformPaperAccountId, isPlatformRetired } from "../../platform_adapters.js";
+
+function normLower(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+export function isPaperTarget(target, row) {
+  const selector = target?.config?.account_selector ?? row?.account_selector ?? "";
+  const statusId = normLower(target?.config?.runtime_status_target_id);
+  return normLower(target?.config?.broker_environment) === "paper"
+    || normLower(target?.config?.account_scope) === "paper"
+    || normLower(row?.broker_environment) === "paper"
+    || normLower(row?.account_scope) === "paper"
+    || normLower(target?.key) === "paper"
+    || statusId.endsWith(".paper")
+    || isPlatformPaperAccountId(target?.platform, selector);
+}
+
+function isPaperRegistryEntry(id, intent) {
+  return normLower(id).endsWith(".paper")
+    || normLower(intent?.broker_environment) === "paper"
+    || normLower(intent?.account_scope) === "paper";
+}
 
 export function isDormantTarget(target, registry = RUNTIME_TARGETS) {
   const { platform, key, config } = target;
@@ -68,13 +91,17 @@ export function portfolioScope(config, registry = RUNTIME_TARGETS) {
 }
 
 export function pausedDigestGroups(pausedTargets, activeTargets, model) {
-  if (!pausedTargets?.length) return [];
+  const rowFor = target => (model ? factsRowFor(model, target) : null);
+  const eligible = target => !isPlatformRetired(target?.platform) && !isPaperTarget(target, rowFor(target));
+  const livePaused = (pausedTargets ?? []).filter(eligible);
+  if (!livePaused.length) return [];
   const totalByPlatform = new Map();
   for (const target of activeTargets ?? []) {
+    if (!eligible(target)) continue;
     totalByPlatform.set(target.platform, (totalByPlatform.get(target.platform) ?? 0) + 1);
   }
   const groups = new Map();
-  for (const target of pausedTargets) {
+  for (const target of livePaused) {
     const { platform } = target;
     const group = groups.get(platform) ?? { platform, count: 0, last_nav: [], drift_count: 0 };
     group.count++;
@@ -115,8 +142,9 @@ export function dormantRoster(groups, registry = RUNTIME_TARGETS) {
   const observations = new Map(groups.map(group => [group.platform, group]));
   const counts = new Map();
   for (const [id, intent] of Object.entries(registry)) {
-    if (intent.desired_state !== "dormant") continue;
+    if (intent.desired_state !== "dormant" || isPaperRegistryEntry(id, intent)) continue;
     const [platform] = id.split(".");
+    if (isPlatformRetired(platform)) continue;
     counts.set(platform, (counts.get(platform) ?? 0) + 1);
   }
   return [...counts].map(([platform, count]) => {
@@ -130,11 +158,14 @@ export function dormantSummary(targets, model, accounts, snapshot, now, registry
   const groups = new Map(), drift = [];
   for (const target of targets) {
     const { platform, key } = target;
-    const group = groups.get(platform) ?? { platform, platform_label: labelFor(platform), count: 0, last_nav: [] };
-    group.count++;
-    const nav = lastNav(target, model);
-    if (nav) group.last_nav.push(nav);
-    groups.set(platform, group);
+    const row = model ? factsRowFor(model, target) : null;
+    if (!isPlatformRetired(platform) && !isPaperTarget(target, row)) {
+      const group = groups.get(platform) ?? { platform, platform_label: labelFor(platform), count: 0, last_nav: [] };
+      group.count++;
+      const nav = model ? lastNav(target, model) : null;
+      if (nav) group.last_nav.push(nav);
+      groups.set(platform, group);
+    }
     const account = { ...target.config, platform, key };
     const rt = runtimeReadbackProjection(account, accounts, snapshot, now, registry);
     const reason = driftReason(rt);
