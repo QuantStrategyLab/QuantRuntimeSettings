@@ -76,6 +76,29 @@ def _context_values(entry, count):
             if (amount := _amount(nav.get('amount'), nav.get('currency')))]
 
 
+def _is_paper_key(key):
+    return str(key or '').strip().lower() == 'paper'
+
+
+def is_paper_binding(binding):
+    if not isinstance(binding, dict):
+        return False
+    for field in ('broker_environment', 'account_scope', 'account_label'):
+        if str(binding.get(field) or '').strip().lower() == 'paper':
+            return True
+    platform = str(binding.get('platform_id') or '').strip().lower()
+    for field in ('runtime_status_target_id', 'target_id'):
+        raw = str(binding.get(field) or '').strip().lower()
+        key = raw.removeprefix(platform + '.').removeprefix(platform + '/')
+        if key == 'paper' or raw.endswith(('.paper', '/paper')):
+            return True
+    return False
+
+
+def _dormant_count(targets):
+    return sum(1 for key, active in targets.items() if active and not _is_paper_key(key))
+
+
 def dormant_lines(groups, context, facts):
     observations = (context or {}).get('dormant')
     by_platform = {entry['platform']: entry for entry in observations
@@ -85,7 +108,7 @@ def dormant_lines(groups, context, facts):
     platforms = []
     seen = set()
     for platform, targets in groups.items():
-        count = sum(targets.values())
+        count = _dormant_count(targets)
         if count:
             platforms.append((platform, count))
             seen.add(platform)
