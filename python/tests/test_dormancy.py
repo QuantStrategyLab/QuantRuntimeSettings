@@ -40,7 +40,7 @@ class DormantDigestTests(unittest.TestCase):
                     text, coverage = self.report(rows, ['present', outcome], template, stale_observations=stale)
                     self.assertEqual(coverage, 'complete')
                     self.assertEqual(text.count('Dormant: Schwab'), 1)
-                    self.assertIn('LongBridge (3)', text)
+                    self.assertIn('LongBridge (2)', text)
                     self.assertNotRegex(text, r'private-alias|unconfirmed|stale|⚠️|1/2|10,234')
                     if outcome != 'missing':
                         self.assertIn('last NAV USD 9,000.00', text)
@@ -99,3 +99,14 @@ class DormantDigestTests(unittest.TestCase):
         self.assertIn('Equity: USD 100.00', text)
         self.assertIn('Dormant: Schwab · last NAV USD 50.00', text)
         self.assertNotRegex(text, r'missing|stale|unconfirmed|1/2')
+
+    def test_paper_dormant_account_is_excluded_from_dormant_label_and_last_nav(self):
+        paper = {**_binding('longbridge', 'lb-paper-uid', 'paper'), 'runtime_status_target_id': 'longbridge.paper'}
+        self.expected = [self.live, paper]
+        self.config['targets'] = {'longbridge.paper': {'desired_state': 'dormant'}}
+        paper_row = _candidate(paper, 602842.94)
+        text, coverage = self.report([_candidate(self.live, 895.51), paper_row], ['present', 'present'])
+        self.assertEqual(coverage, 'complete')
+        self.assertIn('Equity: USD 895.51', text)
+        self.assertNotIn('Dormant:', text)
+        self.assertNotIn('602,842.94', text)
