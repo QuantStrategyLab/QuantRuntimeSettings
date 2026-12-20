@@ -266,9 +266,12 @@ async function dormantContext(env, deps, config, targets, model, now) {
   const bound = targets.some(target => target.config.runtime_status_target_id);
   const snapshot = bound && deps.runtimeLifecycle ? await readOnce(() => deps.runtimeLifecycle(env)) : null;
   const { groups, drift } = dormantSummary(targets, model, configuredAccounts(config.value), snapshot?.value, now);
+  const eligibleDrift = drift.filter(
+    ({ target }) => !isPlatformRetired(target.platform) && !isPaperTarget(target, model ? factsRowFor(model, target) : null),
+  );
   return {
     dormant: groups.map(({ platform, count, last_nav }) => ({
-      platform, count, last_nav, drift_count: drift.filter(item => item.target.platform === platform).length,
+      platform, count, last_nav, drift_count: eligibleDrift.filter(item => item.target.platform === platform).length,
     })),
   };
 }

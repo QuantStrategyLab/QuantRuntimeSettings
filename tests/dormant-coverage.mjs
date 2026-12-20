@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { deskOverviewResponse } from "../web/strategy-switch-console/application/desk/overview.js";
+import { dormantRoster, dormantSummary, pausedDigestGroups } from "../web/strategy-switch-console/application/desk/dormant.js";
 import { readColdSafePortfolioSnapshot } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
 import { digestPortfolioContextResponse } from "../web/strategy-switch-console/application/digest_portfolio_context/http.js";
 
@@ -166,34 +167,65 @@ export async function validateDormantCoverage({ account, world, conforms, golden
   const paperDormantDigest = await context(paperWorld.env, paperWorld.deps);
   assert.equal(paperDormantDigest.dormant, undefined, "dormant paper target must not emit Dormant last NAV in digest");
 
-  // Retired platforms (e.g. binance) must also be omitted from Dormant display lines.
-  const retiredAcc = {
-    ...account(2),
-    platform: "binance",
-    option: {
-      ...account(2).option,
-      key: "live",
-      observation_role: "paused",
-      runtime_status_target_id: "binance.live",
-    },
+  // Mixed live + paper dormant drift on the same platform: Console keeps both drift items,
+  // while digest drift_count only counts the eligible live target (drift_count <= count).
+  const mixedLiveDormant = {
+    ...account(2, { amount: "50", staleHours: 240 }),
+    option: { ...account(2).option, runtime_status_target_id: "firstrade.primary" },
   };
-  delete retiredAcc.current;
-  const retiredWorld = world({ accounts: [paperLive, retiredAcc], credential: "not_due" });
-  retiredWorld.env.STRATEGY_SWITCH_CONFIG = {};
-  retiredWorld.env.STRATEGY_SWITCH_RUNTIME_INSTANCES = {};
-  retiredWorld.deps.runtimeTargets = {
+  const mixedWorld = world({ accounts: [paperLive, mixedLiveDormant, paperAcc], credential: "not_due" });
+  mixedWorld.env.STRATEGY_SWITCH_CONFIG = {};
+  mixedWorld.env.STRATEGY_SWITCH_RUNTIME_INSTANCES = {};
+  mixedWorld.deps.runtimeTargets = {
     "firstrade.fake-0": { desired_state: "managed" },
-    "binance.live": { desired_state: "managed", no_runtime: true },
+    "firstrade.primary": { desired_state: "dormant" },
+    "firstrade.paper": { desired_state: "dormant" },
   };
-  const retiredDigest = await context(retiredWorld.env, retiredWorld.deps);
-  assert.equal(retiredDigest.dormant, undefined, "retired platform must not appear in Dormant digest line");
-  retiredWorld.deps.runtimeTargets["binance.live"] = { desired_state: "dormant", no_runtime: true };
-  const retiredOverviewResp = await deskOverviewResponse(
+  const baseLifecycle = lifecycle(mixedWorld.deps.now());
+  const paperDriftEntry = {
+    ...baseLifecycle.targets[0],
+    target: { ...baseLifecycle.targets[0].target, target_id: "firstrade.paper" },
+  };
+  mixedWorld.deps.runtimeLifecycle = async () => ({
+    errors: [],
+    targets: [baseLifecycle.targets[0], paperDriftEntry],
+  });
+  const mixedOverviewResp = await deskOverviewResponse(
     new Request("https://example.invalid/api/desk/overview"),
-    retiredWorld.env,
-    retiredWorld.deps,
+    mixedWorld.env,
+    mixedWorld.deps,
   );
-  const retiredOverview = await retiredOverviewResp.json();
-  conforms("overview", retiredOverview);
-  assert.deepEqual(retiredOverview.dormant, [], "retired platform must not appear in Console Dormant line");
+  const mixedOverview = await mixedOverviewResp.json();
+  conforms("overview", mixedOverview);
+  assert.equal(mixedOverview.dormant.length, 1);
+  assert.equal(mixedOverview.dormant[0].count, 1);
+  assert.deepEqual(mixedOverview.dormant[0].last_nav.map(nav => nav.amount), ["50"]);
+  assert.equal(mixedOverview.needs_you.value.length, 2, "Console still surfaces drift for both live and paper dormant targets");
+  const mixedDigest = await context(mixedWorld.env, mixedWorld.deps);
+  assert.equal(mixedDigest.dormant.length, 1);
+  assert.equal(mixedDigest.dormant[0].count, 1);
+  assert.equal(mixedDigest.dormant[0].drift_count, 1, "digest drift_count aligns with eligible live dormant cohort");
+  assert.deepEqual(mixedDigest.dormant[0].last_nav.map(nav => nav.amount), ["50"]);
+
+  // Retired platforms (e.g. binance) must also be omitted from Dormant display lines.
+  const retiredTarget = {
+    id: "binance/live",
+    platform: "binance",
+    key: "live",
+    config: { key: "live", observation_role: "paused", runtime_status_target_id: "binance.live" },
+  };
+  assert.deepEqual(pausedDigestGroups([retiredTarget], [retiredTarget], null), []);
+  assert.deepEqual(
+    dormantRoster([], { "binance.live": { desired_state: "dormant", no_runtime: true } }),
+    [],
+  );
+  const retiredSummary = dormantSummary(
+    [retiredTarget],
+    null,
+    [],
+    null,
+    mixedWorld.deps.now(),
+    { "binance.live": { desired_state: "dormant", no_runtime: true } },
+  );
+  assert.deepEqual(retiredSummary.groups, []);
 }
