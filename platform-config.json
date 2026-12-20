@@ -270,10 +270,7 @@
     "firstrade.primary": {"desired_state": "managed"},
     "longbridge.sg": {"desired_state": "managed"},
     "longbridge.hk": {"desired_state": "managed"},
-    "longbridge.paper": {"desired_state": "managed"},
-    "qmt.industry_etf_dry_run": {"desired_state": "managed", "no_runtime": true},
-    "alpaca.primary": {"desired_state": "managed", "no_runtime": true},
-    "binance.live": {"desired_state": "managed", "no_runtime": true}
+    "longbridge.paper": {"desired_state": "managed"}
   },
   "platforms": {
     "longbridge": {

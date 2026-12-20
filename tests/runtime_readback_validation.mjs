@@ -120,8 +120,9 @@ for (const result of [
   assert.ok(result.observed_reason);
 }
 const absent = { key: "synthetic", platform: "alpaca", runtime_status_target_id: "alpaca.primary" };
-assert.equal(runtimeReadbackProjection(absent, [absent], null, now).observed_state, "no_runtime");
-assert.equal(runtimeReadbackProjection(absent, [absent, absent], null, now).observed_state, "unknown");
+const noRuntimeRegistry = { "alpaca.primary": { desired_state: "managed", no_runtime: true } };
+assert.equal(runtimeReadbackProjection(absent, [absent], null, now, noRuntimeRegistry).observed_state, "no_runtime");
+assert.equal(runtimeReadbackProjection(absent, [absent, absent], null, now, noRuntimeRegistry).observed_state, "unknown");
 assert.equal(project().desired_state, null);
 assert.equal(runtimeReadbackProjection(account, [account], snapshot, now, dormantRegistry).desired_state, "dormant");
 assert.equal(project().observed_state, "unknown");

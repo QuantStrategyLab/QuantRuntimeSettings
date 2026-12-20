@@ -46,7 +46,14 @@ assert.equal(members[1].observation_role, "snapshot_only");
 const performance = performanceProjection({ members, range: "6M", end: "2026-12-03", now });
 assert.equal(performance.return_basis.per_target["binance/live"], "unavailable");
 assert.equal(performance.equity.coverage.total, 1);
-const inputs = { config, facts, performance, now, credential: { ok: false } };
+const inputs = {
+  config,
+  facts,
+  performance,
+  now,
+  credential: { ok: false },
+  runtimeTargets: { "binance.live": { desired_state: "managed", no_runtime: true } },
+};
 const baseline = overviewProjection(inputs);
 const observed = overviewProjection({ ...inputs, runtimeLifecycle: { targets: [], errors: [] } });
 const book = observed.book.value;

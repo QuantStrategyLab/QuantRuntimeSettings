@@ -101,38 +101,5 @@
         "us_equity"
       ]
     }
-  ],
-  "binance": [
-    {
-      "key": "live",
-      "label": "live",
-      "target_name": "live",
-      "account_selector": "binance",
-      "service_name": "example-binance-service",
-      "cash_currency": "USD",
-      "broker_environment": "live",
-      "runtime_status_target_id": "binance.live",
-      "supported_domains": [
-        "crypto"
-      ]
-    }
-  ],
-  "qmt": [
-    {
-      "key": "industry_etf_dry_run",
-      "label": "industry_etf_dry_run",
-      "target_name": "industry_etf_dry_run",
-      "runtime_status_target_id": "qmt.industry_etf_dry_run",
-      "variable_scope": "repository",
-      "deployment_selector": "qmt",
-      "account_selector": "qmt",
-      "account_scope": "CN",
-      "service_name": "example-qmt-service",
-      "cash_currency": "CNY",
-      "broker_environment": "paper",
-      "supported_domains": [
-        "cn_equity"
-      ]
-    }
   ]
 }
