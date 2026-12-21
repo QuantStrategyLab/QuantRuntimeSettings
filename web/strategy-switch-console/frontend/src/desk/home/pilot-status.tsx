@@ -4,6 +4,7 @@ import { getJson } from "../../api/client";
 import type { FreshnessChipState } from "../components/stateModel.ts";
 import type { MarketSessionState } from "../contract/types";
 import { formatAge, formatAgo } from "../format";
+import { explainReason } from "./pilot-reasons";
 
 export type Service = "paper" | "live";
 export type Receipt = {
@@ -211,7 +212,13 @@ export function PilotStatus(props: StatusProps & { available: boolean; pending: 
     {calls?.length ? <details open>
       <summary>Recent calls ({calls.length})</summary>
       {calls.map(({ at, outcome, reasons, orders }, index) => <div key={index}>
-        <time>{at}</time> · {outcome} · Orders {orders.join(", ")} {reasons.join(" · ")}
+        <time>{at}</time> · {outcome} · Orders {orders.join(", ")}
+        {reasons.map(code => {
+          const { owner, text } = explainReason(code);
+          return <div key={code} className={owner ? "mrd-pilot-warn" : undefined}>
+            {owner ? "Needs you" : "Retries by itself"} · {text} ({code})
+          </div>;
+        })}
       </div>)}
     </details> : <div>Call history unavailable or empty. Verify orders independently.</div>}
     {paper && (decisions.length === 0 ? <div>Decision history unavailable or empty</div> : <details open>

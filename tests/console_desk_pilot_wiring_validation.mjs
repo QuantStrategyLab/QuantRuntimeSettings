@@ -2,6 +2,15 @@
 import { phoneSummary, stopId, checkId, confirmedAt } from "./helpers/pilot-phone.mjs";
 import { h, renderToStaticMarkup, HomePage, fixture, NOW, live, settle, session, plain, readFileSync, assert, mod, feRequire, homeDir } from "./helpers/desk-home-harness.mjs";
 
+import { publicReasons } from "../web/strategy-switch-console/contracts/pilot-status.js";
+import { describedReasons, explainReason } from "../web/strategy-switch-console/frontend/src/desk/home/pilot-reasons.ts";
+
+// Every reason the Desk accepts must tell the Owner what happened and whether to act.
+assert.deepEqual([...describedReasons].sort(), [...publicReasons].sort());
+assert.equal(explainReason("PILOT_SMOKE_REVIEW").owner, true);
+assert.equal(explainReason("PILOT_QUOTE_TIME").owner, false);
+assert.equal(explainReason("SOMETHING_NEW").owner, true);
+
 // One shared observation feeds both cards without creating a relay receipt.
 {
   const sample = JSON.parse(readFileSync(new URL("./fixtures/pilot-status.json", import.meta.url)));
