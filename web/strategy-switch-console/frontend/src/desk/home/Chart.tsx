@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNarrow } from "../components/useNarrow.ts";
 
 export interface ChartPoint { date: string; value: number }
@@ -33,10 +33,11 @@ function shortDayLabel(iso: string): string {
 /** Dependency-free indexed performance chart with one hover readout. */
 export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDate, formatPct }: ChartProps) {
   const host = useRef<HTMLDivElement>(null);
-  const gradId = `mrd-area-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [active, setActive] = useState<number | null>(null);
   const narrow = useNarrow();
   const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  // Without a curve there is no element to measure, so measuring starts once one is drawn.
+  const drawable = series.some(line => line.points.length > 1);
   useEffect(() => {
     const node = host.current;
     if (!node) return;
@@ -49,7 +50,7 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
     const observer = new ResizeObserver(sync);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [drawable]);
   const W = measuredWidth ?? (narrow ? 360 : 960);
   const compact = W < 540;
   const H = narrow ? NARROW_H : WIDE_H;
@@ -147,12 +148,6 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
     <div className="mrd-v5chart" ref={host}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel}
         onPointerMove={event => move(event.clientX)} onPointerLeave={() => setActive(null)}>
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--mrd-p)" stopOpacity="0.18" />
-            <stop offset="100%" stopColor="var(--mrd-p)" stopOpacity="0.01" />
-          </linearGradient>
-        </defs>
         {ticks.map(tick => (
           <g key={tick}>
             <line x1={PAD.left} x2={plotRight + 6} y1={y(tick)} y2={y(tick)} className={Math.abs(tick - 100) < 0.01 ? "mrd-v5zero" : "mrd-v5grid"} />
@@ -166,7 +161,6 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
           const isPrimary = line.id === "me";
           return (
             <g key={line.id} data-series={line.id}>
-              {isPrimary ? <path d={`${line.points.map((point, index) => `${index ? "L" : "M"}${x(point.date).toFixed(1)} ${y(point.value).toFixed(1)}`).join("")} L${x(line.points[line.points.length - 1].date).toFixed(1)} ${H - PAD.bottom} L${x(line.points[0].date).toFixed(1)} ${H - PAD.bottom}Z`} fill={`url(#${gradId})`} /> : null}
               <path d={line.points.map((point, index) => `${index ? "L" : "M"}${x(point.date).toFixed(1)} ${y(point.value).toFixed(1)}`).join("")}
                 fill="none" stroke={`var(${line.color})`} strokeWidth={isPrimary ? 2.6 : 1.6} strokeDasharray={line.dash || undefined} strokeLinejoin="round" strokeLinecap="round" />
               <circle cx={x(line.points[line.points.length - 1].date)} cy={y(line.points[line.points.length - 1].value)} r={isPrimary ? 4.5 : 3} fill={`var(${line.color})`} className="mrd-v5dot" />

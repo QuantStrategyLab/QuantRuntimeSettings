@@ -183,13 +183,15 @@ function PilotCard({ service, ops, repository, reload, ...status }: CardProps) {
   return (
     <section className="mrd-v5card mrd-pilot" aria-label={`Pilot ${label}`}>
       <h2>Pilot <span className="mrd-v5tag">{label}</span></h2>
-      <div className="mrd-v5ap-acts">
+      <div className="mrd-v5ap-acts mrd-pilot-main">
         <button type="button" className="mrd-v5pill" onClick={() => setPrompt({ action: "pause" })}>Pause</button>
         <button type="button" className="mrd-v5pill mrd-v5act-stop" onClick={() => setPrompt({ action: "emergency" })}>Emergency stop</button>
+      </div>
+      <div className="mrd-v5ap-acts mrd-pilot-more">
         <BreakGlass repository={repository} />
-        {resume && <button type="button" className="mrd-v5pill mrd-v5act-resume" disabled={busy} onClick={() => setPrompt({ action: "resume", target: resume })}>Request resume</button>}
-        {reset && <button type="button" className="mrd-v5pill" disabled={busy} onClick={() => setPrompt({ action: "reset", target: reset })}>Reset PAPER</button>}
-        {reconcile && <button type="button" className="mrd-v5pill" disabled={busy}
+        {resume && <button type="button" className="mrd-v5pill mrd-pilot-step mrd-v5act-resume" disabled={busy} onClick={() => setPrompt({ action: "resume", target: resume })}>Request resume</button>}
+        {reset && <button type="button" className="mrd-v5pill mrd-pilot-step" disabled={busy} onClick={() => setPrompt({ action: "reset", target: reset })}>Reset PAPER</button>}
+        {reconcile && <button type="button" className="mrd-v5pill mrd-pilot-step" disabled={busy}
           onClick={() => setPrompt({ action: "reconcile", target: reconcile.request_id })}>Reconcile reset</button>}
         {paper && <button type="button" className="mrd-v5pill" disabled={busy} onClick={() => setPrompt({ action: "capture" })}>Capture registration</button>}
         <button type="button" className="mrd-v5pill" onClick={reload}>Refresh status</button>

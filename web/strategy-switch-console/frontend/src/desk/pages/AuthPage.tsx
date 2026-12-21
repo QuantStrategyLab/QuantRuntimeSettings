@@ -3,7 +3,7 @@ import type { DeskTranslate } from "../i18n/index.ts";
 
 export type AuthKind = "unauthorized" | "forbidden" | "contract" | "error";
 
-const page: CSSProperties = { maxWidth: 560, padding: "30px 32px", display: "flex", flexDirection: "column", gap: 12 };
+const page: CSSProperties = { maxWidth: 560, padding: "40px 0", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 12 };
 const note: CSSProperties = { margin: 0, color: "var(--mrd-ink-3)", fontSize: 12.5 };
 
 /**
@@ -22,7 +22,7 @@ export function AuthPage({ kind, t, onRetry, onSignOut }: {
   return (
     <section className="mrd-card mrd-access" style={page} role="alert" data-auth={kind}>
       <span className="mrd-label">{t("access.eyebrow")}</span>
-      <h1 className="mrd-serif" style={{ margin: 0, fontSize: 34, lineHeight: 1.15 }}>{title}</h1>
+      <h1 className="mrd-serif" style={{ margin: 0, fontSize: 34, lineHeight: 1.1 }}>{title}</h1>
       <p style={{ margin: 0, color: "var(--mrd-ink-2)" }}>{body}</p>
       {bullets.length ? (
         <ul style={{ ...note, display: "flex", flexDirection: "column", gap: 4, paddingLeft: 18, listStyle: "disc" }}>
