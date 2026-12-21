@@ -265,48 +265,25 @@ for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://por
   assert.equal(drawer([cred(at(5))], "not-a-time").includes("NaN"), false, "an unparseable read instant never renders NaN");
 }
 
-// Approvals: Decline only for an item with a resolvable decision id, and it routes with that id; Defer is a labelled local hide.
+// Approvals: Review appears only when this console has a place to handle the item, and it says it changes nothing.
 {
-  const decline = "Decline";
-  // The item id is an alert id; only the link carries the decision id the decisions page resolves.
-  const decision = { id: "alr_demo_0001", kind: "decision_pending", severity: "warning", target_id: null, title: "Item", detail: "Detail", action: { label: "Go", route: "/?page=decisions&decision=decision-42" } };
-  const noLink = { ...decision, id: "alr_demo_0009", action: { label: "Go", route: "#/decision" } };
-  const alert = { id: "alr_demo_0001", kind: "config_drift", severity: "critical", target_id: null, title: "Alert", detail: "Detail", action: { label: "Go", route: "/accounts" } };
-  const credentialAlert = { id: "credential:ibkr:flex_token", kind: "credential_expiring", severity: "warning", target_id: null, title: "Cred", detail: "Detail", action: { label: "Go", route: "#/desk/accounts?tab=credentials" } };
-  const card = item => render(h(ApprovalsDrawer, { open: true, needs: [item], onClose: () => {}, onOpenCred: () => {} })).match(new RegExp(`<article[^>]*data-kind="${item.kind}"[\\s\\S]*?</article>`))?.[0] ?? "";
-  assert.ok(card(decision).includes(`>${decline}<`), `a pending decision can be declined`);
-  const confirm = "Review";
-  const hide = "Hide for now";
-  assert.ok(card(decision).includes(`>${confirm}<`), `a resolvable pending decision can be confirmed`);
-  for (const item of [alert, credentialAlert]) {
-    assert.ok(card(item).includes(`>${confirm}<`), `${item.kind} keeps Confirm`);
+  const base = { severity: "warning", title: "Item", detail: "Detail" };
+  const drift = { ...base, id: "dormant:acct-1", kind: "config_drift", target_id: "acct-1", action: { label: "Go", route: "/?page=decisions&decision=dormant%3Aacct-1" } };
+  const credential = { ...base, id: "credential:ibkr:flex_token", kind: "credential_expiring", target_id: null, action: { label: "Go", route: "#/desk/accounts?tab=credentials" } };
+  const decision = { ...base, id: "alr_demo_0001", kind: "decision_pending", target_id: null, action: { label: "Go", route: "/?page=decisions&decision=decision-42" } };
+  const card = (item, book = [{ target_id: "acct-1" }]) => render(h(ApprovalsDrawer, { open: true, needs: [item], book, onReview: () => {}, onClose: () => {} })).match(/<article[\s\S]*?<\/article>/)?.[0] ?? "";
+  for (const item of [drift, credential]) {
+    assert.ok(card(item).includes(">Review<") && card(item).includes("It changes nothing by itself"), `${item.kind} leads somewhere`);
   }
-  assert.equal(card(noLink).includes(`>${confirm}<`), false, `a pending decision without a decision id has no Confirm`);
-  assert.ok(card(noLink).includes(hide), `it keeps Hide for now`);
-  for (const item of [alert, credentialAlert, noLink]) {
-    const html = card(item);
-    assert.ok(html.includes(hide), `${item.kind} keeps Hide for now`);
-    assert.equal(html.includes(`>${decline}<`), false, `${item.kind} has no id the decisions page resolves, so no Decline`);
+  for (const html of [card(drift, []), card(decision)]) {
+    assert.equal(html.includes(">Review<"), false, "no button that leads back to this drawer");
+    assert.ok(html.includes("There is nothing to do for this in the console."));
   }
-  const html = render(h(ApprovalsDrawer, { open: true, needs: [decision], onClose: () => {}, onOpenCred: () => {} }));
-  assert.ok(html.includes("Hide for now"), `Defer is labelled as a local hide`);
-  assert.ok(html.includes("reappears after a reload"), `the tooltip says it comes back`);
-  assert.equal(html.includes(">Defer<"), false);
-  assert.equal(html.includes(">Confirm<"), false, "the drawer does not call a navigation step Confirm");
-  assert.ok(html.includes("Nothing is approved or declined until you confirm there"), "the consequence is stated before the next step");
-}
-{
-  const link = { label: "Go", route: "/?page=decisions&decision=decision-42" };
-  assert.equal(decisionIdOf({ id: "alr_demo_0001", kind: "decision_pending", action: link }), "decision-42", "the decision id comes from the link, not the item id");
-  assert.equal(decisionIdOf({ id: "alr_demo_0001", kind: "decision_pending", action: { label: "Go", route: "#/decision" } }), null, "no decision id in the link means no Decline");
-  assert.equal(decisionIdOf({ id: "alr_demo_0001", kind: "decision_pending", action: { label: "Go", route: "/?page=accounts&decision=decision-42" } }), null, "a link to another page is not a decision");
-  for (const kind of ["config_drift", "credential_expiring", "drawdown_near_limit", "data_stale", "run_missed", "other"]) {
-    assert.equal(decisionIdOf({ id: "alr_demo_0001", kind, action: link }), null, `${kind}: only a pending decision can be declined`);
+  for (const item of [drift, credential, decision]) {
+    assert.ok(card(item).includes("Hide for now") && card(item).includes("reappears after a reload"), "hiding is labelled as local");
+    assert.doesNotMatch(card(item), />(?:Decline|Confirm|Defer)</, "no control claims to record a decision");
   }
-  const drawers = src("home/Drawers.tsx");
-  assert.match(drawers, /decide\(item, decisionId \?\? undefined\)/, "Confirm for a pending decision routes with the decision id, not the item id");
-  assert.match(drawers, /\{decisionId \? <button[^>]*mrd-v5decline"[^>]*onClick=\{\(\) => decide\(item, decisionId\)\}>Decline</, "Decline renders only with a decision id and routes with it");
-  assert.doesNotMatch(drawers, /setDone\(prev => new Set\(prev\)\.add\(item\.id\)\)\}>Decline</, "Decline no longer only hides the row");
+  assert.equal(decisionIdOf(decision), "decision-42", "a deep link still finds its item by the id in the link");
 }
 
 // Settings: no hard-coded value looks like live configuration.
@@ -503,6 +480,29 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     !hkRowSlice.includes('data-role="paper"') && hkRowSlice.includes("Snapshot only"),
     "live observe-only HK account running dry-run/paper execution mode never renders paper badge",
   );
+  {
+    const quiet = { ...sgdRow, target_id: "quiet", observation_role: "paused", observed_state: "unknown", desired_state: "active" };
+    const live = { ...sgdRow, target_id: "live", observation_role: "active", scheduler_state: "enabled", observed_state: "matched" };
+    const list = (book, extra = {}) => render(h(AccountsList, { book, credentials: [], credentialsReadAt: READ_AT, hideAmounts: false, onOpen: () => {}, ...extra }));
+    const folded = html => html.match(/<details[\s\S]*?<\/details>/)?.[0] ?? "";
+    const both = list([quiet, live]), order = html => [...html.matchAll(/data-target="(\w+)"/g)].map(match => match[1]);
+    assert.ok(folded(both).includes('data-target="quiet"') && !folded(both).includes('data-target="live"'), "only the quiet paused account folds");
+    assert.equal(both.includes("No active trading runtime"), false, "the paused state is said once");
+    assert.equal(folded(list([quiet, live], { credentialsUnknown: true })), "", "unread tokens never count as nothing to check");
+    for (const [phase, action] of [["unknown", false], ["expired", true]]) {
+      const token = { id: "t", platform: quiet.platform, label: "other", kind: "access_token", phase, requires_action: action, expiry: { status: "unknown", reason: "never_read" } };
+      const html = list([quiet, live], { credentials: [token] });
+      assert.equal(folded(html), "", `a ${phase} token without an expiry keeps its account in view`);
+      assert.ok(html.includes("Token status unknown"), "and says why");
+    }
+    assert.deepEqual(order(list([{ ...quiet, pilot_stop: null }, live])), ["live", "quiet"], "running accounts come first");
+    assert.equal(folded(list([quiet])), "", "a list of only paused accounts stays visible");
+    for (const [name, change] of Object.entries({
+      "an unconfirmed stop": { pilot_stop: null }, "an unknown value": { nav: { status: "unknown", reason: "read_failed" } },
+      "changed settings": { config: { state: "drift", drift_count: { status: "known", value: 1 } } },
+      "runtime drift": { observed_state: "drift" },
+    })) assert.equal(folded(list([{ ...quiet, ...change }, live])), "", `${name} is never folded away`);
+  }
   const maskedListHtml = render(h(AccountsList, {
     book: [sgdRow],
     credentials: [],

@@ -131,6 +131,11 @@
 .mrd-v5token { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; width: 100%; border: 0; background: none; color: var(--mrd-ink); text-align: left; cursor: pointer; border-top: 1px solid var(--mrd-rule); padding: 10px 0; border-radius: 0; }
 .mrd-v5token:hover { background: var(--mrd-hover); }
 .mrd-v5token small { display: block; color: var(--mrd-ink-3); font-size: 12.5px; }
+.mrd-v5fold { border-top: 1px solid var(--mrd-rule); }
+.mrd-v5fold > summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; color: var(--mrd-ink-2); cursor: pointer; list-style: none; }
+.mrd-v5fold > summary::-webkit-details-marker { display: none; }
+.mrd-v5fold > summary::after { content: "Show"; text-decoration: underline; text-underline-offset: .2em; }
+.mrd-v5fold[open] > summary::after { content: "Hide"; }
 .mrd-v5approvals { width: 100%; color: var(--mrd-ink); padding: 0; border-radius: 0; background: none; }
 .mrd-v5approvals h3 { margin: 0; font-size: 20px; font-weight: 450; letter-spacing: 0.01em; }
 .mrd-v5ap { display: grid; align-items: center; border-top: 1px solid var(--mrd-line); grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px 0; border-color: var(--mrd-rule); }
@@ -166,12 +171,9 @@
 .mrd-v5decision-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
 .mrd-v5decision p { margin: 6px 0 0; color: var(--mrd-ink-2); font-size: 13.5px; }
 .mrd-v5decision-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
-.mrd-v5decline { color: var(--qsl-block); background: none; }
 .mrd-v5drawer .mrd-v5solid, .mrd-v5final .mrd-v5solid { background: var(--mrd-violet); color: var(--mrd-on-accent); }
 .mrd-v5drawer .mrd-v5solid:hover, .mrd-v5final .mrd-v5solid:hover { background: var(--mrd-violet); opacity: 0.9; }
-.mrd-v5drawer .mrd-v5decline { background: none; color: var(--qsl-block); }
-.mrd-v5drawer .mrd-v5decline:hover { background: var(--mrd-panel-2); }
-.mrd-v5pill:disabled, .mrd-v5drawer .mrd-v5pill:disabled { background: var(--mrd-bg); color: var(--mrd-ink-3); opacity: 0.65; cursor: not-allowed; }
+.mrd-v5drawer .mrd-v5pill:disabled, .mrd-v5drawer .mrd-v5pill:disabled { background: var(--mrd-bg); color: var(--mrd-ink-3); opacity: 0.65; cursor: not-allowed; }
 .mrd-v5solid { background: var(--mrd-violet); color: var(--mrd-on-accent); }
 .mrd-v5solid:hover { background: var(--mrd-violet); opacity: 0.9; }
 .mrd-v5solid:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -223,6 +225,8 @@
 .mrd-v5final p { margin: 8px 0 0; color: var(--mrd-ink-2); font-size: 14px; }
 .mrd-v5final-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
 .mrd-v5mobile-only { display: none; }
+/* Without pilot rows the page still starts clear of the bar. */
+.mrd-v5main > .mrd-v5page:first-child { padding-top: 24px; }
 /* Desk: money on the left, decisions and limits on the right. Sections are separated by rules, not cards. */
 .mrd-shell-bar { --mrd-night: var(--mrd-panel); --mrd-night-ink: var(--mrd-ink); border-bottom: 1px solid var(--mrd-rule); }
 .mrd-v5lead { display: flex; flex-direction: column; gap: 28px; min-width: 0; }

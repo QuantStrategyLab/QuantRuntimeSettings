@@ -513,11 +513,12 @@ Object.assign(DESK_SOURCES, originalSources);
     assert.match(blocked, /<button[^>]*disabled=""[^>]*>[^<]*Next/, `Next stays disabled`);
     assert.doesNotMatch(feRequire("react-dom/server").renderToStaticMarkup(h(RiskChangeDrawer, props)), /data-blocked/, `no reason when allowed`);
   }
-  // Confirm and Decline targets, through the URL builder the click handlers use.
-  const link = { label: "Go", route: "/?page=decisions&decision=decision-42" };
-  assert.deepEqual(approvalDestination({ id: "alr_demo_0001", action: link }, "decision-42"), { kind: "url", url: "/?page=decisions&decision=decision-42" }, "a pending decision goes to its decision id");
-  assert.deepEqual(approvalDestination({ id: "alr_demo_0001", action: { label: "Go", route: "/accounts" } }), { kind: "url", url: "/?page=decisions&decision=alr_demo_0001" }, "an alert keeps its existing target");
-  assert.deepEqual(approvalDestination({ id: "credential:ibkr:flex_token", action: { label: "Go", route: "#/desk/accounts?tab=credentials" } }), { kind: "credentials" }, "a credential item opens the credentials drawer");
+  // Review goes to a place in this console, or there is no Review.
+  const need = (target_id, route) => approvalDestination({ target_id, action: { label: "Go", route } }, [{ target_id: "acct-1" }]);
+  assert.deepEqual(need("acct-1", "/?page=decisions&decision=dormant%3Aacct-1"), { kind: "account", target: "acct-1" });
+  assert.deepEqual(need(null, "#/desk/accounts?tab=credentials"), { kind: "credentials" });
+  assert.equal(need("not-listed", "/accounts"), null);
+  assert.equal(need(null, "/?page=decisions&decision=decision-42"), null);
   // Hide for now: the click handler tells the page, and the badge count follows.
   const heard = [];
   let hidden = new Set();

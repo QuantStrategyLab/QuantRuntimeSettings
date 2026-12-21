@@ -14,7 +14,7 @@ import { loadHomeBenchmarks, parseBenchmarks, PORTFOLIO_COLOR } from "./benchmar
 import { Hero, BENCHMARKS } from "./Hero";
 import { AccountsList } from "./AccountsList";
 import { RiskCard, TokensCard } from "./SideCards";
-import { AccountDrawer, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer } from "./Drawers";
+import { AccountDrawer, approvalDestination, type ApprovalDestination, ApprovalsDrawer, CredentialsDrawer, RiskChangeDrawer, RunDrawer, SettingsDrawer } from "./Drawers";
 import { accountName, adjustTotalsForRetiredUnobserved, observedDrawdownPercent, pendingApprovals, RISK_TIERS, windowCurve, type RangeId, type RiskTierId } from "./model";
 import { isPlatformRetired } from "../../../../platform_adapters.js";
 import type { ChartSeries } from "./Chart";
@@ -311,6 +311,7 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
     overview.reload();
   };
 
+  const review = (to: NonNullable<ApprovalDestination>) => to.kind === "credentials" ? onDrawer("cred") : onDrawer("acct", to.target);
   const readAt = credentialsData?.generated_at ?? "";
   const overviewAsOf = asOfFrom(overviewData.freshness, nowIso);
   const accountsFresh = readFreshness(accountsRead);
@@ -347,7 +348,7 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
               </div>
               <div className="mrd-v5ap-acts">
                 <button type="button" className="mrd-v5pill" onClick={() => setDismissedNeeds(prev => new Set(prev).add(item.id))}>Defer</button>
-                <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => { if (item.action.route.includes("credential")) onDrawer("cred"); else onDrawer("appr"); }}>Review</button>
+                <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => { const to = approvalDestination(item, book); if (to) review(to); else onDrawer("appr"); }}>Review</button>
               </div>
             </div>
           ))}
@@ -366,7 +367,7 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
         onDeleteCashFlow={mock ? undefined : deleteCashFlow}
         onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
       <CredentialsDrawer open={drawer === "cred"} items={items} readAt={readAt} timeZone={timeZone} unknown={credentialsUnknown} sample={credentialsMock} onRotated={credentials.reload} onClose={onCloseDrawer} />
-      <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} highlightedDecisionId={drawerDecision} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} onPauseDormant={mock ? undefined : pauseDormantTarget} onClose={onCloseDrawer} onOpenCred={() => onDrawer("cred")} />
+      <ApprovalsDrawer open={drawer === "appr"} needs={visibleNeeds} highlightedDecisionId={drawerDecision} sample={mock} onHide={id => setDismissedNeeds(prev => new Set(prev).add(id))} onPauseDormant={mock ? undefined : pauseDormantTarget} book={book} onReview={review} onClose={onCloseDrawer} />
       <RunDrawer open={drawer === "run"} ribbon={ribbonData} totals={overviewData.totals} accounts={book}
         alerts={null}
         logs={null}

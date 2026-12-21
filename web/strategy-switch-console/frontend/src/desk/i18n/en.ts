@@ -79,7 +79,6 @@ export const en = {
   "nav.performance": "Performance",
   "nav.alerts": "Alerts",
   "nav.logs": "Logs",
-  "nav.governance": "Governance",
   "nav.hotkey": "Shortcut {key}",
   "nav.alert_badge": "{count} open alerts",
   "gateway.all_reachable": "Gateways reachable",

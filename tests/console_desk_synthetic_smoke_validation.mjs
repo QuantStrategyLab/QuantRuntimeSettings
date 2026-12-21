@@ -96,8 +96,8 @@ try {
   assert.doesNotMatch(await readyPage.page.locator("body").innerText(), /Data is not current/, "ready: no block says its data is not current");
   assert.equal(await readyPage.page.getByRole("button", { name: "Confirm", exact: true }).count(), 0, "the home view has no Confirm that only opens a drawer");
   assert.ok(await readyPage.page.getByRole("button", { name: "Review", exact: true }).count() > 0, "approvals are offered as Review");
-  // Governance and Sign out are visible, large enough to click and show a focus ring.
-  for (const [name, role] of [["Governance", "link"], ["Sign out", "button"]]) {
+  // Sign out is visible, large enough to click and shows a focus ring.
+  for (const [name, role] of [["Sign out", "button"]]) {
     const control = readyPage.page.getByRole(role, { name, exact: true }).first();
     const box = await control.boundingBox();
     assert.ok(box && box.width >= 24 && box.height >= 24, `${name} is visible, not a 1 px element`);

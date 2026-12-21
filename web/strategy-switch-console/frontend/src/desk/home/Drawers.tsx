@@ -235,12 +235,12 @@ export function decisionIdOf(item: Pick<NeedsYouItem, "kind" | "action">): strin
   return parsed.page === "decisions" && parsed.decision ? parsed.decision : null;
 }
 
-/** Where Review or Decline sends the operator: the credentials drawer, or the decisions page for one decision id. */
-export type ApprovalDestination = { kind: "credentials" } | { kind: "url"; url: string };
+/** The place in this console where an item is handled, or null when there is none. */
+export type ApprovalDestination = { kind: "credentials" } | { kind: "account"; target: string } | null;
 
-export function approvalDestination(item: { id: string; action: { route: string } }, decisionId?: string): ApprovalDestination {
-  if (!decisionId && item.action.route.includes("credential")) return { kind: "credentials" };
-  return { kind: "url", url: `/?page=decisions&decision=${encodeURIComponent(decisionId ?? item.id)}` };
+export function approvalDestination(item: Pick<NeedsYouItem, "target_id" | "action">, book: readonly { target_id: string }[]): ApprovalDestination {
+  if (item.action.route.includes("credential")) return { kind: "credentials" };
+  return item.target_id && book.some(row => row.target_id === item.target_id) ? { kind: "account", target: item.target_id } : null;
 }
 
 /** Hide for now: the drawer hides the row, and the page is told so its pending count follows. */
@@ -249,7 +249,7 @@ export function hideNeed(id: string, hideLocally: (id: string) => void, onHide?:
   onHide?.(id);
 }
 
-export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sample = false, onHide, onPauseDormant, onNavigate = url => window.location.assign(url), onClose, onOpenCred }: {
+export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sample = false, onHide, onPauseDormant, book = [], onReview, onClose }: {
   open: boolean;
   /** Optional decision id carried from a ?page=decisions&decision=<id> deep link. */
   highlightedDecisionId?: string | null;
@@ -259,11 +259,11 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
   onHide?: (id: string) => void;
   /** Clears a dormant target's stored active role by setting observation_role=paused. */
   onPauseDormant?: (targetId: string) => Promise<void>;
-  /** Where the decisions page link goes; defaults to a full navigation. */
-  onNavigate?: (url: string) => void;
+  /** Accounts this page can open. */
+  book?: readonly { target_id: string }[];
+  onReview: (destination: NonNullable<ApprovalDestination>) => void;
   needs: readonly NeedsYouItem[];
   onClose: () => void;
-  onOpenCred: () => void;
 }) {
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
   const [pauseState, setPauseState] = useState<{ id: string | null; err: string | null }>({ id: null, err: null });
@@ -275,12 +275,6 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
     ? [...rawItems.filter(matchesTarget), ...rawItems.filter(item => !matchesTarget(item))]
     : rawItems;
   const targetFound = Boolean(highlightedDecisionId && rawItems.some(matchesTarget));
-  // Review and Decline both go to the existing decision flow, which asks for its own confirmation.
-  const decide = (item: { id: string; action: { route: string } }, decisionId?: string) => {
-    const destination = approvalDestination(item, decisionId);
-    if (destination.kind === "credentials") onOpenCred();
-    else onNavigate(destination.url);
-  };
   return (
     <Drawer open={open} title="Approvals" subtitle="Everything that needs your decision" onClose={onClose}>
       {sample ? <p className="mrd-v5sample" data-sample="true">Sample data</p> : null}
@@ -291,7 +285,7 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
       ) : null}
       {items.length === 0 ? <p className="mrd-v5note">Nothing is waiting for your decision.</p> : null}
       {items.map(item => {
-        const decisionId = decisionIdOf(item);
+        const destination = approvalDestination(item, book);
         const selected = matchesTarget(item);
         const canPauseDormant = Boolean(
           onPauseDormant && !sample && item.id.startsWith("dormant:") && item.target_id
@@ -304,11 +298,10 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
             {canPauseDormant ? (
               <p className="mrd-v5note-consequence">Sets the stored console role for this dormant target to paused. It does not enable trading.</p>
             ) : (
-              <p className="mrd-v5note-consequence">Review opens the next step. Nothing is approved or declined until you confirm there.</p>
+              <p className="mrd-v5note-consequence">{destination ? "Review opens the place to handle this. It changes nothing by itself." : "There is nothing to do for this in the console."}</p>
             )}
             {pauseState.err && canPauseDormant ? <p className="mrd-v5note mrd-v5dn" role="alert">{pauseState.err}</p> : null}
             <div className="mrd-v5decision-actions">
-              {decisionId ? <button type="button" className="mrd-v5pill mrd-v5decline" onClick={() => decide(item, decisionId)}>Decline</button> : null}
               <button type="button" className="mrd-v5pill" title="Hidden on this page only; it reappears after a reload."
                 onClick={() => hideNeed(item.id, id => setDone(prev => new Set(prev).add(id)), onHide)}>Hide for now</button>
               {canPauseDormant && item.target_id ? (
@@ -329,7 +322,7 @@ export function ApprovalsDrawer({ open, needs, highlightedDecisionId = null, sam
                 >
                   {pauseState.id === item.id ? "Saving…" : "Set role paused"}
                 </button>
-              ) : (item.kind !== "decision_pending" || decisionId ? <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => decide(item, decisionId ?? undefined)}>Review</button> : null)}
+              ) : destination ? <button type="button" className="mrd-v5pill mrd-v5solid" onClick={() => onReview(destination)}>Review</button> : null}
             </div>
           </article>
         );
@@ -728,10 +721,6 @@ export function SettingsDrawer({ open, theme, masked, onToggleMask, onOpenRun, o
       ) : null}
       <div className="mrd-v5mobile-only">
         <h3 className="mrd-v5drawer-sec">Session</h3>
-        <div className="mrd-v5setting">
-          <span>Governance</span>
-          <a className="mrd-v5pill" href="/?page=decisions">Open</a>
-        </div>
         {onSignOut ? (
           <div className="mrd-v5setting">
             <span>Sign out</span>

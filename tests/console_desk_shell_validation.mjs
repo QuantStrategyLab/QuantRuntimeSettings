@@ -255,7 +255,7 @@ const unlockedShell = renderToStaticMarkup(React.createElement(component.exports
 assert.ok(unlockedShell.match(/class="mrd-shell-bar/), "unlocked DeskShell renders sticky top-nav wrapper");
 assert.ok(unlockedShell.match(/class="mrd-tools-primary/), "unlocked DeskShell renders primary top-nav controls");
 assert.ok(unlockedShell.match(/class="mrd-tools-meta/), "unlocked DeskShell renders quiet secondary status strip");
-assert.ok(unlockedShell.includes('href="/?page=decisions"'), "unlocked DeskShell links to governance");
+assert.ok(unlockedShell.includes('data-top="approvals"') && !unlockedShell.includes("page=decisions"), "approvals open in place, without a second link");
 assert.ok(unlockedShell.includes("synthetic-operator"), "unlocked DeskShell forwards userLogin to TopBar");
 assert.ok(unlockedShell.includes(deskTranslate("access.signout")), "unlocked DeskShell renders the sign-out label");
 const lockedShell = renderToStaticMarkup(React.createElement(component.exports.DeskShell, {
@@ -266,7 +266,6 @@ const lockedShell = renderToStaticMarkup(React.createElement(component.exports.D
 assert.ok(lockedShell.match(/class="mrd-shell-bar/), "locked DeskShell keeps sticky top-nav wrapper");
 assert.ok(lockedShell.match(/class="mrd-tools-primary/), "locked DeskShell keeps primary controls wrapper");
 assert.ok(!lockedShell.match(/class="mrd-tools-meta/), "locked DeskShell omits runtime meta strip");
-assert.ok(!lockedShell.includes('href="/?page=decisions"'), "locked DeskShell hides governance link");
 assert.ok(!lockedShell.includes("synthetic-operator"), "locked DeskShell hides user and sign-out");
 
 // 10. Every --mrd-* token referenced by broker monogram badges is defined in both light and dark themes.
