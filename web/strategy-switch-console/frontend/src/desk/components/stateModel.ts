@@ -8,7 +8,7 @@ import type { N1Ribbon } from "../contract/n1";
 
 export type FreshnessChipState =
   | { kind: "loading" }
-  | { kind: "failed" }
+  | { kind: "failed"; source?: "pilot" }
   | { kind: "read"; data_status: "ready" | "stale" | "unavailable"; age_seconds: number | null };
 
 export interface FreshnessView {

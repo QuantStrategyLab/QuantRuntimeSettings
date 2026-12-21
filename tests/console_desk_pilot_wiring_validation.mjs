@@ -123,6 +123,17 @@ import { h, renderToStaticMarkup, HomePage, fixture, NOW, live, settle, session,
   await poll();
   assert.match(render()[1], /Pilot status unknown/);
   assertFallback(render()[1]);
+  // A lost read, an undeployed service and an invalid record all reach the top bar as unknown, never as healthy.
+  hooks.effects.at(-1).fn();
+  assert.deepEqual(freshness, [{ kind: "failed", source: "pilot" }, { kind: "failed", source: "pilot" }]);
+  globalThis.__api.getJson = async () => ({ ok: true, schema_version: "qsl.desk.pilot_status.v1", services: { paper: null, live: null },
+    ops: { paper: { complete: true, stops: [{ ...stop, phase: "accepted", workflow_run_id: "123" }], decisions: [], latest_request_at: phase.requested_at },
+      live: { complete: true, stops: [], latest_request_at: null } } });
+  await poll();
+  render();
+  hooks.effects.at(-1).fn();
+  assert.equal(freshness[0].data_status, "unavailable", "a stop on file without evidence blocks");
+  assert.deepEqual(freshness[1], { kind: "failed", source: "pilot" });
   cleanup();
   if (previousWindow === undefined) delete globalThis.window;
   else globalThis.window = previousWindow;

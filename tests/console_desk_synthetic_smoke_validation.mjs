@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
@@ -27,6 +28,7 @@ let output = "";
 server.stdout.on("data", chunk => { output += chunk; });
 server.stderr.on("data", chunk => { output += chunk; });
 
+const PILOT_SAMPLE = readFileSync(new URL("./fixtures/pilot-status.json", import.meta.url), "utf8");
 // The expected access-failure copy.
 const ACCESS_FAILURE = [/Cannot confirm access/];
 
@@ -79,7 +81,18 @@ try {
   const readyPage = await openDesk(browser, "en-US", "?qa=ready");
   await readyPage.page.locator('[data-top="status"] [role="status"]').waitFor({ state: "attached", timeout: 15_000 });
   await readyPage.page.waitForTimeout(1500);
-  assert.equal(await dotTone(readyPage.page), "ok", "ready: the dot is green");
+  // The synthetic server has no pilot record: the rest of the page is healthy, but the dot must not be green.
+  assert.equal(await dotTone(readyPage.page), "unknown", "ready without pilot records: the dot is not green");
+  assert.match(await readyPage.page.locator('[data-top="status"] [role="status"]').textContent(), /^Pilot unknown/);
+  await readyPage.page.route("**/api/desk/pilot/status", async route => {
+    const { server_time } = await (await readyPage.page.request.get(new URL("/api/session", route.request().url()).href)).json();
+    const at = server_time.replace(/\.\d+Z$/, "Z");
+    const sample = JSON.parse(PILOT_SAMPLE.replace(/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|\+00:00)/g, at));
+    const services = Object.fromEntries(Object.entries(sample.services).map(([name, status]) => [name, { generated_at: at, status }]));
+    await route.fulfill({ json: { ok: true, schema_version: "qsl.desk.pilot_status.v1", services, ops: null } });
+  });
+  await readyPage.page.getByRole("button", { name: "Refresh status", exact: true }).first().press("Enter");
+  await readyPage.page.locator('[data-top="status"] .mrd-status-dot[data-tone="ok"]').waitFor({ state: "attached", timeout: 15_000 });
   assert.doesNotMatch(await readyPage.page.locator("body").innerText(), /Data is not current/, "ready: no block says its data is not current");
   assert.equal(await readyPage.page.getByRole("button", { name: "Confirm", exact: true }).count(), 0, "the home view has no Confirm that only opens a drawer");
   assert.ok(await readyPage.page.getByRole("button", { name: "Review", exact: true }).count() > 0, "approvals are offered as Review");

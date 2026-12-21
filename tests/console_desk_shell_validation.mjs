@@ -191,12 +191,11 @@ const compiled = buildSync({
 }).outputFiles[0].text;
 const component = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, component, component.exports);
-const gatewayStatus = (gateway) => {
+const gatewayStatus = (gateway, freshness = { kind: "read", data_status: "ready", age_seconds: 60 }) => {
   const html = renderToStaticMarkup(React.createElement(component.exports.TopBar, {
     page: "overview", t: (key, values) => deskTranslate(key, values),
     theme: "light", gateway, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
-    mock: null,
-    freshness: { kind: "read", data_status: "ready", age_seconds: 60 },
+    mock: null, freshness,
     mode: { status: "known", value: "dry_run" },
     onLanguage() {}, onTheme() {},
   }));
@@ -213,6 +212,12 @@ const gatewayStatus = (gateway) => {
     observed_at: "2026-11-02T14:00:00Z" } });
   assert.ok(currentStatus.startsWith(deskTranslate("status.all_good")));
   assert.ok(currentStatus.includes(deskTranslate("gateway.all_reachable")));
+  // A missing pilot record is named when it is the only unknown; another unknown read keeps the general label.
+  const pilot = { kind: "failed", source: "pilot" };
+  const reachable = { kind: "read", read: { status: "known", value: "all_reachable", observed_at: "2026-11-02T14:00:00Z" } };
+  assert.match(gatewayStatus(reachable, pilot), /^Pilot unknown/);
+  assert.match(gatewayStatus(reachable, { kind: "failed" }), /^Partly unknown/);
+  assert.match(gatewayStatus({ kind: "failed" }, pilot), /^Partly unknown/);
   for (const gateway of [{ kind: "failed" }, { kind: "loading" }, { kind: "read", read: { status: "unknown", reason: "read_failed" } }]) {
     assert.doesNotMatch(gatewayStatus(gateway), /Gateways reachable/);
   }
