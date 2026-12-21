@@ -60,7 +60,7 @@ export const en = {
 
   "shell.brand": "QuantStrategyLab",
   "shell.brand_short": "QSL",
-  "status.all_good": "All good",
+  "status.all_good": "Data up to date",
   "status.attention": "Needs attention",
   "status.blocked": "Blocked",
   "status.unknown": "Status unknown",
