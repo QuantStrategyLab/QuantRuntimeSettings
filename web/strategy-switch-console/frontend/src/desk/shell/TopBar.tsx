@@ -183,7 +183,6 @@ export function TopBar({
           <span className="mrd-v5sr mrd-clock">{clockText(nowIso, timeZone)}</span>
           {next ? <span className="mrd-v5sr" data-next-run={next.state}>{next.text}</span> : null}
           {userLogin ? <span className="mrd-v5sr">{userLogin}</span> : null}
-          <a className="mrd-v5pill mrd-v5navlink" href="/?page=decisions">{t("nav.governance")}</a>
           {onSignOut ? <button type="button" className="mrd-v5pill mrd-v5navlink" onClick={onSignOut}>{t("access.signout")}</button> : null}
           </div>
         </>

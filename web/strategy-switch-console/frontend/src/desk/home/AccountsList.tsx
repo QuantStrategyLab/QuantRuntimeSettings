@@ -1,4 +1,4 @@
-import { RuntimeObservation } from "../RuntimeObservation";
+import { isPausedWithoutRuntime, RuntimeObservation } from "../RuntimeObservation";
 import type { DormantGroup, N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { formatMoney } from "../format.ts";
@@ -51,8 +51,79 @@ function credentialForRow(
   return urgent.find(item => item.platform === row.platform);
 }
 
+interface AccountStatus {
+  /** Text about the token, or null when it needs no attention. */
+  token: string | null;
+  stale: boolean;
+  drift: boolean;
+}
+
+function accountStatus(row: N1BookRow, credential: CredentialItem | undefined, readAt: string): AccountStatus {
+  const credDays = credential && credential.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, readAt) : null;
+  const paused = row.observation_role === "paused" || row.observation_role === "archived";
+  return {
+    token: credential && credDays !== null
+      ? credDays < 0 || credential.phase === "expired" ? "Token expired" : `Token in ${credDays} d` : null,
+    stale: row.nav.status === "stale" && !paused,
+    drift: row.config.state === "drift" && row.config.drift_count.status === "known" && row.config.drift_count.value > 0,
+  };
+}
+
+/** Folded only when the pause itself is confirmed and nothing about the account needs a look. */
+function isQuiet(row: N1BookRow, status: AccountStatus): boolean {
+  const runtimeQuiet = !row.observed_state || row.observed_state === "no_runtime" || isPausedWithoutRuntime(row);
+  return accountRunStateLabel(row) === "Paused" && runtimeQuiet && row.nav.status !== "unknown"
+    && !status.token && !status.stale && !status.drift;
+}
+
+function AccountRow({ row, status, hideAmounts, usdRates, onOpen }: { row: N1BookRow; status: AccountStatus }
+  & Pick<AccountsListProps, "hideAmounts" | "onOpen"> & Required<Pick<AccountsListProps, "usdRates">>) {
+  const badge = accountDisplayBadge(row);
+  const known = row.nav.status === "unknown" ? null : row.nav;
+  const when = relative(known?.observed_at);
+  const lastNavOnly = row.nav.status === "stale" && !status.stale;
+  const nativeText = formatMoney(known?.amount ?? null, known?.currency ?? null, { digits: 0 });
+  const convertedUsd = known && known.currency && known.currency !== "USD"
+    ? convertOverviewAmount(known.amount, known.currency, null, "USD", usdRates)
+    : null;
+  const usdText = convertedUsd?.value ? formatMoney(convertedUsd.value, "USD", { digits: 0 }) : null;
+  return (
+    <button type="button" className="mrd-v5row" onClick={() => onOpen(row.target_id)} data-target={row.target_id}>
+      <span className="mrd-v5row-main">
+        <span className="mrd-v5row-title">
+          <b>{accountName(row)}</b>
+          {badge ? <span className="mrd-v5role" data-role={badge.kind}>{badge.label}</span> : null}
+        </span>
+        <small>
+          {accountRunStateLabel(row)}{when ? (lastNavOnly ? ` · Last NAV ${when}` : ` · ${when} reconciled`) : ""}
+          {status.stale ? <> · <em className="mrd-v5warn">No new data</em></> : null}
+          {status.token ? <> · <em className="mrd-v5warn">{status.token}</em></> : null}
+          {status.drift ? <> · <em className="mrd-v5warn">Settings differ from broker</em></> : null}
+        </small>
+        {isPausedWithoutRuntime(row) ? null : <RuntimeObservation row={row} />}
+      </span>
+      <span className="mrd-v5value" title={!hideAmounts && usdText && nativeText ? fxConversionTitle(nativeText) : undefined}>
+        {hideAmounts ? "••••" : usdText ? (
+          <>
+            <span>{usdText}</span>
+            {nativeText ? <small className="mrd-v5value-sub">{nativeText}</small> : null}
+          </>
+        ) : (nativeText ?? "—")}
+      </span>
+      <span className="mrd-v5chev" aria-hidden="true">›</span>
+    </button>
+  );
+}
+
 export function AccountsList({ asOf = null, timeZone, book, dormant, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, usdRates = {}, onOpen }: AccountsListProps) {
   const urgent = credentialsUnknown ? [] : attentionCredentials(credentials, credentialsReadAt);
+  const rows = book.map(row => ({ row, status: accountStatus(row, credentialForRow(row, urgent, credentials), credentialsReadAt) }));
+  // An unread token could need attention, so nothing is called quiet until it is read.
+  const quiet = credentialsUnknown ? [] : rows.filter(({ row, status }) => isQuiet(row, status));
+  const shown = rows.filter(item => !quiet.includes(item));
+  const render = (items: typeof rows) => items.map(({ row, status }) => (
+    <AccountRow key={row.target_id} row={row} status={status} hideAmounts={hideAmounts} usdRates={usdRates} onOpen={onOpen} />
+  ));
   return (
     <section className="mrd-v5accounts" aria-labelledby="mrd-home-accounts" data-stale={asOf && asOf.status !== "ready" ? "true" : undefined}>
       <h2 id="mrd-home-accounts" className="mrd-v5sec">Accounts</h2>
@@ -61,55 +132,14 @@ export function AccountsList({ asOf = null, timeZone, book, dormant, credentials
       <div className="mrd-v5card mrd-v5list">
         {credentialsUnknown ? <p className="mrd-v5note mrd-v5unk" role="status" data-unknown="true">{credentialsUnknownLabel()}</p> : null}
         {book.length === 0 ? <p className="mrd-v5note">No accounts to show yet.</p> : null}
-        {[...book].sort((a, b) => {
-          const ap = a.observation_role === "paused" || a.observation_role === "archived" ? 1 : 0;
-          const bp = b.observation_role === "paused" || b.observation_role === "archived" ? 1 : 0;
-          return ap - bp;
-        }).map(row => {
-          const badge = accountDisplayBadge(row);
-          const snapshot = row.nav.status === "known" || row.nav.status === "stale" ? row.nav.observed_at : null;
-          const when = relative(snapshot);
-          const base = accountRunStateLabel(row);
-          const credential = credentialForRow(row, urgent, credentials);
-          const credDays = credential && credential.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, credentialsReadAt) : null;
-          const isPaused = row.observation_role === "paused" || row.observation_role === "archived";
-          const stale = row.nav.status === "stale" && !isPaused;
-          const pausedLastNav = isPaused && row.nav.status === "stale";
-          const drift = row.config.state === "drift" && row.config.drift_count.status === "known" && row.config.drift_count.value > 0;
-          const navAmount = row.nav.status === "unknown" ? null : row.nav.amount;
-          const navCurrency = row.nav.status === "unknown" ? null : row.nav.currency;
-          const nativeText = formatMoney(navAmount, navCurrency, { digits: 0 });
-          const convertedUsd = navAmount !== null && navCurrency && navCurrency !== "USD"
-            ? convertOverviewAmount(navAmount, navCurrency, null, "USD", usdRates)
-            : null;
-          const usdText = convertedUsd?.value ? formatMoney(convertedUsd.value, "USD", { digits: 0 }) : null;
-          return (
-            <button key={row.target_id} type="button" className="mrd-v5row" onClick={() => onOpen(row.target_id)} data-target={row.target_id}>
-              <span className="mrd-v5row-main">
-                <span className="mrd-v5row-title">
-                  <b>{accountName(row)}</b>
-                  {badge ? <span className="mrd-v5role" data-role={badge.kind}>{badge.label}</span> : null}
-                </span>
-                <small>
-                  {base}{when ? (pausedLastNav ? ` · Last NAV ${when}` : ` · ${when} reconciled`) : ""}
-                  {stale ? <> · <em className="mrd-v5warn">No new data</em></> : null}
-                  {credential && credDays !== null ? <> · <em className="mrd-v5warn">{credDays < 0 || credential.phase === "expired" ? "Token expired" : `Token in ${credDays} d`}</em></> : null}
-                  {drift ? <> · <em className="mrd-v5warn">Settings differ from broker</em></> : null}
-                </small>
-                <RuntimeObservation row={row} />
-              </span>
-              <span className="mrd-v5value" title={!hideAmounts && usdText && nativeText ? fxConversionTitle(nativeText) : undefined}>
-                {hideAmounts ? "••••" : usdText ? (
-                  <>
-                    <span>{usdText}</span>
-                    {nativeText ? <small className="mrd-v5value-sub">{nativeText}</small> : null}
-                  </>
-                ) : (nativeText ?? "—")}
-              </span>
-              <span className="mrd-v5chev" aria-hidden="true">›</span>
-            </button>
-          );
-        })}
+        {render(shown)}
+        {/* With nothing else to show, a fold would hide the whole list. */}
+        {quiet.length > 0 && shown.length > 0 ? (
+          <details className="mrd-v5fold">
+            <summary>{`${quiet.length} paused, nothing to check`}</summary>
+            {render(quiet)}
+          </details>
+        ) : render(quiet)}
       </div>
     </section>
   );

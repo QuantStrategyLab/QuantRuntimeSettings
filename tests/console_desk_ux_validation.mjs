@@ -120,7 +120,7 @@ assert.equal(drawdownBasisText(false, null), null);
 
 // 8. Controls: Governance and Sign out are real controls (not screen-reader-only), Confirm became Review, stop/resume/tier differ.
 const topBar = src("desk/shell/TopBar.tsx");
-assert.match(topBar, /className="mrd-v5pill mrd-v5navlink" href="\/\?page=decisions"/);
+assert.doesNotMatch(topBar, /page=decisions/, "no second link that reloads into the approvals drawer");
 assert.match(topBar, /className="mrd-v5pill mrd-v5navlink" onClick=\{onSignOut\}/);
 assert.doesNotMatch(topBar, /className="mrd-v5sr" (href|onClick)/, "no interactive control is visually hidden");
 const homePage = src("desk/home/HomePage.tsx");
