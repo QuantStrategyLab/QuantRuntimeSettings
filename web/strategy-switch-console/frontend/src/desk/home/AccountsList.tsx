@@ -6,7 +6,7 @@ import { convertOverviewAmount } from "../overview/fx.ts";
 import { AsOfLine } from "./AsOf.tsx";
 import type { AsOf } from "./asOf.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
-import { accountDisplayBadge, accountName, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, accountRunStateLabel, isAccountPaused } from "./model";
+import { accountDisplayBadge, accountName, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, accountRunStateLabel, isAccountPaused, unreadCredentials } from "./model";
 
 interface AccountsListProps {
   /** Freshness of the broker reads behind this block; null while they have not answered. */
@@ -54,16 +54,22 @@ function credentialForRow(
 interface AccountStatus {
   /** Text about the token, or null when it needs no attention. */
   token: string | null;
+  /** The token is due or was never read, so the account is not quiet. */
+  tokenOpen: boolean;
   stale: boolean;
   drift: boolean;
 }
 
-function accountStatus(row: N1BookRow, credential: CredentialItem | undefined, readAt: string): AccountStatus {
+function accountStatus(row: N1BookRow, urgent: readonly CredentialItem[], credentials: readonly CredentialItem[], readAt: string): AccountStatus {
+  const credential = credentialForRow(row, urgent, credentials);
+  const unread = !credential && credentialForRow(row, unreadCredentials(credentials), credentials) !== undefined;
   const credDays = credential && credential.expiry.status === "known" ? signedDaysLeft(credential.expiry.at, readAt) : null;
   const paused = row.observation_role === "paused" || row.observation_role === "archived";
   return {
     token: credential && credDays !== null
-      ? credDays < 0 || credential.phase === "expired" ? "Token expired" : `Token in ${credDays} d` : null,
+      ? credDays < 0 || credential.phase === "expired" ? "Token expired" : `Token in ${credDays} d`
+      : credential || unread ? "Token status unknown" : null,
+    tokenOpen: credential !== undefined || unread,
     stale: row.nav.status === "stale" && !paused,
     drift: row.config.state === "drift" && row.config.drift_count.status === "known" && row.config.drift_count.value > 0,
   };
@@ -73,7 +79,7 @@ function accountStatus(row: N1BookRow, credential: CredentialItem | undefined, r
 function isQuiet(row: N1BookRow, status: AccountStatus): boolean {
   const runtimeQuiet = !row.observed_state || row.observed_state === "no_runtime" || isPausedWithoutRuntime(row);
   return accountRunStateLabel(row) === "Paused" && runtimeQuiet && row.nav.status !== "unknown"
-    && !status.token && !status.stale && !status.drift;
+    && !status.tokenOpen && !status.stale && !status.drift;
 }
 
 function AccountRow({ row, status, hideAmounts, usdRates, onOpen }: { row: N1BookRow; status: AccountStatus }
@@ -117,7 +123,7 @@ function AccountRow({ row, status, hideAmounts, usdRates, onOpen }: { row: N1Boo
 
 export function AccountsList({ asOf = null, timeZone, book, dormant, credentials, credentialsReadAt, credentialsUnknown = false, hideAmounts, usdRates = {}, onOpen }: AccountsListProps) {
   const urgent = credentialsUnknown ? [] : attentionCredentials(credentials, credentialsReadAt);
-  const rows = book.map(row => ({ row, status: accountStatus(row, credentialForRow(row, urgent, credentials), credentialsReadAt) }));
+  const rows = book.map(row => ({ row, status: accountStatus(row, urgent, credentials, credentialsReadAt) }));
   // An unread token could need attention, so nothing is called quiet until it is read.
   const quiet = credentialsUnknown ? [] : rows.filter(({ row, status }) => isQuiet(row, status));
   // Running accounts first; the sort is stable, so each group keeps the server's order.

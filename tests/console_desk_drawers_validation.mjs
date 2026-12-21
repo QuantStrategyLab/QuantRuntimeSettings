@@ -485,13 +485,17 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     const live = { ...sgdRow, target_id: "live", observation_role: "active", scheduler_state: "enabled", observed_state: "matched" };
     const list = (book, extra = {}) => render(h(AccountsList, { book, credentials: [], credentialsReadAt: READ_AT, hideAmounts: false, onOpen: () => {}, ...extra }));
     const folded = html => html.match(/<details[\s\S]*?<\/details>/)?.[0] ?? "";
-    const both = list([quiet, live]);
+    const both = list([quiet, live]), order = html => [...html.matchAll(/data-target="(\w+)"/g)].map(match => match[1]);
     assert.ok(folded(both).includes('data-target="quiet"') && !folded(both).includes('data-target="live"'), "only the quiet paused account folds");
     assert.equal(both.includes("No active trading runtime"), false, "the paused state is said once");
     assert.equal(folded(list([quiet, live], { credentialsUnknown: true })), "", "unread tokens never count as nothing to check");
-    const flagged = { ...quiet, target_id: "flagged", pilot_stop: null };
-    const order = [...list([flagged, live]).matchAll(/data-target="(\w+)"/g)].map(match => match[1]);
-    assert.deepEqual(order, ["live", "flagged"], "running accounts come first");
+    for (const [phase, action] of [["unknown", false], ["expired", true]]) {
+      const token = { id: "t", platform: quiet.platform, label: "other", kind: "access_token", phase, requires_action: action, expiry: { status: "unknown", reason: "never_read" } };
+      const html = list([quiet, live], { credentials: [token] });
+      assert.equal(folded(html), "", `a ${phase} token without an expiry keeps its account in view`);
+      assert.ok(html.includes("Token status unknown"), "and says why");
+    }
+    assert.deepEqual(order(list([{ ...quiet, pilot_stop: null }, live])), ["live", "quiet"], "running accounts come first");
     assert.equal(folded(list([quiet])), "", "a list of only paused accounts stays visible");
     for (const [name, change] of Object.entries({
       "an unconfirmed stop": { pilot_stop: null }, "an unknown value": { nav: { status: "unknown", reason: "read_failed" } },
