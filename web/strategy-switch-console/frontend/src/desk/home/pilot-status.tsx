@@ -125,7 +125,10 @@ export function usePilotStatus(refreshToken: number) {
 
 export function pilotFreshness({ record, nowIso, session, ops }: StatusProps): FreshnessChipState {
   if (record === undefined) return { kind: "loading" };
-  if (!record) return { kind: "read", data_status: "unavailable", age_seconds: null };
+  // No record can mean not deployed, never synced or a failed read. None of these is healthy, so the
+  // top bar turns unknown; with a stop on file the missing evidence blocks.
+  if (!record) return ops?.stops?.length
+    ? { kind: "read", data_status: "unavailable", age_seconds: null } : { kind: "failed", source: "pilot" };
   const age = (at: string) => Math.floor((Date.parse(nowIso) - Date.parse(at)) / 1000);
   const { monitor, snapshot, current } = record.status;
   const syncAge = Math.max(age(record.generated_at), age(monitor.last_run_at));

@@ -127,13 +127,15 @@ export function TopBar({
   const modeUnknown = modeKnown === null;
   const nextUnsupported = nextRun?.status === "unknown"
     && (nextRun.reason === "not_supported" || nextRun.reason === "source_unavailable");
-  const tone = worstTone([
+  const runtimeTone = worstTone([
     chip.tone === "unsupported" ? null : chip.tone,
-    freshnessTone(freshness),
     modeUnknown ? "unknown" : null,
     next?.tone === "unknown" && !nextUnsupported ? "unknown" : null,
   ]);
-  const shortLabel = t(STATUS_LABEL[tone]);
+  const tone = worstTone([runtimeTone, freshnessTone(freshness)]);
+  // Name the pilot when it is the only unknown, so another unknown read still looks different.
+  const pilotOnly = tone === "unknown" && runtimeTone === "ok" && freshness?.kind === "failed" && freshness.source === "pilot";
+  const shortLabel = t(pilotOnly ? "status.pilot_unknown" : STATUS_LABEL[tone]);
   const detail = chip.key ? t(chip.key, { age: formatAge(chip.ageSeconds) ?? "—" }) : "";
 
   return (

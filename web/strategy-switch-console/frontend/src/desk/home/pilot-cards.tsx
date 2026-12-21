@@ -251,7 +251,7 @@ export function PilotCards({ nowIso, session, refreshToken, onFreshness }: Pilot
   const cards = (["paper", "live"] as const).map(service => ({
     service, record: read?.services[service], ops: read?.ops?.[service], repository: read?.stop_repository, reload, nowIso, session,
   }));
-  const reads = cards.filter(card => card.record !== null || card.ops?.stops?.length).map(pilotFreshness);
+  const reads = cards.map(pilotFreshness);
   const key = JSON.stringify(reads);
   useEffect(() => { onFreshness?.(reads); }, [key, onFreshness]);
   return <div className="mrd-pilots">{cards.map(props => <PilotCard key={props.service} {...props} />)}</div>;
