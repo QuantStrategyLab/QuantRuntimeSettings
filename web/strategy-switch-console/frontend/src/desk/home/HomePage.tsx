@@ -320,6 +320,22 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
     <div className="mrd-v5page">
       {notice}
       <h1 className="mrd-sr-only">{t("home.title")}</h1>
+      <div className="mrd-v5cols">
+      <div className="mrd-v5lead">
+      <Hero
+        book={book} selected={selected} onSelect={setSelected}
+        totals={displayTotals ?? overviewData.totals} reportingCurrency={overviewData.reporting_currency}
+        asOf={overviewAsOf} timeZone={timeZone} freshness={overviewData.freshness} range={range} onRange={setRange}
+        selectedBenchmarks={benchmarks}
+        onToggleBenchmark={id => setBenchmarks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])}
+        lines={lines} yearPct={yearPct}
+        unadjustedCurve={Boolean(displaySeries?.unadjusted)}
+        unadjustedDay={selectedRow ? Boolean((observedSelected?.day_change && observedSelected.basis !== "cash_flow_adjusted") || (!observedSelected && selectedRow.return_basis === "nav_change_unadjusted")) : Boolean(displaySeries?.unadjusted)}
+        hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
+      />
+        <AccountsList dormant={overviewData.dormant} asOf={accountsAsOf} timeZone={timeZone} book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} usdRates={usdRates} onOpen={target => onDrawer("acct", target)} />
+      </div>
+        <div className="mrd-v5side">
       {visibleNeeds.length > 0 ? (
         <section className="mrd-v5approvals" aria-labelledby="mrd-home-approvals">
           <h3 id="mrd-home-approvals">{`${visibleNeeds.length} things need your decision`}</h3>
@@ -337,20 +353,6 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
           ))}
         </section>
       ) : null}
-      <Hero
-        book={book} selected={selected} onSelect={setSelected}
-        totals={displayTotals ?? overviewData.totals} reportingCurrency={overviewData.reporting_currency}
-        asOf={overviewAsOf} timeZone={timeZone} freshness={overviewData.freshness} range={range} onRange={setRange}
-        selectedBenchmarks={benchmarks}
-        onToggleBenchmark={id => setBenchmarks(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])}
-        lines={lines} yearPct={yearPct}
-        unadjustedCurve={Boolean(displaySeries?.unadjusted)}
-        unadjustedDay={selectedRow ? Boolean((observedSelected?.day_change && observedSelected.basis !== "cash_flow_adjusted") || (!observedSelected && selectedRow.return_basis === "nav_change_unadjusted")) : Boolean(displaySeries?.unadjusted)}
-        hideAmounts={masked} sample={performanceMock} bookUnknown={overviewData.book.status === "unknown"} usdRates={usdRates} menuOpen={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("menu") === "1"}
-      />
-      <div className="mrd-v5cols">
-        <AccountsList dormant={overviewData.dormant} asOf={accountsAsOf} timeZone={timeZone} book={book} credentials={items} credentialsReadAt={readAt} credentialsUnknown={credentialsUnknown} hideAmounts={masked} usdRates={usdRates} onOpen={target => onDrawer("acct", target)} />
-        <div className="mrd-v5side">
           <h2 className="mrd-v5sec mrd-v5side-sec">Risk and settings</h2>
           <RiskCard book={book} selected={selected} tiers={risk.saved} gateOpen={Object.values(risk.allowed).some(Boolean) && !risk.loading && !mock} blockedReason={blockedReason} notice={selected ? risk.notices[selected] ?? null : null}
             totals={overviewData.totals} observedDrawdownPct={observedDrawdownPct} drawdownBasis={drawdownBasis} asOf={overviewAsOf} timeZone={timeZone} onPick={pickTier} />

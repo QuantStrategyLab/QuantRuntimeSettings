@@ -109,7 +109,7 @@ Historical extension prerequisites (not current tasks or configuration-only prer
 
 The web surface is for low-frequency human intervention, not a trading or P&L dashboard:
 
-The interface uses a white canvas, a single deep teal accent and compact tables. Narrow screens use horizontal platform navigation and a horizontally scrollable account table that also accepts keyboard focus.
+The interface is one page separated by rules instead of cards. Each pilot service has one row: state on the left, Pause and Emergency stop in a fixed place on the right, or directly under the heading on phones. Assets and accounts are on the left; decisions, risk level and login tokens are on the right.
 
 - **Decisions and accounts** is the daily surface: pending research candidates, owner decisions and reconciliation confirmations precede the account list. Completed items leave the confirmation area; a failed research queue read is unavailable, never an empty queue.
 - Each account shows its configured strategy and switch, actual switch, scheduling, application status, observation age and one next step. Missing or stale readback stays unknown; an aligned switch with unknown scheduling is not shown as applied.

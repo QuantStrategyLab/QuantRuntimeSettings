@@ -2,6 +2,8 @@
    Literal colours live only in the light and dark blocks of this file.
    Unified with quantstrategylab.github.io and QuantAdvisorResearch. */
 
+@font-face { font-family: Archivo; src: url("./fonts/archivo.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
 :root {
   /* Colour, light: crisp alabaster canvas, pure white elevated cards, cobalt primary. */
   --surface-0: #F4F5F8;
@@ -47,13 +49,15 @@
   --qsl-block: #B3322C;
   --qsl-unknown: #5F6878;
   --qsl-observe: #5B6E86;
-  --mrd-bg: #F4F5F9;
+  --mrd-bg: #FFFFFF;
   --mrd-ink: #22233A;
   --mrd-ink-2: #56587A;
   --mrd-ink-3: #64667F;
   --mrd-panel: #FFFFFF;
   --mrd-panel-2: #EEF0FB;
   --mrd-line: #E6E7EF;
+  --mrd-rule: #D9DADF;
+  --mrd-hover: #F3F4F6;
   --mrd-highlight: #FFFFFF;
   --mrd-mint: var(--qsl-ok);
   --mrd-mint-soft: #E6F3EC;
@@ -90,7 +94,7 @@
   --mrd-shadow: 0 1px 2px #1113180A;
 
   /* Type, space, shape: theme independent. */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Inter", system-ui, sans-serif;
+  --font-sans: Archivo, -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Inter", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --mrd-font-serif: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
   --mrd-radius: 20px;
@@ -202,13 +206,15 @@
   --qsl-block: #FF7B72;
   --qsl-unknown: #98A1B0;
   --qsl-observe: #9AAEC7;
-  --mrd-bg: #101119;
+  --mrd-bg: #181A24;
   --mrd-ink: #ECEDF3;
   --mrd-ink-2: #B7B9CC;
   --mrd-ink-3: #8D90A6;
   --mrd-panel: #181A24;
   --mrd-panel-2: #1C2033;
   --mrd-line: #262838;
+  --mrd-rule: #3A3C4C;
+  --mrd-hover: #232634;
   --mrd-highlight: #FFFFFF0A;
   --mrd-mint: var(--qsl-ok);
   --mrd-mint-soft: #12291D;

@@ -7,7 +7,6 @@ import {
   getPlatformDescriptor,
   isPlatformPaperAccountId,
   platformLabel as canonicalPlatformLabel,
-  platformShortCode,
 } from "../../../../platform_adapters.js";
 import { bookGroup } from "../overview/BookGrid.tsx";
 
@@ -110,10 +109,6 @@ export function strategyDisplayName(profile: string | null | undefined, fallback
   if (!key) return fallback;
   const mapped = displayName("strategies", key, "en", "", "");
   return mapped && mapped !== key ? mapped : fallback;
-}
-
-export function accountShort(row: Pick<N1BookRow, "platform">): string {
-  return platformShortCode(row.platform);
 }
 
 export function isTrading(row: N1BookRow): boolean {

@@ -6,7 +6,7 @@ import { convertOverviewAmount } from "../overview/fx.ts";
 import { AsOfLine } from "./AsOf.tsx";
 import type { AsOf } from "./asOf.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
-import { accountDisplayBadge, accountName, accountShort, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, accountRunStateLabel } from "./model";
+import { accountDisplayBadge, accountName, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, accountRunStateLabel } from "./model";
 
 interface AccountsListProps {
   /** Freshness of the broker reads behind this block; null while they have not answered. */
@@ -85,7 +85,6 @@ export function AccountsList({ asOf = null, timeZone, book, dormant, credentials
           const usdText = convertedUsd?.value ? formatMoney(convertedUsd.value, "USD", { digits: 0 }) : null;
           return (
             <button key={row.target_id} type="button" className="mrd-v5row" onClick={() => onOpen(row.target_id)} data-target={row.target_id}>
-              <span className="mrd-v5avatar">{accountShort(row)}</span>
               <span className="mrd-v5row-main">
                 <span className="mrd-v5row-title">
                   <b>{accountName(row)}</b>
