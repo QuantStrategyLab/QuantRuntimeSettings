@@ -6,7 +6,7 @@ import { convertOverviewAmount } from "../overview/fx.ts";
 import { AsOfLine } from "./AsOf.tsx";
 import type { AsOf } from "./asOf.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
-import { accountDisplayBadge, accountName, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, accountRunStateLabel } from "./model";
+import { accountDisplayBadge, accountName, attentionCredentials, credentialsUnknownLabel, fxConversionTitle, accountRunStateLabel, isAccountPaused } from "./model";
 
 interface AccountsListProps {
   /** Freshness of the broker reads behind this block; null while they have not answered. */
@@ -120,7 +120,9 @@ export function AccountsList({ asOf = null, timeZone, book, dormant, credentials
   const rows = book.map(row => ({ row, status: accountStatus(row, credentialForRow(row, urgent, credentials), credentialsReadAt) }));
   // An unread token could need attention, so nothing is called quiet until it is read.
   const quiet = credentialsUnknown ? [] : rows.filter(({ row, status }) => isQuiet(row, status));
-  const shown = rows.filter(item => !quiet.includes(item));
+  // Running accounts first; the sort is stable, so each group keeps the server's order.
+  const shown = rows.filter(item => !quiet.includes(item))
+    .sort((a, b) => Number(isAccountPaused(a.row)) - Number(isAccountPaused(b.row)));
   const render = (items: typeof rows) => items.map(({ row, status }) => (
     <AccountRow key={row.target_id} row={row} status={status} hideAmounts={hideAmounts} usdRates={usdRates} onOpen={onOpen} />
   ));
