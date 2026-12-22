@@ -435,6 +435,15 @@ function pilotCard(service, post, ops, record) {
   assert.match(view(undefined, [stop]).seen, /Stop not confirmed.*Run Cancel All in the broker app.*I ran Cancel All/);
   const unread = view(status => { status.stops = [{ ...base.services.paper.stops[0], jobs_paused: null }]; }, [stop]);
   assert.match(unread.seen, /Permit disabled yes · Jobs paused unknown/);
+  // Stale evidence keeps the unconfirmed Cancel All on screen. Only a current closed emergency retires it.
+  const readBack = status => { status.stops = [base.services.paper.stops[0]]; };
+  const stale = view(status => { readBack(status); status.controls.as_of = "2030-01-08T14:40:00Z"; }, [stop]);
+  assert.match(stale.seen, /History · stopped.*Run Cancel All in the broker app.*I ran Cancel All.*Current state unknown/);
+  assert.doesNotMatch(view(status => { readBack(status); status.controls.as_of = "2030-01-08T14:40:00Z"; }, [{ ...stop, confirmed_at: confirmedAt }]).seen, /Run Cancel All/);
+  const newer = [56, 57, 58].map(minute => ({ ...base.services.paper.stops[0], request_id: crypto.randomUUID(), kind: "pause", check: null, at: `2030-01-08T14:${minute}:00Z` }));
+  const outside = open => view(status => { status.stops = newer; status.controls.open_emergency = open; }, [stop]).seen;
+  assert.match(outside(true), /Run Cancel All in the broker app/);
+  assert.doesNotMatch(outside(false), /Run Cancel All/);
 }
 
 console.log("console_desk_pilot_wiring_validation: PASS");

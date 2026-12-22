@@ -132,6 +132,8 @@ function StopHistory({ stop, result, service, nowIso, act, busy, controls, histo
   const ago = agoFrom(nowIso);
   const verified = check?.phase !== "rejected" && pilotZeroConfirmed(evidence, check?.request_id, confirmed_at);
   const pending = emergency && controls?.zero_check_pending && !verified;
+  // Only current evidence of a closed emergency can retire an unconfirmed Cancel All. Lost evidence cannot.
+  const cancelDue = emergency && !confirmed_at && (!historical || !controls || controls.open_emergency || pending);
   return <div className="mrd-pilot-status">
     <strong>{service.toUpperCase()} · {labels[stop.kind]} · Relay {phase === "rejected" ? "refused" : phase}
       {historical ? " · History · " : " · QIO "}{state}{service === "live" && ` · ${liveScope}`}</strong>
@@ -139,7 +141,7 @@ function StopHistory({ stop, result, service, nowIso, act, busy, controls, histo
     {warn && <div role="alert" className="mrd-pilot-warn">{verifyStop}</div>}
     {result && !historical && (!result.jobs_paused || (service === "paper" && !result.permit_disabled))
       && <div className="mrd-pilot-warn">{readback(result, service)}</div>}
-    {emergency && !confirmed_at && (!historical || pending) && <div role="alert" className="mrd-pilot-warn">
+    {cancelDue && <div role="alert" className="mrd-pilot-warn">
       Run Cancel All in the broker app.{" "}
       <button type="button" className="mrd-v5pill" disabled={busy} onClick={() => act({ action: "confirm", target })}>I ran Cancel All</button>
     </div>}
