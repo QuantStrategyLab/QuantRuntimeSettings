@@ -68,7 +68,7 @@ jobs:
           persist-credentials: false
 
       - name: Authenticate with GCP via OIDC
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
           project_id: ${{ secrets.DIGEST_DEPLOY_GCP_PROJECT_ID || secrets.DIGEST_GCP_PROJECT_ID }}
           workload_identity_provider: ${{ secrets.DIGEST_DEPLOY_WIF_PROVIDER || secrets.DIGEST_GCP_WORKLOAD_IDENTITY_PROVIDER }}
