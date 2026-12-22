@@ -6,6 +6,7 @@ import {
   SESSION_TTL_SECONDS,
   AUTH_CONFIG_KEY,
 } from "./constants.js";
+import { BROKER_READONLY_PREFIX, readBrokerReadonlyClaims } from "./broker_session.js";
 import { parseCookies, base64UrlEncodeJson, base64UrlEncodeBytes, base64UrlDecode } from "./cookies.js";
 import { loadAuthConfig, isAllowedPrincipal, isAdminPrincipal } from "./principals.js";
 import { normalizeOrgList, uniqueStrings } from "./identity_lists.js";
@@ -53,12 +54,20 @@ export async function readPrimarySession(request, env) {
   return { login, orgs, allowed: isAllowedPrincipal(login, orgs, authConfig), admin, readonlyVerify: false };
 }
 
-export async function readReadonlyVerifySession(request, env) {
+function readonlyVerifyIdentity() {
+  return { login: "readonly-verify", orgs: [], allowed: true, admin: false, readonlyVerify: true };
+}
+
+export async function readReadonlyVerifySession(request, env, brokerKeys = undefined) {
+  const token = parseCookies(request.headers.get("Cookie") || "")[READONLY_VERIFY_COOKIE];
+  if (!token) return null;
+  // Agents get a session from the broker. The deploy checks still sign with the shared secret.
+  if (token.startsWith(BROKER_READONLY_PREFIX)) {
+    const claims = await readBrokerReadonlyClaims(token, new URL(request.url).origin, brokerKeys);
+    return claims ? readonlyVerifyIdentity() : null;
+  }
   const secret = String(env?.VERIFY_SESSION_SECRET || "").trim();
   if (secret.length < 16) return null;
-  const cookies = parseCookies(request.headers.get("Cookie") || "");
-  const token = cookies[READONLY_VERIFY_COOKIE];
-  if (!token) return null;
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [payloadPart, signature] = parts;
@@ -86,7 +95,7 @@ export async function readReadonlyVerifySession(request, env) {
   if (tokenAud !== requestOrigin) {
     return null;
   }
-  return { login: "readonly-verify", orgs: [], allowed: true, admin: false, readonlyVerify: true };
+  return readonlyVerifyIdentity();
 }
 
 export const READONLY_VERIFY_MUTATION_ERROR = "readonly verify session cannot mutate state";

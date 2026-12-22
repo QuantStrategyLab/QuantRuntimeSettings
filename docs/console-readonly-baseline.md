@@ -100,7 +100,13 @@ by `VERIFY_SESSION_SECRET`:
   `__readonly_verify` with `401` or `403`, and token/feature-gated
   `/api/internal/*` or `*/sync` routes fail closed (`401`/`403`/`404`/`503`,
   `ok: false`).
-- **Secret placement**: store identical `VERIFY_SESSION_SECRET` values in the
+- **Broker sessions**: agents outside CI use a cookie signed by the AgentOps
+  broker instead (`ed1.<payload>.<sig>`, Ed25519, at most 300 seconds). The Worker
+  holds only the public keys in
+  [`application/auth/broker_session.js`](../web/strategy-switch-console/application/auth/broker_session.js)
+  and requires `iss: "agentops-broker"`, a listed `kid`, and the same role, origin
+  and time checks. The resulting identity and limits are the same as above.
+- **Secret placement** (CI checks only): store identical `VERIFY_SESSION_SECRET` values in the
   Cloudflare Worker (`runtime-strategy-switch` deployment) and strictly inside
   the `runtime-strategy-switch` GitHub Environment in `QuantRuntimeSettings`
   (never as a repository-wide secret).
