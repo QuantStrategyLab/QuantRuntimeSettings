@@ -3,10 +3,10 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-# Reviewed pins: v3.2.0 and v3.4.0 (accepted during the Dependabot bump).
+# Reviewed pins: v3.2.0 and v3.5.0.
 PINNED_APP_TOKEN_ACTIONS = (
     "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1",
-    "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
+    "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e",
 )
 MANUAL_STRATEGY_SWITCH = ".github/workflows/manual-strategy-switch.yml"
 UPGRADED_WORKFLOWS = (
