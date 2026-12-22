@@ -10,7 +10,8 @@ import {
   readSession,
 } from "../web/strategy-switch-console/application/auth/session.js";
 import { createDeskAuth, DeskError, deskErrorResponse } from "../web/strategy-switch-console/application/desk/http.js";
-import { base64UrlEncodeJson } from "../web/strategy-switch-console/application/auth/cookies.js";
+import { BROKER_READONLY_KEYS } from "../web/strategy-switch-console/application/auth/broker_session.js";
+import { base64UrlDecodeBytes, base64UrlEncodeBytes, base64UrlEncodeJson } from "../web/strategy-switch-console/application/auth/cookies.js";
 import { PUBLIC_ROUTES } from "../web/strategy-switch-console/application/read_contracts.js";
 import worker from "../web/strategy-switch-console/worker.js";
 
@@ -120,6 +121,58 @@ test("valid __readonly_verify cookie yields non-admin readonly session", async (
   assert.equal(session?.admin, false);
   assert.equal(session?.readonlyVerify, true);
   assert.equal(isReadonlyVerifyMutation(req, session), false);
+});
+
+async function brokerSigner() {
+  const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+  const keys = { k1: base64UrlEncodeBytes(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))) };
+  const sign = async (overrides = {}) => {
+    const iat = Math.floor(Date.now() / 1000);
+    const signed = `ed1.${base64UrlEncodeJson({
+      iss: "agentops-broker", role: "readonly_verify", kid: "k1", aud: ORIGIN, iat, exp: iat + 300, ...overrides,
+    })}`;
+    const signature = await crypto.subtle.sign("Ed25519", pair.privateKey, new TextEncoder().encode(signed));
+    return `${signed}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
+  };
+  const read = (token, env = {}, trusted = keys) => readReadonlyVerifySession(
+    new Request(`${ORIGIN}/api/desk/overview`, { headers: { Cookie: `__readonly_verify=${token}` } }), env, trusted,
+  );
+  return { sign, read };
+}
+
+test("a broker session has exactly the rights of the shared-secret session and needs no secret", async () => {
+  const { sign, read } = await brokerSigner();
+  const shared = await readReadonlyVerifySession(
+    new Request(`${ORIGIN}/api/desk/overview`, { headers: { Cookie: await makeReadonlyCookie() } }), { VERIFY_SESSION_SECRET: VERIFY_SECRET },
+  );
+  assert.deepEqual(await read(await sign()), shared);
+  assert.equal(shared.admin, false);
+});
+
+test("broker sessions are refused for a wrong key, origin, claim, lifetime or format", async () => {
+  const { sign, read } = await brokerSigner();
+  const nowSec = Math.floor(Date.now() / 1000);
+  for (const overrides of [
+    { aud: "https://other.example.workers.dev" }, { aud: `${ORIGIN}/` }, { kid: "k2" }, { kid: "toString" }, { kid: 1 },
+    { iss: "cloud-deploy-kit" }, { role: "admin" }, { exp: nowSec - 1 }, { exp: nowSec + 400 }, { iat: nowSec + 120 }, { iat: "1" },
+  ]) {
+    assert.equal(await read(await sign(overrides)), null, JSON.stringify(overrides));
+  }
+  const token = await sign();
+  for (const bad of [`${token}.extra`, "ed1..", "ed1.a.b", `${token.slice(0, -4)}AAAA`, token.replace("ed1.", "ed2.")]) {
+    assert.equal(await read(bad), null);
+  }
+  // The deployed key did not sign this token, and the shared secret cannot vouch for it either.
+  assert.equal(await read(token, { VERIFY_SESSION_SECRET: VERIFY_SECRET }, BROKER_READONLY_KEYS), null);
+  const res = await worker.fetch(new Request(`${ORIGIN}/api/desk/pilot/status`, { headers: { Cookie: `__readonly_verify=${token}` } }), testEnv(), {});
+  assert.equal(res.status, 401);
+});
+
+test("deployed broker keys are valid Ed25519 public keys", async () => {
+  for (const key of Object.values(BROKER_READONLY_KEYS)) {
+    const imported = await crypto.subtle.importKey("raw", base64UrlDecodeBytes(key), "Ed25519", false, ["verify"]);
+    assert.equal(imported.type, "public");
+  }
 });
 
 test("invalid, expired, future-iat, wrong-aud, excessive-ttl, or bad-sig tokens are rejected", async () => {

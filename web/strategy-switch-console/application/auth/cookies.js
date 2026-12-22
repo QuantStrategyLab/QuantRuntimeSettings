@@ -16,12 +16,16 @@ export function base64UrlEncodeBytes(bytes) {
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-export function base64UrlDecode(value) {
+export function base64UrlDecodeBytes(value) {
   const base64 = value.replaceAll("-", "+").replaceAll("_", "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return new TextDecoder().decode(bytes);
+  return bytes;
+}
+
+export function base64UrlDecode(value) {
+  return new TextDecoder().decode(base64UrlDecodeBytes(value));
 }
 
 export function parseCookies(header) {
