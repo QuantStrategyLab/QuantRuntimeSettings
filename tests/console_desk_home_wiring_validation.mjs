@@ -22,6 +22,18 @@ const base = fixture("n1-overview.ok");
   assert.match(plain(masked), /Dormant: Firstrade \(3\)/);
   assert.doesNotMatch(masked, /7,000|last NAV/);
 }
+// A NAV curve that still contains deposits and withdrawals says so next to the benchmarks it is drawn with.
+{
+  const note = /Portfolio is not adjusted for deposits or withdrawals, so it is not comparable with the benchmarks/;
+  const withCurve = async change => {
+    const page = session({ overview: structuredClone(base) });
+    change(globalThis.__deskResults.performance.data.observed_curves);
+    return plain(await page.render());
+  };
+  assert.match(await withCurve(() => {}), note);
+  assert.doesNotMatch(await withCurve(curves => { curves.portfolio.basis = "cash_flow_adjusted"; }), note);
+  assert.doesNotMatch(await withCurve(curves => { curves.portfolio = null; }), note, "no curve, no note");
+}
 const observedOverview = (byCurrency, extra = {}) => {
   const overview = structuredClone(base);
   overview.totals.status = "partial";

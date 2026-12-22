@@ -218,6 +218,9 @@ export function Hero(props: HeroProps) {
           return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
         }}
         formatPct={value => signedPercent(value)} />
+      {unadjustedCurve && lines.some(line => line.id === "me") ? (
+        <p className="mrd-v5note" data-basis="unadjusted">{row ? accountName(row) : "Portfolio"} is not adjusted for deposits or withdrawals, so it is not comparable with the benchmarks.</p>
+      ) : null}
     </section>
     </div>
   );
