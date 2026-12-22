@@ -388,6 +388,10 @@
 .mrd-pilot-status dl div { display: flex; justify-content: space-between; gap: 8px; }
 .mrd-pilot-status dd { margin: 0; text-align: right; color: var(--mrd-ink); font-weight: 600; }
 .mrd-pilot-status summary { cursor: pointer; color: var(--mrd-ink); font-weight: 600; }
+.mrd-pilot-evidence summary { width: fit-content; padding: 4px 0; font-weight: 400; color: var(--mrd-ink-2); }
+.mrd-pilot-evidence > :not(summary) { margin-top: 5px; }
+/* A problem is stated above. Its copy in the evidence stays plain. */
+.mrd-pilot .mrd-pilot-evidence .mrd-pilot-warn { font-size: inherit; line-height: inherit; font-weight: 600; }
 @media (max-width: 860px) {
   .mrd-pilots { margin-bottom: 20px; }
   .mrd-pilot { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }

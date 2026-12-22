@@ -101,7 +101,7 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   const timeout = render()[0];
   assert.match(timeout, /Stop not confirmed.*NEW stop request/);
   assert.match(timeout, /https:\/\/github.com\/demo\/ops\/actions\/workflows\/pilot-stop.yml/);
-  assert.match(plain(timeout), /Permit may be enabled.*Source resume.*Counters read failed.*Historical snapshot/);
+  assert.match(plain(timeout), /Permit may be enabled.*Counters read failed.*Evidence and times.*Source resume.*Historical snapshot/);
   assert.doesNotMatch(plain(timeout), /QIO stopped|Missing calls|LEASE_UNAVAILABLE/);
   stop.requested_at = "2030-01-08T14:57:01Z";
   assert.doesNotMatch(render()[0], /Stop not confirmed/);
@@ -356,7 +356,7 @@ function pilotCard(service, post, ops, record) {
   assert.ok(pending.find("Pause") && pending.find("Emergency stop"));
   ops.latest_request_at = "2030-01-08T14:40:00Z";
   record.generated_at = "2030-01-08T14:44:59Z";
-  assert.match(render().text(), /Stale.*Current state unknown.*Last evidence/);
+  assert.match(render().text(), /Current state unknown.*Last evidence.*Stale/);
   assert.doesNotMatch(render().text(), /Request resume|Reset PAPER|Permit disabled/);
   record.generated_at = NOW;
   controls.as_of = "2030-01-08T14:44:59Z";
@@ -377,6 +377,73 @@ function pilotCard(service, post, ops, record) {
   assert.match(render().text(), /Pending — current state unknown/);
   delete paper.controls;
   assert.doesNotMatch(render().text(), /Request resume|Reset PAPER|Reconcile reset|Check zero now/);
+}
+
+// Folding: healthy evidence is one click away. A problem, an unknown or a next step never is.
+{
+  const base = phoneSummary(JSON.parse(readFileSync(new URL("./fixtures/pilot-status.json", import.meta.url))));
+  const quietDelivery = { pending: 0, failed: 0, oldest_pending_seconds: null, overdue: 0 };
+  const healthy = () => {
+    const status = structuredClone(base.services.paper);
+    Object.assign(status.controls, { permit: "enabled", jobs: "enabled", cancel_all_required: false, open_emergency: false, awaiting: null });
+    Object.assign(status.current, { source: "snapshot", permit: "enabled", jobs_paused: false, snapshot_historical: false });
+    Object.assign(status.snapshot, { sampled_at: base.generated_at, reasons: {} });
+    Object.assign(status.snapshot.fields, { unknown_attempts: 0, unresolved_attempts: 0, daily_locked: false, cumulative_locked: false, review_required: false });
+    Object.assign(status.monitor, { missing_calls: 0, failed_calls: 0, alerts_today: 0, delivery: quietDelivery });
+    status.calls = [{ at: "2030-01-08T14:55:00Z", outcome: "completed", reasons: [], orders: ["terminal"] },
+      { at: "2030-01-08T14:50:00Z", outcome: "blocked", reasons: ["PILOT_QUOTE_TIME"], orders: ["terminal"] }];
+    return Object.assign(status, { stops: [] });
+  };
+  const view = (change = () => {}, stops = []) => {
+    const status = healthy();
+    change(status);
+    const html = pilotCard("paper", async () => assert.fail("render cannot dispatch"),
+      { latest_request_at: null, stops, complete: true, decisions: [] }, { generated_at: base.generated_at, status }).html();
+    assert.doesNotMatch(html, /<details[^>]* open/);
+    return { seen: plain(html.replace(/<details[\s\S]*?<\/details>/g, "")), all: plain(html) };
+  };
+  const calm = view();
+  assert.match(calm.seen, /Permit enabled · Jobs enabled.*Approval 14 days left.*Call 5 min ago · completed/);
+  assert.doesNotMatch(calm.seen, /Alert delivery|Monitor|Registration|Working orders|PILOT_QUOTE_TIME|\d{4}-\d\d-\d\dT/);
+  assert.match(calm.all, /Monitor.*Recent calls \(2\).*PILOT_QUOTE_TIME.*Recent decisions \(2\).*Working orders3/);
+  const call = (outcome, reasons, orders = ["terminal"], at = "2030-01-08T14:50:00Z") => status => { status.calls[1] = { at, outcome, reasons, orders }; };
+  const cases = [
+    [call("blocked", ["PILOT_SMOKE_REVIEW"]), /Needs you · The one-share test order/],
+    [call("completed", [], ["submitted", "unknown"]), /Orders submitted, unknown/],
+    [call("error", []), /error · Orders/], [call("unknown", []), /unknown · Orders terminal/], [call("blocked", []), /blocked · Orders/],
+    [status => { status.calls = []; }, /Call history unavailable.*Verify orders/],
+    [status => { status.snapshot.fields.daily_locked = true; }, /Daily lock: yes/],
+    [status => { status.snapshot.fields.unresolved_attempts = 2; }, /Unresolved attempts: 2/],
+    [status => { status.snapshot.fields.working_orders = null; status.snapshot.reasons.working_orders = "READ_FAILED"; }, /Working orders: unknown \(READ_FAILED\)/],
+    [status => { status.monitor.failed_calls = 1; }, /Failed calls 1/],
+    [status => { status.monitor.counter_state = "read_failed"; }, /Counters read failed/],
+    [status => { delete status.monitor.delivery; }, /Alert delivery unknown/],
+    [status => { status.monitor.delivery = { ...quietDelivery, pending: 1 }; }, /Oldest pending age unknown/],
+    [status => { status.monitor.delivery = { ...quietDelivery, failed: 1 }; }, /1 failed/],
+    [status => { status.run.registered = null; }, /Registration at sync · unknown/],
+    [status => { status.stop.last_result = "stop_unconfirmed"; }, /emergency · stop unconfirmed/],
+    [status => { status.decisions[1].result = "unknown"; }, /Investigate before any retry/],
+    [status => { status.decisions[0].result = "opened"; }, /Approve = add owner-approved.*Check the PR expiry/],
+    [status => { status.controls.permit = "unknown"; }, /Permit unknown/],
+  ];
+  for (const [change, expected] of cases) assert.match(view(change).seen, expected);
+  const same = view(status => { status.calls = [55, 50, 45].map(minute => ({ at: `2030-01-08T14:${minute}:00Z`, outcome: "blocked", reasons: ["PILOT_SMOKE_REVIEW"], orders: ["terminal"] })); });
+  assert.match(same.seen, /Call 5 min ago.*Same result in 3 recent calls/);
+  assert.equal(same.seen.match(/Needs you/g).length, 1);
+  const stop = { request_id: stopId, operation: "stop", kind: "emergency", phase: "accepted", workflow_run_id: "123",
+    requested_at: "2030-01-08T14:50:00Z", confirmed_at: null, check: null };
+  assert.match(view(undefined, [stop]).seen, /Stop not confirmed.*Run Cancel All in the broker app.*I ran Cancel All/);
+  const unread = view(status => { status.stops = [{ ...base.services.paper.stops[0], jobs_paused: null }]; }, [stop]);
+  assert.match(unread.seen, /Permit disabled yes · Jobs paused unknown/);
+  // Stale evidence keeps the unconfirmed Cancel All on screen. Only a current closed emergency retires it.
+  const readBack = status => { status.stops = [base.services.paper.stops[0]]; };
+  const stale = view(status => { readBack(status); status.controls.as_of = "2030-01-08T14:40:00Z"; }, [stop]);
+  assert.match(stale.seen, /History · stopped.*Run Cancel All in the broker app.*I ran Cancel All.*Current state unknown/);
+  assert.doesNotMatch(view(status => { readBack(status); status.controls.as_of = "2030-01-08T14:40:00Z"; }, [{ ...stop, confirmed_at: confirmedAt }]).seen, /Run Cancel All/);
+  const newer = [56, 57, 58].map(minute => ({ ...base.services.paper.stops[0], request_id: crypto.randomUUID(), kind: "pause", check: null, at: `2030-01-08T14:${minute}:00Z` }));
+  const outside = open => view(status => { status.stops = newer; status.controls.open_emergency = open; }, [stop]).seen;
+  assert.match(outside(true), /Run Cancel All in the broker app/);
+  assert.doesNotMatch(outside(false), /Run Cancel All/);
 }
 
 console.log("console_desk_pilot_wiring_validation: PASS");
