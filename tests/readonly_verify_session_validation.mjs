@@ -191,6 +191,29 @@ test("worker rejects admin-only GET routes under __readonly_verify with HTTP 403
   }
 });
 
+test("the pilot status is the one admin read open to __readonly_verify", async () => {
+  const cookie = await makeReadonlyCookie();
+  const env = testEnv();
+  const send = (path, headers, method = "GET") => worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers }), env, {});
+  const read = await send("/api/desk/pilot/status", { Cookie: cookie });
+  assert.equal(read.status, 200);
+  assert.deepEqual((await read.json()).services, { paper: null, live: null });
+  assert.equal((await send("/api/desk/pilot/status", {})).status, 401);
+  const session = await (await send("/api/session", { Cookie: cookie })).json();
+  assert.equal(session.admin, false);
+  assert.equal(session.readonly_verify, true);
+  assert.ok(!("readonly_verify" in await (await send("/api/session", {})).json()));
+
+  const auth = who => createDeskAuth({ readSession: async () => who, requireSameOrigin: () => {} });
+  const request = method => new Request(`${ORIGIN}/api/desk/pilot/status`, { method });
+  const verifier = { allowed: true, admin: false, readonlyVerify: true };
+  const denied = error => error instanceof DeskError && error.message === "admin_required";
+  await assert.rejects(auth({ allowed: true, admin: false, readonlyVerify: false })(request("GET"), env, { admin: true, readonlyVerify: true }), denied);
+  await assert.rejects(auth(verifier)(request("GET"), env, { admin: true }), denied);
+  await assert.rejects(auth(verifier)(request("POST"), env, { admin: true, readonlyVerify: true }), denied);
+  await assert.rejects(auth(verifier)(request("GET"), env, { admin: true, write: true, readonlyVerify: true }), denied);
+});
+
 test("createDeskAuth rejects non-admin write under __readonly_verify with readonly_verify_forbidden", async () => {
   const cookie = await makeReadonlyCookie();
   const env = testEnv();

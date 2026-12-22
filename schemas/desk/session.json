@@ -24,6 +24,10 @@
     "admin": {
       "type": "boolean"
     },
+    "readonly_verify": {
+      "const": true,
+      "description": "Present only for the short-lived verification session. It can read the pilot panel and cannot run any command."
+    },
     "server_time": {
       "$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Time"
     },

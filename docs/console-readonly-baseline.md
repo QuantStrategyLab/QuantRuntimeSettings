@@ -89,7 +89,8 @@ by `VERIFY_SESSION_SECRET`:
   solely against that origin within its bounded TTL.
 - **Identity & fail-closed boundaries**: resolves to
   `{ login: "readonly-verify", orgs: [], allowed: true, admin: false, readonlyVerify: true }`.
-  All `/api/admin/*` GET and mutation routes (including `/api/admin/kv-directory`)
+  `GET /api/desk/pilot/status` is the only administrator read open to this
+  session. All `/api/admin/*` GET and mutation routes (including `/api/admin/kv-directory`)
   fail with `403`, non-admin user mutation paths (`dispatchSwitch`,
   `requireUx1Session`, `accountDiagnosisResponse`, `credentialRotationResponse`,
   and `createDeskAuth` writes) fail closed with `403` via

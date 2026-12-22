@@ -218,7 +218,8 @@ export default function DeskApp() {
   const nowIso = serverNowIso(serverClock ? offsetMs : null, clientNow);
   const timeZone = session.state === "ready" ? resolveTimeZone(session.result.data.time_zone) : resolveTimeZone(null);
   const ribbonFreshness: FreshnessChipState = effectiveRibbonFreshness(ribbon);
-  const showPilot = access === "open" && session.state === "ready" && session.result.source === "live" && session.result.data.admin;
+  const viewer = access === "open" && session.state === "ready" && session.result.source === "live" ? session.result.data : null;
+  const showPilot = !!viewer && (viewer.admin || viewer.readonly_verify === true);
   const freshness = worstFreshness([ribbonFreshness, ...pageFreshness, ...(showPilot ? pilotFreshness : [])]);
 
   return (
@@ -247,7 +248,7 @@ export default function DeskApp() {
       {access === "open" ? (
         <>
           {showPilot && (
-            <PilotCards onFreshness={setPilotFreshness} nowIso={nowIso} refreshToken={refreshToken} session={ribbonReady?.sessions.find(item => item.market === "US")?.state ?? "unknown"} />
+            <PilotCards readOnly={!viewer.admin} onFreshness={setPilotFreshness} nowIso={nowIso} refreshToken={refreshToken} session={ribbonReady?.sessions.find(item => item.market === "US")?.state ?? "unknown"} />
           )}
           <HomePage api={api} t={t} quotaShown={quotaReached} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme} refreshToken={refreshToken} onFreshness={setPageFreshness} onSignOut={signOut}
             onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={() => { setDrawerDecision(null); closeDrawer(); }} onTheme={setTheme} onApprovals={onApprovals} />
