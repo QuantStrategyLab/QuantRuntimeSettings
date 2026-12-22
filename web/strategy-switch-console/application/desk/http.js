@@ -38,10 +38,12 @@ export function deskErrorResponse(error) {
 }
 
 export function createDeskAuth({ readSession, requireSameOrigin }) {
-  return async function deskAuth(request, env, { admin = false, write = false } = {}) {
+  return async function deskAuth(request, env, { admin = false, write = false, readonlyVerify = false } = {}) {
     const session = await readSession(request, env);
     if (session?.allowed !== true) throw new DeskError("login_required", 401);
-    if (admin && session.admin !== true) throw new DeskError("admin_required", 403);
+    // One admin observation can opt in to the short-lived verifier. It never opens a write.
+    const verifier = readonlyVerify && !write && request.method === "GET" && session.readonlyVerify === true;
+    if (admin && session.admin !== true && !verifier) throw new DeskError("admin_required", 403);
     if (write && isReadonlyVerifyMutation(request, session)) throw new DeskError("readonly_verify_forbidden", 403);
     if (write) {
       try { requireSameOrigin(request, { requireOrigin: true }); }

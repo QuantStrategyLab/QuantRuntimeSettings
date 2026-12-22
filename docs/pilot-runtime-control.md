@@ -145,7 +145,9 @@ reservations can still appear in the overdue count. Verify alert delivery
 independently if overdue or the pending age is unknown.
 
 Administrator sessions read `GET /api/desk/pilot/status` without triggering
-collection or repair. Each service retains its own generation time in KV.
+collection or repair. The short-lived `__readonly_verify` session can also
+read it. The Desk then shows the panel with every command disabled, and the
+Worker rejects every pilot command from that session. Each service retains its own generation time in KV.
 Publish serially because KV reads can lag. An older or conflicting update
 to a visible record returns 409. The Desk marks missing or invalid records
 unknown. In `qsl.desk.pilot_status.v1`, `complete` means both records are

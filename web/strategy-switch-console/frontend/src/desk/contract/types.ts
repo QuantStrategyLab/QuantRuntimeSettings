@@ -120,15 +120,7 @@ export type Benchmark =
 
 // ---------------------------------------------------------------- §3.1 session
 
-export interface DeskSession {
-  authenticated: boolean;
-  login: string | null;
-  allowed: boolean;
-  admin: boolean;
-  server_time: IsoTime;
-  /** Additive backend display zone (IANA); absent on older payloads. */
-  time_zone?: string;
-}
+export type { DeskSession } from "./session";
 
 // ---------------------------------------------------------------- §3.2 ribbon
 

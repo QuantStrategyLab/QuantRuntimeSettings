@@ -155,11 +155,12 @@ function StopHistory({ stop, result, service, nowIso, act, busy, controls, histo
   </div>;
 }
 
-function PilotCard({ service, ops, repository, reload, ...status }: CardProps) {
+function PilotCard({ service, ops, repository, reload, readOnly = false, ...status }: CardProps) {
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [cancelAll, setCancelAll] = useState(false);
   const [last, setLast] = useState<Attempt | null>(null);
-  const busy = !!last && !last.message;
+  const waiting = !!last && !last.message;
+  const busy = readOnly || waiting;
   const untracked = last && (last.action === "emergency" || last.action === "pause")
     && !ops?.stops.some(row => row.request_id === last.id);
   const overdue = last && Date.parse(status.nowIso) - Date.parse(last.started) >= 180_000;
@@ -169,7 +170,7 @@ function PilotCard({ service, ops, repository, reload, ...status }: CardProps) {
   const observation = pilotObservation(status.record, ops?.latest_request_at, status.nowIso);
   const asOf = summary?.controls?.as_of ?? status.record?.generated_at;
   const pending = observation.pending || !!(last
-    && (busy || !asOf || pilotTimeKey(last.started) > pilotTimeKey(asOf)));
+    && (waiting || !asOf || pilotTimeKey(last.started) > pilotTimeKey(asOf)));
   const available = observation.available && !pending;
   const controls = paper && available ? summary?.controls : undefined;
   const target = summary?.stops?.[0]?.request_id;
@@ -190,6 +191,7 @@ function PilotCard({ service, ops, repository, reload, ...status }: CardProps) {
   }
 
   async function submit(next: Prompt) {
+    if (readOnly) return;
     const id = next.action === "confirm" ? next.target! : crypto.randomUUID();
     const started = new Date(Math.max(Date.now(), Date.parse(status.nowIso))).toISOString();
     setLast({ action: next.action, id, started });
@@ -204,8 +206,8 @@ function PilotCard({ service, ops, repository, reload, ...status }: CardProps) {
     <section className="mrd-v5card mrd-pilot" aria-label={`Pilot ${label}`}>
       <h2>Pilot <span className="mrd-v5tag">{label}</span></h2>
       <div className="mrd-v5ap-acts mrd-pilot-main">
-        <button type="button" className="mrd-v5pill" onClick={() => setPrompt({ action: "pause" })}>Pause</button>
-        <button type="button" className="mrd-v5pill mrd-v5act-stop" onClick={() => setPrompt({ action: "emergency" })}>Emergency stop</button>
+        <button type="button" className="mrd-v5pill" disabled={readOnly} onClick={() => setPrompt({ action: "pause" })}>Pause</button>
+        <button type="button" className="mrd-v5pill mrd-v5act-stop" disabled={readOnly} onClick={() => setPrompt({ action: "emergency" })}>Emergency stop</button>
       </div>
       <div className="mrd-v5ap-acts mrd-pilot-more">
         <BreakGlass repository={repository} />
@@ -216,6 +218,7 @@ function PilotCard({ service, ops, repository, reload, ...status }: CardProps) {
         {paper && <button type="button" className="mrd-v5pill" disabled={busy} onClick={() => setPrompt({ action: "capture" })}>Capture registration</button>}
         <button type="button" className="mrd-v5pill" onClick={reload}>Refresh status</button>
       </div>
+      {readOnly && <div className="mrd-v5note">Read-only verification · commands disabled</div>}
       {!paper && <div className="mrd-v5note">LIVE · {liveScope}</div>}
       {(!ops || !summary) && <div role="alert" className="mrd-pilot-warn">{unavailable}</div>}
       {pending && <div role="alert" className="mrd-pilot-warn">Pending — current state unknown, may be enabled</div>}
@@ -263,13 +266,13 @@ function PilotCard({ service, ops, repository, reload, ...status }: CardProps) {
 }
 
 type PilotCardsProps = Pick<StatusProps, "nowIso" | "session"> & {
-  refreshToken: number; onFreshness?: (reads: readonly FreshnessChipState[]) => void;
+  refreshToken: number; readOnly?: boolean; onFreshness?: (reads: readonly FreshnessChipState[]) => void;
 };
 
-export function PilotCards({ nowIso, session, refreshToken, onFreshness }: PilotCardsProps) {
+export function PilotCards({ nowIso, session, refreshToken, readOnly = false, onFreshness }: PilotCardsProps) {
   const { read, reload } = usePilotStatus(refreshToken);
   const cards = (["paper", "live"] as const).map(service => ({
-    service, record: read?.services[service], ops: read?.ops?.[service], repository: read?.stop_repository, reload, nowIso, session,
+    service, record: read?.services[service], ops: read?.ops?.[service], repository: read?.stop_repository, reload, readOnly, nowIso, session,
   }));
   const reads = cards.map(pilotFreshness);
   const key = JSON.stringify(reads);

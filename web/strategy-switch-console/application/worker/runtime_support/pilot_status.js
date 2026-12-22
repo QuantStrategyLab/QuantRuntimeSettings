@@ -10,7 +10,7 @@ export function syncPilotStatusResponse(request, env) {
 
 export function pilotStatusResponse(request, env) {
   return pilotStatusResponseImpl({
-    authorize: () => deskAuth(request, env, { admin: true }),
+    authorize: () => deskAuth(request, env, { admin: true, readonlyVerify: true }),
     readOps: () => runtimeInstanceDeskRead(env, { action: "pilot_ops_read" }),
     repository: env.PILOT_STOP_REPOSITORY,
     read: key => env.STRATEGY_SWITCH_CONFIG?.get(key),

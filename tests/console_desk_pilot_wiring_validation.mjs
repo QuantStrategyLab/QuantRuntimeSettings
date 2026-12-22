@@ -149,10 +149,10 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
 }
 
 // Exercise the real pilot card handlers without account, risk or overview reads.
-function pilotCard(service, post, ops, record) {
+function pilotCard(service, post, ops, record, readOnly = false) {
   globalThis.__api = { postJson: post };
   globalThis.__hooks = { i: 0, vals: [], effects: [] };
-  const card = mod.exports.PilotCards({ nowIso: NOW, session: "open", refreshToken: 0 }).props.children.find(item => item.props.service === service);
+  const card = mod.exports.PilotCards({ nowIso: NOW, session: "open", refreshToken: 0, readOnly }).props.children.find(item => item.props.service === service);
   globalThis.__hooks = { i: 0, vals: [], effects: [] };
   const render = () => {
     globalThis.__hooks.i = 0;
@@ -444,6 +444,26 @@ function pilotCard(service, post, ops, record) {
   const outside = open => view(status => { status.stops = newer; status.controls.open_emergency = open; }, [stop]).seen;
   assert.match(outside(true), /Run Cancel All in the broker app/);
   assert.doesNotMatch(outside(false), /Run Cancel All/);
+}
+
+// The verification session sees the same card. Every command is disabled and cannot dispatch.
+{
+  const base = phoneSummary(JSON.parse(readFileSync(new URL("./fixtures/pilot-status.json", import.meta.url))));
+  const status = base.services.paper;
+  Object.assign(status.controls, { resume_allowed: true, reset_allowed: true, zero_check_pending: true });
+  const stop = { request_id: stopId, operation: "stop", kind: "emergency", phase: "accepted", workflow_run_id: "123",
+    requested_at: "2030-01-08T14:54:00Z", confirmed_at: null, check: null };
+  const ops = { latest_request_at: null, stops: [stop], complete: true, decisions: [] };
+  const card = readOnly => pilotCard("paper", async () => assert.fail("read-only cannot dispatch"), ops, { generated_at: base.generated_at, status }, readOnly);
+  const viewer = card(true);
+  for (const label of ["Pause", "Emergency stop", "Request resume", "Reset PAPER", "Capture registration", "I ran Cancel All"]) {
+    assert.equal(viewer.find(label).props.disabled, true, label);
+    assert.ok(!card(false).find(label).props.disabled, label);
+  }
+  await viewer.find("I ran Cancel All").props.onClick();
+  await viewer.prompt("Emergency stop").onConfirm();
+  assert.match(viewer.text(), /Read-only verification · commands disabled.*Permit disabled · Jobs paused/);
+  assert.doesNotMatch(card(false).text(), /Read-only verification/);
 }
 
 console.log("console_desk_pilot_wiring_validation: PASS");

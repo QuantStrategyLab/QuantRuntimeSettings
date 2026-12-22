@@ -125,6 +125,7 @@ export async function sessionPayload(request, env) {
     login: session?.login || null,
     allowed: Boolean(session?.allowed),
     admin: Boolean(session?.admin),
+    ...(session?.readonlyVerify === true && { readonly_verify: true }),
     server_time: new Date().toISOString(),
     time_zone: consoleTimeZone(env),
   };

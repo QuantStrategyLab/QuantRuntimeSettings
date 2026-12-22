@@ -69,7 +69,7 @@ type PilotRead = {
   stop_repository?: string | null;
 };
 export type StatusProps = { record: PilotRecord | null | undefined; nowIso: string; session: MarketSessionState; ops?: Operations };
-export type CardProps = StatusProps & { service: Service; repository?: string | null; reload: () => void };
+export type CardProps = StatusProps & { service: Service; repository?: string | null; reload: () => void; readOnly?: boolean };
 
 const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
 function validReceipt(row: Receipt) {
