@@ -4,9 +4,10 @@ import { HttpError, postJson } from "../../api/client";
 import type { FreshnessChipState } from "../components/stateModel.ts";
 import { ConfirmDialog } from "./Drawer";
 import {
-  approvalSteps, display, pilotFreshness, PilotStatus, sampleFields, usePilotStatus,
+  display, pilotFreshness, sampleFields, usePilotStatus,
   type CardProps, type Controls, type Receipt, type Service, type StatusProps, type StopReceipt, type StopResult,
 } from "./pilot-status";
+import { agoFrom, approvalSteps, PilotStatus } from "./pilot-summary";
 
 const labels = {
   pause: "Pause", emergency: "Emergency stop", resume: "Request resume", reset: "Reset PAPER",
@@ -94,6 +95,28 @@ const verifyStop = "Stop not confirmed. Verify controls now. Use a NEW stop requ
 const unavailable = "Cannot confirm stop state — if this is an emergency, run Cancel All in the broker app now";
 const liveScope = "scheduler only — verify the runtime stop separately";
 
+function readback(result: StopResult, service: Service) {
+  return (service === "paper" ? `Permit disabled ${display(result.permit_disabled)} · ` : "") + `Jobs paused ${display(result.jobs_paused)}`;
+}
+
+function StopEvidence({ stop, result, service }: { stop: StopReceipt; result?: StopResult; service: Service }) {
+  const { requested_at, confirmed_at, check } = stop;
+  const evidence = result?.check;
+  return <details className="mrd-pilot-evidence">
+    <summary>Stop evidence</summary>
+    <div>Requested {requested_at}{confirmed_at && ` · Cancel All confirmed ${confirmed_at}`}
+      {check && ` · Zero check requested ${check.requested_at}`}</div>
+    {result && <div>Readback {result.at} · {readback(result, service)}</div>}
+    {evidence && <div>
+      <strong>{!evidence.check_id ? "Automatic samples" : evidence.check_id === check?.request_id ? "Requested samples" : "Other check · historical"}</strong>
+      {evidence.samples.map((sample, index) => <div key={index}>Sample {index + 1} · {sample.sampled_at}
+        <dl>{sampleFields.map(key => <div key={key}><dt>{key.replaceAll("_", " ")}</dt>
+          <dd>{display(sample[key])} · {sample.reasons[key] ?? "no reason"}</dd></div>)}</dl>
+      </div>)}
+    </div>}
+  </details>;
+}
+
 function StopHistory({ stop, result, service, nowIso, act, busy, controls, historical }: {
   stop: StopReceipt; result?: StopResult; act: (prompt: Prompt) => void; busy: boolean;
   controls?: Controls; historical: boolean;
@@ -106,32 +129,27 @@ function StopHistory({ stop, result, service, nowIso, act, busy, controls, histo
     : historical ? "outside current evidence" : phase === "rejected" ? "not delivered"
     : timedOut ? "unconfirmed" : "running or awaiting delivery";
   const evidence = result?.check;
+  const ago = agoFrom(nowIso);
   const verified = check?.phase !== "rejected" && pilotZeroConfirmed(evidence, check?.request_id, confirmed_at);
   const pending = emergency && controls?.zero_check_pending && !verified;
   return <div className="mrd-pilot-status">
     <strong>{service.toUpperCase()} · {labels[stop.kind]} · Relay {phase === "rejected" ? "refused" : phase}
       {historical ? " · History · " : " · QIO "}{state}{service === "live" && ` · ${liveScope}`}</strong>
-    <div>{requested_at}</div>
+    <div>Requested {ago(requested_at)}</div>
     {warn && <div role="alert" className="mrd-pilot-warn">{verifyStop}</div>}
-    {result && <div>Readback {result.at} · {service === "paper" && `Permit disabled ${display(result.permit_disabled)} · `}
-      Jobs paused {display(result.jobs_paused)}</div>}
+    {result && !historical && (!result.jobs_paused || (service === "paper" && !result.permit_disabled))
+      && <div className="mrd-pilot-warn">{readback(result, service)}</div>}
     {emergency && !confirmed_at && (!historical || pending) && <div role="alert" className="mrd-pilot-warn">
       Run Cancel All in the broker app.{" "}
       <button type="button" className="mrd-v5pill" disabled={busy} onClick={() => act({ action: "confirm", target })}>I ran Cancel All</button>
     </div>}
-    {confirmed_at && <div>Cancel All confirmed {confirmed_at}{" "}
+    {confirmed_at && <div>Cancel All confirmed {ago(confirmed_at)}{" "}
       {pending && <button type="button" className="mrd-v5pill" disabled={busy}
         onClick={() => act({ action: "check", target })}>Check zero now</button>}
     </div>}
-    {check && <div>Zero check · Relay {check.phase === "rejected" ? "refused" : check.phase} · {check.requested_at}</div>}
+    {check && <div>Zero check · Relay {check.phase === "rejected" ? "refused" : check.phase} · {ago(check.requested_at)}</div>}
     {verified && <strong>Two post-cancellation samples verified zero.</strong>}
-    {evidence && <div>
-      <strong>{!evidence.check_id ? "Automatic samples" : evidence.check_id === check?.request_id ? "Requested samples" : "Other check · historical"}</strong>
-      {evidence.samples.map((sample, index) => <div key={index}>Sample {index + 1} · {sample.sampled_at}
-        <dl>{sampleFields.map(key => <div key={key}><dt>{key.replaceAll("_", " ")}</dt>
-          <dd>{display(sample[key])} · {sample.reasons[key] ?? "no reason"}</dd></div>)}</dl>
-      </div>)}
-    </div>}
+    <StopEvidence stop={stop} result={result} service={service} />
   </div>;
 }
 
