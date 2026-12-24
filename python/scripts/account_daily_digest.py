@@ -17,6 +17,7 @@ from portfolio_digest_text import (
     delayed_data_text as _delayed_data_text,
     fx_missing_count as _fx_missing_count,
     fx_missing_text as _fx_missing_text,
+    portfolio_balance_lines as _portfolio_balance_lines,
     portfolio_return_line as _portfolio_return_line,
 )
 from notification_snapshot.unified_contract import SGT, sgt_business_window
@@ -989,12 +990,11 @@ def render_portfolio_daily(payload, expected, outcomes, *, facts=None, portfolio
     title = (f'📊 Daily Report · {payload.business_day} (UTC+8)')
     risk_line = _portfolio_risk_line(portfolio_context)
     equity_text, missing_snapshots = _portfolio_equity_summary(groups, facts, portfolio_context)
-    equity_line = '💰 Equity: ' + equity_text
     return_line = _portfolio_return_line(portfolio_context, getattr(payload, 'business_day', None))
     trading_text, blocked_count, unconfirmed_count = _portfolio_trading_summary(groups, payload, facts)
-    trading_line = '🔁 Trading: ' + trading_text
 
-    lines = [title, '', risk_line, equity_line, return_line, trading_line]
+    lines = [title, '', risk_line, '💰 Equity: ' + equity_text, *_portfolio_balance_lines(portfolio_context),
+             return_line, '🔁 Trading: ' + trading_text]
     attention = _portfolio_attention_items(
         missing_snapshots, blocked_count, unconfirmed_count, portfolio_context,
         getattr(payload, 'business_day', None),
