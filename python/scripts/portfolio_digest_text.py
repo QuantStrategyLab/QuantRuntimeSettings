@@ -6,6 +6,8 @@ import re
 from collections.abc import Mapping
 from decimal import Decimal, ROUND_HALF_UP
 
+from display_names import display_name
+
 _DATE = re.compile(r'\d{4}-\d{2}-\d{2}')
 
 
@@ -26,6 +28,21 @@ def portfolio_pct(value, unknown, *, signed=True):
     if signed and quantized > 0:
         return f'+{quantized:.2f}%'
     return f'{quantized:.2f}%'
+
+
+def portfolio_balance_lines(portfolio_context):
+    """One line of balances per platform in the accounts' own currencies, or nothing."""
+    rows = portfolio_context.get('platform_balances') if isinstance(portfolio_context, Mapping) else None
+    platforms = {}
+    for row in rows if isinstance(rows, list) else []:
+        platform, currency, amount = (row.get(k) for k in ('platform', 'currency', 'amount')) if isinstance(
+            row, Mapping) else (None, None, None)
+        if (isinstance(platform, str) and re.fullmatch('[a-z]{2,20}', platform)
+                and isinstance(currency, str) and re.fullmatch('[A-Z]{3,4}', currency) and _is_number(amount)):
+            platforms.setdefault(platform, []).append(f'{currency} {amount:,.2f}')
+    parts = [display_name('platforms', platform, 'en', fallback=platform.capitalize()) + ' ' + ', '.join(amounts)
+             for platform, amounts in platforms.items()]
+    return ['🏦 Accounts: ' + ' · '.join(parts)] if parts else []
 
 
 def return_icon(ctx):

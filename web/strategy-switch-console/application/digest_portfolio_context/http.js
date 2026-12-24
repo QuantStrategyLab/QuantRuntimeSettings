@@ -115,6 +115,15 @@ function equityContext(equitySource) {
   return context;
 }
 
+// Totals per platform and currency. No account keys or labels leave the console.
+function balancesContext(balances) {
+  if (!Array.isArray(balances)) return {};
+  const rows = balances.filter(row => typeof row?.platform === "string" && /^[a-z]{2,20}$/.test(row.platform)
+    && typeof row.currency === "string" && /^[A-Z]{3,4}$/.test(row.currency) && finiteNumber(row.amount) !== undefined)
+    .slice(0, 20).map(({ platform, currency, amount }) => ({ platform, currency, amount }));
+  return rows.length ? { platform_balances: rows } : {};
+}
+
 function performanceContext(performanceSource) {
   const context = {};
   for (const field of ["return_1d_pct", "return_30d_pct", "drawdown_pct"]) {
@@ -156,7 +165,7 @@ function businessDaySessionFlag(businessDay) {
   return session.session_state === "unknown" ? {} : { business_day_is_session: session.is_trading_day === true };
 }
 
-export function buildPortfolioContext({ risk, performance, fx, equity, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay } = {}) {
+export function buildPortfolioContext({ risk, performance, fx, equity, balances, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay } = {}) {
   const context = {};
   const riskSource = record(risk);
 
@@ -167,7 +176,8 @@ export function buildPortfolioContext({ risk, performance, fx, equity, missingFl
   const state = allowedKey(riskSource.risk_state, RISK_STATES);
   if (state) context.risk_state = state;
 
-  Object.assign(context, equityContext(record(equity)), performanceContext(record(performance)));
+  Object.assign(context, equityContext(record(equity)), balancesContext(balances),
+    performanceContext(record(performance)));
   if (context.return_1d_as_of !== undefined) Object.assign(context, businessDaySessionFlag(businessDay));
 
   // Drawdown is only indicative when flow adjustment may be incomplete (unconverted or unapplied flows,
@@ -274,10 +284,10 @@ async function readContext(deps, env, day) {
 
   const fxMap = usdRates(fx);
   const snapshot = await readOptional(deps.readLiveSnapshot && ((e, d) => deps.readLiveSnapshot(e, d, fxMap)), env, day);
-  const { equity, missingFlowFx, mismatchedFlows, dormant } = snapshot ?? {};
+  const { equity, balances, missingFlowFx, mismatchedFlows, dormant } = snapshot ?? {};
   const performance = performanceDirect === undefined ? snapshot?.performance : performanceDirect;
   const portfolio_context = buildPortfolioContext({
-    risk, performance, fx, equity, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay: day,
+    risk, performance, fx, equity, balances, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay: day,
   });
   if (Array.isArray(dormant)) portfolio_context.dormant = dormant.flatMap(dormantGroup);
   return { portfolio_context, fxMap };

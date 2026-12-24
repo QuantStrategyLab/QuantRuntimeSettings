@@ -1,9 +1,10 @@
 import { isPlatformRetired } from "../../platform_adapters.js";
 import { factsRowFor, readConfig, readFactsModel } from "../desk/accounts.js";
-import { buildObservedCurves, cashFlowInInterval, readCohortHistories } from "../desk/performance.js";
+import { cashFlowInInterval, readCohortHistories } from "../desk/performance.js";
 import { dormantSummary, isDormantTarget, isPaperTarget, isQuietPausedTarget, optionsForTargets, pausedDigestGroups, portfolioScope } from "../desk/dormant.js";
 import { configuredAccounts } from "../desk/ribbon.js";
 import { readOnce } from "../desk/n1.js";
+import { buildPortfolioCurve } from "./portfolio_curve.js";
 
 const DAY_MS = 86_400_000;
 const RETURN_1D_MAX_GAP_DAYS = 4;
@@ -132,6 +133,7 @@ function summarizeEquity({ targets, factsModel, fxMap }) {
   let staleCount = 0;
   let fxMissingCount = 0;
   let totalUsd = 0;
+  const balancesByPlatform = new Map();
   const liveTargetIds = new Set();
 
   for (const target of targets) {
@@ -148,7 +150,10 @@ function summarizeEquity({ targets, factsModel, fxMap }) {
     if (typeof currency !== "string" || typeof rawAmount !== "string") continue;
     const amount = Number(rawAmount);
     if (!Number.isFinite(amount)) continue;
-    const rate = usdRateFor(currency.trim().toUpperCase(), fxMap);
+    const code = currency.trim().toUpperCase();
+    const key = `${target.platform} ${code}`;
+    balancesByPlatform.set(key, (balancesByPlatform.get(key) ?? 0) + amount);
+    const rate = usdRateFor(code, fxMap);
     if (rate === null) {
       fxMissingCount += 1;
       continue;
@@ -168,7 +173,11 @@ function summarizeEquity({ targets, factsModel, fxMap }) {
         ...(fxMissingCount ? { fx_missing_accounts: fxMissingCount } : {}),
       }
     : undefined;
-  return { equity, liveTargetIds };
+  const balances = [...balancesByPlatform].map(([key, amount]) => {
+    const [platform, currency] = key.split(" ");
+    return { platform, currency, amount: Number(amount.toFixed(2)) };
+  });
+  return { equity, balances, liveTargetIds };
 }
 
 function daysBetween(fromDate, toDate) {
@@ -234,13 +243,14 @@ function performanceFromCurve(observed, nowMs) {
  * - Recorded external cash flows (deposits/withdrawals) are netted out when present; otherwise the
  *   curve is raw NAV change. Flows booked in another currency than their account are not applied.
  * - Observed portfolio 1-day return, 30-day return (only when a base point exists within 7d of -30d),
- *   and peak-to-latest drawdown over the same live non-paper cohort.
+ *   and peak-to-latest drawdown over the same live non-paper cohort, up to the last session that
+ *   every current account has reported.
  * - The 1-day return is emitted only when the last observation is at most RETURN_1D_MAX_GAP_DAYS
  *   before `nowMs`, together with `return_1d_as_of` (that observation date).
  */
 export function computePortfolioDigestMetrics({ targets, factsModel, members, fxToBase, cashFlowsByTarget, nowMs, runtimeTargets } = {}) {
   const fxMap = fxToBase && typeof fxToBase === "object" ? fxToBase : {};
-  const { equity, liveTargetIds } = summarizeEquity({
+  const { equity, balances, liveTargetIds } = summarizeEquity({
     targets: (targets ?? []).filter(target => target
       && !isDormantTarget(target, runtimeTargets)
       && !isQuietPausedTarget(target, factsModel ? factsRowFor(factsModel, target) : null, runtimeTargets)),
@@ -250,10 +260,11 @@ export function computePortfolioDigestMetrics({ targets, factsModel, members, fx
   const { usdMembers, usdFlows, missingFlowFx, mismatchedFlows } = toUsdCohort({
     members, liveTargetIds, fxMap, cashFlowsByTarget,
   });
-  const observed = usdMembers.length ? buildObservedCurves(usdMembers, usdFlows)?.portfolio : null;
+  const observed = buildPortfolioCurve(usdMembers, usdFlows, RETURN_1D_MAX_GAP_DAYS);
   const performance = performanceFromCurve(observed, nowMs);
   return {
     equity,
+    ...(balances.length ? { balances } : {}),
     performance,
     ...(missingFlowFx ? { missingFlowFx } : {}),
     ...(mismatchedFlows ? { mismatchedFlows } : {}),

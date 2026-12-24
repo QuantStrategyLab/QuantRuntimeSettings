@@ -335,5 +335,6 @@ assert.deepEqual(capped.attention_items.map((item) => item.days_remaining),
 }
 
 await import("./digest-live-snapshot.mjs");
+await import("./digest-complete-day.mjs");
 
 console.log("digest_portfolio_context_validation: PASS");
