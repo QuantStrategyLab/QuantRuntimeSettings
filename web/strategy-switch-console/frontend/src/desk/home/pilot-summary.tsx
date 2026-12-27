@@ -1,6 +1,6 @@
 // The pilot conclusion and next step stay visible. Routine evidence folds; an unknown or a problem never does.
 import { formatAge, formatAgo } from "../format";
-import { explainReason } from "./pilot-reasons";
+import { explainReason, monitorQuiet, monitorText } from "./pilot-reasons";
 import { display, pilotFreshness, type Controls, type Delivery, type PilotRecord, type StatusProps } from "./pilot-status";
 
 type Status = PilotRecord["status"];
@@ -109,17 +109,21 @@ function CurrentState({ record, controls, available, pending, paper, ago }: {
 }
 
 function Monitor({ monitor, ago }: { monitor: Status["monitor"]; ago: Ago }) {
-  return <div>Monitor {ago(monitor.last_run_at)} · {monitor.counter_state === "checked"
-    ? `Missing calls ${monitor.missing_calls} · Failed calls ${monitor.failed_calls} · Alerts today ${monitor.alerts_today}`
-    : monitor.counter_state === "read_failed" ? "Counters read failed" : "Counters not checked"}</div>;
+  return <div>Monitor {ago(monitor.last_run_at)} · {monitorText(monitor)}</div>;
 }
 
-const monitorQuiet = (monitor: Status["monitor"]) => monitor.counter_state === "checked"
-  && !monitor.missing_calls && !monitor.failed_calls && !monitor.alerts_today;
+function DecisionSummary({ status: { decisions, decisions_complete }, ago }: { status: Status; ago: Ago }) {
+  if (!decisions.length && decisions_complete !== false) return <div>Decision history unavailable or empty</div>;
+  return <>
+    {decisions_complete === false && <div className="mrd-pilot-warn">Next step · Unknown · Decision history is incomplete.</div>}
+    {decisions.map((item, index) => (index === 0 || item.result === "unknown")
+      && <DecisionRow key={index} item={item} when={ago(item.at)} />)}
+  </>;
+}
 
 /** Facts that are wrong or unknown now. Healthy ones appear only in the evidence. */
 function Attention({ record, historical, paper, ago }: { record: PilotRecord; historical: boolean; paper: boolean; ago: Ago }) {
-  const { snapshot, run, monitor, decisions, stop, calls } = record.status;
+  const { snapshot, run, monitor, stop, calls } = record.status;
   const delivery = monitor.delivery ?? record.heartbeat?.delivery;
   const flagged = historical ? [] : snapshotRows(snapshot).filter(row => row.attention);
   return <>
@@ -132,9 +136,7 @@ function Attention({ record, historical, paper, ago }: { record: PilotRecord; hi
     {calls?.length ? visibleCalls(calls).map(({ call, count }) =>
       <CallRow key={call.at + call.outcome} call={call} count={count} when={`Call ${ago(call.at)}`} />)
       : <div>Call history unavailable or empty. Verify orders independently.</div>}
-    {paper && (decisions.length === 0 ? <div>Decision history unavailable or empty</div>
-      : decisions.map((item, index) => (index === 0 || item.result === "unknown")
-        && <DecisionRow key={index} item={item} when={ago(item.at)} />))}
+    {paper && <DecisionSummary status={record.status} ago={ago} />}
   </>;
 }
 

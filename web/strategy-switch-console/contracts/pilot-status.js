@@ -178,21 +178,35 @@ export function pilotZeroConfirmed(check, checkId, confirmedAt) {
     && check.samples.every(sample => sampleFields.every(key => sample[key] === 0 && sample.reasons[key] === null));
 }
 
+function monitorValid(monitor) {
+  if (!withOptions(monitor, ["last_run_at", "missing_calls", "failed_calls", "alerts_today"], {
+    counter_state: value => ["not_checked", "read_failed", "checked"].includes(value), delivery: deliveryValid,
+  }) || !pilotTimestamp(monitor.last_run_at)) return false;
+  const counts = [monitor.missing_calls, monitor.failed_calls, monitor.alerts_today];
+  // Earlier v1 producers used integer placeholders even when no counts were available.
+  return counts.every(count) || (["not_checked", "read_failed"].includes(monitor.counter_state)
+    && counts.every(value => value === null));
+}
+
+function runValid({ run, controls, decisions_complete }) {
+  return exact(run, ["registered", "awaiting"]) && flag(run.registered)
+    && [null, "registration", "resume", "reset"].includes(run.awaiting)
+    && (decisions_complete !== false || (run.awaiting === null && !controls?.awaiting && !controls?.resume_allowed));
+}
+
 export function validPilotRecord(service, record) {
   if (!["paper", "live"].includes(service) || !withOptions(record, ["generated_at", "status"], { heartbeat: validPilotHeartbeat }) || !pilotTimestamp(record.generated_at)
       || !withOptions(record.status, ["snapshot", "run", "approval", "monitor", "decisions", "stop"], {
         controls: value => service === "paper" && controlsValid(value),
+        decisions_complete: value => service === "paper" && typeof value === "boolean",
         stops: rows => stopsValid(service, rows), current: value => currentValid(service, value), calls: callsValid,
       })) return false;
-  const { snapshot, run, approval, monitor, decisions, stop } = record.status;
+  const { snapshot, approval, monitor, decisions, stop } = record.status;
   return snapshotValid(service, snapshot)
-    && exact(run, ["registered", "awaiting"]) && flag(run.registered) && [null, "registration", "resume", "reset"].includes(run.awaiting)
+    && runValid(record.status)
     && exact(approval, ["valid_until", "days_left"]) && nullable(pilotTimestamp)(approval.valid_until)
     && nullable(Number.isSafeInteger)(approval.days_left)
-    && withOptions(monitor, ["last_run_at", "missing_calls", "failed_calls", "alerts_today"], {
-      counter_state: value => ["not_checked", "read_failed", "checked"].includes(value), delivery: deliveryValid,
-    }) && pilotTimestamp(monitor.last_run_at)
-    && [monitor.missing_calls, monitor.failed_calls, monitor.alerts_today].every(count)
+    && monitorValid(monitor)
     && Array.isArray(decisions) && decisions.length <= 5 && decisions.every(decisionValid)
     && stopValid(stop);
 }

@@ -50,7 +50,7 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   assert.doesNotMatch(plain(paperHtml), /Permit enabledno/);
   assert.match(paperHtml, /mrd-pilot-warn">14 days left/);
   assert.match(plain(paperHtml), /pause · stopped/);
-  assert.match(plain(paperHtml), /Counters not checked/);
+  assert.match(plain(paperHtml), /Unknown · The monitor did not report whether it checked calls/);
   assert.match(plain(paperHtml), /resume · refused · REVIEW_REQUIRED.*register · completed · OK/);
   assert.doesNotMatch(plain(paperHtml), /Request resume|Reset PAPER|Halted|Relay/);
   assert.match(plain(liveHtml), /Sampled unknown.*Haltedunknown/);
@@ -101,7 +101,7 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   const timeout = render()[0];
   assert.match(timeout, /Stop not confirmed.*NEW stop request/);
   assert.match(timeout, /https:\/\/github.com\/demo\/ops\/actions\/workflows\/pilot-stop.yml/);
-  assert.match(plain(timeout), /Permit may be enabled.*Counters read failed.*Evidence and times.*Source resume.*Historical snapshot/);
+  assert.match(plain(timeout), /Permit may be enabled.*Unknown · The monitor could not read the call counts.*Evidence and times.*Source resume.*Historical snapshot/);
   assert.doesNotMatch(plain(timeout), /QIO stopped|Missing calls|LEASE_UNAVAILABLE/);
   stop.requested_at = "2030-01-08T14:57:01Z";
   assert.doesNotMatch(render()[0], /Stop not confirmed/);
@@ -406,6 +406,18 @@ function pilotCard(service, post, ops, record, readOnly = false) {
   assert.match(calm.seen, /Permit enabled · Jobs enabled.*Approval 14 days left.*Call 5 min ago · completed/);
   assert.doesNotMatch(calm.seen, /Alert delivery|Monitor|Registration|Working orders|PILOT_QUOTE_TIME|\d{4}-\d\d-\d\dT/);
   assert.match(calm.all, /Monitor.*Recent calls \(2\).*PILOT_QUOTE_TIME.*Recent decisions \(2\).*Working orders3/);
+  assert.match(calm.all, /Missing calls 0 · Failed calls 0 · Alerts today 0/);
+  const partial = view(status => {
+    Object.assign(status.monitor, { counter_state: "read_failed", missing_calls: null, failed_calls: null, alerts_today: null });
+    status.decisions_complete = false;
+    status.run.awaiting = null;
+    Object.assign(status.controls, { permit: "may_be_enabled", jobs: "unknown" });
+  });
+  assert.match(partial.seen, /Unknown · The monitor could not read the call counts/);
+  assert.doesNotMatch(partial.all, /Missing calls|Failed calls|Alerts today/);
+  assert.match(partial.seen, /Next step · Unknown · Decision history is incomplete/);
+  assert.match(partial.all, /register · completed/);
+  assert.doesNotMatch(partial.all, /Awaiting resume|Request resume/);
   const call = (outcome, reasons, orders = ["terminal"], at = "2030-01-08T14:50:00Z") => status => { status.calls[1] = { at, outcome, reasons, orders }; };
   const cases = [
     [call("blocked", ["PILOT_SMOKE_REVIEW"]), /Needs you · The one-share test order/],
@@ -416,7 +428,7 @@ function pilotCard(service, post, ops, record, readOnly = false) {
     [status => { status.snapshot.fields.unresolved_attempts = 2; }, /Unresolved attempts: 2/],
     [status => { status.snapshot.fields.working_orders = null; status.snapshot.reasons.working_orders = "READ_FAILED"; }, /Working orders: unknown \(READ_FAILED\)/],
     [status => { status.monitor.failed_calls = 1; }, /Failed calls 1/],
-    [status => { status.monitor.counter_state = "read_failed"; }, /Counters read failed/],
+    [status => { status.monitor.counter_state = "not_checked"; }, /Unknown · No call check was due/],
     [status => { delete status.monitor.delivery; }, /Alert delivery unknown/],
     [status => { status.monitor.delivery = { ...quietDelivery, pending: 1 }; }, /Oldest pending age unknown/],
     [status => { status.monitor.delivery = { ...quietDelivery, failed: 1 }; }, /1 failed/],

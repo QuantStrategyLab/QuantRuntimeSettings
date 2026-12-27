@@ -53,8 +53,9 @@ export type PilotRecord = {
     };
     run: { registered: boolean | null; awaiting: string | null };
     approval: { valid_until: string | null; days_left: number | null };
-    monitor: { last_run_at: string; missing_calls: number; failed_calls: number; alerts_today: number;
+    monitor: { last_run_at: string; missing_calls: number | null; failed_calls: number | null; alerts_today: number | null;
       counter_state?: string; delivery?: Delivery };
+    decisions_complete?: boolean;
     decisions: { at: string; action: string; result: string; reason: string }[];
     stop: { last_kind: string | null; last_result: string | null; at: string | null };
     stops?: StopResult[];

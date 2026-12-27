@@ -123,6 +123,19 @@ Conflicting evidence retains the emergency and unconfirmed result.
 readable with unknown PAPER controls. Only `monitor.counter_state=checked`
 establishes measured counts. The other states are `not_checked` and `read_failed`.
 
+The three required fields `missing_calls`, `failed_calls` and `alerts_today`
+accept integers together or nulls together. Nulls require `read_failed`
+or `not_checked`. The Desk shows **Unknown** and explains whether the
+read failed, no check was due (including non-trading days), or an older
+record omitted the state. Only checked counts appear as numbers.
+PAPER may report `decisions_complete`. When false, both `awaiting`
+fields are null and resume is unavailable. Readable outcomes stay visible.
+
+Deploy the Worker and Desk before enabling `PILOT_STATUS_UNKNOWNS=1`
+on the monitor. Earlier integer payloads and cached records stay readable.
+For a console rollback, disable the option and verify that each service
+has synced an older-format record first.
+
 PAPER alone can include `controls`. All its fields are required together.
 QIO evaluates the full history before truncating display lists.
 

@@ -1,3 +1,19 @@
+import type { PilotRecord } from "./pilot-status";
+
+type Monitor = PilotRecord["status"]["monitor"];
+
+export function monitorText({ counter_state, missing_calls, failed_calls, alerts_today }: Monitor) {
+  if (counter_state === "read_failed") return "Unknown · The monitor could not read the call counts.";
+  if (counter_state === "not_checked") return "Unknown · No call check was due.";
+  if (counter_state !== "checked" || missing_calls === null || failed_calls === null || alerts_today === null) {
+    return "Unknown · The monitor did not report whether it checked calls.";
+  }
+  return `Missing calls ${missing_calls} · Failed calls ${failed_calls} · Alerts today ${alerts_today}`;
+}
+
+export const monitorQuiet = (monitor: Monitor) => monitor.counter_state === "checked"
+  && monitor.missing_calls === 0 && monitor.failed_calls === 0 && monitor.alerts_today === 0;
+
 // "auto" clears on a later call without action. "owner" needs the Owner to check or decide.
 type Reason = readonly ["auto" | "owner", string];
 
