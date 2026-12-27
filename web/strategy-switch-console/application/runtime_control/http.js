@@ -162,6 +162,9 @@ export async function dispatchPlatformRuntimeControl(env, raw, deps) {
   const requestId = raw.request_id || crypto.randomUUID();
   if (!HK_STOP_REQUEST_ID.test(requestId)) throw new HttpError("runtime_control_request_invalid", 400);
   const source = await runtimeControlSource(env, raw.platform, targetName, deps);
+  if (raw.operation === "enable" && raw.platform === "ibkr" && source.item.key === env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY) {
+    throw new HttpError("pilot_resume_unavailable", 403);
+  }
   const args = { platform: raw.platform, key: source.item.key };
   const claimed = await runtimeInstanceCommand(env, {
     action: "runtime_control_claim",

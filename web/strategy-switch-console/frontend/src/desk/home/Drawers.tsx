@@ -809,7 +809,7 @@ export function SettingsDrawer({ open, theme, masked, onToggleMask, onOpenRun, o
                         <span className="mrd-v5switch-ro">Read-only</span>
                       ) : (
                         <span className="mrd-v5switch-modes" role="group" aria-label="Account mode" aria-busy={isBusy}>
-                          {OBSERVATION_MODES.map(mode => {
+                          {OBSERVATION_MODES.filter(mode => !isPilot || mode.role !== "active").map(mode => {
                             const selected = obsRole === mode.role;
                             return (
                               <button

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { pilotObservation, pilotTimestamp, validPilotRecord } from "../../../../contracts/pilot-status.js";
+import { pilotObservation, pilotTimestamp, pilotTimeKey, pilotZeroPair, validPilotRecord } from "../../../../contracts/pilot-status.js";
 import { getJson } from "../../api/client";
 import type { FreshnessChipState } from "../components/stateModel.ts";
 import type { MarketSessionState } from "../contract/types";
@@ -15,6 +15,7 @@ export type Receipt = {
 };
 export type StopReceipt = Receipt & { confirmed_at: string | null; check: Receipt | null };
 type Operations = {
+  runtime?: { service: Service; request_id: string; runtime_request_id: string; kind: string; enabled: boolean; stop_revision: number } | null;
   stops: StopReceipt[];
   complete: boolean;
   latest_request_at: string | null;
@@ -26,6 +27,7 @@ type Field = typeof sampleFields[number];
 type Sample = Record<Field, number | null> & { sampled_at: string; reasons: Record<Field, string | null> };
 export type StopResult = {
   request_id: string; kind: string; result: string; at: string;
+  runtime_revision?: number | null; settle_until?: string;
   permit_disabled: true | null; permit_generation: string | null; jobs_paused: boolean | null;
   check: { check_id: string | null; samples: Sample[] } | null;
 };
@@ -137,6 +139,50 @@ export function pilotFreshness({ record, nowIso, session, ops }: StatusProps): F
     ? Math.max(syncAge, age(snapshot.sampled_at)) : syncAge;
   const stale = observation.pending || observation.stale || age_seconds > 900;
   return { kind: "read", data_status: stale ? "stale" : "ready", age_seconds };
+}
+
+// The monitor owns drain verification. Older "stopped" records only cover immediate controls.
+export function stopState({ service, ops, record, nowIso }: Omit<CardProps, "reload">, available: boolean) {
+  const status = record?.status;
+  const row = status?.stops?.[0];
+  const latest = ops?.stops[0];
+  const retired = service === "paper" && available && latest && row && row.request_id !== latest.request_id
+    && ((status.stops?.length === 3 && status.stops.every(item => pilotTimeKey(item.at) > pilotTimeKey(latest.requested_at)))
+      || (latest.confirmed_at && status.controls && !status.controls.open_emergency
+        && (status.controls.resume_allowed || status.controls.awaiting === "registration")));
+  const receipt = retired ? undefined : latest;
+  const runtime = ops?.runtime;
+  const live = service === "live";
+  const runtimeMatches = (request: Receipt | StopResult) => runtime?.service === "live" && runtime.enabled === false
+    && runtime.request_id === request.request_id && runtime.kind === request.kind
+    && Number.isSafeInteger(runtime.stop_revision) && runtime.stop_revision > 0;
+  const matches = row && (!receipt || (row.request_id === receipt.request_id && row.kind === receipt.kind)
+    || (live && runtimeMatches(row) && runtime?.request_id === runtime?.runtime_request_id
+      && pilotTimeKey(row.at) > pilotTimeKey(receipt.requested_at)));
+  if (!receipt && !row) {
+    if (runtime?.enabled === false && runtime.request_id !== runtime.runtime_request_id) return "not_confirmed";
+    return status?.stop.last_result && status.current?.permit !== "enabled" ? "not_confirmed" : null;
+  }
+  if (matches && available && (status?.current?.source === "resume" || runtime?.enabled)
+      && status?.current?.permit === "enabled") return null;
+  if (matches && ["not_confirmed", "stop_unconfirmed"].includes(row.result)) return "not_confirmed";
+  if (!matches || !available || row.result === "stop_sent") {
+    if (receipt && receipt.phase === "accepted" && (!live || runtimeMatches(receipt))
+        && Date.parse(nowIso) - Date.parse(receipt.requested_at) < 180_000) return "stop_sent";
+    return "not_confirmed";
+  }
+  if (!["draining", "stopped"].includes(row.result) || !row.permit_disabled || !row.permit_generation
+      || (live && !runtimeMatches(row)) || (status?.current?.permit && status.current.permit !== "disabled")
+      || (status?.controls && status.controls.permit !== "disabled")) return "not_confirmed";
+  if (row.result === "draining" || !Object.hasOwn(row, "runtime_revision")) return "draining";
+  if (row.jobs_paused !== true || !row.check || !pilotZeroPair(row.check, row.at)
+      || (live && runtime?.stop_revision !== row.runtime_revision)
+      || (record && pilotTimeKey(row.check.samples[1].sampled_at) > pilotTimeKey(record.generated_at))
+      || status?.current?.jobs_paused === false || (status?.controls && status.controls.jobs !== "paused")
+      || status?.stop.last_result !== "stopped" || status.stop.last_kind !== row.kind || status.stop.at !== row.at) {
+    return "not_confirmed";
+  }
+  return "stopped";
 }
 
 export function display(value: boolean | number | string | null | undefined) {

@@ -28,6 +28,8 @@ let duringRoleWrite;
 let roleWrites = 0;
 const token = "synthetic_pilot_read_token_for_testing_only";
 const env = {
+  PILOT_RUNTIME_CONTROL_TOKEN: "synthetic-executor", PILOT_RUNTIME_CONTROL_READ_TOKEN: "synthetic-reader",
+  PILOT_STATUS_SYNC_TOKEN: "synthetic-monitor", RUNTIME_SETTINGS_DISPATCH_TOKEN: "synthetic-relay",
   SESSION_SECRET: "synthetic-session", ALLOWED_GITHUB_LOGINS: "operator,viewer", STRATEGY_SWITCH_ADMIN_LOGINS: "operator",
   RUNTIME_CONTROL_CONFIG_READ_TOKEN: token, RUNTIME_CONTROL_PILOT_ACCOUNT_KEY: account,
   STRATEGY_SWITCH_CONFIG: {
@@ -89,6 +91,17 @@ const ordinary = key => call(new Request(origin + "/api/internal/runtime-control
 const pause = { observation_role: "paused", request_id: requestKey() };
 const resume = expected_stop_revision => ({ observation_role: "active", action: "resume", reconciled: true,
   incident_closed: true, expected_stop_revision, request_id: requestKey() });
+const endpoint = "/api/internal/pilot/runtime-control";
+const internal = (body, auth = body ? env.PILOT_RUNTIME_CONTROL_TOKEN : env.PILOT_RUNTIME_CONTROL_READ_TOKEN, settings = env) =>
+  call(new Request(origin + endpoint, { method: body ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + auth }, body: body && JSON.stringify(body) }), settings);
+const change = (expected_revision, enabled = true) => ({ service: "live", request_id: requestKey(), enabled, expected_revision });
+const admin = async (path, body) => call(new Request(origin + path, {
+  method: "POST", body: JSON.stringify(body), headers: { Origin: origin, "Content-Type": "application/json",
+    Cookie: `qsl_switch_session=${await __test.makeSession("operator", [], env)}` },
+}));
+const stop = (kind = "pause") => ({ service: "live", request_id: requestKey(), kind });
+const joint = input => admin("/api/desk/pilot/stop", input);
 async function denied(response, error) {
   const result = await response;
   assert.equal(result.ok, false);
@@ -139,16 +152,35 @@ try {
   assert.equal((await post(pause)).replayed, true);
   assert.equal(roleWrites, 1);
   assert.equal((await post({ ...pause, observation_role: "snapshot_only" })).error, "pilot_request_conflict");
-  assert.equal((await post({ observation_role: "active" })).error, "pilot_resume_required");
+  assert.equal((await post({ observation_role: "active" })).status, 403);
+  assert.equal((await post(resume(1))).status, 403);
+  assert.equal((await post({ ...resume(1), target_kind: "account_key", target_id: "ibkr/" + account })).status, 403);
+  assert.equal((await post({ observation_role: "active", target_id: "ibkr/other" })).ok, true);
+  assert.equal((await ordinary("other")).control.observation_role, "active");
+  const enable = { platform, target_name: config.target_name, operation: "enable", confirm: "CONTROL_ONLY" };
+  assert.equal((await admin("/api/runtime-stop", enable)).status, 403);
   assert.equal((await post(resume(1), "viewer")).status, 403);
-  assert.equal((await post({ ...resume(1), reconciled: false })).error, "pilot_resume_confirmation_required");
-  assert.equal((await post({ ...resume(1), incident_closed: false })).error, "pilot_resume_confirmation_required");
-  assert.equal((await post(resume(2))).error, "pilot_revision_conflict");
+  for (const auth of [token, env.PILOT_STATUS_SYNC_TOKEN, env.PILOT_RUNTIME_CONTROL_READ_TOKEN, "invalid"]) {
+    assert.equal((await internal(change(1), auth)).status, 401);
+  }
+  assert.equal((await internal(undefined, env.PILOT_STATUS_SYNC_TOKEN)).status, 401);
+  assert.equal((await internal(change(1), token, { ...env, PILOT_RUNTIME_CONTROL_TOKEN: token })).status, 503);
+  assert.equal((await internal(change(1), undefined, { ...env, RUNTIME_CONTROL_PILOT_ACCOUNT_KEY: "" })).status, 503);
+  for (const extra of [{ service: "paper" }, { account: "other" }, { target_id: "ibkr/other" },
+    { enabled: 1 }, { expected_revision: "1" }, { request_id: "bad" }, { request_id: undefined, actor: "qio" }]) {
+    assert.equal((await internal({ ...change(1), ...extra })).status, 400);
+  }
+  assert.equal((await internal(change(2))).status, 409);
+  assert.equal((await internal(change(2, false))).status, 409);
+  assert.equal((await internal()).stop_revision, 1);
+  assert.equal(roleWrites, 1);
   await denied(read(), "pilot_stop_active");
   assert.deepEqual((await overview()).pilot_stop, { halted: true, stop_revision: 1, reason: "paused" });
-  const release = resume(1);
-  assert.equal((await post(release)).stop_revision, 2);
-  assert.equal((await post(release)).replayed, true);
+  const release = change(1);
+  assert.equal((await internal(release)).stop_revision, 2);
+  assert.equal((await internal(release)).status, 409);
+  assert.equal((await internal()).enabled, true);
+  assert.equal((await internal()).kind, "resume");
   assert.equal((await post(pause)).error, "pilot_request_conflict");
   assert.equal(roleWrites, 2);
 
@@ -209,18 +241,18 @@ try {
   assert.equal(partial.role_written, false);
   assert.equal(partial.stop_revision, 3);
   await denied(read(), "pilot_stop_active");
-  assert.equal((await post(release)).error, "pilot_request_conflict");
-  assert.equal((await post(resume(1))).error, "pilot_revision_conflict");
-  assert.equal((await post(resume(3))).role_written, false);
+  assert.equal((await internal(release)).status, 409);
+  assert.equal((await internal(change(1))).error, "pilot_revision_conflict");
+  assert.equal((await internal(change(3))).ok, false);
   await denied(read(), "pilot_role_invalid");
   failWrite = false;
   assert.equal((await post({ observation_role: "paused" })).stop_revision, 5);
-  assert.equal((await post(resume(5))).stop_revision, 6);
+  assert.equal((await internal(change(5))).stop_revision, 6);
   await denied(read({ expected_stop_revision: 2 }), "pilot_revision_conflict");
   assert.equal((await read()).control.stop_revision, 6);
   const events = store.rows("runtime_pilot_stop");
   assert.deepEqual(events.map(row => row.reason), ["paused", "resume", "snapshot_only", "resume", "paused", "resume"]);
-  assert.ok(events.every(row => row.actor === "operator" && row.requested_at && row.updated_at));
+  assert.ok(events.every(row => row.actor === (row.halted ? "operator" : "qio") && row.requested_at && row.updated_at));
 
   // Hold the earlier resume inside KV.put while the next stop commits.
   failRead = true;
@@ -234,7 +266,7 @@ try {
   const entered = Promise.withResolvers();
   const unblock = Promise.withResolvers();
   duringRoleWrite = () => { entered.resolve(); return unblock.promise; };
-  const delayed = post(resume(7));
+  const delayed = internal(change(7));
   await entered.promise;
   const committed = Promise.withResolvers();
   store.faults.beforeCommit = () => { committed.resolve(); return false; };
@@ -247,7 +279,7 @@ try {
   const [stale, latest] = await Promise.all([delayed, newer]);
   assert.equal(stale.status, 503);
   assert.equal(stale.error, "pilot_role_write_unconfirmed");
-  assert.equal(stale.role_written, false);
+  assert.equal(stale.ok, false);
   assert.equal(stale.stop_revision, 8);
   assert.equal(latest.status, 200);
   assert.equal(latest.stop_revision, 9);
@@ -271,7 +303,7 @@ try {
   assert.equal(JSON.parse(kv.get(roleKey)).observation_role, "snapshot_only");
   assert.equal((await post({ ...resume(10), target_kind: undefined })).error, "pilot_identity_conflict");
   assert.equal((await post({ observation_role: "paused", target_kind: "alias" })).status, 400);
-  assert.equal((await post(resume(10))).stop_revision, 11);
+  assert.equal((await internal(change(10))).stop_revision, 11);
   assert.equal(kv.get(collidingKey), ordinaryRole);
   assert.equal((await read()).control.trading_enabled, true);
 
@@ -296,6 +328,101 @@ try {
   store.db.prepare("UPDATE runtime_pilot_stop SET halted = 2 WHERE stop_revision = 11").run();
   await denied(read(), "pilot_control_unavailable");
   assert.equal((await overview()).pilot_stop, null);
+
+  // LIVE starts both legs before either reply. Each leg retains its own UUID.
+  store.db.prepare("UPDATE runtime_pilot_stop SET halted = 0 WHERE stop_revision = 11").run();
+  const sent = [];
+  const accepted = () => Response.json({ workflow_run_id: 123 });
+  let reply = accepted;
+  globalThis.fetch = async (url, init) => {
+    assert.ok(url.endsWith("/pilot-ops-relay.yml/dispatches"));
+    sent.push(JSON.parse(init.body).inputs);
+    return reply();
+  };
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  duringRoleWrite = () => { started.resolve(); return pending.promise; };
+  const dispatch = Promise.withResolvers();
+  const submitted = Promise.withResolvers();
+  reply = () => { submitted.resolve(); return dispatch.promise; };
+  const firstStop = stop("emergency");
+  const response = joint(firstStop);
+  await Promise.all([started.promise, submitted.promise]);
+  const latched = await internal();
+  assert.equal(latched.enabled, false);
+  assert.equal(latched.stop_revision, 12);
+  assert.equal(latched.request_id, firstStop.request_id);
+  assert.equal(latched.kind, firstStop.kind);
+  assert.notEqual(latched.runtime_request_id, firstStop.request_id);
+  assert.deepEqual(sent, [{ ...firstStop, action: "stop" }]);
+  pending.resolve();
+  dispatch.resolve(accepted());
+  const receipt = await response;
+  assert.equal(receipt.runtime_request_id, latched.runtime_request_id);
+  assert.equal(receipt.runtime_applied, true);
+  assert.deepEqual(await joint(firstStop), { ...receipt, replayed: true });
+  assert.equal(sent.length, 1);
+  const older = change(12);
+  reply = () => new Response(null, { status: 403 });
+  const second = await joint(stop());
+  assert.equal(second.phase, "rejected");
+  assert.equal(second.runtime_applied, true);
+  assert.equal(second.runtime_revision, 13);
+  assert.notEqual(second.runtime_request_id, receipt.runtime_request_id);
+  assert.equal((await internal(older)).status, 409);
+  assert.equal((await internal()).request_id, second.request_id);
+  assert.equal((await internal()).enabled, false);
+  await denied(read(), "pilot_stop_active");
+  reply = accepted;
+  store.faults.exec = text => text.includes("INSERT INTO runtime_pilot_stop");
+  const partialStop = await joint(stop());
+  assert.equal(partialStop.phase, "accepted");
+  assert.equal(partialStop.runtime_applied, false);
+  assert.equal(partialStop.ok, false);
+  assert.notEqual(partialStop.runtime_request_id, partialStop.request_id);
+  assert.equal(sent.at(-1).request_id, partialStop.request_id);
+  assert.equal((await internal()).stop_revision, 13);
+  store.faults.exec = text => text.includes("INSERT INTO pilot_ops_receipt");
+  const lost = stop();
+  const lostReceipt = await joint(lost);
+  assert.equal(lostReceipt.phase, "unknown");
+  assert.equal(lostReceipt.ok, false);
+  assert.equal(lostReceipt.runtime_applied, true);
+  assert.equal(sent.at(-1).request_id, lost.request_id);
+  assert.equal((await internal()).request_id, lost.request_id);
+  store.faults.exec = null;
+  const off = change(14, false);
+  assert.equal((await internal(off)).stop_revision, 15);
+  assert.equal((await internal()).request_id, off.request_id);
+  assert.equal((await internal(off)).status, 409);
+  assert.equal((await internal(change(15))).enabled, true);
+  assert.equal((await internal()).stop_revision, 16);
+  assert.equal((await internal()).enabled, true);
+  const paper = await joint({ ...stop(), service: "paper" });
+  assert.equal(paper.phase, "accepted");
+  assert.equal(paper.runtime_request_id, undefined);
+  assert.equal((await internal()).stop_revision, 16);
+  const finalStop = await joint(stop());
+  assert.equal(finalStop.runtime_revision, 17);
+  const headers = { Cookie: `qsl_switch_session=${await __test.makeSession("operator", [], env)}` };
+  store.object.storageInitialized = false;
+  const before = store.faults.writes.length;
+  const desk = await call(new Request(origin + "/api/desk/pilot/status", { headers }));
+  const current = await internal();
+  assert.equal(current.request_id, finalStop.request_id);
+  assert.equal(current.runtime_request_id, finalStop.runtime_request_id);
+  const { status, ...control } = current;
+  assert.equal(status, 200);
+  assert.deepEqual(desk.ops.live.runtime, control);
+  assert.equal(store.faults.writes.length, before);
+  assert.equal(store.object.storageInitialized, false);
+  const unavailable = { ...env, STRATEGY_SWITCH_RUNTIME_INSTANCES: null };
+  const offline = stop();
+  const offlineResult = await call(new Request(origin + "/api/desk/pilot/stop", {
+    method: "POST", headers: { ...headers, Origin: origin }, body: JSON.stringify(offline),
+  }), unavailable);
+  assert.equal(offlineResult.ok, false);
+  assert.equal(sent.at(-1).request_id, offline.request_id);
 
   const cold = createStore({ init: false, seed: false });
   try {

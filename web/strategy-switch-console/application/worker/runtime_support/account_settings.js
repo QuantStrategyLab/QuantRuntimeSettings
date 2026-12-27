@@ -130,6 +130,7 @@ export async function saveRiskProfileBindings(request, env) {
 export async function consoleRunControls(_request, env, account, session) {
   return runControls(account, session, {
     dispatchAvailable: Boolean(env.RUNTIME_SETTINGS_DISPATCH_TOKEN),
+    pilot: account.platform === "ibkr" && account.key === env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY,
     platformControl: ["ibkr", "schwab"].includes(account.platform)
       ? () => readPlatformRuntimeControl(env, account.platform, account.target_name) : null,
     stopReady: async () => {

@@ -26,7 +26,7 @@ function snapshotValid(service, snapshot) {
     unknown_attempts: nullable(count), unresolved_attempts: nullable(count),
     daily_locked: flag, cumulative_locked: flag, review_required: flag,
     lease_state: value => [null, "free", "held"].includes(value),
-    [service === "paper" ? "permit_enabled" : "halted"]: flag,
+    [service === "live" && Object.hasOwn(snapshot.fields ?? {}, "halted") ? "halted" : "permit_enabled"]: flag,
     stop_revision: nullable(Number.isSafeInteger),
   };
   const { fields, reasons } = snapshot;
@@ -42,12 +42,14 @@ function decisionValid(item, index, decisions) {
     && (index === 0 || pilotTimeKey(item.at) <= pilotTimeKey(decisions[index - 1].at));
 }
 
+const stopResults = ["stop_sent", "draining", "stopped", "stop_unconfirmed", "not_confirmed"];
+
 // Optional double-zero evidence from the last stop: at most two samples, null when incomplete.
 function stopValid(stop) {
   const checks = object(stop) && Object.hasOwn(stop, "zero_checks") ? stop.zero_checks : undefined;
   const keys = checks === undefined ? ["last_kind", "last_result", "at"] : ["last_kind", "last_result", "at", "zero_checks"];
   return exact(stop, keys) && [null, "pause", "emergency"].includes(stop.last_kind)
-    && [null, "stopped", "stop_unconfirmed"].includes(stop.last_result) && nullable(pilotTimestamp)(stop.at)
+    && (stop.last_result === null || stopResults.includes(stop.last_result)) && nullable(pilotTimestamp)(stop.at)
     && (checks === undefined || (Array.isArray(checks) && checks.length <= 2 && checks.every(item =>
       exact(item, ["sampled_at", "all_zero"]) && pilotTimestamp(item.sampled_at) && flag(item.all_zero))));
 }
@@ -109,15 +111,17 @@ function checkValid(check) {
     && Array.isArray(check.samples) && check.samples.length === 2 && check.samples.every(sampleValid);
 }
 
-function stopsValid(service, rows) {
+function stopsValid(rows) {
   // Publication order is independent of the finished_at times projected as at.
   return Array.isArray(rows) && rows.length <= 3 && rows.every(row =>
-    exact(row, ["request_id", "kind", "result", "at", "permit_disabled", "permit_generation", "jobs_paused", "check"])
+    withOptions(row, ["request_id", "kind", "result", "at", "permit_disabled", "permit_generation", "jobs_paused", "check"], {
+      settle_until: pilotTimestamp, runtime_revision: nullable(value => Number.isSafeInteger(value) && value > 0),
+    })
     && uuid(row.request_id) && ["pause", "emergency"].includes(row.kind)
-    && ["stopped", "stop_unconfirmed"].includes(row.result) && pilotTimestamp(row.at) && flag(row.jobs_paused)
-    && (row.permit_disabled === null || (service === "paper" && row.permit_disabled === true))
+    && stopResults.includes(row.result) && pilotTimestamp(row.at) && flag(row.jobs_paused)
+    && (row.permit_disabled === null || row.permit_disabled === true)
     && (row.permit_generation === null || (row.permit_disabled === true && generation(row.permit_generation)))
-    && (row.check === null || (service === "paper" && checkValid(row.check))))
+    && (row.check === null || checkValid(row.check)))
     && new Set(rows.map(row => row.request_id)).size === rows.length;
 }
 
@@ -147,11 +151,11 @@ export function pilotObservation(record, latestRequestAt, nowIso) {
   return { available: known && !pending && !stale, pending, stale };
 }
 
-function currentValid(service, value) {
+function currentValid(value) {
   return exact(value, ["at", "source", "permit", "jobs_paused", "jobs_at", "snapshot_historical"])
     && nullable(pilotTimestamp)(value.at) && nullable(pilotTimestamp)(value.jobs_at)
     && [null, "snapshot", "stop", "resume", "register", "register-capture", "reset-paper"].includes(value.source)
-    && (value.permit === null || (service === "paper" && ["enabled", "disabled", "may_be_enabled"].includes(value.permit)))
+    && (value.permit === null || ["enabled", "disabled", "may_be_enabled"].includes(value.permit))
     && flag(value.jobs_paused) && typeof value.snapshot_historical === "boolean";
 }
 
@@ -168,14 +172,18 @@ function callsValid(rows) {
     && distinct(row.orders, ["submitted", "cancel_requested", "terminal", "unknown"], 1, 4));
 }
 
-// Only the most recently requested post-confirmation check can establish zero.
-export function pilotZeroConfirmed(check, checkId, confirmedAt) {
-  if (!uuid(checkId) || !pilotTimestamp(confirmedAt) || !checkValid(check) || check.check_id !== checkId) return false;
+export function pilotZeroPair(check, confirmedAt) {
+  if (!pilotTimestamp(confirmedAt) || !checkValid(check)) return false;
   const [first, second] = check.samples.map(sample => pilotTimeKey(sample.sampled_at));
   const nextMinute = new Date(Date.parse(first.slice(0, 19) + "Z") + 60_000).toISOString();
   return first > pilotTimeKey(confirmedAt) && !nextMinute.startsWith("+")
     && second >= nextMinute.slice(0, 19) + first.slice(19)
     && check.samples.every(sample => sampleFields.every(key => sample[key] === 0 && sample.reasons[key] === null));
+}
+
+// Only the most recently requested post-confirmation check can establish cancellation.
+export function pilotZeroConfirmed(check, checkId, confirmedAt) {
+  return uuid(checkId) && check?.check_id === checkId && pilotZeroPair(check, confirmedAt);
 }
 
 function monitorValid(monitor) {
@@ -199,7 +207,7 @@ export function validPilotRecord(service, record) {
       || !withOptions(record.status, ["snapshot", "run", "approval", "monitor", "decisions", "stop"], {
         controls: value => service === "paper" && controlsValid(value),
         decisions_complete: value => service === "paper" && typeof value === "boolean",
-        stops: rows => stopsValid(service, rows), current: value => currentValid(service, value), calls: callsValid,
+        stops: stopsValid, current: currentValid, calls: callsValid,
       })) return false;
   const { snapshot, approval, monitor, decisions, stop } = record.status;
   return snapshotValid(service, snapshot)

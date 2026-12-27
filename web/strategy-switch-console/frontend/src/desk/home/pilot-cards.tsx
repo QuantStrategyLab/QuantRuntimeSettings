@@ -4,7 +4,7 @@ import { HttpError, postJson } from "../../api/client";
 import type { FreshnessChipState } from "../components/stateModel.ts";
 import { ConfirmDialog } from "./Drawer";
 import {
-  display, pilotFreshness, sampleFields, usePilotStatus,
+  display, pilotFreshness, sampleFields, stopState, usePilotStatus,
   type CardProps, type Controls, type Receipt, type Service, type StatusProps, type StopReceipt, type StopResult,
 } from "./pilot-status";
 import { agoFrom, approvalSteps, PilotStatus } from "./pilot-summary";
@@ -34,7 +34,7 @@ const operations = {
 type Prompt = { action: Action; target?: string };
 type Attempt = { action: Action; id: string; started: string; message?: string };
 type CommandResult = Receipt & {
-  service: Service; confirmed_at?: string; check_id?: string; stop_request_id?: string;
+  service: Service; runtime_applied?: boolean; confirmed_at?: string; check_id?: string; stop_request_id?: string;
   reset_decision_id?: string; cancel_all?: boolean;
 };
 
@@ -68,6 +68,7 @@ async function send(service: Service, { action, target }: Prompt, id: string, ca
         || (["resume", "reset"].includes(action) && row.stop_request_id !== target)
         || (action === "reconcile" && row.reset_decision_id !== target)
         || (["reset", "reconcile"].includes(action) && row.cancel_all !== cancelAll)) return unknown;
+    if (operation === "stop" && service === "live" && !row.runtime_applied) return "Runtime stop unconfirmed";
     return row.phase === "accepted" && /^[1-9][0-9]*$/.test(row.workflow_run_id ?? "")
       ? "Relay accepted" : unknown;
   } catch (error) {
@@ -93,10 +94,15 @@ function BreakGlass({ repository }: Pick<CardProps, "repository">) {
 
 const verifyStop = "Stop not confirmed. Verify controls now. Use a NEW stop request if needed or the independent workflow.";
 const unavailable = "Cannot confirm stop state — if this is an emergency, run Cancel All in the broker app now";
-const liveScope = "scheduler only — verify the runtime stop separately";
+const states = {
+  stop_sent: "Stop sent.",
+  draining: "Stop applied, draining. An order already authorized can still reach the broker or fill.",
+  stopped: "Stopped.",
+  not_confirmed: "Not confirmed, act now. Use the broker app.",
+};
 
 function readback(result: StopResult, service: Service) {
-  return (service === "paper" ? `Permit disabled ${display(result.permit_disabled)} · ` : "") + `Jobs paused ${display(result.jobs_paused)}`;
+  return (service === "paper" || result.permit_disabled ? `Permit disabled ${display(result.permit_disabled)} · ` : "") + `Jobs paused ${display(result.jobs_paused)}`;
 }
 
 function StopEvidence({ stop, result, service }: { stop: StopReceipt; result?: StopResult; service: Service }) {
@@ -123,11 +129,6 @@ function StopHistory({ stop, result, service, nowIso, act, busy, controls, histo
 } & Pick<CardProps, "service" | "nowIso">) {
   const { requested_at, request_id: target, phase, confirmed_at, check } = stop;
   const emergency = stop.kind === "emergency";
-  const timedOut = Date.parse(nowIso) - Date.parse(requested_at) >= 180_000;
-  const warn = !historical && (result ? result.result !== "stopped" : phase === "rejected" || timedOut);
-  const state = result ? result.result === "stopped" ? "stopped" : "unconfirmed"
-    : historical ? "outside current evidence" : phase === "rejected" ? "not delivered"
-    : timedOut ? "unconfirmed" : "running or awaiting delivery";
   const evidence = result?.check;
   const ago = agoFrom(nowIso);
   const verified = check?.phase !== "rejected" && pilotZeroConfirmed(evidence, check?.request_id, confirmed_at);
@@ -136,9 +137,8 @@ function StopHistory({ stop, result, service, nowIso, act, busy, controls, histo
   const cancelDue = emergency && !confirmed_at && (!historical || !controls || controls.open_emergency || pending);
   return <div className="mrd-pilot-status">
     <strong>{service.toUpperCase()} · {labels[stop.kind]} · Relay {phase === "rejected" ? "refused" : phase}
-      {historical ? " · History · " : " · QIO "}{state}{service === "live" && ` · ${liveScope}`}</strong>
+      {historical && " · History"}</strong>
     <div>Requested {ago(requested_at)}</div>
-    {warn && <div role="alert" className="mrd-pilot-warn">{verifyStop}</div>}
     {result && !historical && (!result.jobs_paused || (service === "paper" && !result.permit_disabled))
       && <div className="mrd-pilot-warn">{readback(result, service)}</div>}
     {cancelDue && <div role="alert" className="mrd-pilot-warn">
@@ -172,6 +172,8 @@ function PilotCard({ service, ops, repository, reload, readOnly = false, ...stat
   const pending = observation.pending || !!(last
     && (waiting || !asOf || pilotTimeKey(last.started) > pilotTimeKey(asOf)));
   const available = observation.available && !pending;
+  const state = untracked ? (overdue || (last.message && last.message !== "Relay accepted") ? "not_confirmed" : "stop_sent")
+    : stopState({ service, ops, ...status }, available);
   const controls = paper && available ? summary?.controls : undefined;
   const target = summary?.stops?.[0]?.request_id;
   const resume = controls?.resume_allowed && target;
@@ -202,12 +204,16 @@ function PilotCard({ service, ops, repository, reload, readOnly = false, ...stat
     reload();
   }
 
+  function stop(action: "pause" | "emergency") {
+    return paper ? setPrompt({ action }) : submit({ action });
+  }
+
   return (
     <section className="mrd-v5card mrd-pilot" aria-label={`Pilot ${label}`}>
       <h2>Pilot <span className="mrd-v5tag">{label}</span></h2>
       <div className="mrd-v5ap-acts mrd-pilot-main">
-        <button type="button" className="mrd-v5pill" disabled={readOnly} onClick={() => setPrompt({ action: "pause" })}>Pause</button>
-        <button type="button" className="mrd-v5pill mrd-v5act-stop" disabled={readOnly} onClick={() => setPrompt({ action: "emergency" })}>Emergency stop</button>
+        <button type="button" className="mrd-v5pill" disabled={readOnly} onClick={() => stop("pause")}>Pause</button>
+        <button type="button" className="mrd-v5pill mrd-v5act-stop" disabled={readOnly} onClick={() => stop("emergency")}>Emergency stop</button>
       </div>
       <div className="mrd-v5ap-acts mrd-pilot-more">
         <BreakGlass repository={repository} />
@@ -219,25 +225,27 @@ function PilotCard({ service, ops, repository, reload, readOnly = false, ...stat
         <button type="button" className="mrd-v5pill" onClick={reload}>Refresh status</button>
       </div>
       {readOnly && <div className="mrd-v5note">Read-only verification · commands disabled</div>}
-      {!paper && <div className="mrd-v5note">LIVE · {liveScope}</div>}
+      {!paper && <div className="mrd-v5note">In an emergency, run Cancel All in the broker app immediately.</div>}
+      {state && <div className={state === "not_confirmed" ? "mrd-pilot-warn" : "mrd-pilot-status"}
+        role={state === "not_confirmed" ? "alert" : "status"}>
+        <strong>{states[state]}</strong>{state === "not_confirmed" && ` ${verifyStop}`}
+      </div>}
       {(!ops || !summary) && <div role="alert" className="mrd-pilot-warn">{unavailable}</div>}
       {pending && <div role="alert" className="mrd-pilot-warn">Pending — current state unknown, may be enabled</div>}
       {last && <div role="status" className="mrd-pilot-status">
         {label} · {labels[last.action]} · {last.message ?? "Pending"} · {last.started}
         {untracked && last.action === "emergency" && <strong>Run Cancel All in the broker app</strong>}
-        {untracked && (overdue || (last.message && !last.message.startsWith("Relay accepted"))) &&
-          <strong className="mrd-pilot-warn">{verifyStop}</strong>}
       </div>}
       {controls?.open_emergency && <strong className="mrd-pilot-warn">Emergency open. Confirm Cancel All before reset.</strong>}
       {controls?.zero_check_pending && <div className="mrd-pilot-warn">Incident open · Post-cancellation zero unconfirmed.</div>}
       {controls?.open_emergency && !controls.zero_check_pending && <div>No pending zero check reported by QIO.</div>}
-      {ops?.stops.map(stop => {
+      {ops?.stops.map((stop, index) => {
         const result = summary?.stops?.find(item => item.request_id === stop.request_id && item.kind === stop.kind);
         const outside = !result && (summary?.stops?.length === 3 && summary.stops.every(row =>
           pilotTimeKey(row.at) > pilotTimeKey(stop.requested_at)));
         const priorEmergency = !result && stop.confirmed_at && controls && !controls.open_emergency
           && (controls.resume_allowed || controls.awaiting === "registration");
-        const historical = !!(outside || priorEmergency || (result && !available)
+        const historical = !!(index || outside || priorEmergency || (result && !available)
           || (!result && stop.check && controls && !controls.zero_check_pending));
         return <StopHistory key={stop.request_id} stop={stop} service={service} controls={controls}
           nowIso={status.nowIso} busy={busy} act={submit} result={result} historical={historical} />;
@@ -250,7 +258,7 @@ function PilotCard({ service, ops, repository, reload, readOnly = false, ...stat
         </div>)}
         {approvalSteps} Check PR expiry (up to 24 hours, or session close for registration).
       </details> : null}
-      <PilotStatus {...status} ops={ops} available={available} pending={pending} />
+      <PilotStatus {...status} service={service} ops={ops} available={available} pending={pending} />
       {prompt && <ConfirmDialog open title={`${labels[prompt.action]} for ${label}?`} body={instructions[prompt.action]}
         confirmLabel={labels[prompt.action]} cancelLabel="Cancel" onCancel={closePrompt} confirmDisabled={disabled}
         confirmClass={prompt.action === "resume" ? "mrd-v5act-resume" : prompt.action === "capture" ? "mrd-v5solid" : "mrd-v5act-stop"}

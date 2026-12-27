@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { loadAccountSettings } from "../../api/endpoints";
 import { HttpError, postJson } from "../../api/client";
-import { ConfirmDialog } from "./Drawer";
 import type { DeskApi, DeskResult } from "../api/endpoints.ts";
 import type { N1Accounts, N1BookRow, N1Overview, N1Performance, N1Ribbon } from "../contract/n1";
 import { readValue } from "../api/n1.ts";
@@ -100,7 +99,6 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
   const [saving, setSaving] = useState(false);
   const [switchBusyTarget, setSwitchBusyTarget] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
-  const [resume, setResume] = useState<{ targetId: string; revision: number } | null>(null);
   const [dismissedNeeds, setDismissedNeeds] = useState<ReadonlySet<string>>(new Set());
 
   const overviewData = overview.load.state === "ready" ? overview.load.result.data : null;
@@ -248,16 +246,13 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
     }
   };
 
-  const toggleSwitch = async (targetId: string, nextRole: "snapshot_only" | "paused" | "active", revision?: number) => {
+  const toggleSwitch = async (targetId: string, nextRole: "snapshot_only" | "paused" | "active") => {
     if (mock) return;
     setSwitchBusyTarget(targetId);
     setSwitchError(null);
     try {
       await postJson("/api/desk/observation-roles", {
         target_id: targetId, target_kind: "desk", observation_role: nextRole, request_id: crypto.randomUUID(),
-        ...(revision === undefined ? {} : {
-          action: "resume", expected_stop_revision: revision, reconciled: true, incident_closed: true,
-        }),
       });
       overview.reload();
     } catch (error) {
@@ -266,9 +261,9 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
       const version = receipt?.stop_revision;
       const validVersion = version !== undefined && Number.isSafeInteger(version) && version > 0;
       const pilot = msg.startsWith("pilot_") || book.some(row => row.target_id === targetId && row.pilot_stop !== undefined);
-      if (pilot && msg !== "pilot_resume_required") overview.reload();
-      if (msg === "pilot_resume_required" && validVersion) {
-        setResume({ targetId, revision: version });
+      if (pilot) overview.reload();
+      if (nextRole === "active" && pilot) {
+        setSwitchError("Only the pilot decision workflow can resume this account.");
       } else if (msg === "pilot_role_write_unconfirmed" && !validVersion) {
         setSwitchError(nextRole === "active"
           ? "Role write unconfirmed. Invalid stop revision. Verify before continuing."
@@ -381,14 +376,6 @@ export function HomePage({ api, t, quotaShown, masked, theme, drawer, drawerAcco
         liveSettings={mock ? null : { selectedTarget: selected, book, settingsByTarget: risk.settings }}
         onToggleSwitch={mock ? undefined : toggleSwitch} switchBusyTarget={switchBusyTarget} switchError={switchError}
         onTheme={onTheme} onSignOut={onSignOut} onClose={onCloseDrawer} />
-      <ConfirmDialog open={resume !== null}
-        title="Resume the pilot account?"
-        body={`Stop revision ${resume?.revision}. Confirm reconciliation is complete, the incident is closed and recovery is approved.`}
-        confirmLabel="Confirm resume" confirmClass="mrd-v5act-resume" cancelLabel="Cancel"
-        onCancel={() => setResume(null)} onConfirm={() => {
-          if (resume) void toggleSwitch(resume.targetId, "active", resume.revision);
-          setResume(null);
-        }} />
       <RiskChangeDrawer open={drawer === "risk"} targetName={drawerTarget ? (() => { const target = book.find(row => row.target_id === drawerTarget); return target ? accountName(target) : drawerTarget; })() : "All accounts"}
         from={drawerTarget ? risk.saved[drawerTarget] ?? null : commonTier} to={pending?.tier ?? null} busy={saving} error={risk.error}
         blockedReason={riskBlockedReason({ mock, target: drawerTarget, allowed: risk.allowed, loading: risk.loading })} onClose={() => { setPending(null); onCloseDrawer(); }} onConfirm={saveTier} />

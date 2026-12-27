@@ -23,7 +23,7 @@ export async function runControls(account, session, deps) {
           actions.enable = blocked("runtime_control_pending");
           actions.stop = blocked("runtime_control_pending");
         } else {
-          actions.enable = available();
+          actions.enable = deps.pilot ? blocked("pilot_resume_unavailable") : available();
           actions.stop = available();
         }
       } catch {

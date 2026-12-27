@@ -11,20 +11,26 @@ an explicitly approved resume.
 
 On the Desk, the Owner can choose **Pause** or **Emergency stop** for PAPER
 or LIVE. For an emergency, run **Cancel All** in the broker app immediately.
-Stopping a service does not cancel open orders. LIVE covers the scheduler
-only. Verify the runtime stop separately. Both stop buttons and the
-independent GitHub link stay visible when status or receipt reads fail.
-In that case the Desk cannot confirm a stop.
+Stopping a service does not cancel open orders. PAPER sends one relay
+request. One tap on either LIVE button starts the relay and the durable
+runtime stop independently, without a confirmation step.
+Each has its own UUID. Both buttons and the independent GitHub link stay
+available when status or receipt reads fail.
 
-Each card pairs the relay phase with the QIO result for the same service,
-stop UUID and kind. `accepted` confirms the first dispatch only. Check the
-permit and Scheduler readback. A rejection means the relay refused delivery.
-An unknown outcome may have reached QIO. Refresh the original request.
-Polling never sends a command.
+- **Stop sent** means the request is in flight. Relay acceptance alone
+  cannot confirm that the service stopped.
+- **Stop applied, draining** means an order already authorized can still
+  reach the broker or fill. Legacy PAPER success covers immediate controls
+  only. It cannot establish final drain.
+- **Stopped** requires fresh joint QIO evidence for the stop, including
+  disabled permit, paused jobs and two zero samples after drain. QIO
+  verifies the timeout, free lease and absence of attempts. LIVE must also
+  match the current disabled runtime revision, request and kind.
+- **Not confirmed, act now** requires independent verification in the
+  broker app. Check the controls and jobs. Treat missing delivery, a
+  partial stop or no matching result after three minutes as unconfirmed.
 
-If QIO reports an unconfirmed stop or no matching record appears within
-three minutes, **Stop not confirmed** requires action. Verify the permit,
-jobs and broker independently. To retry, choose **Pause** or **Emergency
+Polling never sends a command. To retry, choose **Pause** or **Emergency
 stop** again to create a new UUID. For independent access, open
 **Run pilot-stop.yml on GitHub**, select protected `main`, and check the
 service and kind against the incident before dispatch. Use the protected
@@ -62,7 +68,9 @@ and merge before that session closes. Check the decision outcome on Desk.
 
 All commands require a same-origin administrator POST with a JSON object.
 Use lowercase UUIDs. Replaying the same request with the same ID returns
-its receipt without dispatching again. A newer PAPER stop supersedes the
+its receipt without dispatching again. If receipt storage fails during a
+LIVE claim, the relay still sends the original UUID for QIO deduplication
+and the Desk treats delivery as unknown. A newer PAPER stop supersedes the
 previous stop for new decisions. Each new resume, reset, reconciliation or
 zero check is gated again in the receipt transaction before dispatch.
 Stop dispatch does not read the summary.
@@ -108,7 +116,7 @@ secret store. Send it as a Bearer token. Never reuse a console or dispatch
 token. The body limit is 16 KiB. Include only PAPER or LIVE observations,
 or both, with UTC timestamps. Use reason codes of at most 48 characters,
 with uppercase or lowercase words separated by underscores. Only stop and
-check UUIDs and the verified PAPER permit generation are supported for
+check UUIDs and the verified permit generation and runtime revision are supported for
 correlation. Omit account, order and job identifiers, links, digests and
 amounts.
 
@@ -116,8 +124,12 @@ The v1 extensions are independently optional. Each service may supply
 `current`, up to three `stops` in publication order and up to five `calls`
 in descending receipt time. Each call shows only time, outcome, up to
 three public reasons and one to four distinct order lifecycle states.
-An empty timeline cannot rule out submission. LIVE carries null permit
-and check fields. Each stop UUID appears at most once per service.
+An empty timeline cannot rule out submission. LIVE accepts the legacy `halted` snapshot or the new
+`permit_enabled` snapshot and can include permit and check evidence.
+Stop results accept `stop_sent`, `draining`, `stopped`, `not_confirmed`
+and legacy `stop_unconfirmed`. A stop can include UTC `settle_until`
+and `runtime_revision`. Joint drain includes that key even for PAPER
+(null without a runtime control). Each stop UUID appears at most once per service.
 Conflicting evidence retains the emergency and unconfirmed result.
 `current` and snapshots provide dated observations. Legacy records remain
 readable with unknown PAPER controls. Only `monitor.counter_state=checked`
@@ -179,7 +191,8 @@ The display includes the three newest console stops, the latest emergency if old
 check per confirmed emergency. `ops.<service>.complete` is false when the
 three-stop window overflows. PAPER shows up to five decision requests,
 reserving one slot for the latest non-rejected reset if needed.
-Decision outcomes carry no UUID, so verify the exact original decision
+When configured, `ops.live.runtime` contains the current durable control
+or null on read failure. Decision outcomes carry no UUID, so verify the exact original decision
 in GitHub. No observation creates a table or claims a request.
 
 Approval warnings start at 14 days left. These observations grant no
@@ -194,21 +207,45 @@ or specify `"account_key"` address `ibkr/<account-key>`. Names and keys are
 matched only in the requested namespace. Ambiguous matches fail.
 
 A `paused` or `snapshot_only` change commits the next account stop revision
-and its audit record before updating the KV role. A plain `active` request for a stopped account returns a
-`pilot_resume_required` challenge with the current stop revision. For an account
-that is not stopped it returns `pilot_not_halted`; when the stop state cannot be
-confirmed it returns `pilot_stop_unconfirmed`. Resume still requires a valid
-revision and explicit authorization. Only after
-reconciliation, incident closure and recovery approval, send `active` with
-`action="resume"`, that integer `expected_stop_revision`, `reconciled=true`
-and `incident_closed=true`. Resume increments the revision too.
+and its audit record before updating the KV role. The pilot account
+rejects both `active` and `action="resume"` on this route. The generic
+runtime enable command also rejects the pilot. Other accounts keep
+their existing role controls.
+
+## QIO runtime control
+
+Configure dedicated Bearer tokens in protected settings. The decision
+executor uses `PILOT_RUNTIME_CONTROL_TOKEN`. The readback caller uses
+`PILOT_RUNTIME_CONTROL_READ_TOKEN`. Keep them distinct from one another,
+the monitor sync token and all other Worker credentials. Both methods use
+`/api/internal/pilot/runtime-control` without query parameters. The Worker
+resolves the single configured LIVE account. PAPER skips this interface.
+
+- POST accepts exactly `service` (live), `request_id` (fresh UUID),
+  `enabled` (boolean) and `expected_revision` (positive integer).
+  A change advances the revision by one, including a repeated disable.
+  A stale revision returns 409 without writing, including on replay.
+  Check HTTP success, `enabled` and `stop_revision` before proceeding.
+- GET reads the latest durable transition without creating storage or
+  repairing the mirror. It returns `service`, `kind`, `request_id`,
+  `runtime_request_id`, `enabled` and `stop_revision`. For a Desk stop,
+  `request_id` identifies the QIO stop and `runtime_request_id` identifies
+  its separate local write. Other transitions use the writer's UUID for
+  both. An enable reports `resume`. Verify service, stop UUID, kind,
+  disabled state and revision each time. Missing evidence prevents
+  confirmation. The strict trading read remains separate.
+
+Deploy the Worker and Desk before enabling joint monitor output. QIO
+must read this GET for LIVE drain and resume checks. Keep the older
+monitor output during a QIO-first rollout. Verify both stop paths in
+isolation and leave LIVE disabled.
 
 The Durable Object serializes KV writes per account after each transaction.
 A later stop can commit while an older write is pending. Success requires
-a matching KV readback and a still-current revision. An exact replay of the
+a matching KV readback and a still-current revision. An exact Desk replay of the
 latest request verifies the mirror without rewriting it. Conflicting or
 superseded IDs fail. HTTP 503 `pilot_role_write_unconfirmed` reports the
-committed revision and `role_written=false` if a newer transition intervenes
+committed revision if a newer transition intervenes
 or KV cannot be confirmed. Check the latest state before continuing.
 A committed stop still blocks strict reads even if KV lags or fails.
 If stop persistence is unconfirmed, follow the emergency stop procedure,
