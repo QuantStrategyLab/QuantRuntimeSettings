@@ -165,7 +165,7 @@ const pilotExports = [
   "PILOT_RELAY_WORKFLOW", "PILOT_REQUEST_MAX_BYTES", "PILOT_SERVICES", "PILOT_STATUS_MAX_BYTES",
   "PILOT_STATUS_PREFIX", "PILOT_STATUS_SCHEMA", "PILOT_STOP_KINDS",
   "pilotCommandResponse", "pilotRegisterCaptureResponse", "pilotRelayInputs", "pilotRequest", "pilotResetPaperResponse",
-  "pilotResumePaperResponse", "pilotStatusRecords", "pilotStatusResponse", "pilotStopResponse",
+  "pilotResumePaperResponse", "pilotRuntimeControlResponse", "pilotStatusRecords", "pilotStatusResponse", "pilotStopResponse",
   "storedPilotStatus", "syncPilotStatusResponse", "validPilotOutcome",
 ];
 assert.deepEqual(allSupportNames.filter(name => pilotExports.includes(name)), pilotExports);
