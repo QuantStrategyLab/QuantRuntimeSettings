@@ -79,8 +79,10 @@ type PilotRead = {
   services: Record<Service, PilotRecord | null>;
   ops?: (Record<Service, Operations> & { intraday?: Operations }) | null;
   stop_repository?: string | null;
+  /** Services that have never sent a status. Absent from an older Worker. */
+  unreported?: Service[];
 };
-export type StatusProps = { record: PilotRecord | null | undefined; nowIso: string; session: MarketSessionState; ops?: Operations };
+export type StatusProps = { record: PilotRecord | null | undefined; nowIso: string; session: MarketSessionState; ops?: Operations; unreported?: boolean };
 export type CardProps = StatusProps & { service: Service; repository?: string | null; reload: () => void; readOnly?: boolean; masked?: boolean };
 
 const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
@@ -120,6 +122,7 @@ export function usePilotStatus(refreshToken: number) {
             // An older Worker sends no intraday requests, and unreadable ones must not cost PAPER and LIVE theirs.
             next.ops = { paper, live, ...(intraday && validOps(intraday, "intraday") && { intraday }) };
           }
+          if (Array.isArray(result.unreported)) next.unreported = result.unreported;
           if (typeof result.stop_repository === "string" && /^[\w-]+\/[\w-][\w.-]*$/.test(result.stop_repository)) {
             next.stop_repository = result.stop_repository;
           }
@@ -138,8 +141,15 @@ export function usePilotStatus(refreshToken: number) {
   return { read, reload: () => setRevision(value => value + 1) };
 }
 
-export function pilotFreshness({ record, nowIso, session, ops }: StatusProps): FreshnessChipState {
+/** Real-money trading that has not begun: no status was ever stored, no request was sent and the server holds no stop switch for it. */
+export function pilotNotStarted({ record, ops, unreported }: Pick<StatusProps, "record" | "ops" | "unreported">): boolean {
+  return record === null && unreported === true && ops?.complete === true && ops.runtime === undefined && !ops.stops.length && ops.latest_request_at === null;
+}
+
+export function pilotFreshness(props: StatusProps): FreshnessChipState {
+  const { record, nowIso, session, ops } = props;
   if (record === undefined) return { kind: "loading" };
+  if (pilotNotStarted(props)) return { kind: "read", data_status: "ready", age_seconds: null };
   // No record can mean not deployed, never synced or a failed read. None of these is healthy, so the
   // top bar turns unknown; with a stop on file the missing evidence blocks.
   if (!record) return ops?.stops?.length

@@ -15,6 +15,7 @@ import {
   RUNTIME_TARGET_LIFECYCLE_MAX_SOURCES,
   RUNTIME_TARGET_LIFECYCLE_SOURCE_PREFIX,
 } from "./constants.js";
+import { isPlatformRetired } from "../../platform_adapters.js";
 import {
   emptyRuntimeTargetLifecyclePayload,
   emptyRuntimeTargetLifecycleSourceSnapshot,
@@ -27,9 +28,15 @@ import {
 
 export async function readRuntimeTargetLifecycleSourcesImpl(env, deps) {
   const { configStore, directoryList, readConfigJson } = deps;
+  // Records of a retired platform stay in storage. They are not a broken source.
+  const listCurrent = async (...args) => {
+    const listing = await directoryList(...args);
+    const retired = ({ name }) => isPlatformRetired(String(name).slice(RUNTIME_TARGET_LIFECYCLE_SOURCE_PREFIX.length).split(".")[0]);
+    return Array.isArray(listing?.keys) ? { ...listing, keys: listing.keys.filter(entry => !retired(entry ?? {})) } : listing;
+  };
   return readIndexedSnapshotSources(env, {
     configStore,
-    directoryList,
+    directoryList: listCurrent,
     readConfigJson,
     prefix: RUNTIME_TARGET_LIFECYCLE_SOURCE_PREFIX,
     maxSources: RUNTIME_TARGET_LIFECYCLE_MAX_SOURCES,

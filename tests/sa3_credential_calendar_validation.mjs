@@ -55,6 +55,14 @@ for (const c of matrix.valid_cases) {
   projectedRows.push(projected);
 }
 
+// A login the daily read renews by itself needs a person only after a missed renewal.
+{
+  const record = matrix.valid_cases.find(c => c.name === "longbridge_live_boundary_exact_14d").record;
+  const at = ms => projectCredentialRecord({ ...record, expires_at: new Date(Date.parse(record.evaluated_at) + ms).toISOString() });
+  assert.deepEqual([at(3_600_000).phase, at(3_600_000).requires_action], ["due_7d", false]);
+  assert.deepEqual([at(-1).phase, at(-1).requires_action], ["expired", true]);
+}
+
 // Project full 4-platform calendar envelope and validate Desk helpers.
 const envelope = projectCredentialCalendar(matrix.valid_cases.map((c) => c.record), {
   evaluated_at: matrix.evaluated_at,

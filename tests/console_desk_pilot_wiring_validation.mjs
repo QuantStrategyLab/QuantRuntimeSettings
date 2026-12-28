@@ -146,6 +146,26 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   hooks.effects.at(-1).fn();
   assert.equal(freshness[0].data_status, "unavailable", "a stop on file without evidence blocks");
   assert.deepEqual(freshness[1], { kind: "failed", source: "pilot" });
+  // Trading that never began is said plainly. The stop buttons stay, and any trace of a request ends the calm wording.
+  const empty = { complete: true, stops: [], decisions: [], latest_request_at: null };
+  const fresh = { ok: true, schema_version: "qsl.desk.pilot_status.v1", services: { paper: null, live: null }, unreported: ["live"], ops: { paper: empty, live: { ...empty } } };
+  globalThis.__api.getJson = async () => fresh;
+  await poll();
+  const waiting = render()[1];
+  assert.match(waiting, /Not started yet\. No trading program has ever reported here/);
+  assert.match(waiting, />Pause<.*>Emergency stop</);
+  assert.doesNotMatch(waiting, /Cannot confirm stop state|may still be trading/);
+  hooks.effects.at(-1).fn();
+  assert.deepEqual(freshness, [{ kind: "failed", source: "pilot" }, { kind: "read", data_status: "ready", age_seconds: null }]);
+  for (const runtime of [null, { enabled: true }]) {
+    fresh.ops.live.runtime = runtime;
+    await poll();
+    assert.match(render()[1], /State unknown\. It may still be trading/, "a stop switch on the server means that it began");
+  }
+  delete fresh.ops.live.runtime;
+  fresh.ops.live.latest_request_at = phase.requested_at;
+  await poll();
+  assert.match(render()[1], /State unknown\. It may still be trading/);
   cleanup();
   if (previousWindow === undefined) delete globalThis.window;
   else globalThis.window = previousWindow;

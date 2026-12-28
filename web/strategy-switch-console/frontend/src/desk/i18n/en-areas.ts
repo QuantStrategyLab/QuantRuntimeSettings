@@ -11,9 +11,10 @@ export const enAreas = {
 
   "todo.one": "1 thing needs your decision",
   "todo.many": "{count} things need your decision",
-  "todo.clear": "Nothing needs your decision",
+  "todo.clear": "Nothing to do here. Decisions reach you as Telegram cards.",
   "todo.unknown": "Could not check whether anything needs your decision",
   "todo.partial": "Nothing found, but not every source could be checked",
+  "todo.partial_more": "There may be more: not every source could be checked",
   "todo.critical": "Urgent",
   "todo.review": "Review",
   "todo.hide": "Hide for now",
