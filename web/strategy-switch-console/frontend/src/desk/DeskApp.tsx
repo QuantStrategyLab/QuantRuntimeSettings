@@ -8,10 +8,9 @@ import type { DeskSession } from "./contract/types";
 import type { N1Ribbon } from "./contract/n1";
 import { clockOffsetMs, resolveTimeZone, serverNowIso } from "./format.ts";
 import { deskTranslate, type DeskTranslate } from "./i18n/index.ts";
-import { closedDrawerLocation, parseDeskHash, searchDrawer, urlOverrides, type HomeDrawer } from "./router.ts";
+import { deskHash, parseRoute, urlOverrides, type DeskArea, type DeskFocus } from "./router.ts";
 import { classifySessionFailure, deskAccess, type SessionFailure } from "./shell/access.ts";
 import { AccessCard, DeskShell } from "./shell/DeskShell";
-import { CommandPalette, type CommandItem } from "./shell/CommandPalette";
 import type { GatewayChip, ShellLock } from "./shell/TopBar";
 import { worstFreshness, type FreshnessChipState } from "./components/stateModel.ts";
 import { effectiveRibbonFreshness, needsRefreshPrompt, shouldRefreshOnVisible } from "./home/freshnessModel.ts";
@@ -36,27 +35,20 @@ export default function DeskApp() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => overrides.theme ?? loadPreferences().theme);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
   const theme = resolveTheme(themePreference, systemDark);
-  const initial = useMemo(() => {
-    const route = parseDeskHash(window.location.hash);
-    const query = searchDrawer(window.location.search);
-    if (route.drawer) return { ...route, decision: query.decision };
-    return { ...route, drawer: query.drawer, account: query.account ?? route.account, decision: query.decision };
-  }, []);
-  const [drawer, setDrawer] = useState<HomeDrawer>(initial.drawer);
-  const [drawerAccount, setDrawerAccount] = useState<string | null>(initial.account);
-  const [drawerDecision, setDrawerDecision] = useState<string | null>(initial.decision);
+  const [route, setRoute] = useState(() => parseRoute(window.location.hash, window.location.search));
+  const [jump, setJump] = useState(0);
   const [session, setSession] = useState<Loadable<DeskResult<DeskSession>>>({ state: "loading" });
   const [ribbon, setRibbon] = useState<Loadable<DeskResult<N1Ribbon>>>({ state: "loading" });
   const [offsetMs, setOffsetMs] = useState<number | null>(null);
   const [clientNow, setClientNow] = useState(() => Date.now());
   const [sessionEpoch, setSessionEpoch] = useState(0);
-  const [approvals, setApprovals] = useState<number | null>(null);
+  const [todo, setTodo] = useState<number | null>(null);
+  const [stopOpen, setStopOpen] = useState(false);
   // The page's own freshness reads (overview, accounts) until it reports them: unknown, never fresh.
   const [pilotFreshness, setPilotFreshness] = useState<readonly FreshnessChipState[]>([]);
   const [pageFreshness, setPageFreshness] = useState<readonly FreshnessChipState[]>([{ kind: "loading" }]);
   const [refreshToken, setRefreshToken] = useState(0);
   const lastLoadedAt = useRef(Date.now());
-  const [commandOpen, setCommandOpen] = useState(false);
   const t: DeskTranslate = deskTranslate;
   const access = deskAccess(session);
   const lock: ShellLock | null = access === "login" ? { crumb: "access.title", chip: "access.chip.login" }
@@ -69,8 +61,8 @@ export default function DeskApp() {
     const html = document.documentElement;
     html.dataset.theme = theme;
     html.lang = "en";
-    document.title = `${t("home.title")} · ${t("shell.brand")}`;
-  }, [theme, t]);
+    document.title = `${t(`area.${route.area}`)} · ${t("shell.brand")}`;
+  }, [theme, t, route.area]);
 
   useEffect(() => {
     const query = window.matchMedia?.("(prefers-color-scheme: dark)");
@@ -81,13 +73,14 @@ export default function DeskApp() {
   }, []);
 
   useEffect(() => {
-    const onHash = () => {
-      const next = parseDeskHash(window.location.hash);
-      setDrawer(next.drawer);
-      setDrawerAccount(next.account);
-    };
+    // Other fragments, such as the skip link, move within the page and keep the area.
+    const onHash = () => { if (/^#?(?:\/|$)/.test(window.location.hash)) setRoute(parseRoute(window.location.hash, window.location.search)); };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const go = useCallback((area: DeskArea, options: { focus?: DeskFocus | null; account?: string | null } = {}) => {
+    window.location.hash = deskHash(area, options);
   }, []);
 
   useEffect(() => {
@@ -152,44 +145,6 @@ export default function DeskApp() {
   }, [overrides.theme]);
 
   const toggleMask = useCallback(() => setMasked(prev => !prev), []);
-  const openDrawer = useCallback((next: HomeDrawer, account: string | null = null) => {
-    setDrawer(next);
-    setDrawerAccount(account);
-  }, []);
-  const closeDrawer = useCallback(() => {
-    setDrawer(null);
-    setDrawerAccount(null);
-    const { search, hash } = closedDrawerLocation(window.location.search, window.location.hash);
-    if (search !== window.location.search || hash !== window.location.hash) {
-      try { window.history.replaceState(null, "", `${window.location.pathname}${search}${hash}`); } catch { /* same-document only */ }
-    }
-  }, []);
-  const onApprovals = useCallback((count: number | null) => setApprovals(count), []);
-
-  useEffect(() => {
-    if (access !== "open") {
-      setCommandOpen(false);
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setCommandOpen(open => !open);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [access]);
-
-  const commandItems = useMemo<readonly CommandItem[]>(() => [
-    { id: "appr", label: t("cmd.open_approvals"), keywords: "approvals appr", run: () => openDrawer("appr") },
-    { id: "run", label: t("cmd.open_runs"), keywords: "runs status run", run: () => openDrawer("run") },
-    { id: "risk", label: t("cmd.open_risk"), keywords: "risk tier", run: () => openDrawer("risk") },
-    { id: "cred", label: t("cmd.open_credentials"), keywords: "credentials token cred", run: () => openDrawer("cred") },
-    { id: "pref", label: t("cmd.open_settings"), keywords: "settings preferences pref", run: () => openDrawer("pref") },
-    { id: "mask", label: t("cmd.toggle_mask"), keywords: "privacy mask hide", run: toggleMask },
-    { id: "theme", label: t("cmd.switch_theme"), keywords: "theme light dark", run: () => setTheme(theme === "dark" ? "light" : "dark") },
-  ], [t, openDrawer, toggleMask, setTheme, theme]);
 
   const retry = () => setSessionEpoch(value => value + 1);
   const signOut = useCallback(async () => {
@@ -237,23 +192,18 @@ export default function DeskApp() {
       onRefresh={access === "open" && needsRefreshPrompt(freshness) ? refreshAll : null}
       lock={lock}
       masked={masked}
-      approvals={access === "open" ? approvals : null}
+      area={route.area}
+      todo={access === "open" ? todo : null}
+      showStop={showPilot}
+      onStop={() => setJump(value => value + 1)}
       onToggleMask={toggleMask}
-      onOpenApprovals={() => openDrawer("appr")}
-      onOpenRun={() => openDrawer("run")}
-      onOpenSettings={() => openDrawer("pref")}
-      onSignOut={access === "open" ? signOut : undefined}
     >
       {quotaReached && <p role="alert">{t("read.reason.kv_daily_limit")}</p>}
       {access === "open" ? (
-        <>
-          {showPilot && (
-            <PilotCards readOnly={!viewer.admin} onFreshness={setPilotFreshness} nowIso={nowIso} refreshToken={refreshToken} session={ribbonReady?.sessions.find(item => item.market === "US")?.state ?? "unknown"} />
-          )}
-          <HomePage api={api} t={t} quotaShown={quotaReached} masked={masked} drawer={drawer} drawerAccount={drawerAccount} drawerDecision={drawerDecision} timeZone={timeZone} nowIso={nowIso} theme={theme} refreshToken={refreshToken} onFreshness={setPageFreshness} onSignOut={signOut}
-            onToggleMask={toggleMask} onDrawer={openDrawer} onCloseDrawer={() => { setDrawerDecision(null); closeDrawer(); }} onTheme={setTheme} onApprovals={onApprovals} />
-          <CommandPalette open={commandOpen} t={t} items={commandItems} onClose={() => setCommandOpen(false)} />
-        </>
+          <HomePage api={api} t={t} route={route} jump={jump} onRoute={go} quotaShown={quotaReached} masked={masked} timeZone={timeZone} nowIso={nowIso} theme={theme}
+            refreshToken={refreshToken} onFreshness={setPageFreshness} onTodo={setTodo} onToggleMask={toggleMask} onTheme={setTheme} onSignOut={signOut} userLogin={viewer?.login ?? null} stopOpen={showPilot && stopOpen}
+            controls={showPilot ? <PilotCards readOnly={!viewer.admin} onFreshness={setPilotFreshness} onStopOpen={setStopOpen} nowIso={nowIso} refreshToken={refreshToken}
+              session={ribbonReady?.sessions.find(item => item.market === "US")?.state ?? "unknown"} /> : null} />
       ) : access === "loading" ? (
         <section className="mrd-card mrd-access" aria-busy="true"><p>{t("access.loading")}</p></section>
       ) : (

@@ -1,5 +1,5 @@
 // Desk top bar and shell (docs/desk-n1-read-projection-contract.md): the next-run chip, the freshness
-// chip, the unknown mode, the approvals pill, the screen-reader clock and the lock on the one-page
+// chip, the unknown mode, the to-do count, the screen-reader clock and the lock on the one-page
 // shell. Unknown and partial reads never render as zero, "none" or "nothing to do". Fake data only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -38,12 +38,12 @@ const nextRead = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ sta
   const t = (key, params) => deskTranslate(key, params);
   const dayOf = iso => formatUtcDayLabel(iso);
   const target = "firstrade/target1";
-  for (const theme of ["light", "dark"]) {
-    const bar = { t, theme, gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } },
-      nowIso: at, serverClock: true, mock: null, freshness: { kind: "read", data_status: "ready", age_seconds: 60 }, mode: { status: "known", value: "paper" } };
+  {
+    const bar = { t, gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } },
+      nowIso: at, mock: null, freshness: { kind: "read", data_status: "ready", age_seconds: 60 }, mode: { status: "known", value: "paper" } };
     const chip = read => barRender(barH(TopBar, { ...bar, nextRun: read }));
     const known = chip(nextRead("known"));
-    assert.ok(!known.includes(t("gateway.unknown")) && !known.includes(t("nav.alert_badge_unknown")));
+    assert.ok(!known.includes(t("gateway.unknown")));
     assert.ok(known.includes(t("next_run.known", { time: "19:30", zone: "UTC", target })) && known.includes('data-next-run="known"'));
     const part = chip(nextRead("partial"));
     assert.ok(part.includes(t("next_run.partial", { time: "19:30", zone: "UTC", target, coverage: "1/2" })), "partial names itself");
@@ -65,7 +65,7 @@ const nextRead = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ sta
     assert.equal(shell({ crumb: "access.title", chip: "access.chip.login" }).includes("data-next-run"), false, "no next run behind the lock");
   }
   // A next run on another UTC day than the viewer's carries its UTC date; coverage and stale age stay.
-  const bar = { t, theme: "light", gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, serverClock: true, mock: null };
+  const bar = { t, gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, mock: null };
   const chipAt = (read, nowIso) => barRender(barH(TopBar, { ...bar, nowIso, nextRun: read }));
   assert.ok(chipAt(nextRead("known", "2030-01-09T00:30:00Z"), "2030-01-08T23:00:00Z").includes(t("next_run.known", { time: `${dayOf("2030-01-09T00:30:00Z")} 00:30`, zone: "UTC", target })), "a next UTC day run is dated");
   assert.ok(chipAt(nextRead("known", "2030-01-09T00:00:00Z"), "2030-01-08T23:59:59Z").includes(t("next_run.known", { time: `${dayOf("2030-01-09T00:00:00Z")} 00:00`, zone: "UTC", target })),
@@ -82,10 +82,10 @@ const nextRead = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ sta
   assert.equal(zoned.includes("19:30"), false, "no UTC clock when a zone is given");
 
   // Unknown mode is named; a known mode never shows the unknown chip; stale freshness without an age has no placeholder.
-  const modeBar = { t, theme: "light", gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, nowIso: at, serverClock: true, mock: null };
+  const modeBar = { t, gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, nowIso: at, mock: null };
   // The screen-reader clock follows the console time zone, not raw UTC.
   {
-    const clockOf = extra => barRender(barH(TopBar, { ...modeBar, nowIso: "2030-01-08T15:00:00Z", ...extra })).match(/<span class="mrd-v5sr mrd-clock">(.*?)<\/span>/)?.[1] ?? null;
+    const clockOf = extra => barRender(barH(TopBar, { ...modeBar, nowIso: "2030-01-08T15:00:00Z", ...extra })).match(/<span class="mrd-sr-only">([^<>]*\d\d:\d\d[^<>]*)<\/span>/)?.[1] ?? null;
     const ny = clockOf({ timeZone: "America/New_York" });
     assert.ok(ny !== null && ny.includes("10:00"), "the clock shows New York local time (15:00Z is 10:00)");
     assert.equal(ny.includes("15:00") || ny.includes("2030-01-08T"), false, "no raw UTC clock when a zone is set");
@@ -99,25 +99,21 @@ const nextRead = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ sta
   const staleNoAge = barRender(barH(TopBar, { ...modeBar, freshness: { kind: "read", data_status: "stale", age_seconds: null } }));
   assert.ok(staleNoAge.includes(`>${t("states.freshness.stale_no_age")}<`), "freshness chip omits placeholder age suffix");
   assert.equal(staleNoAge.includes(t("states.freshness.stale", { age: "—" })), false);
-  // Approvals: unknown is the dash, never 0; a known zero shows no count; behind the lock there is no pill.
-  assert.match(barRender(barH(TopBar, { ...modeBar, approvals: null })), /class="mrd-v5count" data-unknown="true">—<\/b>/, "unknown approvals show the dash");
-  assert.equal(barRender(barH(TopBar, { ...modeBar, approvals: 0 })).includes("mrd-v5count"), false, "a known zero shows no count");
-  assert.match(barRender(barH(TopBar, { ...modeBar, approvals: 3 })), /mrd-v5count">3</);
-  const lockedBar = barRender(barH(DeskShell, { ...modeBar, approvals: null, mode: null, lock: { crumb: "access.title", chip: "access.chip.login" }, children: null }));
-  assert.equal(lockedBar.includes("mrd-v5count"), false, "no approvals pill behind the lock");
+  // To-do count: unknown is a dash that says so, never 0; a known zero shows no count; behind the lock there is none.
+  const count = todo => barRender(barH(TopBar, { ...modeBar, todo })).match(/<b class="mrd-count".*?<\/b>/)?.[0] ?? null;
+  assert.equal(count(null), `<b class="mrd-count" data-unknown="true" aria-label="${t("area.todo_unknown")}">–</b>`, "an unknown count shows the dash");
+  assert.equal(count(0), null, "a known zero shows no count");
+  assert.equal(count(3), `<b class="mrd-count" aria-label="${t("area.todo_count", { count: 3 })}">3</b>`);
+  const lockedBar = barRender(barH(DeskShell, { ...modeBar, todo: null, mode: null, lock: { crumb: "access.title", chip: "access.chip.login" }, children: null }));
+  assert.equal(lockedBar.includes("mrd-count"), false, "no count behind the lock");
   assert.equal(lockedBar.includes(t("mode.unknown_chip")), false, "no mode chip behind the lock");
-  for (const key of ["overview.signals.loading", "overview.book.nav_stale", "perf.meta.window", "perf.meta.window_all", "perf.meta.first_date",
-    "perf.meta.basis", "perf.meta.basis_target", "perf.bench.contained", "next_run.known", "next_run.stale", "next_run.partial", "next_run.unknown", "next_run.title"]) {
-    assert.ok(DESK_EN[key], `missing ${key}`);
-  }
-  const copy = DESK_EN["logs.runs.next"];
-  assert.match(copy, /^Earliest observed scheduled run /, "Logs next-run copy is qualified");
+  for (const key of ["next_run.known", "next_run.stale", "next_run.partial", "next_run.unknown"]) assert.ok(DESK_EN[key], `missing ${key}`);
 }
 
 
 // Source checks for wiring that has no pure export.
 const app = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/DeskApp.tsx", import.meta.url), "utf8");
-assert.match(app, /useState<number \| null>\(null\)/, "the approvals count starts unknown, not 0");
+assert.match(app, /useState<number \| null>\(null\)/, "the to-do count starts unknown, not 0");
 assert.match(app, /timeZone=\{timeZone\}/, "the resolved console zone reaches the shell");
 
-console.log("console_desk_topbar_validation: PASS (next-run/freshness/approvals chips, unknown mode, screen-reader clock, shell lock; fake data only)");
+console.log("console_desk_topbar_validation: PASS (next-run/freshness/to-do chips, unknown mode, screen-reader clock, shell lock; fake data only)");

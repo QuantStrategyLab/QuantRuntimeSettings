@@ -5,22 +5,27 @@ import { DeskContractError } from "../api/endpoints.ts";
 export type Loadable<T> =
   | { state: "loading"; startedAt: number }
   | { state: "failed"; kind: "contract" | "other" | "kv_daily_limit" }
-  | { state: "ready"; result: T };
+  /** `reloading`: this answer stays on screen while a newer one is on its way. */
+  | { state: "ready"; result: T; reloading?: boolean };
 
 /**
  * One desk read with a retry epoch. Only the latest request commits, so a slow
- * earlier response can never replace a newer one. `startedAt` lets the skeleton
- * become "read failed" after its timeout instead of spinning forever.
+ * earlier response can never replace a newer one. A reload keeps the answer on screen,
+ * so open details and half-typed forms survive it; a failed reload replaces it with the
+ * failure. `startedAt` lets the skeleton become "read failed" after its timeout.
  */
 export function useDeskLoad<T>(loader: () => Promise<T>, deps: readonly unknown[]): { load: Loadable<T>; reload: () => void } {
   const [load, setLoad] = useState<Loadable<T>>(() => ({ state: "loading", startedAt: Date.now() }));
   const [epoch, setEpoch] = useState(0);
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
+  const seenEpoch = useRef(epoch);
 
   useEffect(() => {
     let alive = true;
-    setLoad({ state: "loading", startedAt: Date.now() });
+    const reload = seenEpoch.current !== epoch;
+    seenEpoch.current = epoch;
+    setLoad(previous => reload && previous.state === "ready" ? { ...previous, reloading: true } : { state: "loading", startedAt: Date.now() });
     loaderRef.current().then(
       result => { if (alive) setLoad({ state: "ready", result }); },
       error => {

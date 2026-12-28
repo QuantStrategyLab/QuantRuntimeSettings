@@ -1,5 +1,5 @@
 // Console UX rules: one status dot for the whole page, a data time per block, honest contract errors,
-// a refresh on return to the tab, the drawdown basis, visible controls and the mobile layout. Synthetic values only.
+// a refresh on return to the tab, distinct action buttons, visible controls and the mobile layout. Synthetic values only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as stateModel from "../web/strategy-switch-console/frontend/src/desk/components/stateModel.ts";
@@ -10,8 +10,6 @@ import { resolveMockScenario } from "../web/strategy-switch-console/frontend/src
 import * as ribbonFixtures from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/ribbon.ts";
 import { accountsFreshness, brokersFreshness, effectiveRibbonFreshness, needsRefreshPrompt, shouldRefreshOnVisible, readFreshness } from "../web/strategy-switch-console/frontend/src/desk/home/freshnessModel.ts";
 import { asOfFrom, asOfText } from "../web/strategy-switch-console/frontend/src/desk/home/asOf.ts";
-import { hasMoreToScroll } from "../web/strategy-switch-console/frontend/src/desk/home/useScrollMore.ts";
-import { drawdownBasisText } from "../web/strategy-switch-console/frontend/src/desk/home/drawdownBasis.ts";
 import { liveHref } from "../web/strategy-switch-console/frontend/src/desk/shell/liveHref.ts";
 
 const frontend = new URL("../web/strategy-switch-console/frontend/src/", import.meta.url);
@@ -112,44 +110,26 @@ assert.match(app, /document\.visibilityState === "visible"/);
 assert.match(app, /onRefresh=\{access === "open" && needsRefreshPrompt\(freshness\)/, "a stale page prompts for a refresh");
 assert.match(app, /worstFreshness\(\[ribbonFreshness, \.\.\.pageFreshness, \.\.\.\(showPilot \? pilotFreshness : \[\]\)\]\)/, "the dot includes pilot sync for live admins");
 
-// 7. The risk card names the basis of its drawdown.
-assert.equal(drawdownBasisText(true, null), "Basis: 1-year time-weighted return, all accounts");
-assert.equal(drawdownBasisText(false, { source: "observed", scope: "portfolio", unadjusted: true }), "Basis: USD accounts only; not adjusted for deposits or withdrawals");
-assert.equal(drawdownBasisText(false, { source: "observed", scope: "account", unadjusted: false }), "Basis: this account only; adjusted for recorded cash flows");
-assert.equal(drawdownBasisText(false, null), null);
-
-// 8. Controls: Governance and Sign out are real controls (not screen-reader-only), Confirm became Review, stop/resume/tier differ.
+// 7. Controls: no control is visually hidden, and saving a level, resuming and stopping look different.
 const topBar = src("desk/shell/TopBar.tsx");
-assert.doesNotMatch(topBar, /page=decisions/, "no second link that reloads into the approvals drawer");
-assert.match(topBar, /className="mrd-v5pill mrd-v5navlink" onClick=\{onSignOut\}/);
-assert.doesNotMatch(topBar, /className="mrd-v5sr" (href|onClick)/, "no interactive control is visually hidden");
-const homePage = src("desk/home/HomePage.tsx");
-assert.match(homePage, />Review<\/button>/);
-assert.doesNotMatch(homePage, />Confirm<\/button>/, "the home view has no Confirm that only opens a drawer");
-const drawers = src("desk/home/Drawers.tsx");
-assert.match(drawers, /confirmClass="mrd-v5act-tier"/);
-assert.match(drawers, /confirmClass="mrd-v5act-resume"/);
-assert.match(drawers, /This is the final step\./, "the last step states the consequences");
+assert.doesNotMatch(topBar, /page=decisions/, "no link that reloads the page to reach the to-do list");
+assert.doesNotMatch(topBar, /className="mrd-sr-only"[^>]* (href|onClick)/, "no interactive control is visually hidden");
+assert.match(src("desk/home/RiskChangeDrawer.tsx"), /confirmClass="mrd-v5act-tier"/);
+assert.match(src("desk/home/RiskChangeDrawer.tsx"), /This does not change trading weights or place orders\./, "the last step states the consequences");
+assert.match(src("desk/home/AccountMode.tsx"), /confirmClass="mrd-v5act-resume"/);
 const css = src("desk/home/home.css");
 for (const rule of [/\.mrd-v5act-stop \{ background: var\(--qsl-block\)/, /\.mrd-v5act-resume \{ background: var\(--qsl-ok\)/, /\.mrd-v5act-tier \{ background: var\(--mrd-violet\)/,
-  /data-mode="paused"\]\[aria-pressed="true"\] \{ background: color-mix\(in srgb, var\(--qsl-block\)/, /data-mode="active"\]\[aria-pressed="true"\] \{ background: color-mix\(in srgb, var\(--qsl-ok\)/]) assert.match(css, rule);
-assert.doesNotMatch(css, /\.mrd-v5navlink\s*\{[^}]*(width:\s*1px|clip-path)/, "the controls are not clipped");
-assert.match(src("desk/styles/desk.css"), /\.mrd-shell-bar :focus-visible \{ outline-color: var\(--mrd-night-ink\)/, "a visible focus ring on the dark bar");
+  /data-mode="paused"\]\[aria-pressed="true"\] \{ background: var\(--mrd-coral-soft\)/, /data-mode="active"\]\[aria-pressed="true"\] \{ background: var\(--mrd-mint-soft\)/]) assert.match(css, rule);
+assert.match(src("desk/styles/desk.css"), /\.mrd :focus-visible \{ outline: 2px solid var\(--mrd-violet\)/, "one visible focus ring");
 
-// 9. Mobile layout rules.
-const mobile = css.slice(css.indexOf("@media (max-width: 860px)"), css.indexOf("@media (prefers-reduced-motion"));
-assert.match(mobile, /\.mrd-v5hero-group, \.mrd-v5cols, \.mrd-v5side \{ display: contents; \}/);
-assert.match(mobile, /\.mrd-v5approvals \{ order: 1; \}[\s\S]*\.mrd-v5risk \{ order: 3; \}[\s\S]*\.mrd-v5hero-chart \{ order: 4; \}/, "approvals and risk precede the chart");
-assert.match(mobile, /\.mrd-v5seg-range \{ display: none; \}/);
-assert.match(mobile, /\.mrd-v5range-select \{ display: block;[^}]*min-height: 44px/);
-assert.match(mobile, /\.mrd-v5pill[^{]*\{ min-height: 44px; \}/, "primary buttons are 44 px");
-assert.doesNotMatch(mobile, /\.mrd-v5status[^{]*\{ display: none/, "the overall status stays on mobile");
-assert.match(mobile, /data-more="true"\]::after/, "the benchmark row shows a scroll affordance");
-assert.equal(hasMoreToScroll(0, 300, 491), true);
-assert.equal(hasMoreToScroll(191, 300, 491), false);
-assert.equal(hasMoreToScroll(0, 300, 300), false);
+// 8. Phone layout: the four areas sit at the bottom edge, and everything to press is at least 44 px high.
+const phone = text => text.slice(text.indexOf("@media (max-width: 860px)"));
+assert.match(phone(src("desk/styles/desk.css")), /\.mrd-areas \{[^}]*position: fixed; inset: auto 0 0 0;/);
+assert.match(phone(css), /\.mrd-v5pill, \.mrd-v5seg button \{ min-height: 44px; \}/);
+assert.match(phone(src("desk/styles/desk.css")), /\.mrd-status, \.mrd-stoplink, \.mrd-eye \{ min-height: 44px; \}/);
+assert.doesNotMatch(phone(src("desk/styles/desk.css")), /\.mrd-(status|stoplink)[^{]*\{ display: none/, "the status and the stop link stay on a phone");
 
-// 10. The mock-data banner and its way back to live data.
+// 9. The mock-data banner and its way back to live data.
 assert.equal(liveHref("?mock=degraded&drawer=risk", "/v2/", "#/desk"), "/v2/?drawer=risk#/desk");
 assert.equal(liveHref("?mock=1", "/v2/", ""), "/v2/");
 const shell = src("desk/shell/DeskShell.tsx");

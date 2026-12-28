@@ -32,7 +32,7 @@ available when status or receipt reads fail.
 
 Polling never sends a command. To retry, choose **Pause** or **Emergency
 stop** again to create a new UUID. For independent access, open
-**Run pilot-stop.yml on GitHub**, select protected `main`, and check the
+**Backup stop on GitHub** (`pilot-stop.yml`), select protected `main`, and check the
 service and kind against the incident before dispatch. Use the protected
 workflow history for exact identifiers. The Desk describes requests by
 environment, action, time and status.

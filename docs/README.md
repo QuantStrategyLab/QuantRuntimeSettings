@@ -53,7 +53,7 @@
 - [English fork guide](strategy-switch-fork-guide.md): installation in a separately configured environment.
 - [English permission model](manual-strategy-switch-permission-control.md).
 - [Unified control console architecture V1](qsl-unified-control-console-architecture-v1.md): single human control-plane surface, source snapshots, and owner decision boundaries.
-- [Console information design](console-information-design.md): overview/account/research layout, frontend rules, IBKR account naming, KV audit deduplication, and frozen research index.
+- [Console information design](console-information-design.md): the four areas of the page, frontend rules, IBKR account naming, KV audit deduplication, and frozen research index.
 - [Credential maintenance](credential-maintenance.md): shared `ibkr_flex` expiry registration, reminder deduplication, and write-only rotation endpoints.
 - [Secrets and account config architecture](secrets-architecture.md): secret layering, Worker account catalogs, Gateway vs. cloud split, and rotation proxy architecture.
 

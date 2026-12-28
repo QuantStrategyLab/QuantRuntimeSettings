@@ -19,34 +19,38 @@ The flat design specification adopted on 2026-11-01 was revoked on 2026-11-02 an
 
 Authenticated surfaces display an IBKR account by its validated `account_selector` (native IBKR account ID: `U` plus digits for live, `DU` plus digits for paper). When missing or invalid, the UI displays "Account ID unavailable" instead of substituting a strategy name, `key`, `label`, or `target_name`. Platform and strategy remain separate fields. Stop confirmation requires entering that account ID and blocks if unavailable. `account_alias` remains the technical key for requests, selection, grouping, and history.
 
-## Daily operational questions
+## One page, four areas
 
-| Surface | Primary content | Secondary content |
+The console is a single page for one owner who does not need to know the technical side. The address hash (`#/desk/<area>`) names the area, so the browser's back button works and every area can be linked. Older links (`?page=`, `?drawer=`) open the matching place.
+
+| Area | Question it answers | Content |
 | --- | --- | --- |
-| Operations overview (default) | All configured accounts, saved switches, actual readback, recorded timestamps, pending confirmations, and mismatches | Filtering, search, account drill-down, items genuinely needing human action |
-| Account management | Platform/account selection, current strategy, saved switches, recent runtime checks and timestamps | Collapsed actual switches, scheduler, and application state; strategy settings expanded on demand |
-| Research and confirmation | Target platform intent selection when accepting candidates, pending human decisions, or explicit empty state | Collapsed risk explanations, legacy tickets, and historical research records |
+| Overview | What is everything worth, how is it going, do I have to do anything? | Total of all real accounts, to-do list, result since the start against the comparison mix, loss state, booked deposits and manual trades, pause and stop controls |
+| Accounts | Where is the money? | Every account with its own currency and converted value, PAPER accounts in a separate block, account details with the trading mode and cash flows, login tokens |
+| Settings | How much may it fall, and which parts run? | Loss tier as money and percent, parts of the portfolio, theme, hidden amounts, sign out |
+| Activity | What did the system do? | Recent and next runs, alerts, message delivery, data status |
 
-Research timestamps are never presented as page refresh times, and saved "enabled" configuration is never presented as healthy runtime operation. Missing, stale, or unmapped readbacks stay pending confirmation. Recorded timestamps denote readback time rather than fill time or latest successful cycle. The home screen omits raw tickets, SHAs, JSON payloads, and design-preview risk numbers, and never invents returns, balances, or health status.
+Rules for the content:
 
-Account views do not infer live readiness from the editing environment. Normal browsing hides pseudo-readiness checklists for form fields; validation errors appear inline beside fields and primary actions, and unsaved edits remain in the change summary.
-
-The overview shows the research entry point only when complete candidates await human decision. Legacy tickets and unverified material remain in collapsed research history rather than active TODOs. Stale research material is distinguished from read failures; stale material never implies no new decisions exist, and newer timestamps from other sources never overwrite the research material timestamp.
-
-Viewing, searching, filtering, and refreshing are read-only. Existing live resume, stop, strategy switch, and research confirmation paths keep their respective permissions and submission guards.
+- Accounts, platforms, currencies and the base currency come from the API. The page has no list of its own and shows an unknown platform like any other.
+- PAPER never enters the total and always carries its own label, frame and colour.
+- A missing value is named as missing with its reason. It is never zero, and an unread source is never reported as "nothing to do" or "normal".
+- The system computes what it can. A setting asks only for what it cannot know and shows the consequence in money and percent. Strategy names, ratios and technical identifiers sit behind one "Details" level.
+- A control exists only when a write route exists. Without a route the current value is shown read-only, or as not reported.
+- The trading mode, loss tier, pause, resume and stop keep their own permissions and confirmations. "Stop" in the bar only leads to the controls.
+- Reading, hiding amounts and refreshing never write.
 
 ## Layout and copy
 
-- Desktop: fixed narrow sidebar, ~1120 px main content area, four summary stats, compact status banner, and account list.
-- Mobile: three-item top navigation, two-column summary stats, and vertical account blocks without horizontal scroll; account details also stack vertically.
-- Navigation labels: Operations overview, Account management, Research and confirmation. Overview title and subtitle clarify that saved configuration, actual readback, and recent runtime records are shown.
-- All states and actions provide English copy, semantic buttons, visible focus indicators, and primary touch targets of at least 44 px.
-- Palette: background `#f6f7f9`, primary text `#172d35`, secondary text `#667680`, accent `#10766a`, border `#dfe6ea`; pending confirmation uses neutral tones rather than error red; config mismatch uses light amber.
-- System sans-serif typography; desktop H1 ~32 px, mobile H1 26 px, body 14–15 px, 8 px spacing scale, ~8 px corner radius, no decorative charts.
+- Phone: the total and the to-do line fit the first screen; the four areas sit at the bottom edge. Desktop: the areas sit in the top bar.
+- No horizontal scroll at 360 px. Primary touch targets are at least 44 px; focus is visible and every action works with the keyboard.
+- One accent colour. Green and red mark results only, amber marks something that needs a look; a colour never carries the meaning alone.
+- Loading, empty, partial, stale and failed states have their own text, and a retry where one helps.
+- Colours come from `src/app/tokens.css`; copy comes from `src/desk/i18n`.
 
 ## Interaction and verification
 
-Verify the default overview, account selection, config vs. observed separation, environment selection isolation, active reviewable candidate entry, research empty state, stale vs. failed read handling, collapsed history, search/filter, refresh timestamps, language switching, and desktop/mobile layouts. Live verification checks read-only navigation only; submission tests run against isolated synthetic fixtures and never trigger live trading.
+Check the four areas at 360, 390 and 1440 px in light and dark: first load, slow load, failed read with retry, a missing account, old data, no history yet, PAPER running before real money, every loss level, each drawer, and the keyboard alone. Submission tests run against synthetic fixtures and never trigger live trading. Live checks are read-only.
 
 ## KV usage and heartbeat audit
 

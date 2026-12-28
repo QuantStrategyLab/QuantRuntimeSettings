@@ -443,6 +443,7 @@ export function ribbonFromMock(v1: Ribbon): N1Ribbon {
 function bookFromMock(row: BookRow, at: string): N1BookRow {
   return {
     ...row,
+    observation_role: row.runtime.status !== "unknown" && row.runtime.value === "running" ? "active" : "paused",
     config: { state: row.config.state, drift_count: mockKnown(row.config.drift_count, at), checked_at: row.config.checked_at ?? null },
     last_run: mockKnown(row.last_run, at),
   };

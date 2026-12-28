@@ -26,8 +26,10 @@ export interface PortfolioPoint {
 export interface PortfolioSeries {
   source: "LIVE" | "PAPER";
   accounts: number | null;
-  budget: 0.15 | 0.30 | null;
-  weight: 0.15 | 0.35 | null;
+  /** Signed loss limit as a fraction; also picks the comparison mix. */
+  budget: number | null;
+  /** Share of QQQ in the mix; the rest is short-term Treasury bonds. */
+  weight: number | null;
   points: PortfolioPoint[];
   booked: Pick<PortfolioPoint, "flow" | "deposit" | "withdrawal"> | null;
   as_of: string | null;
@@ -47,7 +49,7 @@ export interface PortfolioReport {
   schema_version: "qsl.desk.portfolio.v2";
   generated_at: string;
   session: string | null;
-  currency: "USD";
+  currency: string;
   retention_days: number;
   portfolios: PortfolioSeries[];
 }

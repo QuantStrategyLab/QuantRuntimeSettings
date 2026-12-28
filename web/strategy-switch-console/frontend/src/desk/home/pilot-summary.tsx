@@ -164,7 +164,7 @@ function Evidence({ record, historical, paper, ago }: { record: PilotRecord; his
 
 export function PilotStatus(props: StatusProps & { service: string; available: boolean; pending: boolean }) {
   const { record, nowIso, session, available, pending } = props;
-  if (!record) return <p className="mrd-v5note">{record === undefined ? "Loading pilot status…" : "Pilot status unknown"}</p>;
+  if (!record) return <p className="mrd-v5note">{record === undefined ? "Reading the trading status…" : "Trading status unknown"}</p>;
   const { snapshot, current, decisions, approval: { days_left: days } } = record.status;
   const ago = agoFrom(nowIso);
   const freshness = pilotFreshness(props);

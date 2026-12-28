@@ -4,7 +4,7 @@ import { HttpError, postJson } from "../../api/client";
 import type { FreshnessChipState } from "../components/stateModel.ts";
 import { ConfirmDialog } from "./Drawer";
 import {
-  display, pilotFreshness, sampleFields, stopState, usePilotStatus,
+  display, pilotFreshness, sampleFields, stopNeedsOwner, stopState, usePilotStatus,
   type CardProps, type Controls, type Receipt, type Service, type StatusProps, type StopReceipt, type StopResult,
 } from "./pilot-status";
 import { agoFrom, approvalSteps, PilotStatus } from "./pilot-summary";
@@ -88,7 +88,7 @@ function BreakGlass({ repository }: Pick<CardProps, "repository">) {
   const href = repository ? `https://github.com/${repository}/actions/workflows/pilot-stop.yml`
     : "https://github.com/search?q=path%3A.github%2Fworkflows%2Fpilot-stop.yml&type=code";
   return <a className="mrd-v5pill" href={href} target="_blank" rel="noreferrer">
-    {repository ? "Run pilot-stop.yml on GitHub" : "Find pilot-stop.yml on GitHub"}
+    {repository ? "Backup stop on GitHub" : "Find the backup stop on GitHub"}
   </a>;
 }
 
@@ -180,6 +180,8 @@ function PilotCard({ service, ops, repository, reload, readOnly = false, ...stat
   const reset = controls?.reset_allowed && target;
   const reconcile = controls?.reconcile_reset_allowed
     && ops?.decisions?.find(row => row.operation === "reset-paper" && row.phase !== "rejected");
+  // The independent stop stays in sight while this console cannot prove the state.
+  const urgent = !ops || !summary || state === "not_confirmed";
   const attest = prompt?.action === "reset" || prompt?.action === "reconcile";
   const emergencyReset = controls?.cancel_all_required;
   const disabled = !!(attest && emergencyReset && !cancelAll)
@@ -210,19 +212,17 @@ function PilotCard({ service, ops, repository, reload, readOnly = false, ...stat
 
   return (
     <section className="mrd-v5card mrd-pilot" aria-label={`Pilot ${label}`}>
-      <h2>Pilot <span className="mrd-v5tag">{label}</span></h2>
+      <h3>{paper ? "Practice" : "Real money"} <span>{label}</span></h3>
       <div className="mrd-v5ap-acts mrd-pilot-main">
         <button type="button" className="mrd-v5pill" disabled={readOnly} onClick={() => stop("pause")}>Pause</button>
         <button type="button" className="mrd-v5pill mrd-v5act-stop" disabled={readOnly} onClick={() => stop("emergency")}>Emergency stop</button>
       </div>
       <div className="mrd-v5ap-acts mrd-pilot-more">
-        <BreakGlass repository={repository} />
+        {urgent && <BreakGlass repository={repository} />}
         {resume && <button type="button" className="mrd-v5pill mrd-pilot-step mrd-v5act-resume" disabled={busy} onClick={() => setPrompt({ action: "resume", target: resume })}>Request resume</button>}
         {reset && <button type="button" className="mrd-v5pill mrd-pilot-step" disabled={busy} onClick={() => setPrompt({ action: "reset", target: reset })}>Reset PAPER</button>}
         {reconcile && <button type="button" className="mrd-v5pill mrd-pilot-step" disabled={busy}
           onClick={() => setPrompt({ action: "reconcile", target: reconcile.request_id })}>Reconcile reset</button>}
-        {paper && <button type="button" className="mrd-v5pill" disabled={busy} onClick={() => setPrompt({ action: "capture" })}>Capture registration</button>}
-        <button type="button" className="mrd-v5pill" onClick={reload}>Refresh status</button>
       </div>
       {readOnly && <div className="mrd-v5note">Read-only verification · commands disabled</div>}
       {!paper && <div className="mrd-v5note">In an emergency, run Cancel All in the broker app immediately.</div>}
@@ -259,6 +259,14 @@ function PilotCard({ service, ops, repository, reload, readOnly = false, ...stat
         {approvalSteps} Check PR expiry (up to 24 hours, or session close for registration).
       </details> : null}
       <PilotStatus {...status} service={service} ops={ops} available={available} pending={pending} />
+      <details className="mrd-pilot-evidence mrd-pilot-rare">
+        <summary>More actions</summary>
+        <div className="mrd-acts">
+          {!urgent && <BreakGlass repository={repository} />}
+          {paper && <button type="button" className="mrd-v5pill" disabled={busy} onClick={() => setPrompt({ action: "capture" })}>Capture registration</button>}
+          <button type="button" className="mrd-v5pill" onClick={reload}>Refresh status</button>
+        </div>
+      </details>
       {prompt && <ConfirmDialog open title={`${labels[prompt.action]} for ${label}?`} body={instructions[prompt.action]}
         confirmLabel={labels[prompt.action]} cancelLabel="Cancel" onCancel={closePrompt} confirmDisabled={disabled}
         confirmClass={prompt.action === "resume" ? "mrd-v5act-resume" : prompt.action === "capture" ? "mrd-v5solid" : "mrd-v5act-stop"}
@@ -274,15 +282,17 @@ function PilotCard({ service, ops, repository, reload, readOnly = false, ...stat
 }
 
 type PilotCardsProps = Pick<StatusProps, "nowIso" | "session"> & {
-  refreshToken: number; readOnly?: boolean; onFreshness?: (reads: readonly FreshnessChipState[]) => void;
+  refreshToken: number; readOnly?: boolean; onStopOpen?: (open: boolean) => void; onFreshness?: (reads: readonly FreshnessChipState[]) => void;
 };
 
-export function PilotCards({ nowIso, session, refreshToken, readOnly = false, onFreshness }: PilotCardsProps) {
+export function PilotCards({ nowIso, session, refreshToken, readOnly = false, onStopOpen, onFreshness }: PilotCardsProps) {
   const { read, reload } = usePilotStatus(refreshToken);
   const cards = (["paper", "live"] as const).map(service => ({
     service, record: read?.services[service], ops: read?.ops?.[service], repository: read?.stop_repository, reload, readOnly, nowIso, session,
   }));
   const reads = cards.map(pilotFreshness);
+  const stopOpen = cards.some(stopNeedsOwner);
+  useEffect(() => { onStopOpen?.(stopOpen); }, [stopOpen, onStopOpen]);
   const key = JSON.stringify(reads);
   useEffect(() => { onFreshness?.(reads); }, [key, onFreshness]);
   return <div className="mrd-pilots">{cards.map(props => <PilotCard key={props.service} {...props} />)}</div>;

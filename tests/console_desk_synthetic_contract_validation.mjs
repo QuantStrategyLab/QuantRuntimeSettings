@@ -20,7 +20,7 @@ server.stdout.on("data", chunk => { output += chunk; });
 server.stderr.on("data", chunk => { output += chunk; });
 
 // Every endpoint is live here: the same wiring as production, reading from the synthetic server.
-const live = { session: "live", ribbon: "live", overview: "live", accounts: "live", credentials: "live", switchTargets: "live",
+const live = { session: "live", ribbon: "live", overview: "live", portfolio: "live", accounts: "live", credentials: "live", switchTargets: "live",
   switchStrategies: "live", performance: "live", alerts: "not_connected", alertDelivery: "live", logs: "not_connected" };
 const api = createDeskApi({
   forcedScenario: null, delayMs: 0, sources: live,
@@ -34,7 +34,7 @@ const api = createDeskApi({
 async function readHome(scenario) {
   await fetch(`${base}/v2/?qa=${scenario}`); // the dev server takes its scenario from the page request
   const reads = {};
-  for (const name of ["session", "ribbon", "overview", "accounts", "credentials", "performance", "alertDelivery"]) {
+  for (const name of ["session", "ribbon", "overview", "portfolio", "accounts", "credentials", "performance", "alertDelivery"]) {
     reads[name] = await api[name]();
     assert.equal(reads[name].source, "live", `${scenario}: ${name} is read from the server, not from a fixture`);
   }

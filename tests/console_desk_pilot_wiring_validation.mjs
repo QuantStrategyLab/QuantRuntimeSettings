@@ -39,7 +39,7 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
     globalThis.__hooks = { i: 0, vals: [], effects: [] };
     try { return renderToStaticMarkup(card); } finally { globalThis.__hooks = state; }
   });
-  assert.match(render()[0], /Loading pilot status/);
+  assert.match(render()[0], /Reading the trading status/);
   const cleanup = hooks.effects[0].fn();
   await settle();
   assert.deepEqual(calls, ["/api/desk/pilot/status"]);
@@ -125,12 +125,12 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   services.paper.status = paper;
   paper.decisions[0].reason = "U" + "1".repeat(7);
   await poll();
-  assert.match(render()[0], /Pilot status unknown/);
+  assert.match(render()[0], /Trading status unknown/);
   assertFallback(render()[0]);
   assert.doesNotMatch(render()[0], /U[0-9]{7}/);
   globalThis.__api.getJson = async () => { throw Error("offline"); };
   await poll();
-  assert.match(render()[1], /Pilot status unknown/);
+  assert.match(render()[1], /Trading status unknown/);
   assertFallback(render()[1]);
   // A lost read, an undeployed service and an invalid record all reach the top bar as unknown, never as healthy.
   hooks.effects.at(-1).fn();

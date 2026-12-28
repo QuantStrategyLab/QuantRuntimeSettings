@@ -68,7 +68,7 @@ test("offered credential rotation links reach the existing Health route through 
   }
 });
 
-// Needs-you items render through the approvals drawer (it replaced the Needs-you card and pages).
+// Needs-you items render through the to-do list.
 const { createRequire } = await import("node:module");
 const require = createRequire(new URL("../web/strategy-switch-console/frontend/package.json", import.meta.url));
 const React = require("react");
@@ -77,7 +77,7 @@ const overviewFixtures = await import("../web/strategy-switch-console/frontend/s
 const drawerBundle = (await require("esbuild").build({
   stdin: {
     resolveDir: fileURLToPath(new URL("../web/strategy-switch-console/frontend/src/", import.meta.url)),
-    contents: 'export { ApprovalsDrawer } from "./desk/home/Drawers";',
+    contents: 'export { Todo } from "./desk/home/Todo";',
     loader: "tsx",
   },
   bundle: true, platform: "node", format: "cjs", jsx: "automatic", write: false, logLevel: "silent",
@@ -86,8 +86,8 @@ const drawerBundle = (await require("esbuild").build({
 })).outputFiles[0].text;
 const approvalsModule = { exports: {} };
 new Function("require", "module", "exports", drawerBundle)(name => require(name), approvalsModule, approvalsModule.exports);
-const { ApprovalsDrawer } = approvalsModule.exports;
-const approvals = needs => renderToStaticMarkup(React.createElement(ApprovalsDrawer, { open: true, needs, onClose() {}, onOpenCred() {} }));
+const approvals = value => renderToStaticMarkup(React.createElement(approvalsModule.exports.Todo, { t: deskTranslate, needs: { status: "known", value, observed_at: "2026-11-02T14:00:00Z" },
+  hidden: new Set(), onHide() {}, book: [], dueTokens: 0, stopOpen: false, decision: null, expanded: true }));
 
 for (const [scenario] of [
   ["ok"],

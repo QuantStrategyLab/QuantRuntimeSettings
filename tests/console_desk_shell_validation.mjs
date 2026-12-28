@@ -1,4 +1,4 @@
-// Desk (Meridian) shell: hash routes, hotkeys, review overrides, the fail-closed access gate,
+// Desk (Meridian) shell: hash routes, review overrides, the fail-closed access gate,
 // English copy and token-only styling. Synthetic inputs only.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,51 +7,42 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "../web/strategy-switch-console/frontend/node_modules/esbuild/lib/main.js";
 import { readFileSync } from "node:fs";
-import { DESK_PAGES, bootsLegacyConsole, closedDrawerLocation, deskHash, hotkeyPage, isDeskHash, parseDeskHash, searchDrawer, urlOverrides } from "../web/strategy-switch-console/frontend/src/desk/router.ts";
+import { DESK_AREAS, deskHash, isDeskHash, parseRoute, urlOverrides } from "../web/strategy-switch-console/frontend/src/desk/router.ts";
 import { deskAccess } from "../web/strategy-switch-console/frontend/src/desk/shell/access.ts";
 import { en } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
 import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const src = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/${path}`, import.meta.url), "utf8");
 
-// 1. Routes: six pages, Accounts and Logs are their own destinations.
-assert.deepEqual([...DESK_PAGES], ["home"]);
-for (const page of DESK_PAGES) {
-  assert.equal(parseDeskHash(deskHash(page)).page, page);
-  assert.ok(isDeskHash(deskHash(page)));
+// 1. Routes: one page with four areas. The hash names the area, a place in it and the account.
+assert.deepEqual([...DESK_AREAS], ["overview", "accounts", "settings", "activity"]);
+const place = (hash, search = "") => { const { area, focus } = parseRoute(hash, search); return focus ? `${area}/${focus}` : area; };
+for (const area of DESK_AREAS) {
+  assert.equal(place(deskHash(area)), area);
+  assert.ok(isDeskHash(deskHash(area)));
 }
-assert.equal(parseDeskHash("#/desk").page, "home");
-assert.equal(parseDeskHash("#/desk/").page, "home");
-assert.equal(parseDeskHash("#/desk/strategy").drawer, "pref");
-assert.equal(parseDeskHash("#/desk/ACCOUNTS").drawer, "acct");
-assert.equal(parseDeskHash("#/desk/nope").drawer, null);
-assert.equal(parseDeskHash("#/desk/accounts?target=fake-broker/demo").account, "fake-broker/demo");
-assert.equal(parseDeskHash("#/desk/alerts").drawer, "appr");
-assert.equal(parseDeskHash("#/desk/logs").drawer, "run");
-assert.equal(parseDeskHash("#/desk?drawer=cred").drawer, "cred");
-// Closing a drawer clears the drawer parameters from both the query and the hash, so a reload does not reopen it.
-for (const [search, hash] of [["?drawer=run", ""], ["", "#/desk?drawer=run"], ["?mock=ok&drawer=acct&acctd=ibkr/a", "#/desk/accounts?target=ibkr/a"], ["?tier=1&final=risk", "#/desk"], ["?adv=1", "#/desk/strategy"], ["", "#/overview?drawer=run"], ["?mock=ok", "#/overview?drawer=acct&acctd=ibkr/a"], ["", "#/alerts?tier=1"]]) {
-  const closed = closedDrawerLocation(search, hash);
-  assert.equal(searchDrawer(closed.search).drawer, null, `${search}${hash}: the query no longer opens a drawer`);
-  assert.equal(parseDeskHash(closed.hash).drawer, null, `${search}${hash}: the hash no longer opens a drawer`);
+for (const focus of ["todo", "controls", "tokens", "loss"]) {
+  const area = place(`#/desk/${focus}`).split("/")[0];
+  assert.equal(place(deskHash(area, { focus })), `${area}/${focus}`, `${focus} survives its own link`);
 }
-assert.deepEqual(closedDrawerLocation("?mock=ok&drawer=run&lang=en", "#/desk?drawer=run"), { search: "?mock=ok&lang=en", hash: "#/desk" }, "other parameters survive");
-assert.equal(closedDrawerLocation("", "#/overview?drawer=run&x=1").hash, "#/overview?x=1", "a legacy hash keeps its path and other parameters");
-assert.deepEqual(closedDrawerLocation("", "#other"), { search: "", hash: "#other" }, "a foreign hash is left alone");
+for (const [hash, expected] of [["", "overview"], ["#/desk", "overview"], ["#/desk/", "overview"], ["#/desk/nope", "overview"], ["#/desk/ACCOUNTS", "accounts"],
+  ["#/desk/strategy", "settings"], ["#/desk/alerts", "overview/todo"], ["#/desk/logs", "activity"], ["#/desk?drawer=cred", "accounts/tokens"],
+  ["#/desk/accounts?tab=credentials&credential=x", "accounts/tokens"], ["#/desk?drawer=risk&tier=1", "settings/loss"], ["#/desk/performance", "overview"], ["#mrd-main", "overview"]]) {
+  assert.equal(place(hash), expected, hash);
+}
+assert.equal(parseRoute(deskHash("accounts", { account: "fake-broker/demo" })).account, "fake-broker/demo");
+assert.equal(parseRoute("#/desk/accounts?target=fake-broker/demo").account, "fake-broker/demo");
+assert.equal(parseRoute("#/desk/accounts").account, null);
+// Closing an account goes to the plain area link, so a reload does not reopen it, whatever the query string says.
+assert.equal(parseRoute(deskHash("accounts"), "?drawer=acct&acctd=ibkr/a").account, null);
+assert.equal(place(deskHash("activity"), "?drawer=cred"), "activity", "a hash that names a place wins over the query");
 for (const hash of ["", "#", "#/desktop", "#/deskx", "#desk", "#/overview"]) assert.equal(isDeskHash(hash), false, hash);
-// The Desk is the sole entry: retired legacy ?page= and ?workspace= deep links never boot the old console,
-// and ?page= links map directly to the matching Meridian Desk drawer.
-for (const [search, hash] of [["", ""], ["", "#"], ["", "#/overview"], ["", "#/desktop"], ["?page=overview", ""], ["?page=nope", ""],
-  ["?theme=dark", ""], ["?page=health", "#/desk/accounts"], ["?page=nope&workspace=research", ""],
-  ["?page=health", "#credential-rotation"], ["?page=decisions&decision=fake-1", ""], ["?page=accounts", "#/desktop"],
-  ["?page=performance", ""], ["?page=strategies", ""], ["?workspace=research", ""], ["?workspace=accounts", ""]]) {
-  assert.equal(bootsLegacyConsole(search, hash), false, `${search}${hash}`);
-}
-assert.equal(searchDrawer("?page=health").drawer, "cred", "?page=health maps to cred drawer");
-assert.equal(searchDrawer("?page=decisions&decision=fake-1").drawer, "appr", "?page=decisions maps to appr drawer");
-assert.equal(searchDrawer("?page=decisions&decision=fake-1").decision, "fake-1", "?page=decisions preserves decision id");
-assert.equal(searchDrawer("?page=accounts").drawer, "acct", "?page=accounts maps to acct drawer");
-assert.equal(searchDrawer("?page=strategies").drawer, "pref", "?page=strategies maps to pref drawer");
+// Links of the retired consoles keep working and never boot anything else.
+for (const [search, expected] of [["?page=health", "accounts/tokens"], ["?page=decisions&decision=fake-1", "overview/todo"], ["?page=accounts", "accounts"], ["?page=strategies", "settings"],
+  ["?page=performance", "overview"], ["?page=nope&workspace=research", "overview"], ["?drawer=run", "activity"], ["?drawer=appr", "overview/todo"], ["?tier=1", "settings/loss"], ["?final=risk", "settings/loss"],
+  ["?adv=1", "settings"], ["?page=accounts&drawer=cred", "accounts/tokens"]]) assert.equal(place("", search), expected, search);
+assert.equal(parseRoute("", "?page=decisions&decision=fake-1").decision, "fake-1", "a notification link keeps its decision id");
+assert.equal(parseRoute("", "?drawer=risk&tier=1&acctd=ibkr/a").account, "ibkr/a");
 assert.doesNotMatch(src("main.tsx"), /from "\.\/app\/App"/, "main.tsx no longer imports retired legacy App");
 assert.doesNotMatch(src("main.tsx"), /startsInDesk/);
 // The static shell title is the Desk's, not the old overview's.
@@ -59,10 +50,8 @@ const indexHtml = readFileSync(new URL("../web/strategy-switch-console/frontend/
 assert.match(indexHtml, /<title>Workbench · QuantStrategyLab<\/title>/);
 assert.match(indexHtml, /<html lang="en"/);
 
-// 2. Hotkeys 1-6 follow dock order; ignored with modifiers or while typing.
-const key = (k, extra = {}) => ({ key: k, altKey: false, ctrlKey: false, metaKey: false, target: { tagName: "BODY" }, ...extra });
-for (const k of ["1", "2", "3", "4", "5", "6", "0", "7", "a", "1.5", " 1", "Enter"]) assert.equal(hotkeyPage(key(k)), null, k);
-assert.equal(hotkeyPage(key("2", { target: null })), null, "a single page has no number hotkeys");
+// 2. Every area and focus link in the source uses the one hash builder; no second drawer or palette state exists.
+assert.doesNotMatch(src("desk/DeskApp.tsx"), /drawer|CommandPalette|history\.(push|replace)State/i);
 
 // 3. Review overrides accept only known values.
 assert.deepEqual(urlOverrides("?theme=dark&lang=en"), { theme: "dark" });
@@ -110,14 +99,9 @@ assert.doesNotMatch(src("desk/styles/desk.css"), /(?:^|\n)\.mrd-badge\s*\{[^}]*p
 
 // 5. Copy: nothing empty.
 for (const k of Object.keys(en)) assert.ok(en[k].trim(), `empty copy: ${k}`);
-for (const page of DESK_PAGES) {
-  for (const part of ["nav", "page.%.headline", "page.%.body", "page.%.parts"]) {
-    const k = part === "nav" ? `nav.${page}` : part.replace("%", page);
-    assert.ok(k in en, `missing ${k}`);
-  }
-}
-assert.equal(deskTranslate("nav.accounts"), "Accounts");
-assert.equal(deskTranslate("stub.eyebrow", {}), en["stub.eyebrow"], "unknown placeholder stays visible");
+for (const area of DESK_AREAS) assert.ok(en[`area.${area}`], `missing area.${area}`);
+assert.equal(deskTranslate("area.accounts"), "Accounts");
+assert.equal(deskTranslate("area.todo_count", {}), en["area.todo_count"], "a missing value stays visible");
 
 // 6. desk.css uses tokens only, and every --mrd-* it reads is defined for light and dark.
 const css = src("desk/styles/desk.css");
@@ -145,11 +129,10 @@ try {
     import { TopBar } from './src/desk/shell/TopBar';
     import { deskTranslate } from './src/desk/i18n';
     export const render = (gateway) => renderToStaticMarkup(h(TopBar, {
-      page: 'overview', gateway, t: (key, params) => deskTranslate(key, params),
-      theme: 'light', nowIso: '2026-11-03T00:00:00Z', serverClock: true, mock: null,
+      gateway, t: (key, params) => deskTranslate(key, params),
+      nowIso: '2026-11-03T00:00:00Z', mock: null,
       freshness: { kind: 'read', data_status: 'ready', age_seconds: 60 },
       mode: { status: 'known', value: 'dry_run' },
-      onLanguage() {}, onTheme() {},
     }));
   ` }, bundle: true, platform: "node", format: "cjs", outfile, jsx: "automatic", logLevel: "silent" });
   const { render } = createRequire(import.meta.url)(outfile);
@@ -193,11 +176,10 @@ const component = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, component, component.exports);
 const gatewayStatus = (gateway, freshness = { kind: "read", data_status: "ready", age_seconds: 60 }) => {
   const html = renderToStaticMarkup(React.createElement(component.exports.TopBar, {
-    page: "overview", t: (key, values) => deskTranslate(key, values),
-    theme: "light", gateway, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
+    t: (key, values) => deskTranslate(key, values),
+    gateway, nowIso: "2026-11-02T14:00:00Z",
     mock: null, freshness,
     mode: { status: "known", value: "dry_run" },
-    onLanguage() {}, onTheme() {},
   }));
   return html.match(/role="status"[^>]*>([\s\S]*?)<\/span>/)?.[1].replace(/<[^>]*>/g, "");
 };
@@ -215,7 +197,7 @@ const gatewayStatus = (gateway, freshness = { kind: "read", data_status: "ready"
   // A missing pilot record is named when it is the only unknown; another unknown read keeps the general label.
   const pilot = { kind: "failed", source: "pilot" };
   const reachable = { kind: "read", read: { status: "known", value: "all_reachable", observed_at: "2026-11-02T14:00:00Z" } };
-  assert.match(gatewayStatus(reachable, pilot), /^Pilot unknown/);
+  assert.match(gatewayStatus(reachable, pilot), /^Trading unconfirmed/);
   assert.match(gatewayStatus(reachable, { kind: "failed" }), /^Partly unknown/);
   assert.match(gatewayStatus({ kind: "failed" }, pilot), /^Partly unknown/);
   for (const gateway of [{ kind: "failed" }, { kind: "loading" }, { kind: "read", read: { status: "unknown", reason: "read_failed" } }]) {
@@ -225,11 +207,11 @@ const gatewayStatus = (gateway, freshness = { kind: "read", data_status: "ready"
 // 8. A page mixing live reads and fixtures shows a partial-mock chip; a fully
 //    live page shows none. Both the badge and its explanation are localized.
 const mockChip = (mock, mockPartial) => renderToStaticMarkup(React.createElement(component.exports.TopBar, {
-  page: "overview", t: (key, values) => deskTranslate(key, values),
-  theme: "light", gateway: { kind: "loading" }, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
+  t: (key, values) => deskTranslate(key, values),
+  gateway: { kind: "loading" }, nowIso: "2026-11-02T14:00:00Z",
   freshness: { kind: "read", data_status: "ready", age_seconds: 60 },
   mode: { status: "known", value: "dry_run" },
-  mock, mockPartial, onTheme() {},
+  mock, mockPartial,
 }));
 {
   assert.doesNotMatch(mockChip(null, false), /mrd-chip-mock/, `has no old fixture chip in the top bar`);
@@ -240,33 +222,30 @@ const mockChip = (mock, mockPartial) => renderToStaticMarkup(React.createElement
 {
   const t = (key, values) => deskTranslate(key, values);
   const full = mockChip("ok", false);
-  assert.ok(full.includes('class="mrd-v5pill mrd-v5mockbadge"') && full.includes(t("mock.badge")) && !full.includes(t("mock.badge_partial")), `the bar shows the sample-data badge`);
+  assert.ok(full.includes('class="mrd-mockbadge"') && full.includes(t("mock.badge")) && !full.includes(t("mock.badge_partial")), `the bar shows the sample-data badge`);
   const partial = mockChip("ok", true);
   assert.ok(partial.includes(t("mock.badge_partial")) && partial.includes('data-mock="partial"'), `the bar shows the partial wording`);
-  assert.equal(mockChip(null, false).includes("mrd-v5mockbadge"), false, `no badge when nothing is fixture data`);
+  assert.equal(mockChip(null, false).includes("mrd-mockbadge"), false, `no badge when nothing is fixture data`);
 }
 assert.doesNotMatch(src("desk/home/HomePage.tsx"), /mrd-v5sample/, "the page does not repeat the bar's sample-data badge");
-// 9. DeskShell forwards userLogin & onSignOut to TopBar when unlocked, and hides both when locked.
-const unlockedShell = renderToStaticMarkup(React.createElement(component.exports.DeskShell, {
-  page: "overview", t: (key, values) => deskTranslate(key, values),
-  theme: "light", gateway: { kind: "loading" }, alertCount: null, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
-  mock: null, lock: null, userLogin: "synthetic-operator", onSignOut() {}, onNavigate() {}, onTheme() {},
+// 9. The open shell shows the four areas and the way to the stop controls; the locked one shows neither.
+const shell = extra => renderToStaticMarkup(React.createElement(component.exports.DeskShell, {
+  t: (key, values) => deskTranslate(key, values), gateway: { kind: "loading" }, nowIso: "2026-11-02T14:00:00Z",
+  mock: null, lock: null, area: "accounts", todo: 2, showStop: true, ...extra,
 }, React.createElement("div", null, "body")));
-assert.ok(unlockedShell.match(/class="mrd-shell-bar/), "unlocked DeskShell renders sticky top-nav wrapper");
-assert.ok(unlockedShell.match(/class="mrd-tools-primary/), "unlocked DeskShell renders primary top-nav controls");
-assert.ok(unlockedShell.match(/class="mrd-tools-meta/), "unlocked DeskShell renders quiet secondary status strip");
-assert.ok(unlockedShell.includes('data-top="approvals"') && !unlockedShell.includes("page=decisions"), "approvals open in place, without a second link");
-assert.ok(unlockedShell.includes("synthetic-operator"), "unlocked DeskShell forwards userLogin to TopBar");
-assert.ok(unlockedShell.includes(deskTranslate("access.signout")), "unlocked DeskShell renders the sign-out label");
-const lockedShell = renderToStaticMarkup(React.createElement(component.exports.DeskShell, {
-  page: "overview", t: (key, values) => deskTranslate(key, values),
-  theme: "light", gateway: { kind: "loading" }, alertCount: null, nowIso: "2026-11-02T14:00:00Z", serverClock: true,
-  mock: null, lock: { crumb: "access.title", chip: "access.chip.login" }, userLogin: "synthetic-operator", onSignOut() {}, onNavigate() {}, onTheme() {},
-}, React.createElement("div", null, "body")));
-assert.ok(lockedShell.match(/class="mrd-shell-bar/), "locked DeskShell keeps sticky top-nav wrapper");
-assert.ok(lockedShell.match(/class="mrd-tools-primary/), "locked DeskShell keeps primary controls wrapper");
-assert.ok(!lockedShell.match(/class="mrd-tools-meta/), "locked DeskShell omits runtime meta strip");
-assert.ok(!lockedShell.includes("synthetic-operator"), "locked DeskShell hides user and sign-out");
+const unlockedShell = shell();
+assert.match(unlockedShell, /class="mrd-shell-bar"/);
+for (const area of DESK_AREAS) assert.ok(unlockedShell.includes(`href="${deskHash(area)}"`), `the bar links to ${area}`);
+assert.deepEqual([...unlockedShell.matchAll(/<a [^>]*aria-current="page"[^>]*data-area="(\w+)"/g)].map(match => match[1]), ["accounts"], "one area is marked");
+assert.match(unlockedShell, /class="mrd-stoplink" href="#\/desk\/overview\?focus=controls"/, "stopping is one step away in every area");
+assert.doesNotMatch(shell({ showStop: false }), /mrd-stoplink/, "without the controls there is no link to them");
+assert.match(unlockedShell, /<button type="button" class="mrd-eye" aria-pressed="false"/, "amounts can be hidden from every area");
+const lockedShell = shell({ lock: { crumb: "access.title", chip: "access.chip.login" } });
+assert.match(lockedShell, /class="mrd-shell-bar"/);
+assert.match(lockedShell, /data-access="locked"/);
+assert.doesNotMatch(lockedShell, /mrd-areas|mrd-stoplink|mrd-eye|mrd-status/, "nothing of the account side shows behind the lock");
+// The sign-in name and sign-out live in the settings area, which only mounts behind the open gate.
+assert.match(src("desk/DeskApp.tsx"), /onSignOut=\{signOut\} userLogin=\{viewer\?\.login \?\? null\}/);
 
 // 10. Every --mrd-* token referenced by broker monogram badges is defined in both light and dark themes.
 const tokensCss = src("app/tokens.css");
@@ -274,12 +253,9 @@ for (const token of ["--mrd-on-accent", "--mrd-unknown", "--mrd-violet", "--mrd-
   const defs = tokensCss.match(new RegExp(`${token}\\s*:`, "g")) || [];
   assert.ok(defs.length >= 2, `${token} must be defined for both light and dark themes in app/tokens.css`);
 }
-// 11. DeskShell pairs skip-link #mrd-main with <main id="mrd-main">, and DeskApp wires CommandPalette + Cmd/Ctrl+K.
-assert.ok(unlockedShell.includes('class="mrd-skip-link" href="#mrd-main"'), "DeskShell renders skip-link targeting #mrd-main");
-assert.ok(unlockedShell.includes('id="mrd-main"'), "DeskShell renders #mrd-main landmark target");
-assert.match(src("desk/DeskApp.tsx"), /<CommandPalette\b/, "DeskApp mounts CommandPalette");
-assert.match(src("desk/DeskApp.tsx"), /event\.key\.toLowerCase\(\)\s*===\s*"k"/, "DeskApp binds Cmd/Ctrl+K shortcut");
-assert.doesNotMatch(src("desk/shell/CommandPalette.tsx"), /role="listbox"|role="option"/, "CommandPalette avoids nesting buttons inside role=option");
+// 11. DeskShell pairs the skip link with the main landmark; the link is not a route.
+assert.ok(unlockedShell.includes('class="mrd-skip-link" href="#mrd-main"'));
+assert.ok(unlockedShell.includes('id="mrd-main"'));
 console.log("desk gateway rendering validation passed");
 
 }

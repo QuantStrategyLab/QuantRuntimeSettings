@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { deskTranslate } from "../../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const frontendDir = new URL("../../web/strategy-switch-console/frontend/", import.meta.url).pathname;
 const feRequire = createRequire(frontendDir + "package.json");
@@ -9,17 +10,24 @@ const h = feRequire("react").createElement;
 const renderToStaticMarkup = feRequire("react-dom/server").renderToStaticMarkup;
 const homeDir = frontendDir + "src/desk/home/";
 
+/** The real component, with the props the page gave it recorded for the test. */
+const capture = (name, key) => `export * from ${JSON.stringify(`${homeDir}${name}.tsx`)};
+  import { ${name} as Real } from ${JSON.stringify(`${homeDir}${name}.tsx`)};
+  import { createElement } from "react";
+  export function ${name}(props) { globalThis.__captured.${key} = props; return createElement(Real, props); }`;
+
 const plugin = { name: "home-wiring", setup(build) {
   build.onResolve({ filter: /useDeskLoad\.ts$/ }, () => ({ path: "useDeskLoad", namespace: "wire" }));
+  build.onResolve({ filter: /^\.\/AccountMode$/ }, args => args.importer.endsWith("AccountDrawer.tsx") ? { path: "AccountMode", namespace: "wire" } : undefined);
   build.onResolve({ filter: /^react$/ }, args => args.namespace === "wire" ? { path: "react", external: true } : { path: "react-shim", namespace: "wire" });
   build.onResolve({ filter: /^\.\.\/\.\.\/api\/(endpoints|client)$/ }, args => ({ path: `api-${args.path.split("/").pop()}`, namespace: "wire" }));
-  build.onResolve({ filter: /^\.\/(SideCards|Drawer|Drawers|Hero)$/ }, args => args.importer.endsWith("HomePage.tsx") ? { path: args.path.slice(2), namespace: "wire" } : undefined);
+  build.onResolve({ filter: /^\.\/(LossSetting|RiskChangeDrawer|AccountDrawer)$/ }, args => args.importer.endsWith("HomePage.tsx") ? { path: args.path.slice(2), namespace: "wire" } : undefined);
   build.onLoad({ filter: /.*/, namespace: "wire" }, args => {
     const contents = {
       useDeskLoad: `export function useDeskLoad(loader) {
         const endpoint = loader();
         const result = globalThis.__deskResults[endpoint];
-        return { load: { state: "ready", result }, reload() { globalThis.__captured.reloaded = endpoint; } };
+        return { load: result === "failed" ? { state: "failed", kind: "other" } : { state: "ready", result }, reload() { globalThis.__captured.reloaded = endpoint; } };
       }`,
       "react-shim": `
         export * from "react";
@@ -44,22 +52,12 @@ const plugin = { name: "home-wiring", setup(build) {
         export class HttpError extends Error { constructor(status, payload) { super(payload.error); this.status = status; this.payload = payload; } }
         export const getJson = (...args) => globalThis.__api.getJson(...args);
         export const postJson = (...args) => globalThis.__api.postJson(...args);`,
-      SideCards: `import { RiskCard as Real } from ${JSON.stringify(homeDir + "SideCards.tsx")}; export * from ${JSON.stringify(homeDir + "SideCards.tsx")};
-        import { createElement } from "react";
-        export function RiskCard(props) { globalThis.__captured.card = props; return createElement(Real, props); }`,
-      Hero: `import { Hero as Real } from ${JSON.stringify(homeDir + "Hero.tsx")}; export * from ${JSON.stringify(homeDir + "Hero.tsx")};
-        import { createElement } from "react";
-        export function Hero(props) { globalThis.__captured.hero = props; return createElement(Real, props); }`,
-      Drawer: `export function ConfirmDialog(props) { globalThis.__captured.resume = props; return null; }`,
-      Drawers: `import { RiskChangeDrawer as Real, SettingsDrawer as Settings } from ${JSON.stringify(homeDir + "Drawers.tsx")}; export * from ${JSON.stringify(homeDir + "Drawers.tsx")};
-        import { createElement } from "react";
-        export function SettingsDrawer(props) {
-          globalThis.__captured.settings = props;
-          const tree = Settings(props);
-          globalThis.__captured.settingsTree = tree;
-          return tree;
-        }
-        export function RiskChangeDrawer(props) { globalThis.__captured.drawer = props; return createElement(Real, props); }`,
+      LossSetting: capture("LossSetting", "loss"),
+      RiskChangeDrawer: capture("RiskChangeDrawer", "review"),
+      AccountDrawer: capture("AccountDrawer", "account"),
+      AccountMode: `export * from ${JSON.stringify(homeDir + "AccountMode.tsx")};
+        import { AccountMode as Real } from ${JSON.stringify(homeDir + "AccountMode.tsx")};
+        export function AccountMode(props) { return globalThis.__captured.modeTree = Real(props); }`,
     }[args.path];
     return { contents, loader: "js", resolveDir: homeDir };
   });
@@ -79,24 +77,23 @@ const live = data => ({ data, source: "live", scenario: null });
 const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); };
 
 /** A page session: render, run effects, settle async work, and re-render until nothing changes. */
-function session({ overview, masked = false, fx = {}, settings = {}, post = async () => {}, drawer = null, drawerAccount = null }) {
-  const state = { drawer, drawerAccount, approvals: [] };
+function session({ overview, masked = false, fx = {}, settings = {}, post = async () => {}, route = {}, portfolio = "failed", stopOpen = false }) {
+  const state = { route: { area: "overview", focus: null, account: null, decision: null, ...route }, todo: [] };
   globalThis.__hooks = { i: 0, vals: [], effects: [], dirty: false, deps: [] };
   globalThis.__captured = {};
   globalThis.__deskResults = {
     overview: live(overview), credentials: live({ ok: true, schema_version: "qsl.desk.credentials.v1", generated_at: NOW, items: [] }),
-    performance: live(fixture("n1-performance.ok")), ribbon: live(fixture("n1-ribbon.ok")), alertDelivery: live({ ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: NOW, channel: { name: "Telegram", status: { status: "unknown", reason: "never_read", observed_at: null } }, last_delivery: null, digest: null }),
+    portfolio, ribbon: live(fixture("n1-ribbon.ok")), alertDelivery: live({ ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: NOW, channel: { name: "Telegram", status: { status: "unknown", reason: "never_read", observed_at: null } }, last_delivery: null, digest: null }),
     accounts: live(fixture("n1-accounts.ok")),
     overviewFx: fx,
   };
   globalThis.__api = { loadAccountSettings: async (platform, key) => { const value = settings[`${platform}/${key}`]; if (typeof value === "function") return value(); return structuredClone(value); }, postJson: post };
   const probe = Object.fromEntries(Object.keys(globalThis.__deskResults).map(name => [name, () => name]));
-  globalThis.document = { documentElement: { dataset: {} } };
+  globalThis.document = { documentElement: { dataset: {} }, getElementById: () => null };
   const props = () => ({
-    api: probe, t: key => key, masked, theme: "light", drawer: state.drawer, drawerAccount: state.drawerAccount, timeZone: "UTC", nowIso: NOW,
-    onDrawer: (next, account = null) => { state.drawer = next; state.drawerAccount = account; globalThis.__hooks.dirty = true; },
-    onCloseDrawer: () => { state.drawer = null; state.drawerAccount = null; globalThis.__hooks.dirty = true; },
-    onTheme() {}, onApprovals: count => state.approvals.push(count), onFreshness: reads => { state.freshness = reads; },
+    api: probe, t: deskTranslate, masked, theme: "light", route: state.route, timeZone: "UTC", nowIso: NOW, stopOpen,
+    onRoute: (area, { focus = null, account = null } = {}) => { state.route = { area, focus, account, decision: null }; globalThis.__hooks.dirty = true; },
+    onToggleMask() {}, onTheme() {}, onTodo: count => state.todo.push(count), onFreshness: reads => { state.freshness = reads; },
   });
   const api = {
     state,
