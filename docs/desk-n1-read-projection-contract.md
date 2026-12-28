@@ -335,12 +335,23 @@ configuration may omit the field.
 
 `GET /api/desk/portfolio` requires a Desk session and takes no parameters.
 `qsl.desk.portfolio.v2` returns the last closed XNYS session and two
-`portfolios`, LIVE and PAPER. Each uses the current non-dormant roster,
+`portfolios`, LIVE and PAPER. LIVE uses the current non-dormant roster,
 excluding disabled and display-only accounts and duplicate deployments.
 Unknown membership or identity blocks the affected total. A paused account
 with missing facts cannot silently leave the cohort. The read uses one
 bound history per account, one bounded market read on the same SELECT-only
 Desk path and the two pilot summaries. No portfolio series is stored.
+
+PAPER is the practice run of the trading program. It never sums practice
+accounts, whose balances have nothing to do with the program. Pilot status v1
+optionally carries `services.paper.close` with `date`, `start` (first session
+of the run), `value`, `flow` (all external cash since the start) and `held`
+symbols. The Worker keeps these official closes per service, apart from the
+status record, and a later `start` begins a new history. An invalid close is
+dropped without losing the status. The broker statement for a close arrives
+after the next session has opened, so PAPER counts as current until 90 minutes
+into that session. `accounts` is 1 for a reported program, 0 without any
+close and `null` when the history cannot be read.
 
 - Daily `points` require every member's verified USD balance at or after the
   session close. No FX conversion or carry-forward applies. `as_of` is the
@@ -386,7 +397,9 @@ Desk path and the two pilot summaries. No portfolio series is stored.
 - Pilot status v1 optionally carries `services.live.portfolio` or its paper
   equivalent with `date`, `drawdown`, `dd_eff_current`, `stage` (first, full,
   second or ended), `book` (full or simplified) and nullable `manual_trades`.
-  Missing, expired or wrong-session evidence yields unavailable. The
+  Evidence for the previous session stays valid until the statement of the
+  last one is due, without its trade count. Missing, expired or older
+  evidence yields unavailable. The
   existing digest context adds the LIVE summary in `portfolio_context.report`.
 - `GET /api/internal/quarterly-review?source=LIVE` also accepts PAPER.
   Use a dedicated `QUARTERLY_REVIEW_READ_TOKEN` bearer with the digest

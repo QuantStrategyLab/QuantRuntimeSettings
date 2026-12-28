@@ -152,13 +152,14 @@ function NotStarted({ series, phase, paper, t, onPaper }: Pick<ViewProps, "serie
   phase: "unread" | "none" | "waiting"; paper: PortfolioSeries | undefined; onPaper: () => void;
 }) {
   const title = phase === "unread" ? "start.unread_title" : series.source === "PAPER" ? "start.paper_title" : "start.live_title";
+  const text = phase === "none" && series.source === "PAPER" ? "none_paper" : phase;
   const ratio = paper?.points.at(-1)?.index ?? null;
   return (
     <div className="mrd-v5start">
       <h3>{t(title)}</h3>
       <dl>
-        <div><dt>{t("start.missing")}</dt><dd>{t(`start.${phase}`)}</dd></div>
-        <div><dt>{t("start.next")}</dt><dd>{t(`start.${phase}_next`)}</dd></div>
+        <div><dt>{t("start.missing")}</dt><dd>{t(`start.${text}`)}</dd></div>
+        <div><dt>{t("start.next")}</dt><dd>{t(`start.${text}_next`)}</dd></div>
       </dl>
       {series.source === "LIVE" && ratio !== null ? (
         <p className="mrd-v5practice">
@@ -203,7 +204,7 @@ export function PortfolioReport({ load, onRetry, hidden, t }: {
       <Notices series={series} t={t} />
       <div className="mrd-v5pair"><Result {...view} phase={phase} /><Loss series={series} t={t} /></div>
       {phase === "first" ? null : <Comparison {...view} />}
-      <Booked {...view} session={report.session} />
+      <Booked {...view} session={paper && series.current ? series.as_of : report.session} />
     </>;
   };
   return (
