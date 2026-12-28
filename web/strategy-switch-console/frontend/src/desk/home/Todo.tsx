@@ -47,7 +47,9 @@ export function Todo(props: TodoProps) {
   const count = todoCount(props);
   const gone = decision !== null && read !== null && !items.some(linked);
   // A failed or partial read is never "nothing to do".
-  const incomplete = read === null ? t("todo.unknown") : needs.status !== "known" || tokensUnread ? t("todo.partial") : null;
+  // "not_supported" is permanent: decisions are asked for in Telegram and never listed here. It is no failed check.
+  const missed = tokensUnread || (needs.status !== "known" && needs.coverage.reasons.some(reason => reason !== "not_supported"));
+  const incomplete = read === null ? t("todo.unknown") : missed ? t(count ? "todo.partial_more" : "todo.partial") : null;
   const critical = items.some(item => item.severity === "critical");
   const open = toggled ?? (expanded || stopOpen || items.some(linked));
 

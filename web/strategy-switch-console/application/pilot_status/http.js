@@ -49,9 +49,13 @@ export async function pilotStatusResponseImpl({ authorize, read, readOps, reposi
   } catch (error) {
     return deskErrorResponse(error);
   }
+  // A service without any stored record has never reported. A failed read or a broken record does not count as that.
+  const unreported = [];
   const entries = await Promise.all(PILOT_SERVICES.map(async service => {
     try {
-      return [service, storedPilotStatus(service, await read(PILOT_STATUS_PREFIX + service))];
+      const text = await read(PILOT_STATUS_PREFIX + service);
+      if (text === null) unreported.push(service);
+      return [service, storedPilotStatus(service, text)];
     } catch {
       return [service, null];
     }
@@ -64,5 +68,5 @@ export async function pilotStatusResponseImpl({ authorize, read, readOps, reposi
   } catch { /* The summary remains useful when receipts are unavailable. */ }
   const stop_repository = typeof repository === "string" && /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$/.test(repository)
     ? repository : null;
-  return deskResponse("pilot_status", { services, ops, stop_repository, complete: entries.every(([, record]) => record !== null) });
+  return deskResponse("pilot_status", { services, ops, stop_repository, complete: entries.every(([, record]) => record !== null), unreported });
 }

@@ -216,13 +216,16 @@ for (const stop_revision of [undefined, 0, -1, 1.5]) {
   assert.match(text(await stop.render(), "overview"), /1 thing needs your decision.*Could not check.*A stop is not finished/);
   assert.equal(last(stop), 1);
   const clear = session({ overview: needs([]) });
-  assert.match(text(await clear.render(), "overview"), /Nothing needs your decision/);
+  assert.match(text(await clear.render(), "overview"), /Nothing to do here\. Decisions reach you as Telegram cards/);
   assert.equal(last(clear), 0);
+  const permanent = session({ overview: { ...needs([]), needs_you: { status: "partial", value: [], observed_at: needs([]).generated_at,
+    coverage: { state: "partial", included: 1, total: null, reasons: ["not_supported"] } } } });
+  assert.match(text(await permanent.render(), "overview"), /Nothing to do here/, "a source that never existed is no failed check");
   const failed = session({ overview: needs([]) });
   globalThis.__deskResults.credentials = "failed";
   const html = text(await failed.render(), "overview");
   assert.match(html, /Nothing found, but not every source could be checked/);
-  assert.doesNotMatch(html, /Nothing needs your decision/);
+  assert.doesNotMatch(html, /Nothing to do here/);
 }
 
 console.log("console_desk_home_wiring_validation: PASS (total, FX, PAPER, unknown book; role changes; paused save; to-do count; synthetic only)");

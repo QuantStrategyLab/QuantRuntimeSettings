@@ -14,6 +14,7 @@ import {
   CANONICAL_CREDENTIAL_PLATFORMS,
   CREDENTIAL_CALENDAR_PROJECTION_VERSION,
   CREDENTIAL_CALENDAR_SCHEMA,
+  SELF_RENEWING_CREDENTIAL_TYPES,
 } from "./registry.js";
 import { parseStrictUtcTimestampMs, validateCredentialRecord } from "./validator.js";
 
@@ -111,7 +112,8 @@ export function projectCredentialRecord(rawRecord, options = {}) {
   const remainingMs = rec.expires_ms - rec.evaluated_ms;
   const phase = classifyUtcRemainingPhase(remainingMs);
   const daysRemaining = remainingMs <= 0 ? 0 : Math.ceil(remainingMs / DAY_MS);
-  const requiresAction = phase !== "not_due";
+  const renewsItself = platformVerified && SELF_RENEWING_CREDENTIAL_TYPES.includes(rec.credential_type);
+  const requiresAction = phase !== "not_due" && (phase === "expired" || !renewsItself);
 
   return {
     ...base,

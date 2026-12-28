@@ -116,3 +116,11 @@ const corruptAgg = await http.aggregateRuntimeTargetLifecycleSourcesImpl({}, {
   readConfigJson: async () => ({ schema_version: "bad" }),
 });
 assert.equal(corruptAgg.errors.includes("runtime_target_lifecycle_source_invalid"), true);
+// The stored record of a retired platform is left out before it is read.
+const retiredReads = [];
+const retiredSources = await http.readRuntimeTargetLifecycleSourcesImpl({}, {
+  configStore: () => ({}),
+  directoryList: async () => ({ keys: ["binance.old", "ibkr.a"].map(id => ({ name: `${constants.RUNTIME_TARGET_LIFECYCLE_SOURCE_PREFIX}${id}` })) }),
+  readConfigJson: async (_env, key) => { retiredReads.push(key); return { schema_version: "bad" }; },
+});
+assert.deepEqual([retiredSources.length, retiredReads], [1, [`${constants.RUNTIME_TARGET_LIFECYCLE_SOURCE_PREFIX}ibkr.a`]]);

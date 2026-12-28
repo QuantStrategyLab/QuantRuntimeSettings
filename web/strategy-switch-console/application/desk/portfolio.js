@@ -5,7 +5,7 @@ import { PILOT_STATUS_PREFIX } from "../pilot_status/constants.js";
 import { storedPilotStatus } from "../pilot_status/helpers.js";
 import { portfolioReadDenied } from "../digest_portfolio_context/http.js";
 import { factsRowFor, readConfig, readFactsModel } from "./accounts.js";
-import { isPaperTarget, optionsForTargets, portfolioScope } from "./dormant.js";
+import { isPaperTarget, isPausedTarget, optionsForTargets, portfolioScope } from "./dormant.js";
 import { DeskError, deskJson } from "./http.js";
 import { addDays, n1Response, n1Route, readOnce, validDate } from "./n1.js";
 import { readCohortHistories } from "./performance.js";
@@ -31,7 +31,14 @@ async function pilotState(env, source, date, now) {
   return { level: drawdownLevel(row), book: row.book ?? "unavailable", manual_trades: row.manual_trades };
 }
 
-function cohort(active, facts, source) {
+/** The account of the live trading program, once that program has reported. */
+async function liveProgram(env, active) {
+  const target = active.find(item => item.platform === "ibkr" && item.key === env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY);
+  const read = target ? await readOnce(() => env.STRATEGY_SWITCH_CONFIG.get(PILOT_STATUS_PREFIX + "live")) : null;
+  return read?.value ? target : null;
+}
+
+function cohort(active, facts, source, { registry, program } = {}) {
   const targets = [];
   for (const target of active) {
     const row = factsRowFor(facts.model, target);
@@ -39,7 +46,9 @@ function cohort(active, facts, source) {
     if (["disabled", "not_under_management"].includes(row?.management_disposition)) continue;
     const paper = isPaperTarget(target, row) || row?.management_disposition === "paper";
     if (paper !== (source === "PAPER")) continue;
-    if (!row || row.management_disposition === "unknown" || row.aggregation_status !== "included") return null;
+    // LIVE holds what the system trades. A pause of the live program keeps its account and its history.
+    if (!paper && isPausedTarget(target, registry) && target !== program) continue;
+    if (!row || row.aggregation_status !== "included") return null;
     targets.push(target);
   }
   return targets;
@@ -91,8 +100,8 @@ function options(env, source, now, end) {
 }
 
 async function sourceReport(env, deps, inputs, source, review) {
-  const { active, facts, now, end, market } = inputs;
-  const targets = facts.ok && end ? cohort(active, facts, source) : null;
+  const { active, registry, facts, now, end, market } = inputs;
+  const targets = facts.ok && end ? cohort(active, facts, source, { registry, program: await liveProgram(env, active) }) : null;
   const config = { value: { options: optionsForTargets(targets ?? []) } };
   const members = await readCohortHistories(env, deps, { config, facts, report: true, review });
   const params = options(env, source, now, end);
@@ -109,7 +118,7 @@ async function reports(env, deps, { scope, facts, now, day, review, sources }) {
   const from = end && addDays(end, 1 - ACCOUNT_FACTS_HISTORY_MAX_DAYS);
   const result = end && await readOnce(() => deps.reportMarket(env, from, end));
   const market = marketDays(result?.value?.ok === true ? result.value.points : []);
-  const inputs = { active: scope.active, facts: { ...facts, model: facts.fullActiveModel }, now, end, market };
+  const inputs = { active: scope.active, registry: scope.registry, facts: { ...facts, model: facts.fullActiveModel }, now, end, market };
   const data = await Promise.all(sources.map(source => sourceReport(env, deps, inputs, source, review)));
   return { session: end, currency: "USD", retention_days: ACCOUNT_FACTS_HISTORY_MAX_DAYS, portfolios: data };
 }
