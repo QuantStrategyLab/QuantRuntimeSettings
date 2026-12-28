@@ -170,11 +170,9 @@ assert.equal(readValue(golden("ribbon", "ok").alert_badge), null, "unknown badge
 assert.equal(coverageText({ state: "partial", included: 1, total: null, reasons: [] }), "1/?");
 assert.equal(n1ReasonKey("mixed_currency"), "read.reason.mixed_currency");
 assert.equal(n1ReasonKey("brand_new_reason"), "read.reason.other");
-for (const key of ["read.reason.coverage_incomplete", "read.reason.mixed_currency", "read.reason.time_basis_unavailable", "n1.partial",
-  "nav.alert_badge_unknown", "mode.unknown_chip", "overview.runs.partial", "overview.runs.source_day", "overview.needs.partial",
-  "overview.needs.unavailable", "overview.book.unknown", "overview.book.run_unknown", "overview.curve.unknown", "overview.headline.unread", "accounts.brokers.unknown",
-  "strategies.catalog.partial", "strategies.catalog.unknown", "strategies.card.eligibility_unknown", "perf.portfolio_unknown",
-  "perf.history.truncated", "logs.runs.unknown", "logs.runs.partial", "logs.runs.utc_day"]) {
+for (const key of ["read.reason.coverage_incomplete", "read.reason.mixed_currency", "read.reason.time_basis_unavailable",
+  "mode.unknown_chip", "todo.partial", "todo.unknown", "total.unread", "total.empty", "acct.no_value", "acct.token_unknown",
+  "act.unknown", "loss.unavailable", "loss.level.unavailable", "result.unavailable", "start.unread"]) {
   assert.ok(DESK_EN[key], `missing ${key}`);
 }
 

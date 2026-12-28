@@ -169,6 +169,7 @@ const BOOK_RUNTIME_FIELDS: Record<string, Check> = {
   deployment_observed_at: nullable(isIso),
   ttl_seconds: nullable(isCount),
   broker_account_type: nullable(oneOf("cash", "margin")),
+  shared_account: oneOf("duplicate", "conflict"),
   pilot_stop: nullable(v => closed(v, {
     halted: isBool,
     stop_revision: n => Number.isSafeInteger(n) && Number(n) > 0,
@@ -443,6 +444,7 @@ export function ribbonFromMock(v1: Ribbon): N1Ribbon {
 function bookFromMock(row: BookRow, at: string): N1BookRow {
   return {
     ...row,
+    observation_role: row.runtime.status !== "unknown" && row.runtime.value === "running" ? "active" : "paused",
     config: { state: row.config.state, drift_count: mockKnown(row.config.drift_count, at), checked_at: row.config.checked_at ?? null },
     last_run: mockKnown(row.last_run, at),
   };

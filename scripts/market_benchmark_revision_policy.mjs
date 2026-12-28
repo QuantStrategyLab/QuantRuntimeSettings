@@ -15,34 +15,13 @@
  */
 import { createHash } from "node:crypto";
 
+import { PRIMARY_SOURCE, RELATIVE_TOLERANCE, withinRelativeTolerance } from
+  "../web/strategy-switch-console/infrastructure/market_benchmark/market_benchmark.js";
+export { PRIMARY_SOURCE, RELATIVE_TOLERANCE, withinRelativeTolerance };
+
 export const REVISION_POLICIES = Object.freeze(["frozen", "revision_proposal"]);
 export const DEFAULT_REVISION_POLICY = "frozen";
 export const REVISION_PROPOSAL_SCHEMA = "qsl.market_benchmark_revision_proposal.v1";
-// Owner-approved tolerance: same-source closes within 0.01% are treated as
-// consistent. The stored value is kept; the candidate is never posted.
-export const PRIMARY_SOURCE = "yahoo_chart_v8";
-export const RELATIVE_TOLERANCE = "0.0001";
-
-function decimalParts(value) {
-  const text = String(value);
-  if (!/^\d+(?:\.\d+)?$/.test(text)) throw new Error("benchmark_close_not_decimal");
-  const [i, f = ""] = text.split(".");
-  return { digits: BigInt(i + f), scale: f.length };
-}
-
-/** Exact decimal check: |candidate - stored| <= tolerance * stored (inclusive). */
-export function withinRelativeTolerance(stored, candidate, tolerance = RELATIVE_TOLERANCE) {
-  const s = decimalParts(stored);
-  const c = decimalParts(candidate);
-  const t = decimalParts(tolerance);
-  if (s.digits <= 0n) return false;
-  const scale = Math.max(s.scale, c.scale);
-  const sv = s.digits * 10n ** BigInt(scale - s.scale);
-  const cv = c.digits * 10n ** BigInt(scale - c.scale);
-  const diff = cv > sv ? cv - sv : sv - cv;
-  // diff / sv <= t.digits / 10^t.scale  <=>  diff * 10^t.scale <= t.digits * sv
-  return diff * 10n ** BigInt(t.scale) <= t.digits * sv;
-}
 
 export function resolveRevisionPolicy(value) {
   if (value === undefined || value === null || value === "") return DEFAULT_REVISION_POLICY;

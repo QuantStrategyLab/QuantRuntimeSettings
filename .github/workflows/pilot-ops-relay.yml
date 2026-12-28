@@ -11,7 +11,7 @@ on:
       service:
         description: Pilot service
         type: choice
-        options: [paper, live]
+        options: [paper, live, intraday]
         required: true
       kind:
         description: Stop kind
@@ -69,7 +69,7 @@ jobs:
           if (!token || !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$/.test(repo)) {
             throw new Error("Invalid relay configuration");
           }
-          if (!uuid.test(request_id) || !["paper", "live"].includes(service) || !["pause", "emergency"].includes(kind)) {
+          if (!uuid.test(request_id) || !["paper", "live", "intraday"].includes(service) || !["pause", "emergency"].includes(kind)) {
             throw new Error("Invalid pilot request");
           }
           if (!["true", "false"].includes(cancel) || (cancel === "true" && !["reset-paper", "reconcile-reset"].includes(action))) {
@@ -80,12 +80,12 @@ jobs:
           }
           const hasStop = uuid.test(stop_request_id) && stop_request_id !== request_id;
           let workflow, inputs;
-          if (action === "stop" && stop_request_id === "") {
+          if (action === "stop" && stop_request_id === "" && (service !== "intraday" || kind === "pause")) {
             workflow = "pilot-stop.yml";
             inputs = { service, kind, request_id };
-          } else if (action === "open-resume" && service === "paper" && kind === "pause" && hasStop) {
+          } else if (action === "open-resume" && service !== "live" && kind === "pause" && hasStop) {
             workflow = "pilot-decision-open.yml";
-            inputs = { decision_id: request_id, stop_request_id };
+            inputs = { ...(service === "intraday" && { sleeve: service }), decision_id: request_id, stop_request_id };
           } else if (action === "reset-paper" && service === "paper" && hasStop
               && (kind === "pause" || cancel === "true")) {
             workflow = "pilot-redeploy-open.yml";

@@ -8,14 +8,17 @@ import * as ribbon from "../web/strategy-switch-console/frontend/src/desk/api/fi
 import * as overview from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/overview.ts";
 import * as accounts from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/accounts.ts";
 import * as credentials from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/credentials.ts";
+import * as portfolio from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/portfolio.ts";
 import * as switchTargets from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/switchTargets.ts";
 import * as switchStrategies from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/switchStrategies.ts";
 import { days } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/shared.ts";
 import {
   isAccounts, isCredentials, isOverview, isRead, isRibbon, isSession, isSwitchStrategies, isSwitchTargets,
 } from "../web/strategy-switch-console/frontend/src/desk/api/guards.ts";
+import { isPortfolio } from "../web/strategy-switch-console/frontend/src/desk/api/portfolio.ts";
 import { MOCK_FAILURE, loadMock, resolveMockScenario } from "../web/strategy-switch-console/frontend/src/desk/api/mock.ts";
 import { DESK_PAGE_ENDPOINTS, DESK_SHELL_ENDPOINTS, DESK_SOURCES, DeskContractError, createDeskApi, fixtureExposure } from "../web/strategy-switch-console/frontend/src/desk/api/endpoints.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 import { HttpError } from "../web/strategy-switch-console/frontend/src/api/client.ts";
 
 // 1. Fixtures validate against the BE-0 JSON schemas (Ajv comes from the Worker package, as in desk_contract_validation).
@@ -56,6 +59,7 @@ for (const scenario of ["ok", "degraded"]) {
   assert.ok(isOverview(overview[scenario]), `overview.${scenario}`);
   assert.ok(isAccounts(accounts[scenario]), `accounts.${scenario}`);
   assert.ok(isCredentials(credentials[scenario]), `credentials.${scenario}`);
+  assert.ok(isPortfolio(portfolio[scenario]), `portfolio.${scenario}`);
   assert.ok(isSwitchTargets(switchTargets[scenario]), `switchTargets.${scenario}`);
   assert.ok(isSwitchStrategies(switchStrategies[scenario]), `switchStrategies.${scenario}`);
 }
@@ -158,7 +162,7 @@ for (const scenario of ["ok", "degraded"]) {
     assert.ok(["unknown", "not_due", "30", "7", "1", "expired"].includes(item.phase), `credential phase ${item.phase}`);
   }
 }
-const allFixtures = { session, ribbon, overview, accounts, credentials, switchTargets, switchStrategies };
+const allFixtures = { session, ribbon, overview, portfolio, accounts, credentials, switchTargets, switchStrategies };
 // The offered runbook is public product documentation, never account data.
 // Exempt only this exact URL and only in the runbook field; keep all other host checks.
 const publicRunbook = "https://github.com/QuantStrategyLab/QuantRuntimeSettings/blob/main/docs/credential-maintenance.md";
@@ -193,7 +197,7 @@ assert.equal(resolveMockScenario("?mock=<script>"), null);
 //    five N1 read projections (ribbon, overview, accounts, switch strategies, performance)
 //    are live; the alerts list and logs have no backend and stay mock.
 assert.deepEqual(DESK_SOURCES, {
-  session: "live", ribbon: "live", overview: "live", accounts: "live", credentials: "live",
+  session: "live", ribbon: "live", overview: "live", portfolio: "live", accounts: "live", credentials: "live",
   switchTargets: "live", switchStrategies: "live", performance: "live",
   alerts: "not_connected", alertDelivery: "live", logs: "not_connected",
 });
@@ -306,49 +310,17 @@ DESK_SOURCES.overview = "mock";
 assert.equal(fixtureExposure("overview", null), "partial", "overview fixture with a live ribbon");
 Object.assign(DESK_SOURCES, originalSources);
 
-// The single page names its fixtures in one small line, and the dictionaries keep the fixture copy.
-// The per-page labels (LogsPage, AlertsPage, StrategiesPage) were deleted with those pages.
+// The bar carries the sample-data badge, and the dictionary keeps its copy.
 {
-  const home = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/HomePage.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(home, /mrd-v5sample/, "the page banner is gone; the top bar carries the sample-data badge");
   for (const file of ["en.ts"]) {
     const messages = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/i18n/${file}`, import.meta.url), "utf8");
-    for (const key of ["mock.badge_partial", "mock.title_partial", "strategies.catalog_mock_note"]) {
+    for (const key of ["mock.badge_partial", "mock.title_partial"]) {
       assert.ok(messages.includes(`"${key}"`), `${file} has ${key}`);
     }
   }
 }
-// Live overview with mock logs/alerts: the sample marker sits on each mock activity row, not only on the page.
-{
-  const frontendDir = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
-  const feRequire = createRequire(frontendDir + "package.json");
-  const h = feRequire("react").createElement;
-  const compiled = feRequire("esbuild").buildSync({
-    stdin: { resolveDir: frontendDir + "src", loader: "tsx", contents: `export { RunDrawer } from "./desk/home/Drawers";` },
-    bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent", loader: { ".css": "empty" },
-    external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"], write: false,
-  }).outputFiles[0].text;
-  const mod = { exports: {} };
-  new Function("require", "module", "exports", compiled)(feRequire, mod, mod.exports);
-  const logsFixture = await import("../web/strategy-switch-console/frontend/src/desk/api/fixtures/logs.ts");
-  const logsData = { ...structuredClone(logsFixture.ok), items: [{ id: "l1", at: "2030-01-07T14:30:03Z", level: "info", source: "firstrade/spot", run_id: "r", message: "DCA order filled: 1 fill, 0.0012 BTC" }] };
-  const view = (extra) => feRequire("react-dom/server").renderToStaticMarkup(h(mod.exports.RunDrawer, {
-    open: true, ribbon: null, totals: null, accounts: [], alerts: null, logs: logsData, timeZone: "UTC", onClose() {}, ...extra,
-  }));
-  {
-    const marker = "Sample data";
-    const mockRow = view({ logsMock: true }).match(/<li>.*?<\/li>/s)?.[0] ?? "";
-    assert.ok(mockRow.includes("DCA order filled"), `the mock activity row renders`);
-    assert.ok(mockRow.includes(marker) && mockRow.includes('data-sample="true"'), `the marker is inside the mock activity row`);
-    const liveRow = view({ logsMock: false }).match(/<li>.*?<\/li>/s)?.[0] ?? "";
-    assert.ok(liveRow.includes("DCA order filled") && !liveRow.includes("Sample data"), `live activity carries no marker`);
-  }
-  const home = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/HomePage.tsx", import.meta.url), "utf8");
-  assert.match(home, /alertDeliveryMock=\{alertDelivery\.load\.state === "ready" && alertDelivery\.load\.result\.source === "mock"\}/, "HomePage passes the alertDelivery source, independent of overview");
-  assert.doesNotMatch(home, /api\.logs\(\)|api\.alerts\(\)/, "HomePage does not pull mock alerts/logs fixtures into the live run drawer");
-}
-// The real HomePage wiring: a live overview with mock logs marks the run drawer's activity row, and a mock
-// overview marks the approvals drawer. useDeskLoad is replaced by a synchronous stub so the page renders in SSR.
+// The real HomePage wiring: a live overview with a mock delivery read marks the activity area, and a mock
+// overview marks the total. useDeskLoad is replaced by a synchronous stub so the page renders in SSR.
 {
   const frontendDir = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
   const feRequire = createRequire(frontendDir + "package.json");
@@ -360,7 +332,8 @@ Object.assign(DESK_SOURCES, originalSources);
         // The page's api is a probe: each endpoint call returns its own name, which keys the stub result.
         const endpoint = loader();
         globalThis.__deskCalls.push(endpoint);
-        return { load: { state: "ready", result: globalThis.__deskResults[endpoint] }, reload() {} };
+        const result = globalThis.__deskResults[endpoint];
+        return { load: result === "failed" ? { state: "failed", kind: "other" } : { state: "ready", result }, reload() {} };
       }` }));
   } };
   const compiled = (await feRequire("esbuild").build({
@@ -377,12 +350,12 @@ Object.assign(DESK_SOURCES, originalSources);
   const overviewData = structuredClone(fixture("n1-overview.ok"));
   overviewData.needs_you = { ...overviewData.needs_you, status: "known", value: [needs] };
   const ribbonNoTape = { ...structuredClone(fixture("n1-ribbon.ok")), tape: { status: "known", value: [], observed_at: "2030-01-08T14:30:00Z", coverage: { state: "verified_empty", included: 0, total: 0, reasons: [] } } };
-  const page = ({ overviewSource, deliverySource, drawer }) => {
+  const page = ({ overviewSource, deliverySource }) => {
     globalThis.__deskCalls = [];
     globalThis.__deskResults = {
       overview: { data: overviewData, source: overviewSource, scenario: overviewSource === "mock" ? "ok" : null },
       credentials: { data: { ok: true, schema_version: "qsl.desk.credentials.v1", generated_at: "2030-01-08T15:00:00Z", items: [] }, source: "live", scenario: null },
-      performance: { data: fixture("n1-performance.ok"), source: "live", scenario: null },
+      portfolio: "failed",
       ribbon: { data: ribbonNoTape, source: "live", scenario: null },
       alertDelivery: { data: deliveryData, source: deliverySource, scenario: deliverySource === "mock" ? "ok" : null },
       accounts: { data: fixture("n1-accounts.ok"), source: "live", scenario: null },
@@ -391,46 +364,44 @@ Object.assign(DESK_SOURCES, originalSources);
     const probe = Object.fromEntries(Object.keys(globalThis.__deskResults).map(name => [name, () => name]));
     globalThis.document = { documentElement: { dataset: {} } };
     const html = feRequire("react-dom/server").renderToStaticMarkup(h(mod.exports.HomePage, {
-      api: probe, t: (key) => key, masked: false, drawer, drawerAccount: null, timeZone: "UTC", nowIso: "2030-01-08T15:00:00Z",
-      onDrawer() {}, onCloseDrawer() {}, onTheme() {}, onLanguage() {}, onApprovals() {},
+      api: probe, t: deskTranslate, masked: false, theme: "light", route: { area: "overview", focus: null, account: null, decision: null }, timeZone: "UTC", nowIso: "2030-01-08T15:00:00Z",
+      onRoute() {}, onTheme() {}, onTodo() {}, onToggleMask() {},
     }));
-    assert.deepEqual([...globalThis.__deskCalls].sort(), ["accounts", "alertDelivery", "credentials", "overview", "overviewFx", "performance", "ribbon"], "HomePage reads exactly the live desk endpoints (six reads plus the FX rates)");
+    assert.deepEqual([...globalThis.__deskCalls].sort(), ["accounts", "alertDelivery", "credentials", "overview", "overviewFx", "portfolio", "ribbon"], "HomePage reads exactly the live desk endpoints (six reads plus the FX rates)");
     return html;
   };
-  const row = html => html.match(/<li>.*?<\/li>/s)?.[0] ?? "";
-  const mockDelivery = row(page({ overviewSource: "live", deliverySource: "mock", drawer: "run" }));
-  assert.ok(mockDelivery.includes("Notification sent"), "the live-overview page renders the mock delivery activity row when alertDelivery is mocked");
-  assert.ok(mockDelivery.includes("Sample data") && mockDelivery.includes('data-sample="true"'), "the marker sits inside the mock activity row although the overview is live");
-  const liveDelivery = row(page({ overviewSource: "live", deliverySource: "live", drawer: "run" }));
-  assert.ok(liveDelivery.includes("Notification sent") && !liveDelivery.includes("Sample data"), "live alertDelivery carries no marker");
-  const mockApprovals = page({ overviewSource: "mock", deliverySource: "live", drawer: "appr" });
-  assert.ok(mockApprovals.includes("Alert title"), "the approvals drawer lists the mock need");
-  assert.ok(mockApprovals.includes('data-sample="true"'), "the approvals drawer carries its own sample marker for mock needs");
-  const liveApprovals = page({ overviewSource: "live", deliverySource: "live", drawer: "appr" });
-  assert.ok(liveApprovals.includes("Alert title") && !liveApprovals.includes('data-sample="true"'), "live needs carry no marker");
-  // Risk level: sample data neither fabricates a saved tier nor offers a change; the reason is the sample wording.
-  const mockRisk = page({ overviewSource: "mock", logsSource: "live", drawer: null }).match(/<section[^>]*mrd-v5risk[\s\S]*?<\/section>/)?.[0] ?? "";
-  assert.ok(mockRisk.includes("Sample data"), "the risk card gives the sample-data reason");
-  assert.equal(/aria-checked="true"/.test(mockRisk), false, "no saved tier is invented for sample data");
-  assert.equal((mockRisk.match(/<button[^>]*disabled=""/g) ?? []).length, 3, "every tier is disabled for sample data");
+  const area = (html, id) => html.split(/(?=<div class="mrd-area"|<dialog)/).find(part => part.includes(`data-area="${id}"`));
+  const marker = 'data-sample="true"';
+  const mockDelivery = page({ overviewSource: "live", deliverySource: "mock" });
+  assert.ok(area(mockDelivery, "activity").includes("notification sent") && area(mockDelivery, "activity").includes(marker), "the activity area is marked although the overview is live");
+  assert.equal(area(mockDelivery, "overview").includes(marker), false);
+  const live = page({ overviewSource: "live", deliverySource: "live" });
+  assert.ok(live.includes("notification sent") && live.includes("Alert title") && !live.includes(marker), "live reads carry no marker");
+  const mock = page({ overviewSource: "mock", deliverySource: "live" });
+  assert.ok(area(mock, "overview").includes("Alert title") && area(mock, "overview").includes(marker), "mock totals and to-do items are marked");
+  // Loss setting: sample data neither fabricates a saved level nor offers a change; the reason is the sample wording.
+  const mockLoss = area(mock, "settings");
+  assert.match(mockLoss, /data-blocked="true">Sample data</, "the setting gives the sample-data reason");
+  assert.equal(/<input type="radio"[^>]*checked/.test(mockLoss), false, "no saved level is invented for sample data");
+  assert.equal((mockLoss.match(/<input type="radio"[^>]*disabled=""/g) ?? []).length, 3, "every level is disabled for sample data");
   delete globalThis.document;
 }
 
-// Per-account risk gate, the per-account reason on the card, and the pending approvals count.
+// Per-account risk gate and the per-account reason in the setting.
 {
   const frontendDir = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
   const feRequire = createRequire(frontendDir + "package.json");
   const h = feRequire("react").createElement;
   const compiled = feRequire("esbuild").buildSync({
-    stdin: { resolveDir: frontendDir + "src", loader: "tsx", contents: `export { RiskCard } from "./desk/home/SideCards"; export { readRiskSettings, pendingApprovals } from "./desk/home/model";
+    stdin: { resolveDir: frontendDir + "src", loader: "tsx", contents: `export { LossSetting } from "./desk/home/LossSetting"; export { readRiskSettings } from "./desk/home/model";
       export { loadRiskState, saveRiskTier, riskBlockedReason } from "./desk/home/risk";
-      export { RiskChangeDrawer, ApprovalsDrawer, approvalDestination, hideNeed } from "./desk/home/Drawers";` },
+      export { RiskChangeDrawer } from "./desk/home/RiskChangeDrawer"; export { todoPlace } from "./desk/home/links";` },
     bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent", loader: { ".css": "empty" },
     external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"], write: false,
   }).outputFiles[0].text;
   const mod = { exports: {} };
   new Function("require", "module", "exports", compiled)(feRequire, mod, mod.exports);
-  const { RiskCard, readRiskSettings, pendingApprovals, loadRiskState, saveRiskTier, riskBlockedReason, RiskChangeDrawer, ApprovalsDrawer, approvalDestination, hideNeed } = mod.exports;
+  const { LossSetting, readRiskSettings, loadRiskState, saveRiskTier, riskBlockedReason, RiskChangeDrawer, todoPlace } = mod.exports;
   const results = [
     ["ibkr/a", { operations: { save_risk_preference: true }, risk: { preference: "BALANCED_COMPOUNDING", revision: 3 }, identity: { k: 1 } }],
     ["schwab/b", { operations: { save_risk_preference: false }, risk: { preference: "GROWTH_COMPOUNDING", revision: 1 }, identity: { k: 2 } }],
@@ -440,14 +411,6 @@ Object.assign(DESK_SOURCES, originalSources);
   assert.deepEqual(parsed.allowed, { "ibkr/a": true, "schwab/b": false }, "the gate is tracked per account; an unreadable account is not allowed");
   assert.deepEqual(parsed.saved, { "ibkr/a": "BALANCED_COMPOUNDING", "schwab/b": "GROWTH_COMPOUNDING" });
   const overview = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8"));
-  const book = overview.book.value;
-  const card = (extra) => feRequire("react-dom/server").renderToStaticMarkup(h(RiskCard, { book, selected: book[0].target_id, tiers: {}, gateOpen: true, totals: overview.totals, onPick() {}, ...extra }));
-  for (const reason of ["Risk level changes are not allowed for this account"]) {
-    const blocked = card({ blockedReason: reason });
-    assert.ok(blocked.includes(reason), `the card says why`);
-    assert.equal((blocked.match(/<button[^>]*disabled=""/g) ?? []).length, 3, `a not-allowed account cannot pick a tier`);
-    assert.equal((card({}).match(/<button[^>]*disabled=""/g) ?? []).length, 0, `an allowed account can`);
-  }
   const home = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/HomePage.tsx", import.meta.url), "utf8");
   // Mock mode: the load path itself yields no saved tier and no permission (restoring a fabricated tier fails here).
   const never = async () => { throw Error("sample data reads no settings"); };
@@ -458,11 +421,13 @@ Object.assign(DESK_SOURCES, originalSources);
   const liveLoad = async (platform, key) => { if (key === "c") throw Error("unreadable"); return settingsOf[key]; };
   const live = await loadRiskState(["ibkr/a", "schwab/b", "firstrade/c"], false, liveLoad);
   assert.deepEqual(live.allowed, { "ibkr/a": true, "schwab/b": false });
-  // The selected account's permission reaches the card buttons.
-  const buttons = html => (html.match(/<button[^>]*disabled=""/g) ?? []).length;
+  // The chosen account's permission reaches the choices, with the reason.
+  const setting = (target, risk) => feRequire("react-dom/server").renderToStaticMarkup(h(LossSetting, { t: deskTranslate, account: target, onAccount() {}, risk, mock: false, report: null, hidden: false, onReview() {},
+    book: ["ibkr/a", "schwab/b", "firstrade/c"].map(target_id => ({ ...overview.book.value[0], target_id, platform: target_id.split("/")[0] })) }));
   for (const [target, disabled] of [["ibkr/a", 0], ["schwab/b", 3], ["firstrade/c", 3]]) {
-    const reason = riskBlockedReason({ mock: false, target, allowed: live.allowed, loading: false });
-    assert.equal(buttons(card({ selected: target, blockedReason: reason })), disabled, `${target}: the card follows that account's permission`);
+    const html = setting(target, live);
+    assert.equal((html.match(/<input type="radio"[^>]*disabled=""/g) ?? []).length, disabled, `${target}: the choices follow that account's permission`);
+    assert.equal(html.includes("Risk level changes are not allowed for this account"), disabled > 0, "a blocked account says why");
   }
   assert.equal(riskBlockedReason({ mock: false, target: "ibkr/a", allowed: live.allowed, loading: true }), "Loading account settings", "fails closed while settings are still being read");
   assert.equal(riskBlockedReason({ mock: true, target: "ibkr/a", allowed: { "ibkr/a": true }, loading: false }), "Sample data");
@@ -500,9 +465,7 @@ Object.assign(DESK_SOURCES, originalSources);
   const again = await saveRiskTier({ ...base, post: okPost, loadSettings: failingRead, target: "ibkr/a", risk: saved.risk });
   assert.equal(again.ok, false);
   assert.equal(failingPosts.length, 1, "no second POST with a stale revision");
-  assert.match(home, /saveRiskTierSafely\(\{ target: drawerTarget,/, "the page saves exactly the account the drawer names, through the tested path");
-  assert.match(home, /const drawerTarget = pending \? pending\.target : \(drawerAccount \?\? selected\);/, "a pending change keeps its own target, even an explicit all-accounts null");
-  assert.match(home, /target: routeTarget/, "a route-opened drawer targets the account named in the route");
+  assert.match(home, /saveRiskTierSafely\(\{ target: pending\.target,/, "the page saves exactly the account the review names, through the tested path");
   // A drawer opened by route in mock mode shows the sample reason and cannot be confirmed.
   {
     const reason = "Sample data";
@@ -514,32 +477,12 @@ Object.assign(DESK_SOURCES, originalSources);
     assert.doesNotMatch(feRequire("react-dom/server").renderToStaticMarkup(h(RiskChangeDrawer, props)), /data-blocked/, `no reason when allowed`);
   }
   // Review goes to a place in this console, or there is no Review.
-  const need = (target_id, route) => approvalDestination({ target_id, action: { label: "Go", route } }, [{ target_id: "acct-1" }]);
+  const need = (target_id, route) => todoPlace({ target_id, action: { label: "Go", route } }, [{ target_id: "acct-1" }]);
   assert.deepEqual(need("acct-1", "/?page=decisions&decision=dormant%3Aacct-1"), { kind: "account", target: "acct-1" });
   assert.deepEqual(need(null, "#/desk/accounts?tab=credentials"), { kind: "credentials" });
   assert.equal(need("not-listed", "/accounts"), null);
   assert.equal(need(null, "/?page=decisions&decision=decision-42"), null);
-  // Hide for now: the click handler tells the page, and the badge count follows.
-  const heard = [];
-  let hidden = new Set();
-  const hideEntry = id => { hidden = new Set(hidden).add(id); };
-  const needsList = [{ id: "a" }, { id: "b" }];
-  hideNeed("a", () => {}, id => { heard.push(id); hideEntry(id); });
-  assert.deepEqual(heard, ["a"], "Hide for now calls onHide");
-  assert.equal(pendingApprovals(needsList, hidden), 1, "the badge count drops");
-  const calls = [];
-  hideNeed("b", id => calls.push(["local", id]), undefined);
-  assert.deepEqual(calls, [["local", "b"]], "the drawer still hides locally without a page callback");
-  const drawerSource = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/Drawers.tsx", import.meta.url), "utf8");
-  assert.match(drawerSource, /onClick=\{\(\) => hideNeed\(item\.id, .*, onHide\)\}/, "the Hide button goes through hideNeed with the page callback");
-  // Pending approvals: a hidden item leaves the count; unknown stays unknown.
-  const needs = [{ id: "a" }, { id: "b" }, { id: "c" }];
-  assert.equal(pendingApprovals(needs, new Set()), 3);
-  assert.equal(pendingApprovals(needs, new Set(["b"])), 2, "Hide for now lowers the badge count");
-  assert.equal(pendingApprovals(needs, new Set(["a", "b", "c"])), 0);
-  assert.equal(pendingApprovals(null, new Set()), null, "an unreadable list is unknown, not zero");
-  assert.match(home, /const approvalCount = pendingApprovals\(needsRead, dismissedNeeds\)/, "the page reports the visible count");
-  assert.match(home, /onHide=\{id => setDismissedNeeds/, "hiding in the drawer updates the same set");
+  assert.match(home, /onHide=\{id => setHiddenNeeds/, "hiding an item lowers the same count the bar shows");
 }
 // Rendered credential links are https only; the fixtures obey the same rule as the schema.
 for (const scenario of ["ok", "degraded"]) {

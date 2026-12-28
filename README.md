@@ -74,6 +74,8 @@ The account-facts read model deduplicates IBKR, Schwab and Firstrade snapshots u
 
 `totals.status=by_currency` requires every non-paper account to have fresh, bound data, verified physical identity and complete net assets. When a management cohort is configured, only confirmed managed and deduplicated non-paper accounts are counted; unknown ownership or no managed accounts makes totals unavailable. Without a configured cohort, the original non-paper account rule applies. Currencies are never converted implicitly. `cash_balance` and `available_cash` remain separate nullable totals; missing cash does not invalidate known assets or become zero. The dashboard uses complete totals only for the same current configuration and unexpired snapshot; otherwise it retains the explicitly partial available-asset sum. These projections do not authorize trading or establish investment returns.
 
+The [portfolio report](docs/desk-n1-read-projection-contract.md#f-portfolio-report) uses complete USD closes for LIVE and PAPER separately. It shows the last complete session, net return after booked flows, and matched investments in QQQ, SPY and a monthly QQQ/SHY mix. The daily digest and quarterly review use the same history.
+
 ## Repository layout
 
 - `python/`: Python tooling (scripts, tests, pyproject.toml) — validation, code generation, deployment scripts.

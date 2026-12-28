@@ -1,12 +1,35 @@
 /**
- * The desk is one page. Every hash renders the home page; old deep links open it with
- * the matching right-side drawer, so no bookmark turns into a 404 or a second page.
+ * The console is one page with four areas. The hash names the area, so the browser's back button works and
+ * every area can be linked. Older links (?page=, ?drawer=, retired hash pages) still open the right place.
  */
-export const DESK_PAGES = ["home"] as const;
-export type DeskPage = (typeof DESK_PAGES)[number];
+export const DESK_AREAS = ["overview", "accounts", "settings", "activity"] as const;
+export type DeskArea = (typeof DESK_AREAS)[number];
 
-export const HOME_DRAWERS = ["acct", "cred", "appr", "run", "pref", "risk"] as const;
-export type HomeDrawer = (typeof HOME_DRAWERS)[number] | null;
+/** A place inside an area that a link can lead to. */
+export type DeskFocus = "todo" | "controls" | "tokens" | "loss";
+
+export interface DeskRoute {
+  area: DeskArea;
+  focus: DeskFocus | null;
+  /** The account whose details are open, or whose loss setting is shown. */
+  account: string | null;
+  /** The decision a notification link points to. */
+  decision: string | null;
+}
+
+type Place = readonly [DeskArea, DeskFocus?];
+
+/** Names used by links, notifications and bookmarks -> the place that answers them today. */
+const PLACES: Record<string, Place> = {
+  overview: ["overview"], home: ["overview"], performance: ["overview"], perf: ["overview"],
+  decisions: ["overview", "todo"], alerts: ["overview", "todo"], alert: ["overview", "todo"], appr: ["overview", "todo"], todo: ["overview", "todo"],
+  controls: ["overview", "controls"],
+  accounts: ["accounts"], account: ["accounts"], acct: ["accounts"],
+  health: ["accounts", "tokens"], cred: ["accounts", "tokens"], tokens: ["accounts", "tokens"],
+  settings: ["settings"], switch: ["settings"], strategies: ["settings"], strategy: ["settings"], pref: ["settings"],
+  risk: ["settings", "loss"], loss: ["settings", "loss"],
+  activity: ["activity"], logs: ["activity"], log: ["activity"], run: ["activity"],
+};
 
 export const DESK_HASH = /^#\/desk(?:[/?]|$)/;
 
@@ -14,117 +37,47 @@ export function isDeskHash(hash: string): boolean {
   return DESK_HASH.test(hash);
 }
 
-/**
- * Legacy multi-page console is retired: every URL mounts the single-page Meridian Desk.
- * Kept exported as a constant-false helper for callers/tests checking legacy boot status.
- */
-export function bootsLegacyConsole(_search: string, _hash: string): boolean {
-  return false;
+/** The place the parameters name, or null when they name none. An explicit ?drawer= wins over ?page=. */
+function placeOf(params: URLSearchParams, segment = ""): Place | null {
+  const named = (key: string) => PLACES[(params.get(key) ?? "").trim().toLowerCase()];
+  if (named("drawer")) return named("drawer");
+  if (params.has("tier") || params.has("final")) return PLACES.risk;
+  if (params.get("adv") === "1") return PLACES.pref;
+  if (params.get("tab") === "credentials") return PLACES.tokens;
+  return PLACES[segment] ?? named("page") ?? null;
 }
 
-/** Old page segment / ?page= query -> the Meridian Desk drawer that replaces it. */
-const LEGACY_DRAWER: Record<string, HomeDrawer> = {
-  accounts: "acct",
-  performance: null,
-  switch: "pref",
-  strategies: "pref",
-  health: "cred",
-  decisions: "appr",
-  alerts: "appr",
-  logs: "run",
-  overview: null,
-  home: null,
-  strategy: "pref",
-  account: "acct",
-  alert: "appr",
-  log: "run",
-  perf: null,
-};
-
-function drawerOf(value: string | null): HomeDrawer {
-  return value && (HOME_DRAWERS as readonly string[]).includes(value) ? (value as HomeDrawer) : null;
-}
-
-export interface DeskRoute {
-  page: DeskPage;
-  drawer: HomeDrawer;
-  /** Optional account target for the account drawer. */
-  account: string | null;
-  params: URLSearchParams;
-}
+const text = (params: URLSearchParams, ...keys: string[]) => keys.map(key => params.get(key)?.trim()).find(Boolean) ?? null;
 
 /**
- * "#/desk/accounts?target=ibkr/tqqq" -> { page: "home", drawer: "acct", account: "ibkr/tqqq" }.
- * An explicit ?drawer= wins over the legacy segment; ?acctd= names the account.
+ * "#/desk/accounts?target=ibkr/demo" -> the accounts area with that account open. A hash that names a place
+ * wins; otherwise the query string decides, and an unknown address opens the overview.
  */
-export function parseDeskHash(hash: string): DeskRoute {
-  const body = hash.replace(/^#\/desk\/?/, "");
-  const [path, query = ""] = body.split("?", 2);
-  const segment = (path.split("/")[0] || "").toLowerCase();
-  const params = new URLSearchParams(query);
-  const explicit = drawerOf(params.get("drawer"));
-  const wantsRisk = params.get("tier") !== null || params.get("final") !== null;
-  const wantsPref = params.get("adv") === "1";
-  const drawer = explicit ?? (wantsRisk ? "risk" : wantsPref ? "pref" : LEGACY_DRAWER[segment] ?? null);
+export function parseRoute(hash: string, search = ""): DeskRoute {
+  const [path, query = ""] = hash.replace(/^#\/?(?:desk\/?)?/, "").split("?", 2);
+  const inHash = new URLSearchParams(query);
+  const inSearch = new URLSearchParams(search);
+  const fromHash = placeOf(inHash, path.split("/")[0].toLowerCase());
+  const params = fromHash ? inHash : inSearch;
+  const [area, focus = null] = fromHash ?? placeOf(inSearch) ?? PLACES.overview;
   return {
-    page: "home",
-    drawer,
-    account: params.get("acctd") ?? params.get("target"),
-    params,
+    area,
+    focus: (text(params, "focus") && PLACES[text(params, "focus")!]?.[1]) || focus,
+    account: text(params, "target", "acctd", "acct"),
+    decision: text(params, "decision"),
   };
 }
 
-/** Review/deep-link overrides on the query string, including retired ?page= deep links. */
-export function searchDrawer(search: string): { drawer: HomeDrawer; account: string | null; decision: string | null } {
-  const params = new URLSearchParams(search);
-  const explicit = drawerOf(params.get("drawer"));
-  const wantsRisk = params.get("tier") !== null || params.get("final") !== null;
-  const wantsPref = params.get("adv") === "1";
-  const legacyPage = (params.get("page") ?? "").trim().toLowerCase();
-  const fromLegacyPage = legacyPage ? (LEGACY_DRAWER[legacyPage] ?? null) : null;
-  const rawDecision = params.get("decision")?.trim() ?? "";
-  return {
-    drawer: explicit ?? (wantsRisk ? "risk" : wantsPref ? "pref" : fromLegacyPage),
-    account: params.get("acctd") ?? params.get("acct"),
-    decision: rawDecision || null,
-  };
-}
-
-/** Query params that open a drawer on load; closing a drawer removes them. */
-const DRAWER_PARAMS = ["drawer", "acctd", "acct", "tier", "final", "adv", "page", "decision"] as const;
-
-/** Any other hash form (e.g. "#/overview?drawer=run") keeps its path and loses only the drawer params. */
-function closedHash(hash: string): string {
-  const at = hash.indexOf("?");
-  if (at < 0) return hash;
-  const params = new URLSearchParams(hash.slice(at + 1));
-  for (const key of DRAWER_PARAMS) params.delete(key);
-  const rest = params.toString();
-  return rest ? `${hash.slice(0, at)}?${rest}` : hash.slice(0, at);
-}
-
-/** The search string and hash to keep once a drawer is closed, so a reload does not reopen it. */
-export function closedDrawerLocation(search: string, hash: string): { search: string; hash: string } {
-  const params = new URLSearchParams(search);
-  for (const key of DRAWER_PARAMS) params.delete(key);
-  const rest = params.toString();
-  return { search: rest ? `?${rest}` : "", hash: isDeskHash(hash) ? "#/desk" : closedHash(hash) };
-}
-
-export function deskHash(_page?: DeskPage): string {
-  return "#/desk";
-}
-
-/** There is no page nav any more, so the number hotkeys never switch anything. */
-export function hotkeyPage(_event: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; target: unknown }): DeskPage | null {
-  return null;
+export function deskHash(area: DeskArea = "overview", { focus = null, account = null }: Partial<Pick<DeskRoute, "focus" | "account">> = {}): string {
+  const params = new URLSearchParams();
+  if (focus) params.set("focus", focus);
+  if (account) params.set("target", account);
+  const query = params.toString();
+  return `#/desk/${area}${query ? `?${query}` : ""}`;
 }
 
 /** Review overrides that are not persisted: ?theme=light|dark. */
 export function urlOverrides(search: string): { theme: "light" | "dark" | null } {
-  const params = new URLSearchParams(search);
-  const theme = params.get("theme");
-  return {
-    theme: theme === "light" || theme === "dark" ? theme : null,
-  };
+  const theme = new URLSearchParams(search).get("theme");
+  return { theme: theme === "light" || theme === "dark" ? theme : null };
 }

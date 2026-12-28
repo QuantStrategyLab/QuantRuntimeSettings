@@ -13,6 +13,7 @@ import notification_candidate_adapter as adapter
 from account_daily_digest import render_account_daily, render_portfolio_daily
 from account_daily_facts import collect_account_facts
 from dormant import dormant_lines, is_dormant, is_paper_binding, target_groups
+from portfolio_digest_text import NOTHING_TO_DO, account_lines
 from unified_daily_digest import _units
 
 
@@ -140,7 +141,8 @@ def _render(configuration, payload, expected, outcomes, facts, context, platform
                                     max_units=3850 - reserved,
                                     telegram_ibkr_accounts=configuration.telegram_ibkr_accounts if show_ids else None)
     if not lines:
-        return text
+        idle = portfolio and account_lines(context, payload.business_day) and '⚠️ Attention' not in text
+        return f'{text}\n\n{NOTHING_TO_DO}' if idle and _units(text) < 4000 - reserved else text
     body, separator, attention = text.partition('\n\n⚠️ Attention')
     return '\n'.join([body, *lines]) + separator + attention
 
@@ -152,7 +154,7 @@ def _scoped_context(context, dormant):
         return context
     if 'total_accounts' not in context:
         return context
-    return {key: context[key] for key in ('fx_to_base', 'base_currency', 'risk_tier', 'risk_state', 'attention_items')
+    return {key: context[key] for key in ('fx_to_base', 'base_currency', 'risk_tier', 'risk_state', 'attention_items', 'accounts')
             if key in context}
 
 
@@ -173,10 +175,11 @@ def _report(configuration, rows, outcomes, day, platform_config, *, stale_observ
     active_rows = [row for row in rows if _identity(row) not in dormant_ids]
     portfolio_context = _scoped_context(portfolio_context, dormant)
     live_dormant = [item for item in dormant if not is_paper_binding(item)]
-    lines = dormant_lines(groups, portfolio_context, _facts(live_dormant, rows, stale_observations, day))
+    accounts = account_lines(portfolio_context, day) if configuration.template_version == 'portfolio' else []
+    lines = dormant_lines(groups, portfolio_context, _facts(live_dormant, rows, stale_observations, day), listed=bool(accounts))
     if not active:
         title = 'Daily Report' if configuration.template_version == 'portfolio' else 'Daily account report'
-        return '\n'.join([f'📊 {title} · {day} (UTC+8)', 'All expected targets are dormant', *lines]), 'unavailable'
+        return '\n'.join([f'📊 {title} · {day} (UTC+8)', 'All expected targets are dormant', *accounts, *lines]), 'unavailable'
     payload = _payload(config, active, active_rows, statuses, day, configuration.locale)
     coverage = _coverage(active, statuses, active_rows, payload, bool(dormant))
     facts = _facts(active, active_rows, stale_observations, day)

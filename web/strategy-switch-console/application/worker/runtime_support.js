@@ -16,7 +16,7 @@ export { hkStopDigestOrEmpty, hkStopExactObject, hkStopIdentityComplete, hkStopO
 export { PILOT_STATUS_SCHEMA, PILOT_STATUS_MAX_BYTES, PILOT_STATUS_PREFIX } from "../pilot_status/constants.js";
 export { pilotStatusRecords, storedPilotStatus } from "../pilot_status/helpers.js";
 export { pilotStatusResponse, syncPilotStatusResponse } from "./runtime_support/pilot_status.js";
-export { PILOT_RELAY_WORKFLOW, PILOT_REQUEST_MAX_BYTES, PILOT_SERVICES, PILOT_STOP_KINDS } from "../pilot_ops/constants.js";
+export { PILOT_RELAY_WORKFLOW, PILOT_REQUEST_MAX_BYTES, PILOT_SERVICES, PILOT_STOP_KINDS, PILOT_STOP_SERVICES } from "../pilot_ops/constants.js";
 export { pilotRequest, pilotRelayInputs, validPilotOutcome } from "../pilot_ops/helpers.js";
 export { pilotRuntimeControlResponse, pilotCommandResponse, pilotStopResponse, pilotResumePaperResponse, pilotResetPaperResponse, pilotRegisterCaptureResponse } from "./runtime_support/pilot_ops.js";
 export { RUNTIME_CONTROL_DO_ACTIONS } from "../runtime_control/constants.js";

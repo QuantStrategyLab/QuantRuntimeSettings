@@ -1,6 +1,6 @@
 // Desk (Meridian) acceptance for the credential calendar and the single page's drawers: the calendar
-// merge, its rendering in the credentials drawer, safe links, and the account, approvals, settings and
-// risk drawers. Synthetic fixtures only.
+// merge, its rendering in the login token section, safe links, account details, the trading mode, the to-do
+// list, the loss setting with its review, and the activity area. Synthetic fixtures only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -165,15 +165,19 @@ const compiled = require("esbuild").buildSync({
     resolveDir: join(frontend, "src"),
     loader: "tsx",
     contents: `
-      export { AccountDrawer, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, enableConfirmDescription, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, safeInternalRoute } from "./desk/home/Drawers";
-      export { AccountsList } from "./desk/home/AccountsList";
-      export { accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve } from "./desk/home/model";
+      export { AccountDrawer } from "./desk/home/AccountDrawer";
+      export { AccountMode, enableConfirmDescription } from "./desk/home/AccountMode";
+      export { Accounts } from "./desk/home/Accounts";
+      export { Activity } from "./desk/home/Activity";
+      export { LoginTokens } from "./desk/home/LoginTokens";
+      export { LossSetting } from "./desk/home/LossSetting";
+      export { RiskChangeDrawer } from "./desk/home/RiskChangeDrawer";
+      export { Todo, todoCount } from "./desk/home/Todo";
+      export { decisionIdOf, safeHttpsUrl, safeInternalRoute } from "./desk/home/links";
+      export { accountLines } from "./desk/home/portfolioModel";
+      export { accountIdentifier, accountName, accountRoleBadge, attentionCredentials, readRiskSettings, resolvedFleetMode, unreadCredentials } from "./desk/home/model";
       export { isPlatformRetired } from "../../platform_adapters.js";
-      export { RiskCard, TokensCard } from "./desk/home/SideCards";
       export { Drawer } from "./desk/home/Drawer";
-      export { Hero } from "./desk/home/Hero";
-      export { TopBar } from "./desk/shell/TopBar";
-      export { AuthPage } from "./desk/pages/AuthPage";
     `,
   },
   bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent",
@@ -183,22 +187,19 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, AccountsList, ApprovalsDrawer, decisionIdOf, CredentialsDrawer, enableConfirmDescription, RiskChangeDrawer, RunDrawer, SettingsDrawer, safeHttpsUrl, safeInternalRoute, accountIdentifier, accountName, adjustTotalsForRetiredUnobserved, attentionCredentials, observedDrawdownPercent, rangeStart, readRiskSettings, resolvedFleetMode, unreadCredentials, windowCurve, isPlatformRetired, RiskCard, TokensCard, Drawer, Hero, TopBar, AuthPage } = desk.exports;
+const { AccountDrawer, AccountMode, Accounts, Activity, LoginTokens, LossSetting, RiskChangeDrawer, Todo, todoCount, decisionIdOf, enableConfirmDescription, safeHttpsUrl, safeInternalRoute, accountLines,
+  accountIdentifier, accountName, accountRoleBadge, attentionCredentials, readRiskSettings, resolvedFleetMode, unreadCredentials, isPlatformRetired, Drawer } = desk.exports;
 const render = element => renderToStaticMarkup(element);
-const switchRowHtml = (html, target) => {
-  const marker = `data-switch-target="${target}"`;
-  const start = html.indexOf(marker);
-  if (start < 0) return "";
-  const next = html.indexOf('data-switch-target="', start + marker.length);
-  return html.slice(start, next < 0 ? html.length : next);
-};
-const pressedModeLabel = row => row.match(/<button[^>]*aria-pressed="true"[^>]*>([^<]*)<\/button>/)?.[1] ?? null;
+const plain = html => html.replace(/<\/(?:p|li|h\d|small|b|span|dt|dd|summary)>/g, "$& ").replace(/<[^>]*>/g, "").replace(/ +/g, " ");
+const tokens = (items, extra = {}) => render(h(LoginTokens, { t, items, readAt: READ_AT, timeZone: "UTC", unknown: false, sample: false, expanded: false, ...extra }));
+const accountDrawer = (row, extra = {}) => render(h(AccountDrawer, { t, open: true, row, base: "USD", usdRates: {}, hidden: false, timeZone: "UTC", mode: { busy: false, error: null }, onClose() {}, ...extra }));
+const accounts = (book, extra = {}, usdRates = {}, dormant = []) => render(h(Accounts, { t, base: "USD", hidden: false, credentials: [], credentialsReadAt: READ_AT, asOf: null, nowIso: READ_AT, timeZone: "UTC",
+  lines: accountLines(book, dormant, "USD", usdRates, { name: accountName, isPaper: row => accountRoleBadge(row).kind === "paper" }), ...extra }));
+const activity = extra => render(h(Activity, { t, ribbon: null, totals: null, book: [], delivery: null, sample: false, nowIso: READ_AT, timeZone: "Asia/Shanghai", ...extra }));
 
 {
   const localT = deskTranslate;
-  const html = render(h(CredentialsDrawer, {
-    open: true, items: merged, readAt: READ_AT, onClose: () => {},
-  }));
+  const html = tokens(merged);
   for (const id of ["cred_ibkr_flex_live_a1", "cred_firstrade_live_main", "cred_schwab_live_main"]) {
     assert.ok(html.includes(`data-credential-id="${id}"`), `${id} rendered`);
   }
@@ -217,13 +218,8 @@ const pressedModeLabel = row => row.match(/<button[^>]*aria-pressed="true"[^>]*>
   assert.equal(signedDaysLeft(at(0.5), READ_AT), 0, "a part day rounds down");
   assert.equal(signedDaysLeft("not-a-time", READ_AT), null);
   assert.equal(signedDaysLeft(at(3), "not-a-time"), null);
-  const home = ["home/AccountsList.tsx", "home/Drawers.tsx"].map(src).join("\n");
-  assert.equal((home.match(/Date\.now\(\)/g) ?? []).length, 1, "only the relative 'minutes ago' label reads the device clock");
-  assert.match(src("home/AccountsList.tsx"), /signedDaysLeft\(/);
-  assert.doesNotMatch(src("home/AccountsList.tsx"), /function daysLeft/, "no second day-difference helper");
-  assert.match(src("home/AccountsList.tsx"), /credDays < 0 \|\| credential\.phase === "expired" \? "Token expired"/, "an expired token reads as expired; a token expiring later today (0 days) still reads as a countdown");
-  assert.match(src("home/Hero.tsx"), /const dayAmount = day \? formatMoney\(day\.amount, currency,/, "the day change uses the headline currency");
-  assert.doesNotMatch(src("home/Drawers.tsx"), /86_400_000/, "no inline day arithmetic in the drawers");
+  const home = ["Accounts.tsx", "accountState.ts", "LoginTokens.tsx", "AccountDrawer.tsx", "Todo.tsx"].map(name => src(`home/${name}`)).join("\n");
+  assert.doesNotMatch(home, /Date\.now\(\)|86_400_000|function daysLeft/, "no component counts days on its own or on the device clock");
 }
 
 // External links render only for https: URLs; javascript: and data: never become a button.
@@ -234,69 +230,100 @@ for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://por
 {
   for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>"]) {
     const unsafe = [{ ...legacyIbkr, links: { broker_portal: bad, secret_version: bad } }];
-    const html = render(h(CredentialsDrawer, { open: true, items: unsafe, readAt: READ_AT, onClose: () => {} }));
-    assert.equal(/Reset at broker|Add new version in cloud|Reset at broker|Add new version in cloud console/.test(html), false, `${bad.slice(0, 10)} renders no broker or secret button`);
+    const html = tokens(unsafe);
+    assert.equal(/Reset at broker|Add new version in cloud/.test(html), false, `${bad.slice(0, 10)} renders no broker or secret button`);
     assert.equal(/href="(?:javascript|data):/.test(html), false, `${bad.slice(0, 10)} is never an href`);
     assert.equal(html.includes(bad), false, `the URL is not printed anywhere`);
   }
   const safe = [{ ...legacyIbkr, renewal: undefined, links: { broker_portal: "https://portal.example.test/reset", secret_version: "https://cloud.example.test/v1" } }];
-  const safeHtml = render(h(CredentialsDrawer, { open: true, items: safe, readAt: READ_AT, onClose: () => {} }));
+  const safeHtml = tokens(safe);
   assert.ok(safeHtml.includes('href="https://portal.example.test/reset"') && safeHtml.includes('href="https://cloud.example.test/v1"'), `https links render`);
 }
 
-// Account drawer: the day count follows the credentials read instant and never prints NaN.
+// Account rows: the token day count follows the credentials read instant and never prints NaN.
 {
   const row = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).book.value[0];
-  const cred = (expiryAt, platform = row.platform) => ({ ...legacyIbkr, platform, phase: "7", expiry: { status: "known", at: expiryAt, source: "platform" } });
-  const drawer = (credentials, readAt, language = "en") => render(h(AccountDrawer, { open: true, row, credentials, readAt, timeZone: "UTC", onClose: () => {}, onOpenCred: () => {} }));
-  assert.ok(drawer([cred(at(5))], READ_AT).includes("5 d"), "days are counted from the read instant");
-  assert.equal(drawer([cred("not-a-time")], READ_AT).includes("NaN"), false, "an unparseable expiry never renders NaN");
-  assert.equal(drawer([cred(at(5))], "not-a-time").includes("NaN"), false, "an unparseable read instant never renders NaN");
+  const cred = (expiryAt, over = {}) => ({ ...legacyIbkr, platform: row.platform, phase: "7", renewal: undefined, expiry: { status: "known", at: expiryAt, source: "platform" }, ...over });
+  const list = (credential, credentialsReadAt = READ_AT) => plain(accounts([row], { credentials: [credential], credentialsReadAt }));
+  assert.ok(list(cred(at(5))).includes("Login token ends in 5 days"), "days are counted from the read instant");
+  assert.ok(list(cred(at(0.5))).includes("Login token ends in 0 days"), "a token that ends later today still counts down");
+  assert.ok(list(cred(at(-1))).includes("Login token expired") && list(cred(at(5), { phase: "expired" })).includes("Login token expired"));
+  assert.ok(!list(cred("not-a-time")).includes("NaN") && list(cred("not-a-time")).includes("Login token status unknown"), "an unparseable expiry is unknown");
+  assert.equal(list(cred(at(5)), "not-a-time").includes("NaN"), false, "an unparseable read instant never renders NaN");
+  // An account with its own healthy token never inherits the warning of a sibling on the same platform.
+  const own = { ...cred(at(60)), id: "own", label: accountName(row), phase: "not_due", requires_action: false };
+  assert.doesNotMatch(plain(accounts([row], { credentials: [cred(at(5)), own] })), /Login token/);
 }
 
-// Approvals: Review appears only when this console has a place to handle the item, and it says it changes nothing.
+// To-do list: Review appears only when this console has a place to handle the item; hiding is local and says so.
 {
   const base = { severity: "warning", title: "Item", detail: "Detail" };
-  const drift = { ...base, id: "dormant:acct-1", kind: "config_drift", target_id: "acct-1", action: { label: "Go", route: "/?page=decisions&decision=dormant%3Aacct-1" } };
-  const credential = { ...base, id: "credential:ibkr:flex_token", kind: "credential_expiring", target_id: null, action: { label: "Go", route: "#/desk/accounts?tab=credentials" } };
+  const drift = { ...base, id: "readback:acct-1", kind: "config_drift", target_id: "acct-1", action: { label: "Go", route: "/?page=decisions&decision=readback%3Aacct-1" } };
+  const token = { ...base, id: "credential:ibkr:flex_token", kind: "credential_expiring", target_id: null, action: { label: "Go", route: "#/desk/accounts?tab=credentials" } };
   const decision = { ...base, id: "alr_demo_0001", kind: "decision_pending", target_id: null, action: { label: "Go", route: "/?page=decisions&decision=decision-42" } };
-  const card = (item, book = [{ target_id: "acct-1" }]) => render(h(ApprovalsDrawer, { open: true, needs: [item], book, onReview: () => {}, onClose: () => {} })).match(/<article[\s\S]*?<\/article>/)?.[0] ?? "";
-  for (const item of [drift, credential]) {
-    assert.ok(card(item).includes(">Review<") && card(item).includes("It changes nothing by itself"), `${item.kind} leads somewhere`);
+  const known = value => ({ status: "known", value, observed_at: READ_AT, coverage: { state: "complete", included: 1, total: 1, reasons: [] } });
+  const todo = (items, extra = {}) => render(h(Todo, { t, needs: known(items), hidden: new Set(), onHide() {}, book: [{ target_id: "acct-1" }], dueTokens: 0, stopOpen: false, decision: null, expanded: true, ...extra }));
+  assert.match(todo([drift]), /href="#\/desk\/accounts\?target=acct-1">Review</);
+  assert.match(todo([token]), /href="#\/desk\/accounts\?focus=tokens">Review</);
+  for (const html of [todo([drift], { book: [] }), todo([decision])]) {
+    assert.equal(html.includes(">Review<"), false, "no button that leads back to this list");
+    assert.ok(html.includes("There is nothing to press for this in the console."));
   }
-  for (const html of [card(drift, []), card(decision)]) {
-    assert.equal(html.includes(">Review<"), false, "no button that leads back to this drawer");
-    assert.ok(html.includes("There is nothing to do for this in the console."));
-  }
-  for (const item of [drift, credential, decision]) {
-    assert.ok(card(item).includes("Hide for now") && card(item).includes("reappears after a reload"), "hiding is labelled as local");
-    assert.doesNotMatch(card(item), />(?:Decline|Confirm|Defer)</, "no control claims to record a decision");
+  for (const item of [drift, token, decision]) {
+    assert.ok(todo([item]).includes("Hide for now") && todo([item]).includes("comes back after a reload"), "hiding is labelled as local");
+    assert.doesNotMatch(todo([item]), />(?:Decline|Confirm|Defer|Approve)</, "no control claims to record a decision");
   }
   assert.equal(decisionIdOf(decision), "decision-42", "a deep link still finds its item by the id in the link");
+  assert.match(todo([drift, decision], { decision: "decision-42" }), /<li data-kind="decision_pending" data-selected-decision="true">[\s\S]*data-kind="config_drift"/, "the linked item comes first");
+  assert.match(todo([drift], { decision: "gone" }), /data-decision-missing="true">Decision gone is no longer waiting\./);
+  // On a phone the list folds to one line that still says "Urgent"; an unfinished stop and a linked item keep it open.
+  const open = html => /<details[^>]* open=""/.test(html);
+  assert.equal(open(todo([drift], { expanded: false })), false);
+  const summary = html => /<summary>.*?<\/summary>/s.exec(html)[0];
+  assert.ok(summary(todo([{ ...drift, severity: "critical" }], { expanded: false })).includes("Urgent"), "the folded line names an urgent item");
+  assert.equal(summary(todo([{ ...drift, severity: "warning" }], { expanded: false })).includes("Urgent"), false);
+  assert.equal(open(todo([decision], { expanded: false, decision: "decision-42" })), true, "a linked item is on screen");
+  assert.equal(open(todo([], { expanded: false, stopOpen: true })), true, "an unfinished stop is never folded away");
+  assert.match(plain(todo([drift], { dueTokens: 2 })), /2 things need your decision.*2 login tokens need renewal/);
+  const count = (needs, extra = {}) => todoCount({ needs, hidden: new Set(["b"]), dueTokens: 0, stopOpen: false, ...extra });
+  assert.equal(count(known([{ id: "a" }, { id: "b" }])), 1, "a hidden item lowers the count");
+  assert.equal(count(known([])), 0);
+  assert.equal(count({ status: "unknown", reason: "read_failed", observed_at: null }), null, "an unreadable list is unknown, not zero");
+  assert.equal(count(known([]), { dueTokens: 3, stopOpen: true }), 2);
+  // Internal names and codes are explained in plain words; the text as it was sent stays in the details.
+  const parts = item => { const html = todo([item]); const fold = /<details class="mrd-todo-raw">.*?<\/details>/s; return { seen: plain(html.replace(fold, "")), raw: plain(fold.exec(html)?.[0] ?? "") }; };
+  const sent = reason => ({ ...drift, id: "dormant:acct-1", title: "Demo · Dormant target drift", detail: `Detected ${reason}. Review runtime settings for acct-1.` });
+  for (const [reason, expected] of [["scheduler enabled", /Demo should be off, but may be trading.*check the broker app/], ["stored role active", /Demo is not in use, but is still saved as/],
+    ["conflicting gate sources", /Demo should be off, but this is not certain.*Check the broker app/], ["some new reason", /Demo should be off, but this is not certain/]]) {
+    const { seen, raw } = parts(sent(reason));
+    assert.match(seen, expected);
+    assert.doesNotMatch(seen, /Dormant|Detected|drift/i);
+    assert.ok(raw.includes(reason), "the code is in the details");
+  }
+  for (const kind of ["config_drift", "credential_expiring", "decision_pending", "drawdown_near_limit", "run_missed", "data_stale", "other"]) {
+    const { seen, raw } = parts({ ...drift, kind, title: "new_internal_code", detail: "reserved_cash_ratio" });
+    assert.doesNotMatch(seen, /_code|reserved_cash|todo\./, kind);
+    assert.match(raw, /new_internal_code.*reserved_cash_ratio/);
+  }
+  // The one item settled in the list: a dormant account whose stored role still says active.
+  const dormant = { ...drift, id: "dormant:acct-1", detail: "Stored role active without a runtime" };
+  assert.match(todo([dormant], { onSavePaused: async () => {} }), />Save as paused</);
+  assert.doesNotMatch(todo([dormant]), />Save as paused</, "without a write route there is no button");
+  assert.doesNotMatch(todo([drift], { onSavePaused: async () => {} }), />Save as paused</);
 }
 
-// Settings: no hard-coded value looks like live configuration.
-{
-  const html = render(h(SettingsDrawer, { open: true, theme: "light", onLanguage: () => {}, onTheme: () => {}, onClose: () => {} }));
-  assert.ok(html.includes("Not connected"), `unconnected rows say so`);
-  for (const literal of ["± 2.0%", ">5%<", "All off", "All off"]) assert.equal(html.includes(literal), false, `no invented value ${literal}`);
-}
-
-// Risk change: the acknowledgement starts unchecked and gates the next step; the confirm dialog gates on it too.
+// Saving a loss level: the acknowledgement starts unchecked and gates the next step; the confirm dialog gates on it too.
 {
   const html = render(h(RiskChangeDrawer, { open: true, targetName: "Fake", from: null, to: "BALANCED_COMPOUNDING", busy: false, error: null, onClose: () => {}, onConfirm: () => {} }));
-  assert.doesNotMatch(html, /<input type="checkbox"[^>]*checked/, `the acknowledgement starts unchecked`);
-  assert.match(html, /<button[^>]*disabled=""[^>]*>[^<]*(Next|Next)/, `the next step is disabled until ticked`);
-}
-{
-  const drawers = src("home/Drawers.tsx");
-  assert.doesNotMatch(drawers, /setChecked\(true\)/, "no path pre-ticks the acknowledgement");
-  assert.doesNotMatch(drawers, /initialConfirm/, "the deep link no longer skips the acknowledgement");
+  assert.doesNotMatch(html, /<input type="checkbox"[^>]*checked/, "the acknowledgement starts unchecked");
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Next</, "the next step is disabled until ticked");
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Confirm change</);
+  const source = src("home/RiskChangeDrawer.tsx");
+  assert.doesNotMatch(source, /setChecked\(true\)|initialConfirm/, "no path pre-ticks or skips the acknowledgement");
   assert.match(src("home/Drawer.tsx"), /confirmDisabled/, "the final confirm can be gated");
 }
 
 // The drawer close label follows the app not the document attribute.
-assert.ok(render(h(Drawer, { open: true, title: "T", onClose: () => {} }, "x")).includes('aria-label="Close"'));
 assert.ok(render(h(Drawer, { open: true, title: "T", onClose: () => {} }, "x")).includes('aria-label="Close"'));
 assert.doesNotMatch(src("home/Drawer.tsx"), /documentElement/, "no document language lookup");
 assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "function"/g)?.length, 2, "both dialogs guard showModal");
@@ -393,10 +420,12 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.equal(resolvedFleetMode(completeFleet).value, "live");
   assert.equal(resolvedFleetMode(partialFleet).status, "unknown", "partial fleet never overstates complete coverage");
   assert.equal(resolvedFleetMode(undatedFleet).status, "unknown", "undated fleet stays unknown");
-  assert.ok(render(h(RunDrawer, { open: true, ribbon: { ...completeFleet, next_run: unknownMode }, totals: null, accounts: [], alerts: null, logs: null, timeZone: "Asia/Shanghai", onClose: () => {} })).includes("live"));
-  assert.ok(render(h(RunDrawer, { open: true, ribbon: { ...partialFleet, next_run: unknownMode }, totals: null, accounts: [], alerts: null, logs: null, timeZone: "Asia/Shanghai", onClose: () => {} })).includes("Unknown"));
+  const tape = { status: "unknown", reason: "read_failed", observed_at: null };
+  const fleetText = ribbon => plain(activity({ ribbon: { ...ribbon, next_run: unknownMode, tape } })).match(/Account roles (.*?) Settings/)[1];
+  assert.equal(fleetText(completeFleet), t("mode.live"));
+  assert.equal(fleetText(partialFleet), "Unknown");
 
-  // TokensCard & AccountDrawer: unread credentials never claim "nothing needs attention"; unobserved execution_mode stays unknown.
+  // Login tokens and account details: an unread token is never healthy; unobserved execution_mode stays unknown.
   const unreadItem = {
     id: "cred_ibkr_flex_live_a1", platform: "ibkr", label: "IBKR Flex", kind: "flex_token",
     expiry: { status: "unknown", reason: "never_read" }, limit_days: 365, phase: "unknown", requires_action: false,
@@ -404,17 +433,18 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     calendar: { phase: "unknown", applicability: "applicable", evidence_source: "unobserved", days_remaining: null },
   };
   assert.equal(unreadCredentials([unreadItem]).length, 1);
-  const unreadCard = render(h(TokensCard, { items: [unreadItem], readAt: READ_AT, onOpen: () => {} }));
-  assert.ok(unreadCard.includes("1 unread") && !unreadCard.includes("Nothing needs attention"));
+  const unreadCard = tokens([unreadItem]);
+  assert.ok(unreadCard.includes("Not read yet") && !unreadCard.includes("nothing from you"));
   const unobsRow = {
     ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).book.value[0],
     platform: "ibkr", platform_label: "IBKR", account_ref: "U00000001", account_suffix: "0001",
     mode: { status: "unknown", reason: "not_supported" }, execution_mode: "live",
   };
-  const drawerHtml = render(h(AccountDrawer, { open: true, row: unobsRow, credentials: [unreadItem], readAt: READ_AT, timeZone: "Asia/Shanghai", onClose: () => {}, onOpenCred: () => {} }));
-  assert.ok(drawerHtml.includes("IBKR U00000001") && drawerHtml.includes("Not read yet") && !drawerHtml.includes("<dd>Live</dd>"), "unobserved execution_mode is not presented as known mode");
+  const drawerHtml = accountDrawer(unobsRow);
+  assert.ok(drawerHtml.includes("IBKR U00000001") && drawerHtml.includes("<dt>Program mode</dt><dd>Unknown</dd>") && !drawerHtml.includes("<dd>Live</dd>"), "unobserved execution_mode is not presented as known mode");
+  assert.ok(accounts([unobsRow], { credentials: [unreadItem] }).includes("Login token status unknown"));
 
-  // Retired platform adapter metadata, unified USD conversion in AccountsList/AccountDrawer, and live SettingsDrawer readback.
+  // Retired platform metadata, conversion into the base currency, account roles, masking.
   assert.equal(isPlatformRetired("binance"), true);
   assert.equal(isPlatformRetired("longbridge"), false);
   const sgdRow = {
@@ -428,225 +458,82 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     nav: { status: "known", amount: "390", currency: "SGD", observed_at: READ_AT },
   };
   const usdRates = { SGD: "0.77" };
-  const listHtml = render(h(AccountsList, {
-    book: [sgdRow],
-    credentials: [],
-    credentialsReadAt: READ_AT,
-    hideAmounts: false,
-    usdRates,
-    onOpen: () => {},
-  }));
-  assert.ok(listHtml.includes("$300") && !listHtml.includes("≈ $300") && listHtml.includes("SGD 390"), "non-USD account displays clean unified USD primary with native subtitle");
-  const rolesListHtml = render(h(AccountsList, {
-    book: [
-      { ...sgdRow, target_id: "ibkr/u1", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U1" },
-      { ...sgdRow, target_id: "schwab/live", platform: "schwab", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "live", broker_account_type: "cash" },
-      { ...sgdRow, target_id: "longbridge/paper", platform: "longbridge", execution_mode: "paper", runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
-      { ...sgdRow, target_id: "longbridge/sg", platform: "longbridge", execution_mode: "live", runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "sg" },
-      { ...sgdRow, target_id: "longbridge/hk", platform: "longbridge", execution_mode: "paper", mode: { status: "known", value: "paper" }, runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "hk" },
-    ],
-    credentials: [],
-    credentialsReadAt: READ_AT,
-    tiers: {},
-    hideAmounts: false,
-    usdRates,
-    onOpen: () => {},
-  }));
-  assert.ok(
-    rolesListHtml.includes('data-role="paper">Paper</span>')
-      && rolesListHtml.includes('data-role="cash">Cash</span>')
-      && rolesListHtml.includes("Live")
-      && !rolesListHtml.includes("Managed")
-      && !rolesListHtml.includes("Observe-only"),
-    "AccountsList highlights only paper accounts and API-reported cash/margin types without redundant role badges",
-  );
-  const hkRowStart = rolesListHtml.indexOf('data-target="longbridge/hk"');
-  assert.ok(hkRowStart >= 0, "longbridge/hk row is rendered");
-  const nextRowStart = rolesListHtml.indexOf("data-target=", hkRowStart + 1);
-  const hkRowSlice = rolesListHtml.slice(hkRowStart, nextRowStart >= 0 ? nextRowStart : undefined);
-  assert.ok(
-    !hkRowSlice.includes('data-role="paper"') && hkRowSlice.includes("Snapshot only"),
-    "live observe-only HK account running dry-run/paper execution mode never renders paper badge",
-  );
-  {
-    const quiet = { ...sgdRow, target_id: "quiet", observation_role: "paused", observed_state: "unknown", desired_state: "active" };
-    const live = { ...sgdRow, target_id: "live", observation_role: "active", scheduler_state: "enabled", observed_state: "matched" };
-    const list = (book, extra = {}) => render(h(AccountsList, { book, credentials: [], credentialsReadAt: READ_AT, hideAmounts: false, onOpen: () => {}, ...extra }));
-    const folded = html => html.match(/<details[\s\S]*?<\/details>/)?.[0] ?? "";
-    const both = list([quiet, live]), order = html => [...html.matchAll(/data-target="(\w+)"/g)].map(match => match[1]);
-    assert.ok(folded(both).includes('data-target="quiet"') && !folded(both).includes('data-target="live"'), "only the quiet paused account folds");
-    assert.equal(both.includes("No active trading runtime"), false, "the paused state is said once");
-    assert.equal(folded(list([quiet, live], { credentialsUnknown: true })), "", "unread tokens never count as nothing to check");
-    for (const [phase, action] of [["unknown", false], ["expired", true]]) {
-      const token = { id: "t", platform: quiet.platform, label: "other", kind: "access_token", phase, requires_action: action, expiry: { status: "unknown", reason: "never_read" } };
-      const html = list([quiet, live], { credentials: [token] });
-      assert.equal(folded(html), "", `a ${phase} token without an expiry keeps its account in view`);
-      assert.ok(html.includes("Token status unknown"), "and says why");
-    }
-    assert.deepEqual(order(list([{ ...quiet, pilot_stop: null }, live])), ["live", "quiet"], "running accounts come first");
-    assert.equal(folded(list([quiet])), "", "a list of only paused accounts stays visible");
-    for (const [name, change] of Object.entries({
-      "an unconfirmed stop": { pilot_stop: null }, "an unknown value": { nav: { status: "unknown", reason: "read_failed" } },
-      "changed settings": { config: { state: "drift", drift_count: { status: "known", value: 1 } } },
-      "runtime drift": { observed_state: "drift" },
-    })) assert.equal(folded(list([{ ...quiet, ...change }, live])), "", `${name} is never folded away`);
+  const listHtml = plain(accounts([sgdRow], {}, usdRates));
+  assert.match(listHtml, /Together \$300\.30.*\$300\.30 *SGD 390\.00/, "another currency shows the base value first and its own below");
+  const role = (over) => accounts([{ ...sgdRow, ...over }]);
+  const roles = [
+    [{ target_id: "ibkr/u1", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U1" }, "Traded by the system"],
+    [{ runtime_enabled: false, scheduler_state: "not_applicable" }, "Not traded, balance only"],
+    [{ target_id: "longbridge/hk", account_ref: "hk", execution_mode: "paper", mode: { status: "known", value: "paper" }, runtime_enabled: false, scheduler_state: "not_applicable" }, "Not traded, balance only"],
+    [{ observation_role: "paused" }, "Not traded, paused"],
+    [{ pilot_stop: null, observation_role: "paused" }, "Stop unconfirmed"],
+    [{ pilot_stop: { halted: false, reason: "resume", stop_revision: 2 }, observation_role: "paused" }, "Stop unconfirmed"],
+    [{ pilot_stop: { halted: true, reason: "paused", stop_revision: 2 }, observation_role: "paused" }, "Stopped"],
+  ];
+  for (const [over, label] of roles) {
+    assert.ok(plain(role(over)).includes(label), label);
+    assert.equal(role(over).includes("mrd-paper"), false, "a real account is never shown as PAPER, whatever mode its program runs in");
   }
-  const maskedListHtml = render(h(AccountsList, {
-    book: [sgdRow],
-    credentials: [],
-    credentialsReadAt: READ_AT,
-    tiers: {},
-    hideAmounts: true,
-    usdRates,
-    onOpen: () => {},
-  }));
-  assert.ok(maskedListHtml.includes("••••") && !maskedListHtml.includes("SGD 390") && !maskedListHtml.includes("$300"), "masked AccountsList omits native amount from both text and title tooltip");
-  const sgdDrawerHtml = render(h(AccountDrawer, {
-    open: true,
-    row: { ...sgdRow, runtime_enabled: false, scheduler_state: "not_applicable" },
-    credentials: [],
-    readAt: READ_AT,
-    timeZone: "Asia/Shanghai",
-    usdRates,
-    onClose: () => {},
-    onOpenCred: () => {},
-  }));
-  assert.ok(
-    sgdDrawerHtml.includes("≈ $300")
-      && sgdDrawerHtml.includes("SGD 390")
-      && sgdDrawerHtml.includes("Snapshot only")
-      && !sgdDrawerHtml.includes("Observe-only"),
-    "AccountDrawer displays unified USD equivalent and concise snapshot-only copy without redundant role badge",
-  );
-  const managedDrawerHtml = render(h(AccountDrawer, {
-    open: true,
-    row: { ...sgdRow, target_id: "schwab/live", platform: "schwab", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "live", broker_account_type: "margin" },
-    credentials: [],
-    readAt: READ_AT,
-    timeZone: "Asia/Shanghai",
-    usdRates,
-    onClose: () => {},
-    onOpenCred: () => {},
-  }));
-  assert.ok(
-    managedDrawerHtml.includes("Live")
-      && managedDrawerHtml.includes("Margin")
-      && !managedDrawerHtml.includes("Managed"),
-    "AccountDrawer displays live status and API-reported margin badge without redundant managed badge",
-  );
-  const liveSettingsHtml = render(h(SettingsDrawer, {
-    open: true,
-    theme: "light",
-    masked: false,
-    approvals: 2,
-    onOpenApprovals: () => {},
-    onOpenCred: () => {},
-    onLanguage: () => {},
-    onTheme: () => {},
-    onClose: () => {},
-    liveSettings: {
-      selectedTarget: null,
-      book: [{ ...sgdRow, runtime_enabled: false }],
-      settingsByTarget: {
-        "longbridge/sg": {
-          reservedCashFloor: { status: "known", value: "500" },
-          reservedCashRatio: { status: "known", value: "0.05" },
-          brokerEnvironment: { status: "known", value: "live" },
-          strategyProfile: { status: "unknown" },
-        },
-      },
-    },
-  }));
-  assert.ok(
-    liveSettingsHtml.includes("5%")
-      && liveSettingsHtml.includes("$500")
-      && liveSettingsHtml.includes("Read-only")
-      && liveSettingsHtml.includes("Login token")
-      && liveSettingsHtml.includes('class="mrd-v5count">2</b>'),
-    "SettingsDrawer renders live read-only values, Login tokens entry, and numeric approval badge",
-  );
-  const zeroSettingsHtml = render(h(SettingsDrawer, {
-    open: true, theme: "light", masked: false, approvals: 0,
-    onOpenApprovals: () => {}, onLanguage: () => {}, onTheme: () => {}, onClose: () => {},
-  }));
-  assert.ok(zeroSettingsHtml.includes('class="mrd-v5count-muted">0</span>'), "SettingsDrawer renders muted 0 badge when no approvals are pending");
-  const topBarZero = render(h(TopBar, {
-    t: k => k, approvals: 0, onOpenApprovals: () => {}, onOpenSettings: () => {},
-  }));
-  assert.ok(topBarZero.includes('data-top="approvals" data-empty="true"') && !topBarZero.includes("mrd-v5geardot"), "TopBar marks empty approvals button and omits gear dot when approvals === 0");
-  const topBarPending = render(h(TopBar, {
-    t: k => k, approvals: 2, onOpenApprovals: () => {}, onOpenSettings: () => {},
-  }));
-  assert.ok(!topBarPending.includes('data-empty="true"') && topBarPending.includes("mrd-v5geardot"), "TopBar shows gear dot only when pending approvals > 0");
-  const missingDayHero = render(h(Hero, {
-    book: [sgdRow], selected: null, onSelect: () => {},
-    totals: { ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals, day_change: null },
-    reportingCurrency: "USD", freshness: { data_status: "ready", age_seconds: 60 }, asOf: { at: "2030-01-08T14:59:00Z", ageSeconds: 60, status: "ready" },
-    range: "1Y", onRange: () => {}, selectedBenchmarks: [], onToggleBenchmark: () => {},
-    lines: [], yearPct: -0.0001, hideAmounts: false, menuOpen: false,
-  }));
-  assert.ok(missingDayHero.includes('class="mrd-v5unk">—</b>') && !missingDayHero.includes("−0.00%"), "Hero uses neutral mrd-v5unk for missing day_change and normalizes -0.00% to 0.00%");
-  const runBreakdownHtml = render(h(RunDrawer, {
-    open: true,
-    ribbon: null,
-    totals: {
-      ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals,
-      runs_today: { status: "partial", value: { done: 3, expected: null, pending: null, source_business_date: "2026-12-06", source_timezone: "America/New_York" }, observed_at: READ_AT, coverage: { state: "partial", included: 1, total: 2, reasons: ["not_supported"] } },
-    },
-    accounts: [
-      { ...sgdRow, target_id: "ibkr/u0", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000000" },
-      { ...sgdRow, target_id: "longbridge/sg", platform: "longbridge", execution_mode: "live", runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "sg" },
-      { ...sgdRow, target_id: "longbridge/paper", platform: "longbridge", execution_mode: "paper", runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
-    ],
-    alerts: null,
-    logs: null,
-    timeZone: "Asia/Shanghai",
-    onClose: () => {},
-  }));
-  assert.ok(
-    runBreakdownHtml.includes("3 (2 live · 1 paper)")
-      && runBreakdownHtml.includes("1 managed · 1 observe-only · 1 paper")
-      && runBreakdownHtml.includes('data-read="partial">3 observed (partial)</dd>'),
-    "RunDrawer reconciles live vs paper account counts and explicitly qualifies partial runs_today count",
-  );
-  const runStaleHtml = render(h(RunDrawer, {
-    open: true,
-    ribbon: null,
-    totals: {
-      ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals,
-      runs_today: { status: "stale", value: { done: 4, expected: null, pending: null, source_business_date: "2026-12-05", source_timezone: "America/New_York" }, observed_at: READ_AT, age_seconds: 90000, coverage: { state: "complete", included: 2, total: 2, reasons: [] } },
-    },
-    accounts: [],
-    alerts: null,
-    logs: null,
-    timeZone: "Asia/Shanghai",
-    onClose: () => {},
-  }));
-  assert.ok(!runStaleHtml.includes("Observed 4 runs") && !runStaleHtml.includes("4 runs"), "RunDrawer does not present stale earlier-day runs_today as today's count");
-  const quietTokensHtml = render(h(TokensCard, { items: [], readAt: READ_AT, onOpen: () => {} }));
-  assert.equal(quietTokensHtml, "", "TokensCard hides itself on the home page when all credentials are healthy");
-  const maskedSettingsHtml = render(h(SettingsDrawer, {
-    open: true,
-    theme: "light",
-    masked: true,
-    onLanguage: () => {},
-    onTheme: () => {},
-    onClose: () => {},
-    liveSettings: {
-      selectedTarget: null,
-      book: [unobsRow],
-      settingsByTarget: {
-        [unobsRow.target_id]: {
-          reservedCashFloor: { status: "known", value: "500" },
-          reservedCashRatio: { status: "unknown" },
-          brokerEnvironment: { status: "unknown" },
-          strategyProfile: { status: "unknown" },
-        },
-      },
-    },
-  }));
-  assert.ok(maskedSettingsHtml.includes("••••") && !maskedSettingsHtml.includes("$500"), "SettingsDrawer masks reservedCashFloor when masked=true");
-  assert.ok(maskedSettingsHtml.includes("Not read") && !maskedSettingsHtml.includes("Read-only / paused"), "unobserved switch state renders unknown instead of paused/read-only");
+  assert.match(role({ target_id: "longbridge/paper", account_ref: "paper", runtime_enabled: false }), /class="mrd-panel mrd-paper"/);
+  // Nothing is folded away: every account is on the list, and each problem is written on its row.
+  for (const [over, note] of [
+    [{ config: { state: "drift", drift_count: { status: "known", value: 1 } } }, "Settings differ from the broker"],
+    [{ nav: { status: "unknown", reason: "read_failed", observed_at: null } }, "No value"],
+    [{ nav: { ...sgdRow.nav, status: "stale", age_seconds: 9 } }, "No new data"],
+  ]) {
+    const html = accounts([{ ...sgdRow, target_id: "longbridge/a", ...over }, { ...sgdRow, target_id: "longbridge/b", observation_role: "paused" }]);
+    assert.ok(plain(html).includes(note), note);
+    assert.deepEqual([...html.matchAll(/data-target="([^"]+)"/g)].map(match => match[1]), ["longbridge/a", "longbridge/b"]);
+    assert.doesNotMatch(html, /<details/);
+  }
+  const maskedListHtml = accounts([sgdRow], { hidden: true }, usdRates);
+  assert.ok(maskedListHtml.includes("••••") && !/390|300/.test(maskedListHtml), "hidden amounts are absent from text and titles");
+  const sgdDrawer = plain(accountDrawer({ ...sgdRow, runtime_enabled: false, scheduler_state: "not_applicable" }, { usdRates }));
+  assert.ok(sgdDrawer.includes("$300.30") && sgdDrawer.includes("SGD 390.00") && sgdDrawer.includes("Not traded, balance only"), "account details show both currencies");
+  assert.ok(!/390|300\./.test(accountDrawer(sgdRow, { usdRates, hidden: true })), "and hide both");
+  const marginDrawer = plain(accountDrawer({ ...sgdRow, target_id: "schwab/live", platform: "schwab", runtime_enabled: true, scheduler_state: "enabled", account_ref: "live", broker_account_type: "margin" }));
+  assert.ok(marginDrawer.includes("Program mode Live") && marginDrawer.includes("Account type Margin"), "the account type the broker reports is listed");
+  assert.match(accountDrawer(null), /role="status">The account is not in the list any more\./, "a link to an unknown account says so");
+
+  // The loss setting: every level in money and percent, what it means, the cash reserve under Details, nothing readable when hidden.
+  const known = value => ({ status: "known", value });
+  const riskState = (over = {}) => ({ saved: { "longbridge/sg": "BALANCED_COMPOUNDING" }, revision: {}, allowed: { "longbridge/sg": true }, identity: {}, notices: {}, loading: false, error: null,
+    settings: { "longbridge/sg": { reservedCashFloor: known("500"), reservedCashRatio: known("0.05"), brokerEnvironment: known("live"), strategyProfile: { status: "unknown" } } }, ...over });
+  const loss = (risk = riskState(), extra = {}) => render(h(LossSetting, { t, book: [sgdRow], account: null, onAccount() {}, risk, mock: false, report: null, hidden: false, onReview() {}, ...extra }));
+  const lossText = plain(loss());
+  assert.match(lossText, /A fall of about SGD 58\.50 15%.*A fall of about SGD 117\.00 30%.*\(saved\).*A fall of about SGD 195\.00 50%.*Research only/);
+  assert.match(lossText, /In a bad stretch, SGD 390\.00 could show as about SGD 273\.00 for a while/);
+  assert.match(lossText, /The signed limit could not be read/, "a missing report never looks like a signed limit");
+  assert.match(lossText, /Cash reserve 5%, SGD 500/);
+  assert.match(loss(), /<input type="radio"[^>]*value="BALANCED_COMPOUNDING"[^>]*checked=""|<input type="radio"[^>]*checked=""[^>]*value="BALANCED_COMPOUNDING"/);
+  assert.match(loss(), /<button[^>]*disabled=""[^>]*>Review and save</, "the saved level cannot be saved again");
+  assert.match(plain(loss(riskState({ settings: { "longbridge/sg": { reservedCashFloor: { status: "unknown" }, reservedCashRatio: { status: "unknown" }, brokerEnvironment: known("live"), strategyProfile: { status: "unknown" } } } }))), /Cash reserve Strategy default/);
+  assert.match(plain(loss(riskState({ settings: {} }))), /Cash reserve Not read/);
+  const hiddenLoss = loss(riskState(), { hidden: true });
+  assert.ok(hiddenLoss.includes("••••") && !/390|117|273|500/.test(plain(hiddenLoss)), "hidden amounts are hidden here too");
+  for (const risk of [riskState({ allowed: {} }), riskState({ loading: true })]) {
+    const html = loss(risk);
+    assert.equal((html.match(/<input type="radio"[^>]*disabled=""/g) ?? []).length, 3, "an account that may not change its level offers no choice");
+    assert.match(html, /data-blocked="true"/);
+  }
+  assert.match(plain(loss(riskState(), { book: [{ ...sgdRow, nav: { status: "unknown", reason: "read_failed", observed_at: null } }] })), /A fall of about 30%.*100 could show as about 70/, "without a value only percentages are shown");
+  assert.match(plain(loss(riskState(), { book: [] })), /There is no account to set this for yet/);
+
+  // Activity: roles reconcile, a partial count says so, and an earlier day's runs are not today's.
+  const overviewTotals = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals;
+  const roleBook = [
+    { ...sgdRow, target_id: "ibkr/u0", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000000" },
+    { ...sgdRow, runtime_enabled: false, scheduler_state: "not_applicable" },
+    { ...sgdRow, target_id: "longbridge/paper", execution_mode: "paper", runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
+    { ...sgdRow, target_id: "ibkr/u2", platform: "ibkr", account_ref: "U2", pilot_stop: null, observation_role: "paused" },
+  ];
+  const runs = (status, value, extra = {}) => ({ ...overviewTotals, runs_today: { status, value: { expected: null, pending: null, source_business_date: "2026-12-06", source_timezone: "America/New_York", ...value }, observed_at: READ_AT, coverage: { state: "partial", included: 1, total: 2, reasons: ["not_supported"] }, ...extra } });
+  const partialRuns = plain(activity({ totals: runs("partial", { done: 3 }), book: roleBook }));
+  assert.match(partialRuns, /Runs today 3 seen, not every account could be checked/);
+  assert.match(partialRuns, /Account roles 1 managed, 1 read-only, 1 stop unconfirmed, 1 paper/);
+  assert.match(plain(activity({ totals: runs("known", { done: 4, expected: 5 }) })), /Runs today 4 of 5 done/);
+  assert.match(plain(activity({ totals: runs("stale", { done: 4 }, { age_seconds: 90000 }) })), /Runs today Unknown/, "an earlier day's count is not today's");
+  assert.match(plain(tokens([])), /No login tokens to show/);
 
   // readRiskSettings maps the canonical payload.effective {status, value} contract without guessing shapes.
   const extracted = readRiskSettings([
@@ -667,42 +554,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.deepEqual(extracted.settings["longbridge/sg"].strategyProfile, { status: "unknown" });
   assert.equal(extracted.settings["ibkr/unmatched"], undefined, "missing payload.effective does not fabricate a known settings record");
 
-  // 1W range slicing, observed drawdown meter, and auto-renewing platform_metadata suppression.
-  assert.equal(rangeStart("1W", "2026-12-06"), "2026-11-29");
-  const sliced1W = windowCurve({
-    dates: ["2026-11-18", "2026-11-25", "2026-12-01", "2026-12-06"],
-    portfolio_indexed: ["100", "102", "101", "100.5"],
-  }, "1W");
-  assert.deepEqual(sliced1W.dates, ["2026-12-01", "2026-12-06"]);
-  assert.equal(Number(observedDrawdownPercent(["100", "105", "99.75"]).toFixed(2)), 5);
-  const riskObsHtml = render(h(RiskCard, {
-    book: [sgdRow], selected: null, tiers: {}, gateOpen: true,
-    totals: { drawdown: null }, observedDrawdownPct: 0.42, onPick: () => {},
-  }));
-  assert.ok(riskObsHtml.includes("Observed drawdown 0.42%") && !riskObsHtml.includes("Used unknown"), "RiskCard shows observed drawdown when 1Y TWR drawdown is unavailable");
-
-  const adjustedTotals = adjustTotalsForRetiredUnobserved(
-    { coverage: { included: 2, total: 3 }, observed_live: { included: 1, eligible: 2 } },
-    [
-      sgdRow,
-      { ...sgdRow, target_id: "binance/spot", platform: "binance", execution_mode: "live", nav: { status: "unknown" } },
-      { ...sgdRow, target_id: "binance/paper", platform: "binance", execution_mode: "paper", nav: { status: "unknown" } },
-    ],
-    isPlatformRetired,
-  );
-  assert.deepEqual(adjustedTotals.coverage, { included: 2, total: 2 }, "retired unobserved live row excluded from Hero coverage total");
-  assert.deepEqual(adjustedTotals.observed_live, { included: 1, eligible: 1 }, "retired unobserved live row excluded from observed_live eligible");
-  const alreadyExcludedTotals = adjustTotalsForRetiredUnobserved(
-    { coverage: { included: 2, total: 2 }, observed_live: { included: 1, eligible: 1 } },
-    [
-      sgdRow,
-      { ...sgdRow, target_id: "binance/spot", platform: "binance", execution_mode: "live", nav: { status: "unknown" } },
-      { ...sgdRow, target_id: "binance/paper", platform: "binance", execution_mode: "paper", nav: { status: "unknown" } },
-    ],
-    isPlatformRetired,
-  );
-  assert.deepEqual(alreadyExcludedTotals.coverage, { included: 2, total: 2 }, "does not double-subtract if backend already excludes retired row");
-
+  // Auto-renewing platform_metadata suppression.
   const staleObservedAt = new Date(Date.parse(READ_AT) - 80 * 60 * 60 * 1000).toISOString();
   const autoItems = credentialItemsFromCalendar({
     ...CALENDAR,
@@ -791,129 +643,48 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   }, [], READ_AT);
   assert.equal(boundaryItems[0].renewal?.mode, "auto", "71h-old verified observation stays within the 72h freshness window");
 
-  // Internal rotation route button renders on CredentialsDrawer only for safe same-origin paths.
+  // Internal rotation route button renders only for safe same-origin paths.
   assert.equal(safeInternalRoute("/?page=health#credential-rotation"), "/?page=health#credential-rotation");
   assert.equal(safeInternalRoute("//evil.example/x"), null);
   assert.equal(safeInternalRoute("/\\evil.example/x"), null);
   assert.equal(safeInternalRoute("/a\\b"), null);
   assert.equal(safeInternalRoute("javascript:alert(1)"), null);
   assert.equal(safeInternalRoute("https://evil.example/"), null);
-  const flexRotateHtml = render(h(CredentialsDrawer, {
-    open: true,
-    items: [{
-      id: "cred_ibkr_flex_live_a1", platform: "ibkr", label: "IBKR Flex", kind: "flex_token",
-      expiry: { status: "known", at: at(281), source: "operator_provided" }, limit_days: 365, phase: "not_due", requires_action: false,
-      rotation: { supported: true, route: "/?page=health#credential-rotation" }, runbook: null, last_rotated_at: null,
-    }],
-    readAt: READ_AT, timeZone: "Asia/Shanghai", onClose: () => {},
-  }));
+  const flexRotateHtml = tokens([{
+    id: "cred_ibkr_flex_live_a1", platform: "ibkr", label: "IBKR Flex", kind: "flex_token",
+    expiry: { status: "known", at: at(281), source: "operator_provided" }, limit_days: 365, phase: "not_due", requires_action: false,
+    rotation: { supported: true, route: "/?page=health#credential-rotation" }, runbook: null, last_rotated_at: null,
+  }]);
   assert.ok(
     !flexRotateHtml.includes('href="/?page=health#credential-rotation"')
       && flexRotateHtml.includes("<button")
       && flexRotateHtml.includes("Update token"),
-    "CredentialsDrawer renders native Update token button without jumping to legacy ?page=health",
+    "the token section renders the native Update token button without jumping to legacy ?page=health",
   );
 
-  // SettingsDrawer honors observation_role=paused and snapshot_only and exposes the 3-mode switch controls.
-  const pausedSwitchHtml = render(h(SettingsDrawer, {
-    open: true,
-    theme: "light",
-    masked: false,
-    onLanguage: () => {},
-    onTheme: () => {},
-    onClose: () => {},
-    onToggleSwitch: async () => {},
-    liveSettings: {
-      selectedTarget: null,
-      book: [
-        { ...sgdRow, target_id: "ibkr/a1", observation_role: "paused", runtime_enabled: true },
-        { ...sgdRow, target_id: "binance/spot", platform: "binance", observation_role: "snapshot_only", runtime_enabled: true },
-        { ...sgdRow, target_id: "firstrade/live", observation_role: "active", runtime_enabled: true },
-      ],
-      settingsByTarget: {},
-    },
-  }));
-  assert.ok(
-    pausedSwitchHtml.includes("1 managed · 2 view-only/paused")
-      && pausedSwitchHtml.includes('data-testid="trading-switch-list"')
-      && pausedSwitchHtml.includes("Snapshot only")
-      && pausedSwitchHtml.includes(">Read-only</button>")
-      && pausedSwitchHtml.includes(">Paused</button>")
-      && pausedSwitchHtml.includes(">Trade</button>"),
-    "SettingsDrawer counts observation_role=paused and snapshot_only accurately and renders all three switch modes",
-  );
-
-  // Every live non-archived row owns a 3-mode switch group; archived rows stay read-only and paper rows are absent.
-  const switchRow = (targetId, over = {}) => ({ ...sgdRow, target_id: targetId, runtime_enabled: true, ...over });
-  const switchBook = [
-    switchRow("longbridge/hk", { platform: "longbridge", account_ref: "hk", observation_role: "paused" }),
-    switchRow("longbridge/sg", { platform: "longbridge", account_ref: "sg", observation_role: "snapshot_only" }),
-    switchRow("schwab/live", { platform: "schwab", account_ref: "live", observation_role: "active" }),
-    switchRow("schwab/unconfigured", { platform: "schwab", account_ref: "unconfigured", observation_role: null }),
-    switchRow("ibkr/archived", { platform: "ibkr", account_ref: "archived", observation_role: "archived", runtime_enabled: false }),
-    switchRow("longbridge/paper", { platform: "longbridge", account_ref: "paper", observation_role: "paused", runtime_enabled: false }),
-  ];
-  {
-    const copy = {
-          labels: ["Read-only", "Paused", "Trade"],
-          byRole: { snapshot_only: "Read-only", paused: "Paused", active: "Trade" },
-          hint: "Read-only authorisation today; live orders also need trading auth and a /run scheduler",
-          archived: "Archived (read-only)",
-          paper: "LongBridge Paper",
-        };
-    const html = render(h(SettingsDrawer, {
-      open: true,
-      theme: "light",
-      masked: false,
-      onLanguage: () => {},
-      onTheme: () => {},
-      onClose: () => {},
-      onToggleSwitch: async () => {},
-      liveSettings: { selectedTarget: null, book: switchBook, settingsByTarget: {} },
-    }));
-    assert.ok(html.includes('data-testid="trading-switch-list"'), `trading switch list renders`);
-    for (const [targetId, role] of [["longbridge/hk", "paused"], ["longbridge/sg", "snapshot_only"], ["schwab/live", "active"]]) {
-      const row = switchRowHtml(html, targetId);
-      assert.ok(row.includes('role="group"'), `${targetId} renders a 3-mode group`);
-      for (const label of copy.labels) {
-        assert.ok(row.includes(`>${label}</button>`), `${targetId} offers ${label}`);
-      }
-      assert.equal((row.match(/<button\b/g) ?? []).length, 3, `${targetId} has exactly three mode buttons`);
-      assert.equal(pressedModeLabel(row), copy.byRole[role], `${targetId} marks its current mode ${role} active`);
-      assert.equal((row.match(/aria-pressed="false"/g) ?? []).length, 2, `${targetId} has two inactive modes`);
-    }
-    for (const targetId of ["longbridge/hk", "longbridge/sg"]) {
-      const row = switchRowHtml(html, targetId);
-      assert.ok(
-        row.includes(copy.hint) && row.includes('data-testid="longbridge-readonly-hint"'),
-        `${targetId} shows the read-only OAuth2 hint on its own row`,
-      );
-    }
-    const schwabRow = switchRowHtml(html, "schwab/live");
-    assert.ok(
-      !schwabRow.includes(copy.hint) && !schwabRow.includes('data-testid="longbridge-readonly-hint"'),
-      `Schwab row does not borrow the LongBridge read-only hint`,
-    );
-    const unconfiguredRow = switchRowHtml(html, "schwab/unconfigured");
-    assert.equal(pressedModeLabel(unconfiguredRow), copy.byRole.paused,
-      `a null observation_role defaults to paused, matching the fail-closed runtime`);
-    assert.ok(
-      unconfiguredRow.includes(`>${copy.byRole.active}</button>`)
-      && !unconfiguredRow.includes('disabled=""'),
-      `the trade button on an unconfigured live account stays clickable`,
-    );
-    const archivedRow = switchRowHtml(html, "ibkr/archived");
-    assert.ok(
-      archivedRow.includes(copy.archived)
-        && !archivedRow.includes("mrd-v5switch-modes")
-        && !archivedRow.includes('role="group"'),
-      `archived row stays read-only without mode buttons`,
-    );
-    assert.ok(
-      !html.includes('data-switch-target="longbridge/paper"') && !html.includes(copy.paper),
-      `paper row is excluded from the trading switch list`,
-    );
+  // Trading mode in the account details: exactly three modes, the current one pressed, a missing role is paused.
+  const switchRow = (targetId, over = {}) => ({ ...sgdRow, target_id: targetId, platform: targetId.split("/")[0], runtime_enabled: true, ...over });
+  const modeHtml = (row, extra = {}) => render(h(AccountMode, { row, t, busy: false, error: null, onChange: async () => {}, ...extra }));
+  const pressedMode = html => html.match(/<button[^>]*aria-pressed="true"[^>]*>([^<]*)<\/button>/)?.[1] ?? null;
+  const hint = "The connection to this broker can only read today. Orders also need a trading permission and a scheduled run.";
+  for (const [targetId, over, pressed] of [["longbridge/hk", { observation_role: "paused" }, "Paused"], ["longbridge/sg", { observation_role: "snapshot_only" }, "Read-only"],
+    ["schwab/live", { observation_role: "active" }, "Trade"], ["schwab/unconfigured", { observation_role: null }, "Paused"]]) {
+    const html = modeHtml(switchRow(targetId, over));
+    assert.ok(html.includes('role="group"') && html.includes(`data-switch-target="${targetId}"`));
+    assert.deepEqual([...html.matchAll(/<button[^>]*data-mode[^>]*>([^<]*)</g)].map(match => match[1]), ["Read-only", "Paused", "Trade"], `${targetId} has exactly three mode buttons`);
+    assert.equal(pressedMode(html), pressed, `${targetId} marks its current mode`);
+    assert.equal((html.match(/aria-pressed="false"/g) ?? []).length, 2);
+    assert.doesNotMatch(html.split("<dialog")[0], /disabled=""/, "every mode stays clickable");
+    assert.equal(html.includes(hint), targetId.startsWith("longbridge/"), "only LongBridge carries its read-only hint");
   }
+  const archived = modeHtml(switchRow("ibkr/archived", { observation_role: "archived", runtime_enabled: false }));
+  assert.ok(archived.includes("Archived. The account can only be looked at.") && !archived.includes('role="group"'), "an archived account has no mode buttons");
+  const pilotMode = modeHtml(switchRow("ibkr/pilot", { observation_role: "paused", pilot_stop: { halted: true, reason: "paused", stop_revision: 3 } }));
+  assert.ok(!pilotMode.includes(">Trade<") && pilotMode.includes(">Paused<"), "a pilot account can be stopped here, never started");
+  const readOnly = modeHtml(switchRow("schwab/live", { observation_role: "active" }), { onChange: undefined });
+  assert.ok(!readOnly.includes('role="group"') && plain(readOnly).includes("Trade. The system may place orders") && readOnly.includes("This cannot be changed here right now."));
+  assert.equal((modeHtml(switchRow("schwab/live", { observation_role: "active" }), { busy: true }).split("<dialog")[0].match(/disabled=""/g) ?? []).length, 3, "nothing can be pressed while a change is saved or read back");
+  assert.doesNotMatch(accountDrawer(switchRow("longbridge/paper", { account_ref: "paper", observation_role: "paused" }), { mode: { busy: false, error: null, onChange: async () => {} } }), /mrd-mode|role="group"/, "a PAPER account has no trading mode");
 
   // Enabling active on LongBridge must not promise orders that read-only OAuth2 cannot place.
   const longBridgeEn = enableConfirmDescription("longbridge");
@@ -932,14 +703,14 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     );
   }
 
-  // Click the actual Trade button on each row. The confirmation must open with the
-  // row's own platform copy, and the switch must not fire until confirmation.
+  // Click the actual Trade button of each account. The confirmation must open with the
+  // account's own platform copy, and the switch must not fire until confirmation.
   {
     const interactionBundle = await require("esbuild").build({
       stdin: {
         resolveDir: join(frontend, "src"),
         loader: "tsx",
-        contents: `export { SettingsDrawer } from "./desk/home/Drawers";`,
+        contents: `export { AccountMode } from "./desk/home/AccountMode";`,
       },
       bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent",
       loader: { ".css": "empty" }, write: false,
@@ -969,7 +740,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     });
     const interaction = { exports: {} };
     new Function("require", "module", "exports", interactionBundle.outputFiles[0].text)(require, interaction, interaction.exports);
-    const InteractiveSettingsDrawer = interaction.exports.SettingsDrawer;
+    const InteractiveMode = interaction.exports.AccountMode;
     const React = require("react");
     const realUseState = React.useState;
     const realUseEffect = React.useEffect;
@@ -1015,15 +786,12 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       ? node.text
       : (node.children ?? []).map(nodeText).join("");
     const renderTree = element => renderNode(element);
-    const openSettings = (book, onToggleSwitch) => {
+    const openMode = (row, onChange) => {
       hookStates = [];
       const draw = () => {
         hookIndex = 0;
         globalThis.__drawerConfirm = null;
-        current = renderTree(h(InteractiveSettingsDrawer, {
-          open: true, theme: "light", onLanguage: () => {}, onTheme: () => {},
-          onClose: () => {}, onToggleSwitch, liveSettings: { selectedTarget: null, book, settingsByTarget: {} },
-        }));
+        current = renderTree(h(InteractiveMode, { row, t, busy: false, error: null, onChange }));
       };
       rerender = draw;
       draw();
@@ -1073,9 +841,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
         };
         for (const targetId of Object.keys(expected)) {
           const calls = [];
-          const tree = openSettings(book, async (target, role) => { calls.push([target, role]); });
-          const row = findNode(tree, node => node.props?.["data-switch-target"] === targetId);
-          assert.ok(row, `${targetId} renders a switch row`);
+          const row = openMode(book.find(item => item.target_id === targetId), async (target, role) => { calls.push([target, role]); });
           const tradeButton = findNode(row, node => node.type === "button" && nodeText(node) === trade);
           assert.ok(tradeButton, `${targetId} renders a clickable trade button`);
           assert.equal(tradeButton.props.disabled, false, `${targetId} trade button is enabled`);
@@ -1101,39 +867,9 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     }
   }
 
-  // SettingsDrawer: unconnected placeholder rows (no-trade band, tax preference) are removed;
-  // loaded settings with no custom cash reserve show "Strategy default"; switch summary uses unified role labels.
-  const defaultCashSettingsHtml = render(h(SettingsDrawer, {
-    open: true,
-    theme: "light",
-    masked: false,
-    onLanguage: () => {},
-    onTheme: () => {},
-    onClose: () => {},
-    liveSettings: {
-      selectedTarget: null,
-      book: [
-        { ...sgdRow, target_id: "ibkr/live", platform: "ibkr", execution_mode: "live", mode: { status: "known", value: "live", observed_at: READ_AT }, runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000001" },
-        { ...sgdRow, target_id: "longbridge/sg", platform: "longbridge", execution_mode: "live", mode: { status: "known", value: "live", observed_at: READ_AT }, runtime_enabled: false, scheduler_state: "not_applicable", account_ref: "sg" },
-        { ...sgdRow, target_id: "longbridge/paper", platform: "longbridge", execution_mode: "paper", mode: { status: "known", value: "paper", observed_at: READ_AT }, runtime_enabled: false, scheduler_state: "paused", account_ref: "paper" },
-      ],
-      settingsByTarget: {
-        "ibkr/live": { reservedCashFloor: { status: "unknown" }, reservedCashRatio: { status: "unknown" }, brokerEnvironment: { status: "known", value: "live" }, strategyProfile: { status: "unknown" } },
-        "longbridge/sg": { reservedCashFloor: { status: "unknown" }, reservedCashRatio: { status: "unknown" }, brokerEnvironment: { status: "known", value: "live" }, strategyProfile: { status: "unknown" } },
-        "longbridge/paper": { reservedCashFloor: { status: "unknown" }, reservedCashRatio: { status: "unknown" }, brokerEnvironment: { status: "known", value: "paper" }, strategyProfile: { status: "unknown" } },
-      },
-    },
-  }));
-  assert.ok(
-    defaultCashSettingsHtml.includes("Strategy default")
-      && defaultCashSettingsHtml.includes("1 managed · 1 view-only/paused · 1 paper"),
-    "SettingsDrawer drops unconnected placeholders, shows strategy default for unconfigured cash reserve, and unifies switch labels",
-  );
-
-  // RunDrawer: weekend closed market shows next US open + Market closed, source_unavailable drift shows Not checked,
-  // and live activity feed uses ribbon.tape + alertDelivery with zero sample markers.
+  // Activity: a weekend shows the next US open, unchecked differences say so, and the list uses the run tape and
+  // the last notification with no sample marker.
   const weekendProps = {
-    open: true,
     ribbon: {
       ...JSON.parse(readFileSync(new URL("./fixtures/desk/n1-ribbon.ok.json", import.meta.url), "utf8")),
       sessions: [{ market: "US", state: "closed", open_utc: null, close_utc: null, next_change_at: "2026-12-07T14:30:00Z", holiday: null }],
@@ -1150,10 +886,8 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
       runs_today: { status: "unknown", reason: "source_unavailable", observed_at: null, coverage: { state: "unavailable", included: 0, total: 1, reasons: ["source_unavailable"] } },
       config_drift: { status: "unknown", reason: "source_unavailable", observed_at: null, coverage: { state: "unavailable", included: 0, total: 1, reasons: ["source_unavailable"] } },
     },
-    accounts: [{ ...sgdRow, target_id: "ibkr/live", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000001" }],
-    alerts: null,
-    logs: null,
-    alertDelivery: {
+    book: [{ ...sgdRow, target_id: "ibkr/live", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U00000001" }],
+    delivery: {
       ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: READ_AT,
       channel: { name: "QuantSentinel · Telegram", status: { status: "known", value: "ok", observed_at: READ_AT } },
       last_delivery: { at: "2026-12-06T23:00:00Z", outcome: "ok", recipients: 1 },
@@ -1161,27 +895,17 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     },
     nowIso: "2026-12-06T22:00:00Z",
     timeZone: "Asia/Shanghai",
-    onClose: () => {},
   };
   {
-    const [message, empty, misleading] = ["Alert delivery not tracked", "No recent runs", "No recent runs or alerts"];
-    const props = { ...weekendProps, alertDelivery: {
-      source: { read_status: "not_connected", items: [] }, last_delivery: null, digest: null,
-    } };
-    assert.ok(render(h(RunDrawer, props)).includes(message));
-    const ribbon = { ...props.ribbon, tape: { ...props.ribbon.tape, value: [],
-      coverage: { state: "complete", included: 0, total: 0, reasons: [] } } };
-    const html = render(h(RunDrawer, { ...props, ribbon }));
-    assert.ok(html.includes(message) && html.includes(empty) && !html.includes(misleading));
+    const untracked = { ...weekendProps, delivery: { source: { read_status: "not_connected", items: [] }, last_delivery: null, digest: null } };
+    assert.match(plain(activity(untracked)), /Notifications Not tracked/);
+    const ribbon = { ...untracked.ribbon, tape: { ...untracked.ribbon.tape, value: [], coverage: { state: "complete", included: 0, total: 0, reasons: [] } } };
+    assert.match(plain(activity({ ...untracked, ribbon })), /Not tracked.*No recent runs or notifications yet/);
+    assert.match(plain(activity({ ...untracked, ribbon: null })), /The run list could not be read/, "a failed read is not an empty list");
   }
-  const weekendRunHtml = render(h(RunDrawer, weekendProps));
-  assert.ok(
-    weekendRunHtml.includes("Market closed")
-      && weekendRunHtml.includes("Not checked")
-      && weekendRunHtml.includes("No action needed")
-      && !weekendRunHtml.includes("Example data"),
-    "RunDrawer renders weekend closed state, unchecked drift label, and live tape + delivery activity without sample markers",
-  );
+  const weekend = activity(weekendProps);
+  assert.match(plain(weekend), /Next run Market closed, opens Dec 7, 22:30.*Notifications Last one sent.*Settings that differ from the broker Not checked.*QuantSentinel · Telegram: notification sent.*IBKR U00000001: Checked, nothing to do/);
+  assert.doesNotMatch(weekend, /Sample data|data-sample/);
 }
 
-console.log("console_desk_drawers_validation: PASS (calendar merge, credential drawer cards, safe links, account/approvals/settings/risk drawers; synthetic only)");
+console.log("console_desk_drawers_validation: PASS (calendar merge, login tokens, safe links, accounts, trading mode, to-do, loss setting, activity; synthetic only)");

@@ -106,6 +106,8 @@ for (const body of [pause("PAPER"), pause("paper", "stop"), { ...pause(), stop_r
   assert.equal((await post(stop, body)).status, 400);
 }
 assert.equal((await post(resume, { ...decision(uuid()), service: "live" })).status, 400);
+assert.equal((await post(stop, pause("intraday", "emergency"))).status, 400);
+assert.equal((await post(reset, { ...resetBody(uuid()), service: "intraday" })).status, 400);
 assert.equal((await post(stop, { ...pause(), service: "x".repeat(1024) })).status, 413);
 for (const bad of [{ request_id: same, check_id: same }, { request_id: uuid() }, { check_id: uuid() },
   { ...checkBody(uuid()), service: "paper" }, { ...checkBody(uuid()), kind: "emergency" }]) {
@@ -356,6 +358,27 @@ for (let i = 0; i < 5; i++) await post(capture, {});
 const retained = (await readOps()).paper.decisions;
 assert.equal(retained.length, 5);
 assert.equal(retained.at(-1).request_id, approvedReset.decision_id);
+// The intraday sleeve pauses and resumes apart from the core and never moves its state.
+const coreOps = (await readOps()).paper;
+assert.equal((await post(resume, { ...decision(paper.request_id), service: "intraday" })).status, 409, "a core pause cannot resume the sleeve");
+const sleeve = pause("intraday");
+assert.equal((await post(stop, sleeve)).phase, "accepted");
+assert.deepEqual(calls.at(-1), { action: "stop", ...sleeve });
+assert.equal((await post(resume, decision(sleeve.request_id))).status, 409);
+assert.equal((await post(confirm, { request_id: sleeve.request_id })).status, 409);
+const wake = decision(sleeve.request_id);
+assert.equal((await post(resume, { ...wake, service: "intraday" })).phase, "accepted", "an overnight pause has no fresh status");
+assert.deepEqual(calls.at(-1), { action: "open-resume", service: "intraday", kind: "pause",
+  request_id: wake.decision_id, stop_request_id: sleeve.request_id });
+summary.intraday = { paused: true, stop_request_id: uuid(), mode: "paper", state: "stopped", sampled_at: null,
+  generated_at: "2030-01-08T09:59:00.123456-05:00", position_value: 0, today: null, since_start: null, last_problem: null, last_trade: null };
+assert.equal((await post(resume, { ...decision(summary.intraday.stop_request_id), service: "intraday" })).phase, "accepted", "a backup pause has no receipt");
+summary.intraday.paused = false;
+assert.equal((await post(resume, { ...decision(summary.intraday.stop_request_id), service: "intraday" })).status, 409);
+delete summary.intraday;
+const after = await readOps();
+assert.deepEqual(after.paper, coreOps);
+assert.deepEqual([after.intraday.stops.length, after.intraday.decisions.length], [1, 2]);
 store.db.close();
 
 const deps = {
@@ -391,6 +414,8 @@ const relay = overrides => runRelay({ env: { ...params, ...overrides } }, async 
 await relay({ SERVICE: "live", KIND: "emergency" });
 const openParams = { ACTION: "open-resume", STOP_ID: uuid() };
 await relay(openParams);
+await relay({ SERVICE: "intraday" });
+await relay({ ...openParams, SERVICE: "intraday" });
 const resetParams = { ACTION: "reset-paper", STOP_ID: uuid() };
 const captureParams = { ACTION: "register-capture" };
 await relay(resetParams);
@@ -415,13 +440,17 @@ for (const bad of [{ ACTION: "other" }, { SERVICE: "other" }, { KIND: "other" },
   { ...captureParams, SERVICE: "live" }, { ...captureParams, STOP_ID: uuid() }, { ...captureParams, CANCEL_ALL: "true" },
   { ...captureParams, KIND: "emergency" }, { ...openParams, CANCEL_ALL: "true" }, { CANCEL_ALL: "true" },
   { TARGET_REPO: "demo/../other" }, { STOP_ID: uuid() }, { ...openParams, SERVICE: "live" },
-  { ...openParams, KIND: "emergency" }, { ...openParams, STOP_ID: "" }, { ...openParams, STOP_ID: "bad" }]) {
+  { ...openParams, KIND: "emergency" }, { ...openParams, STOP_ID: "" }, { ...openParams, STOP_ID: "bad" },
+  { SERVICE: "intraday", KIND: "emergency" }, { ...resetParams, SERVICE: "intraday" }, { ...captureParams, SERVICE: "intraday" }]) {
   await assert.rejects(relay(bad));
 }
 const base = "https://api.github.com/repos/demo/operations/actions/workflows/";
 assert.deepEqual(deliveries, [
   [base + "pilot-stop.yml/dispatches", { ref: "main", inputs: { service: "live", kind: "emergency", request_id: params.REQUEST_ID } }],
   [base + "pilot-decision-open.yml/dispatches", { ref: "main", inputs: { decision_id: params.REQUEST_ID, stop_request_id: openParams.STOP_ID } }],
+  [base + "pilot-stop.yml/dispatches", { ref: "main", inputs: { service: "intraday", kind: "pause", request_id: params.REQUEST_ID } }],
+  [base + "pilot-decision-open.yml/dispatches", { ref: "main",
+    inputs: { sleeve: "intraday", decision_id: params.REQUEST_ID, stop_request_id: openParams.STOP_ID } }],
   ...[false, true].map(cancel_all => [base + "pilot-redeploy-open.yml/dispatches", { ref: "main",
     inputs: { action: "reset-paper", decision_id: params.REQUEST_ID, stop_request_id: resetParams.STOP_ID, cancel_all } }]),
   [base + "pilot-redeploy-open.yml/dispatches", { ref: "main",

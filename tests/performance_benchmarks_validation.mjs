@@ -161,8 +161,11 @@ const result = spawnSync(process.execPath, ["--input-type=module", "--eval", har
 });
 assert.equal(result.status, 0, "synthetic ETF producer must finish successfully");
 const receipt = JSON.parse(result.stdout.split("\n").find(line => line.startsWith("RESULT=")).slice(7));
-assert.deepEqual(receipt.requested, symbols);
-assert.deepEqual(receipt.posted, symbols);
+const funds = "QQQ SHY SPY QLD SCHD GLD IEF XLK DBMF TQQQ SQQQ".split(" ");
+assert.deepEqual(receipt.requested, [...symbols, ...funds]);
+assert.deepEqual(receipt.posted.slice(0, symbols.length), symbols);
+assert.deepEqual(receipt.posted.slice(symbols.length).sort(),
+  funds.flatMap(symbol => ["raw.", "split.", "dividend."].map(prefix => prefix + symbol)).sort());
 console.log("PASS existing_producer_performance_mode_synthetic_only");
 
 // Nearest alignment clips weekend/holiday windows to available interior trading closes (isolated store).

@@ -1,9 +1,14 @@
 # Console performance charts
 
-The overview has one cumulative-return chart (selected scope plus four market
-benchmarks) and one USD total-assets chart without benchmarks. Both use the same
-1M / 3M / YTD / 1Y / ALL selection. No chart library or runtime dependency was
-added: the existing React/SVG rendering approach is reused.
+The overview has one chart: the growth of the portfolio since its start against
+the comparison mix, QQQ and the S&P 500, each with the same deposits on the same
+days. The server calculates every value (`GET /api/desk/portfolio`); the page
+only draws it and marks breaks in the daily balances. There is no range or
+benchmark selection.
+
+The rules below cover the stored account history and the market benchmark reads
+(`/api/desk/performance`, `/api/market-benchmark/performance`). The page no
+longer draws those reads itself.
 
 ## Returns and external cash flows
 

@@ -154,15 +154,17 @@ export function dormantRoster(groups, registry = RUNTIME_TARGETS) {
 }
 
 // The full roster must participate in runtime binding checks, even for a single dormant target.
-export function dormantSummary(targets, model, accounts, snapshot, now, registry = RUNTIME_TARGETS) {
+export function dormantSummary(targets, model, accounts, snapshot, now, registry = RUNTIME_TARGETS, sharedAccounts = new Map()) {
   const groups = new Map(), drift = [];
   for (const target of targets) {
     const { platform, key } = target;
     const row = model ? factsRowFor(model, target) : null;
-    if (!isPlatformRetired(platform) && !isPaperTarget(target, row)) {
+    // An account that another target already reports is not one more account.
+    const shared = sharedAccounts.get(target.id);
+    if (!isPlatformRetired(platform) && !isPaperTarget(target, row) && shared !== "duplicate") {
       const group = groups.get(platform) ?? { platform, platform_label: labelFor(platform), count: 0, last_nav: [] };
       group.count++;
-      const nav = model ? lastNav(target, model) : null;
+      const nav = model && !shared ? lastNav(target, model) : null;
       if (nav) group.last_nav.push(nav);
       groups.set(platform, group);
     }

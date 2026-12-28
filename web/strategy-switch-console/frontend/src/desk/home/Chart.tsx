@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useNarrow } from "../components/useNarrow.ts";
 
-export interface ChartPoint { date: string; value: number }
+export interface ChartPoint {
+  date: string;
+  value: number;
+  /** Running high of the line; the space below it is shaded. */
+  peak?: number;
+  /** Values are missing just before this point: the link to it is dotted. */
+  gap?: boolean;
+}
 export interface ChartSeries {
   id: string;
   label: string;
@@ -13,10 +20,13 @@ export interface ChartSeries {
 interface ChartProps {
   series: readonly ChartSeries[];
   ariaLabel: string;
+  hint: string;
   emptyText: string;
   formatDate: (iso: string) => string;
   formatHoverDate?: (iso: string) => string;
   formatPct: (value: number) => string;
+  /** Text for a point below its running high, as a fraction. */
+  formatBelow: (fraction: number) => string;
 }
 
 // Measure the host width so the SVG fills 100% of the card cleanly at every viewport
@@ -30,8 +40,33 @@ function shortDayLabel(iso: string): string {
   return `${Number(parts[1])}/${Number(parts[2])}`;
 }
 
-/** Dependency-free indexed performance chart with one hover readout. */
-export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDate, formatPct }: ChartProps) {
+type Scale = { x: (date: string) => number; y: (value: number) => number };
+const at = ({ x, y }: Scale, date: string, value: number) => `${x(date).toFixed(1)} ${y(value).toFixed(1)}`;
+
+/** The drawn line and the dotted links across missing days. */
+function linePaths(points: readonly ChartPoint[], scale: Scale) {
+  let line = "", gaps = "";
+  points.forEach((point, index) => {
+    const here = at(scale, point.date, point.value);
+    const previous = points[index - 1];
+    line += `${previous && !point.gap ? "L" : "M"}${here}`;
+    if (previous && point.gap) gaps += `M${at(scale, previous.date, previous.value)}L${here}`;
+  });
+  return { line, gaps };
+}
+
+/** The area between a line and its running high. */
+function belowPath(points: readonly ChartPoint[], scale: Scale) {
+  const highs = points.map((point, index) => {
+    const high = at(scale, point.date, point.peak ?? point.value);
+    return index ? `H${scale.x(point.date).toFixed(1)}L${high}` : `M${high}`;
+  });
+  const back = [...points].reverse().map(point => `L${at(scale, point.date, point.value)}`);
+  return `${highs.join("")}${back.join("")}Z`;
+}
+
+/** Dependency-free indexed performance chart with one readout for pointer, touch and arrow keys. */
+export function Chart({ series, ariaLabel, hint, emptyText, formatDate, formatHoverDate, formatPct, formatBelow }: ChartProps) {
   const host = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<number | null>(null);
   const narrow = useNarrow();
@@ -55,12 +90,12 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
   const compact = W < 540;
   const H = narrow ? NARROW_H : WIDE_H;
   const PAD = compact
-    ? { top: 14, right: 64, bottom: 24, left: 46 }
-    : { top: 14, right: 138, bottom: 26, left: 48 };
+    ? { top: 14, right: 64, bottom: 24, left: 50 }
+    : { top: 14, right: 138, bottom: 26, left: 54 };
   const visible = series.filter(line => line.points.length > 1);
   if (!visible.length) return <p className="mrd-v5note" role="status">{emptyText}</p>;
 
-  const allValues = visible.flatMap(line => line.points.map(point => point.value));
+  const allValues = visible.flatMap(line => line.points.flatMap(point => point.peak === undefined ? [point.value] : [point.value, point.peak]));
   const min = Math.min(...allValues, 100);
   const max = Math.max(...allValues, 100);
   const span = max - min || 1;
@@ -123,6 +158,24 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     setActive(Math.round(ratio * (dates.length - 1)));
   };
+  const step = (event: KeyboardEvent) => {
+    const last = dates.length - 1;
+    const from = active ?? last;
+    const next = { ArrowLeft: from - 1, ArrowDown: from - 1, ArrowRight: from + 1, ArrowUp: from + 1, Home: 0, End: last }[event.key];
+    if (event.key === "Escape") setActive(null);
+    if (next === undefined) return;
+    event.preventDefault();
+    setActive(Math.max(0, Math.min(last, next)));
+  };
+  const readingText = (point: ChartPoint) => {
+    const below = point.peak ? 1 - point.value / point.peak : 0;
+    return `${formatPct(point.value - 100)}${below >= 0.0005 ? `, ${formatBelow(below)}` : ""}`;
+  };
+  const labelDate = formatHoverDate ?? formatDate;
+  const spoken = `${labelDate(activeDate ?? end)}: ${visible.flatMap(line => {
+    const point = line.points.find(item => item.date === (activeDate ?? end));
+    return point ? [`${line.label} ${readingText(point)}`] : [];
+  }).join("; ")}`;
   const labels = (() => {
     const minGap = 18;
     const top = PAD.top + 8;
@@ -145,9 +198,11 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
   const labelX = plotRight + 12;
 
   return (
-    <div className="mrd-v5chart" ref={host}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel}
-        onPointerMove={event => move(event.clientX)} onPointerLeave={() => setActive(null)}>
+    <div className="mrd-v5chart" ref={host} tabIndex={0} role="slider" aria-label={`${ariaLabel}. ${hint}`}
+      aria-valuemin={0} aria-valuemax={dates.length - 1} aria-valuenow={active ?? dates.length - 1} aria-valuetext={spoken}
+      onKeyDown={step} onBlur={() => setActive(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true"
+        onPointerDown={event => move(event.clientX)} onPointerMove={event => move(event.clientX)} onPointerLeave={() => setActive(null)}>
         {ticks.map(tick => (
           <g key={tick}>
             <line x1={PAD.left} x2={plotRight + 6} y1={y(tick)} y2={y(tick)} className={Math.abs(tick - 100) < 0.01 ? "mrd-v5zero" : "mrd-v5grid"} />
@@ -159,9 +214,14 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
         ))}
         {visible.map(line => {
           const isPrimary = line.id === "me";
+          const { line: path, gaps } = linePaths(line.points, { x, y });
           return (
             <g key={line.id} data-series={line.id}>
-              <path d={line.points.map((point, index) => `${index ? "L" : "M"}${x(point.date).toFixed(1)} ${y(point.value).toFixed(1)}`).join("")}
+              {line.points.some(point => point.peak !== undefined) ? (
+                <path d={belowPath(line.points, { x, y })} fill={`var(${line.color})`} className="mrd-v5below" />
+              ) : null}
+              {gaps ? <path d={gaps} fill="none" stroke={`var(${line.color})`} strokeWidth={1.4} strokeDasharray="1 5" strokeLinecap="round" /> : null}
+              <path d={path}
                 fill="none" stroke={`var(${line.color})`} strokeWidth={isPrimary ? 2.6 : 1.6} strokeDasharray={line.dash || undefined} strokeLinejoin="round" strokeLinecap="round" />
               <circle cx={x(line.points[line.points.length - 1].date)} cy={y(line.points[line.points.length - 1].value)} r={isPrimary ? 4.5 : 3} fill={`var(${line.color})`} className="mrd-v5dot" />
             </g>
@@ -192,13 +252,13 @@ export function Chart({ series, ariaLabel, emptyText, formatDate, formatHoverDat
         ) : null}
       </svg>
       {activeDate ? (
-        <div className="mrd-v5hover" data-side={hoverSide} role="status"
+        <div className="mrd-v5hover" data-side={hoverSide} aria-hidden="true"
           style={hoverSide === "right"
             ? { right: `${(((PAD.right + 4) / W) * 100).toFixed(2)}%`, left: "auto" }
             : { left: `${(((PAD.left + 6) / W) * 100).toFixed(2)}%` }}>
-          <b>{(formatHoverDate ?? formatDate)(activeDate)}</b>
+          <b>{labelDate(activeDate)}</b>
           {readout.map(({ line, point }) => point ? (
-            <span key={line.id}><i style={{ background: `var(${line.color})` }} />{line.label}<em>{formatPct(point.value - 100)}</em></span>
+            <span key={line.id}><i style={{ background: `var(${line.color})` }} />{line.label}<em>{readingText(point)}</em></span>
           ) : null)}
         </div>
       ) : null}

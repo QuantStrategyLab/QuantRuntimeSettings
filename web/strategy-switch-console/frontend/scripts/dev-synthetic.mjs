@@ -1,3 +1,4 @@
+import { pilotFixture, pilotScenarios } from './pilot-synthetic.mjs';
 import { consoleApiFixture } from './console-api-synthetic.mjs';
 import { createServer } from 'vite';
 import { readFile } from 'node:fs/promises';
@@ -38,10 +39,12 @@ async function deskFixture(vite, pathname, name) {
   if (pathname === '/api/desk/ribbon') return { body: n1.ribbonFromMock(await pick('ribbon')) };
   if (pathname === '/api/desk/overview') return { body: n1.overviewFromMock(await pick('overview')) };
   if (pathname === '/api/desk/accounts') return { body: n1.accountsFromMock(await pick('accounts')) };
+  if (pathname === '/api/desk/portfolio') return { body: await pick('portfolio') };
   if (pathname === '/api/desk/performance') return { body: n1.performanceFromMock(await pick('performance')) };
   if (pathname === '/api/desk/credentials') return { body: await pick('credentials') };
   if (pathname === '/api/desk/switch/targets') return { body: await pick('switchTargets') };
   if (pathname === '/api/desk/alerts/delivery') return { body: await pick('alertDelivery') };
+  if (pathname === '/api/desk/pilot/status' && pilotScenarios.includes(name)) return { body: pilotFixture(name, serverTime()) };
   if (pathname === '/api/desk/pilot/status') return { body: { ok: true, schema_version: 'qsl.desk.pilot_status.v1', generated_at: serverTime(), services: { paper: null, live: null }, complete: false } };
   const strategies = pathname.match(/^\/api\/desk\/switch\/targets\/([^/]+)\/strategies$/);
   if (strategies) return { body: n1.switchStrategiesFromMock((await load('switchStrategies')).forTarget(decodeURIComponent(strategies[1]), kind)) };
@@ -103,10 +106,6 @@ const vite = await createServer({ root, envDir: false, server: { host: '127.0.0.
       if (url.pathname === '/api/overview-fx' && req.method === 'GET') { res.end(JSON.stringify({ base: 'USD', rates: { HKD: 8, SGD: 1.5 } })); return; }
       if (url.pathname === '/api/account-settings' && req.method === 'GET' && !['api-ready','risk-late','risk-readback-failed','declaration-demo'].includes(scenario) && deskScenario(scenario) !== 'fail') {
         res.end(JSON.stringify(syntheticSettings(url.searchParams.get('key')))); return;
-      }
-      if (url.pathname === '/api/market-benchmark/performance' && req.method === 'GET') {
-        const fixtures = await vite.ssrLoadModule('/src/desk/api/fixtures/performance.ts');
-        res.end(JSON.stringify(fixtures.benchmarkResponse(url.searchParams.get('start'), url.searchParams.get('end'), deskScenario(scenario) === 'degraded' ? 'degraded' : 'ok'))); return;
       }
       const apiFixture = consoleApiFixture(url.pathname, url.searchParams, scenario.startsWith('control-demo') ? 'api-ready' : scenario, req.method);
       if (apiFixture !== undefined) { res.statusCode = apiFixture.status || 200; let fixture=apiFixture.body; if (scenario.startsWith('control-demo') && url.pathname === '/api/accounts' && fixture.accounts?.length) fixture={...fixture,accounts:[...fixture.accounts,{...fixture.accounts[0],account_alias:'synthetic-beta'}]}; const body=JSON.stringify(fixture); res.end(scenario.startsWith('control-demo') ? body.replaceAll('longbridge','ibkr') : body); return; }
