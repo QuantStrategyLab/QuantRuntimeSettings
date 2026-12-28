@@ -74,9 +74,9 @@ export async function validateDormantCoverage({ account, world, conforms, golden
   assert.equal(digest.total_accounts, 1);
   assert.equal(digest.stale_accounts, undefined);
   // Every account is listed, parked ones included, without keys or labels.
-  assert.deepEqual(digest.accounts.map(row => [row.kind, row.amount ?? null, row.usd ?? null]),
+  assert.deepEqual(digest.accounts.map(row => [row.kind, row.amount ?? null, row.base_amount ?? null]),
     [["live", 1000, 1000], ["idle", 7000, 7000], ["idle", null, null], ["idle", 1000, 1000]]);
-  assert.ok(digest.accounts.every(row => Object.keys(row).every(key => ["platform", "kind", "currency", "amount", "date", "usd"].includes(key))));
+  assert.ok(digest.accounts.every(row => Object.keys(row).every(key => ["platform", "kind", "currency", "amount", "date", "base_amount"].includes(key))));
   assert.equal(digest.dormant[0].drift_count, 1);
   assert.deepEqual(digest.dormant[0].last_nav, full.dormant[0].last_nav);
   assert.doesNotMatch(JSON.stringify(digest), /fake-|target1|primary/);

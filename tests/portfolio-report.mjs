@@ -1,3 +1,4 @@
+import { accountRowsContext } from "../web/strategy-switch-console/application/digest_portfolio_context/account_rows.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -167,6 +168,10 @@ test("Desk, daily context and review share verified histories and isolate paper"
   assert.equal(snapshot.report.manual_trades, 1);
   near(snapshot.report.index, 1.1);
   assert.deepEqual(snapshot.accounts.map(row => row.kind), ["live", "paper"]);
+  // The configured base currency applies; an account without a rate keeps its own amount only.
+  const own = { platform: "new-broker2", kind: "live", currency: "USD", amount: 10 };
+  const converted = accountRowsContext([own, { ...own, currency: "JPY" }], { base_currency: "EUR", fx_to_base: { USD: 0.9 } });
+  assert.deepEqual(converted.accounts.map(row => row.base_amount), [9, undefined]);
   pilot.generated_at = new Date(now - 901000).toISOString();
   assert.equal((await readColdSafePortfolioSnapshot(env, deps, { day: dates[5] })).report.level, "unavailable");
   const token = "synthetic_quarterly_read_token_for_tests";

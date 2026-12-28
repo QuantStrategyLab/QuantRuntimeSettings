@@ -201,17 +201,22 @@ NOTHING_TO_DO = '✅ Nothing to do'
 def _valid_accounts(context):
     rows = context.get('accounts') if isinstance(context, Mapping) else None
     return [row for row in (rows if isinstance(rows, list) else [])
-            if isinstance(row, Mapping) and re.fullmatch('[a-z]{2,20}', str(row.get('platform')))
+            if isinstance(row, Mapping) and re.fullmatch('[a-z][a-z0-9_-]{0,39}', str(row.get('platform')))
             and row.get('kind') in ('live', 'idle', 'paper')]
 
 
-def _account_line(row, business_day):
+def _base_currency(context):
+    code = str(context.get('base_currency') or 'USD').upper()
+    return code if re.fullmatch('[A-Z]{3,4}', code) else 'USD'
+
+
+def _account_line(row, business_day, base):
     name = display_name('platforms', row['platform'], 'en', fallback=row['platform'].capitalize())
-    currency, amount, usd = row.get('currency'), row.get('amount'), row.get('usd')
+    currency, amount, converted = row.get('currency'), row.get('amount'), row.get('base_amount')
     known = _is_number(amount) and re.fullmatch('[A-Z]{3,4}', str(currency))
     text = f'{name} {currency} {amount:,.2f}' if known else f'{name}: no balance available'
-    if known and currency != 'USD':
-        text += f' (≈ USD {usd:,.2f})' if _is_number(usd) else ' (no exchange rate)'
+    if known and currency != base:
+        text += f' (≈ {base} {converted:,.2f})' if _is_number(converted) else ' (no exchange rate)'
     if row['kind'] == 'idle':
         text += ' · not traded'
     seen = row.get('date')
@@ -226,16 +231,17 @@ def account_lines(context, business_day):
     real = [row for row in rows if row['kind'] != 'paper']
     if not rows:
         return []
-    valued = [row['usd'] for row in real if _is_number(row.get('usd'))]
-    total = f'USD {sum(valued):,.2f}' if valued else 'Unavailable'
+    base = _base_currency(context)
+    valued = [row['base_amount'] for row in real if _is_number(row.get('base_amount'))]
+    total = f'{base} {sum(valued):,.2f}' if valued else 'Unavailable'
     if valued and len(valued) < len(real):
         total += f' ({len(real) - len(valued)} of {len(real)} accounts missing)'
     lines = [f'💰 All accounts: {total}'] if real else []
-    lines += ['• ' + _account_line(row, business_day) for row in real]
+    lines += ['• ' + _account_line(row, business_day, base) for row in real]
     paper = [{**row, 'kind': 'live'} for row in rows if row['kind'] == 'paper']
     if paper:
         lines += [*([''] if lines else []), '🧪 PAPER accounts (not in the total)']
-        lines += ['• ' + _account_line(row, business_day) for row in paper]
+        lines += ['• ' + _account_line(row, business_day, base) for row in paper]
     return lines
 
 

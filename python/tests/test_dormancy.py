@@ -59,7 +59,7 @@ class DormantDigestTests(unittest.TestCase):
         def row(platform, kind, amount=None, currency='USD', usd=None, date=DAY):
             base = {'platform': platform, 'kind': kind}
             return base if amount is None else {**base, 'currency': currency, 'amount': amount, 'date': date,
-                                                **({'usd': usd} if usd is not None else {})}
+                                                **({'base_amount': usd} if usd is not None else {})}
         accounts = [row('longbridge', 'live', 1000, 'HKD', 128.5), row('ibkr', 'live', 42.3, usd=42.3),
                     row('firstrade', 'idle', 84.47, usd=84.47, date='2020-01-02'),
                     row('ibkr', 'paper', 2000, usd=2000), row('longbridge', 'paper'), row('Bad/uid', 'live', 5, usd=5)]
@@ -80,6 +80,11 @@ class DormantDigestTests(unittest.TestCase):
         ])
         self.assertEqual(lines[-1], '✅ Nothing to do')
         self.assertNotRegex(text, r'Dormant|Risk tier|Return|Bad|N/A')
+
+        # Any configured platform and base currency works; nothing is tied to known brokers.
+        other = {**context, 'base_currency': 'EUR', 'accounts': [row('new-broker2', 'live', 10, 'USD', 9)]}
+        text, _ = self.report([_candidate(self.live, 100)], ['present', 'missing'], portfolio_context=other)
+        self.assertIn('All accounts: EUR 9.00\n• New-broker2 USD 10.00 (≈ EUR 9.00)', text)
 
         context['accounts'] = [*accounts, row('schwab', 'idle')]
         context['dormant'] = [{'platform': 'schwab', 'count': 1, 'drift_count': 1}]

@@ -318,7 +318,7 @@ export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase, day }
     [monitoredTargets, facts.ok ? facts.model : null, false],
     [quietPausedTargets, facts.pausedModel ?? (facts.ok ? facts.model : null), true],
     [scope.dormant, facts.dormantModel, true],
-  ], currency => usdRateFor(currency, fxToBase));
+  ]);
   const dormant = { ...(combinedDormant.length ? { dormant: combinedDormant } : {}), ...(accounts.length ? { accounts } : {}) };
   if (!facts.ok) {
     console.warn("digest_portfolio_context_snapshot_read_failed", "facts_unreadable");

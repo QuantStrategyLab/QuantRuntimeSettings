@@ -38,7 +38,7 @@ class PortfolioReportTests(unittest.TestCase):
     def test_the_accounts_stay_visible_beside_the_core_results(self):
         report = dict(session='2026-03-27', as_of='2026-03-27', value=130, index=1.1, level='full', book='full')
         context = dict(report=report, accounts=[
-            dict(platform='schwab', kind='idle', currency='USD', amount=50, usd=50, date='2026-03-27')])
+            dict(platform='schwab', kind='idle', currency='USD', amount=50, base_amount=50, date='2026-03-27')])
         text = render_portfolio_daily(SimpleNamespace(business_day='2026-03-27', runs=[]), [], [],
                                       portfolio_context=context)
         self.assertIn('All accounts: USD 50.00\n• Schwab USD 50.00 · not traded', text)

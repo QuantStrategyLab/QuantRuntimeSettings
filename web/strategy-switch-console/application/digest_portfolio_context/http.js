@@ -283,7 +283,7 @@ async function readContext(deps, env, day) {
     risk, performance, fx, equity, balances, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay: day,
   });
   if (snapshot?.report) portfolio_context.report = snapshot.report;
-  Object.assign(portfolio_context, accountRowsContext(snapshot?.accounts));
+  Object.assign(portfolio_context, accountRowsContext(snapshot?.accounts, portfolio_context));
   if (Array.isArray(dormant)) portfolio_context.dormant = dormant.flatMap(dormantGroup);
   return { portfolio_context, fxMap };
 }
