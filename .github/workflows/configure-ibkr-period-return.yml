@@ -18,7 +18,7 @@ on:
         type: choice
         required: false
         default: ibkr
-        options: [ibkr, longbridge, firstrade, binance]
+        options: [ibkr, longbridge, firstrade]
       comparison_nonce:
         description: Public random nonce for protected daily binding comparison
         type: string
@@ -62,8 +62,6 @@ jobs:
       DAILY_COMPARISON_PLATFORM: ${{ inputs.comparison_platform }}
       DAILY_COMPARISON_NONCE: ${{ inputs.comparison_nonce }}
       DAILY_COMPARISON_DIGEST: ${{ inputs.comparison_digest }}
-      RUNTIME_SETTINGS_GH_TOKEN: ${{ inputs.mode == 'match-daily-binding' && inputs.comparison_platform == 'binance' && secrets.RUNTIME_SETTINGS_GH_TOKEN || '' }}
-      BINANCE_ACCOUNT_FACTS_BINDING_JSON: ${{ inputs.mode == 'match-daily-binding' && inputs.comparison_platform == 'binance' && secrets.BINANCE_ACCOUNT_FACTS_BINDING_JSON || '' }}
       TARGET_ID: ${{ inputs.target_id }}
       OVERWRITE: ${{ inputs.overwrite }}
     steps:
@@ -79,8 +77,7 @@ jobs:
         id: app-token
         if: >-
           vars.RUNTIME_SETTINGS_APP_CLIENT_ID != '' &&
-          ((inputs.mode != 'match-additional-1' && inputs.mode != 'match-daily-binding') ||
-          (inputs.mode == 'match-daily-binding' && inputs.comparison_platform == 'binance'))
+          inputs.mode != 'match-additional-1' && inputs.mode != 'match-daily-binding'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RUNTIME_SETTINGS_APP_CLIENT_ID }}
@@ -91,12 +88,10 @@ jobs:
         working-directory: web/strategy-switch-console
         env:
           GH_TOKEN: ${{ inputs.mode != 'match-additional-1' && inputs.mode != 'match-daily-binding' && (steps.app-token.outputs.token || secrets.RUNTIME_SETTINGS_GH_TOKEN) || '' }}
-          RUNTIME_SETTINGS_GH_TOKEN: ${{ inputs.mode == 'match-daily-binding' && inputs.comparison_platform == 'binance' && (steps.app-token.outputs.token || secrets.RUNTIME_SETTINGS_GH_TOKEN) || '' }}
         run: |
           set -euo pipefail
           # No legacy KV/default comparison may qualify an operational decision.
-          # Binance has a separate source reader and does not read profiles here.
-          if [ "${CONFIGURE_MODE:-}" = "match-daily-binding" ] && [ "${DAILY_COMPARISON_PLATFORM:-}" != "binance" ]; then
+          if [ "${CONFIGURE_MODE:-}" = "match-daily-binding" ]; then
             echo "status=blocked reason=strategy_profiles_consumer_frozen business_writes=0"
             exit 1
           fi
@@ -131,10 +126,6 @@ jobs:
           fi
           if [ "$CONFIGURE_MODE" = "match-daily-binding" ]; then
             [[ "$DAILY_COMPARISON_NONCE" =~ ^[a-f0-9]{64}$ && "$DAILY_COMPARISON_DIGEST" =~ ^[a-f0-9]{64}$ ]] || exit 1
-            if [ "$DAILY_COMPARISON_PLATFORM" = "binance" ]; then
-              node ./binance_daily_source_reader.mjs "$temp_dir/account-options.json"
-              exit $?
-            fi
             if ! npx --yes wrangler@4.106.0 kv key get strategy_profiles \
               --namespace-id "$STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID" --remote > "$temp_dir/profiles.json" 2>/dev/null; then
               echo "status=blocked reason=strategy_profiles_read_failed"
