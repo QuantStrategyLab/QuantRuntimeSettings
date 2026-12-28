@@ -70,7 +70,7 @@ The sections below define acceptance contracts and boundaries; they do not claim
 
 ### UI-01 display mapping and release notes
 
-`platform-config.json` remains the single source of truth for catalog labels through the existing generator. Four strategy label pairs (V7, two US equity combos, and crypto pool rotation) were updated in [QRS #531](https://github.com/QuantStrategyLab/QuantRuntimeSettings/pull/531), leaving the other 23 pairs unchanged and keeping all parameters, accounts, IDs, and permissions intact. Recalculating catalog `content_sha256` reflects label regeneration, not a frozen strategy config hash.
+`platform-config.json` remains the single source of truth for catalog labels through the existing generator. Recalculating catalog `content_sha256` reflects label regeneration, not a frozen strategy config hash.
 
 | Stable profile / key (unchanged) | English display name |
 | --- | --- |
@@ -85,9 +85,6 @@ The sections below define acceptance contracts and boundaries; they do not claim
 | `us_equity_combo` | US Core Income Combo |
 | `us_equity_combo_core` | US Core Combo |
 | `us_equity_combo_leveraged` | US Alpha Combo |
-| `hk_global_etf_tactical_rotation` | HK ETF Tactical Rotation |
-| `hk_low_vol_dividend_quality_snapshot` | HK Dividend Quality |
-| `hk_equity_combo` | HK Core Combo |
 | `cn_industry_etf_rotation` | CN Industry ETF Rotation |
 | `cn_industry_etf_rotation_aggressive` | CN ETF Rotation |
 | `cn_index_etf_tactical_rotation` | CN Index ETF Tactical Rotation |
@@ -97,10 +94,6 @@ The sections below define acceptance contracts and boundaries; they do not claim
 | `cn_chinext_growth_momentum_quality_snapshot` | CN ChiNext Growth Quality Snapshot |
 | `cn_star_growth_momentum_quality` | CN STAR Growth Momentum Quality |
 | `cn_equity_combo` | CN Alpha Combo |
-| `crypto_live_pool_rotation` | Crypto Pool Rotation |
-| `crypto_btc_dca` | BTC DCA |
-| `crypto_trend_rotation` | Altcoin Trend |
-| `crypto_equity_combo` | Crypto Core Combo |
 
 Because release gates do not overwrite private strategy catalogs on label-only edits, the frontend normalizes those four exact IDs from the generated asset without altering private catalog versions, parameters, or runtime adoption. Unknown IDs and other private labels stay untouched.
 
@@ -130,7 +123,7 @@ Offline verification covered 12 validation suites (bilingual naming, duplicate n
 
 ### Platform capabilities, account entity, and trading markets (UI-02)
 
-Entity jurisdiction, account environment, trading market, currency, trading calendar, and execution capability are represented independently. LongBridge platform configuration and the strategy registry support both US and HK equities; an HK entity does not restrict an account to HK equities or imply equal permissions across accounts.
+Entity jurisdiction, account environment, trading market, currency, trading calendar, and execution capability are represented independently. LongBridge HK accounts support US equity strategies. Account region does not determine trading permissions.
 
 Selectable parameters come from the verified intersection of platform, real account permissions, strategy domain, instrument, and execution lane. Per-account capability sources, observation timestamps, and gaps are recorded individually; unknown permissions stay pending confirmation. Lot sizing, fractional/notional rules, paper/live availability, and calendar differences must be verified explicitly.
 
@@ -142,7 +135,7 @@ Standard account settings saves create drafts and risk preferences only (`apply_
 
 The date picker currently covers the last 90 US Eastern business days, while `runtime_daily_contract.js` currently binds only one LongBridge paper/Russell target rather than proving 90-day producer retention across all accounts. Future coverage manifests must list each target's producer, account binding, market calendar, first/last record, retention policy, and gaps. `not_due`, HTTP 200, heartbeat presence, and clickable date buttons do not prove completed business cycles.
 
-Normal no-order runs, dry-run previews, submitted/pending/filled orders, and failures are displayed distinctly; unknowns are never rendered green. Switching targets never reuses another account's cycle records, and US, HK, and 24/7 markets use matching business-day calendars.
+Normal no-order runs, dry-run previews, submitted/pending/filled orders, and failures are displayed distinctly; unknowns are never rendered green. Switching targets never reuses another account's cycle records and uses the applicable business-day calendar.
 
 Account equity history currently retains up to 366 days while charts offer 3/5/10-year ranges, requiring explicit first-sample and truncation indicators with no fabricated backfill. Verification covers failed refreshes, same-timestamp retries, stale responses, unmount cleanup, currency/account switching, and gap notices.
 

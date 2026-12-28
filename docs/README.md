@@ -20,7 +20,7 @@
 | Document | Scope |
 | --- | --- |
 | [GCP resource naming convention](gcp-resource-naming-convention.md) | Names and labels for new GCP resources (buckets, Cloud Run, Scheduler, secrets, service accounts), the Google-managed name allowlist and the tiered policy for existing resources. Convention only; it authorizes no rename, migration or cloud change. |
-| [Canonical naming registry](canonical-naming-registry.md) | Closed platform slugs (`schwab`, `firstrade`, `ibkr`, `longbridge`, `binance`), `{platform}:{env}:{slot}` account tuples, `{market}_{asset}_{family}_{horizon}` strategy IDs, `obs_*`/`risk_*` plugin prefixes, 1:1 risk-tier mapping, and non-breaking `legacy_aliases`. Convention and registry only; authorizes no rename, migration, or runtime change. |
+| [Canonical naming registry](canonical-naming-registry.md) | Closed platform slugs (`schwab`, `firstrade`, `ibkr`, `longbridge`), `{platform}:{env}:{slot}` account tuples, `{market}_{asset}_{family}_{horizon}` strategy IDs, `obs_*`/`risk_*` plugin prefixes, 1:1 risk-tier mapping, and non-breaking `legacy_aliases`. Convention and registry only; authorizes no rename, migration, or runtime change. |
 
 ## Console by task
 
@@ -46,7 +46,7 @@
 - [Runtime control drift report](runtime-control-drift-report.md): drift inspection output schema.
 - [Runtime control offline preview](runtime-control-offline-preview.md): offline preview tooling for runtime control.
 - [Runtime control reference files](runtime-control-reference-files.md): reference schemas and example fixtures.
-- [Snapshot completeness](snapshot-completeness.md): cloud archive checks, daily Binance detail, and approval-bound activation.
+- [Snapshot completeness](snapshot-completeness.md): cloud archive checks, and approval-bound activation.
 - [Account-identity inventory](account-identity-inventory.md): no-write enumeration of Durable Object account-identity state, collection runbook and offline assembly. Observation only; it grants no authority.
 - [Pilot runtime control](pilot-runtime-control.md) covers strict reads, stop receipts and administrator recovery.
 - [Account mapping authority](account-mapping-authority.md): eligible/display-only classification policy, evidence states, inventory adapter contract and the runtime-instance read projection.

@@ -124,7 +124,7 @@ export type { DeskSession } from "./session";
 
 // ---------------------------------------------------------------- §3.2 ribbon
 
-export type MarketId = "US" | "HK" | "CN";
+export type MarketId = "US" | "CN";
 export type MarketSessionState = "open" | "closed" | "pre" | "post" | "unknown";
 export type TapeState = "done" | "running" | "scheduled" | "missed" | "unknown";
 export type GatewayState = "all_reachable" | "degraded" | "down";

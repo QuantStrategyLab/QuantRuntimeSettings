@@ -14,13 +14,11 @@ from display_names import display_name
 
 class DisplayNamesTests(unittest.TestCase):
     def test_stale_producer_label_is_display_only(self):
-        row = DigestRunEntry(platform_id="binance", account_hint="crypto_combo", strategy_profile="crypto_live_pool_rotation", strategy_label="Old name", order_count=1, fill_count=1)
+        row = DigestRunEntry(platform_id="longbridge", account_hint="hk", strategy_profile="tqqq_growth_income", strategy_label="Old name", order_count=1, fill_count=1)
         before = asdict(row)
-        self.assertEqual(_display_strategy(row, "en"), "Crypto Pool Rotation")
-        self.assertEqual(_display_strategy(row, "zh"), "加密池轮动")
-        self.assertEqual(account_block_tag(row), "binance live")
+        self.assertEqual(_display_strategy(row, "en"), "NASDAQ Growth Income")
+        self.assertEqual(account_block_tag(row), "longbridge hk")
         text = render(DailyDigestInput(business_day="2026-10-16", runs=(row,)))
-        self.assertIn("Binance / live / 加密池轮动 / Crypto Pool Rotation", text)
         self.assertNotIn("Old name", text)
         self.assertEqual(asdict(row), before)
 

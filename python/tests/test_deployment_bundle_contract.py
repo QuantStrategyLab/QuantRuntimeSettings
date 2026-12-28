@@ -65,7 +65,7 @@ class DeploymentBundleContractTest(unittest.TestCase):
                     "artifact_sha256": self._sha("5"),
                 },
                 "pipeline": {
-                    "id": "crypto-live-pool-pipelines",
+                    "id": "us-equity-snapshot-pipelines",
                     "revision": self._revision("6"),
                     "artifact_sha256": self._sha("7"),
                 },

@@ -11,7 +11,7 @@ from typing import Any, Mapping
 
 ROOT = Path(__file__).resolve().parents[2]
 IDENTITY = ("platform_id", "opaque_account_uid", "target_id", "strategy_profile")
-PLATFORMS = {"ibkr", "schwab", "longbridge", "binance", "firstrade", "qrs"}
+PLATFORMS = {"ibkr", "schwab", "longbridge", "firstrade", "qrs"}
 
 
 def _hash(value: Any) -> str:

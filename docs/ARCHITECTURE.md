@@ -20,7 +20,6 @@ The generated `RUNTIME_TARGET_JSON` payload is the canonical desired-state contr
 ### Deployment topology
 
 - LongBridge, IBKR, Schwab, and Firstrade use Cloud Run and may activate settings through their environment-sync workflows.
-- `targets["binance.live"]` records dormant intent and `no_runtime: true`. Historical deployment capabilities do not imply a running service. Account facts retain their existing book, totals and performance rules independently of runtime inventory.
 - QMT has no live deployment configuration and remains dry-run only.
 - `platform-config.json` records `runtime_model`, `settings_activation`, and `live_configured` for every platform. Unsupported activation combinations fail validation.
 
@@ -106,9 +105,9 @@ platform-config.json  (single source of truth)
 
 Defines the entire runtime configuration universe:
 
-- **4 domains**: `us_equity`, `hk_equity`, `cn_equity`, `crypto`, including market calendar and timezone metadata
-- **6 platforms**: `longbridge`, `ibkr`, `schwab`, `firstrade`, `qmt`, `binance`
-- **18 strategy profiles** with features: income layer, option overlay, DCA, combo
+- **2 domains**: `us_equity`, `cn_equity`, including market calendar and timezone metadata
+- **5 platforms**: `longbridge`, `ibkr`, `schwab`, `firstrade`, `qmt`
+- **23 strategy profiles** with features: income layer, option overlay, DCA, combo
 - **Platform capabilities, CSS theming, default accounts, repositories, variable scopes**
 
 Never hardcode platform or strategy data in frontend code — regenerate from this file.

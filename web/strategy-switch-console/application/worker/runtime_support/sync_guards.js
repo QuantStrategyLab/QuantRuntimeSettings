@@ -30,7 +30,7 @@ export function requireCycleHealthProvisionToken(request, env) {
   if (!expected) throw new HttpError("cycle_health_provisioner_unavailable", 503);
   const sourceTokens = [
     env.ACCOUNT_FACTS_SYNC_TOKEN, env.IBKR_ACCOUNT_FACTS_SYNC_TOKEN,
-    env.SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN, env.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN, env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN,
+    env.SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN, env.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN,
     env.STRATEGY_HEALTH_SYNC_TOKEN, env.EXECUTION_EVIDENCE_SYNC_TOKEN, env.ADAPTIVE_SELECTION_SYNC_TOKEN,
   ].filter(Boolean).map(String);
   if (sourceTokens.includes(expected)) throw new HttpError("cycle_health_provisioner_token_alias", 503);
@@ -92,7 +92,7 @@ export async function runtimeCycleHealthSourceResponse(request, env) {
     const platform = requireDedicatedAccountFactsSyncToken(request, env);
     if (platform !== "longbridge") throw new HttpError("cycle_health_token_platform_mismatch", 403);
     const dedicated = String(env.ACCOUNT_FACTS_SYNC_TOKEN || "");
-    if ([env.EXECUTION_EVIDENCE_SYNC_TOKEN, env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN].some(t => t && String(t) === dedicated)) {
+    if ([env.EXECUTION_EVIDENCE_SYNC_TOKEN].some(t => t && String(t) === dedicated)) {
       throw new HttpError("cycle_health_token_alias", 503);
     }
     if (!hasRuntimeInstanceStore(env)) throw new HttpError("cycle_health_store_unavailable", 503);

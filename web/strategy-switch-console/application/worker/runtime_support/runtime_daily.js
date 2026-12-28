@@ -1,7 +1,6 @@
 // Runtime daily read model response helpers extracted from runtime_support.js.
 import { kvReadReason, throwIfKvLimit } from "../../kv-read-error.js";
 import { accountFactsOptionMatchesBinding, resolveTrustedAccountFactsBinding } from "../../../account_facts.js";
-import { binanceFactsOptionMatches } from "../../../binance_account_facts.js";
 import { parseRuntimeDailyTargetKey, RUNTIME_DAILY_TARGET, RUNTIME_DAILY_TARGETS, RUNTIME_DAILY_TIMEZONE, runtimeDailyBoundAccountKey, runtimeDailyTarget } from "../../../runtime_daily_contract.js";
 import { readSession } from "../../auth/session.js";
 import { HttpError } from "../../http_error.js";
@@ -10,7 +9,6 @@ import { RUNTIME_DAILY_MAX_BODY_BYTES } from "../../runtime_daily_projection/con
 import { normalizeRuntimeDailyProjection, runtimeDailyBoundedText, runtimeDailyCalendarDate, runtimeDailyExactKeys, runtimeDailyInstant, runtimeDailyKey, runtimeDailyReadModelEnabled, runtimeDailyRegistryEntries, runtimeDailyReadStatus, runtimeDailyReadSummary, runtimeDailyStoredProjection, runtimeDailyToday } from "../../runtime_daily_projection/helpers.js";
 import { runtimeDailyDisabledResponse, runtimeDailyHistory, runtimeDailyUnattributedResponse } from "../../runtime_daily_projection/http.js";
 import { loadAccountFactsBindings } from "./account_facts.js";
-import { trustedBinanceFactsBinding } from "./binance.js";
 import { configStore, hasConfigStore, loadAccountOptionsConfig, readConfigJson, writeConfigJson } from "./config_store.js";
 import { json, readBoundedJson } from "./http_utils.js";
 import { requireDedicatedExecutionEvidenceSyncToken } from "./sync_guards.js";
@@ -38,25 +36,17 @@ export async function runtimeDailyRegisteredBindings(env, accountOptions) {
   const entries = runtimeDailyRegistryEntries(registry);
   if (!entries.length) return [];
   const facts = await loadAccountFactsBindings(env, { propagateReadErrors: true });
-  let binance = null, binanceReadFailed = false;
-  if (entries.some(entry => entry.platform === "binance")) {
-    try { binance = await trustedBinanceFactsBinding(env); }
-    catch (error) { throwIfKvLimit(error); binanceReadFailed = true; }
-  }
   return Promise.all(entries.map(async ({ item, target, platform }) => {
-    if (platform === "binance" && binanceReadFailed) return { platform, target_key: item.target_key, account_key: item.account_key, status: "read_failed" };
     const collision = entries.some(other => other.item !== item && (other.item.account_key === item.account_key && other.platform === platform
       || other.item.target_key === item.target_key || other.item.target_id === item.target_id
       || other.item.source_binding_id === item.source_binding_id));
-    const resolved = platform === "binance" ? {ok: Boolean(binance), binding: binance}
-      : resolveTrustedAccountFactsBinding(facts, item.target_id, item.source_binding_id);
+    const resolved = resolveTrustedAccountFactsBinding(facts, item.target_id, item.source_binding_id);
     const options = (accountOptions?.[platform] || []).filter(option => option.key === item.account_key);
     const b = resolved.binding;
-    const optionMatches = Boolean(b) && (platform === "binance" ? options.length === 1 && binanceFactsOptionMatches(options[0], b)
-      : options.length === 1 && accountFactsOptionMatchesBinding(options[0], b));
+    const optionMatches = Boolean(b) && options.length === 1 && accountFactsOptionMatchesBinding(options[0], b);
     const binding = resolved.ok && b.platform === platform && b.account_key === item.account_key
       && b.target_id === item.target_id && b.source_binding.id === item.source_binding_id && optionMatches
-      && (target.service === b.service_name || (platform === "binance" && b.service_name === ""))
+      && target.service === b.service_name
       && (target.account_scope === b.account_scope || (platform === "longbridge" && target.account_scope === "hk" && b.account_scope === "HK")) ? b : null;
     const sharedPhysicalAccount = platform === "ibkr" && binding && entries.some(other => other.platform === "ibkr" && other.item !== item && other.item.account_key !== item.account_key
       && facts?.bindings.some(otherBinding => otherBinding.platform === "ibkr" && otherBinding.account_key === other.item.account_key
@@ -95,7 +85,7 @@ export async function syncRuntimeDailyResponse(request, env) {
   const isIbkr = !!ibkrToken && supplied === ibkrToken && supplied !== String(env.EXECUTION_EVIDENCE_SYNC_TOKEN || "");
   if (isIbkr && [env.ACCOUNT_FACTS_SYNC_TOKEN,
     env.IBKR_ACCOUNT_FACTS_SYNC_TOKEN, env.SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN,
-    env.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN, env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN,
+    env.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN,
     env.STRATEGY_SWITCH_SYNC_TOKEN, env.RECONCILIATION_RECOVERY_SYNC_TOKEN,
     env.RECONCILIATION_RECOVERY_CONTROLLER_TOKEN, env.CYCLE_HEALTH_PROVISIONER_TOKEN]
     .some(value => value && String(value) === ibkrToken)) {
@@ -218,7 +208,7 @@ export async function runtimeDailyResponse(request, env, url, context = null) {
     || (platforms.length !== accounts.length)) return json({ ok: false, error: "invalid_runtime_daily_selection" }, 400);
   // Legacy date-only reads always mean PAPER, never the first configured target.
   let target = platforms.length ? runtimeDailyTarget(platforms[0]) : RUNTIME_DAILY_TARGET;
-  if ((!target && !["ibkr", "firstrade", "binance"].includes(platforms[0])) || (accounts.length && !runtimeDailyBoundedText(accounts[0], 120))) return json({ ok: false, error: "invalid_runtime_daily_selection" }, 400);
+  if ((!target && !["ibkr", "firstrade"].includes(platforms[0])) || (accounts.length && !runtimeDailyBoundedText(accounts[0], 120))) return json({ ok: false, error: "invalid_runtime_daily_selection" }, 400);
   const historyOptions = url.searchParams.getAll("include_history");
   if (historyOptions.length > 1 || historyOptions.some(value => !["true", "false"].includes(value)))
     return json({ ok: false, error: "invalid_runtime_daily_selection" }, 400);

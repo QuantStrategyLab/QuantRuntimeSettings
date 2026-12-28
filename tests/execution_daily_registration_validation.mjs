@@ -8,9 +8,8 @@ const matches = [
   {platform:'longbridge',account_key:'sg-account',target_id:'sg-id',source_binding_id:'a'.repeat(64),service_name:'sg-service',strategy_profile:'sg-strategy',account_scope:'sg'},
   {platform:'longbridge',account_key:'hk-account',target_id:'hk-id',source_binding_id:'b'.repeat(64),service_name:'hk-service',strategy_profile:'hk-strategy',account_scope:'HK'},
   {platform:'firstrade',account_key:'ft-account',target_id:'ft-id',source_binding_id:'c'.repeat(64),service_name:'ft-service',strategy_profile:'ft-strategy',account_scope:'live'},
-  {platform:'binance',account_key:'bn-account',target_id:'bn-id',source_binding_id:'d'.repeat(64),service_name:'bn-service',strategy_profile:'bn-strategy',account_scope:'live'},
 ];
-const targetKeys=['sg-service|sg-strategy|sg','hk-service|hk-strategy|hk','ft-service|ft-strategy|live','bn-service|bn-strategy|live'];
+const targetKeys=['sg-service|sg-strategy|sg','hk-service|hk-strategy|hk','ft-service|ft-strategy|live'];
 const input={registry:{schema_version:'qsl_runtime_daily_bindings.v1',bindings:old},matches,targetKeys,
   authorizedTargets:{ibkr:old.slice(0,3).map(x=>x.target_key),execution:['existing-service|existing-profile|live']},
   activeVersion:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',

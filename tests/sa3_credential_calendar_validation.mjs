@@ -34,7 +34,7 @@ const FORBIDDEN_OUTPUT_RE = new RegExp(
 );
 
 assert.equal(verifyRegistrySelfConsistency(), true, "credential registry must be self-consistent");
-assert.deepEqual(CANONICAL_CREDENTIAL_PLATFORMS, ["schwab", "firstrade", "ibkr", "longbridge", "binance"]);
+assert.deepEqual(CANONICAL_CREDENTIAL_PLATFORMS, ["schwab", "firstrade", "ibkr", "longbridge"]);
 assert.ok(REGISTERED_CREDENTIALS.cred_longbridge_paper_pilot_90d);
 assert.equal(REGISTERED_CREDENTIALS.cred_longbridge_paper_pilot_90d.expected_ttl_days, 90);
 
@@ -55,14 +55,14 @@ for (const c of matrix.valid_cases) {
   projectedRows.push(projected);
 }
 
-// Project full 5-platform calendar envelope and validate Desk helpers.
+// Project full 4-platform calendar envelope and validate Desk helpers.
 const envelope = projectCredentialCalendar(matrix.valid_cases.map((c) => c.record), {
   evaluated_at: matrix.evaluated_at,
 });
 assert.equal(envelope.schema_version, CREDENTIAL_CALENDAR_SCHEMA);
 assert.equal(envelope.projection_version, CREDENTIAL_CALENDAR_PROJECTION_VERSION);
-assert.deepEqual(envelope.platforms_supported, ["schwab", "firstrade", "ibkr", "longbridge", "binance"]);
-assert.equal(envelope.platforms_present.length, 5);
+assert.deepEqual(envelope.platforms_supported, ["schwab", "firstrade", "ibkr", "longbridge"]);
+assert.equal(envelope.platforms_present.length, 4);
 assert.ok(
   validateCredentialSchema(envelope),
   `envelope schema invalid: ${ajv.errorsText(validateCredentialSchema.errors)}`,
@@ -85,8 +85,6 @@ assert.equal(acctCal.records.find((r) => r.platform === "ibkr").phase, "due_7d")
 assert.equal(acctCal.records.find((r) => r.platform === "longbridge").phase, "unknown");
 assert.equal(acctCal.records.find((r) => r.platform === "longbridge").requires_action, true);
 assert.equal(acctCal.records.find((r) => r.platform === "schwab").requires_action, true);
-assert.equal(acctCal.records.find((r) => r.platform === "binance").phase, "not_applicable");
-assert.equal(acctCal.records.find((r) => r.platform === "binance").requires_action, false);
 assert.equal(acctCal.records.find((r) => r.platform === "firstrade").phase, "unsupported");
 assert.equal(acctCal.records.find((r) => r.platform === "firstrade").requires_action, false);
 

@@ -353,7 +353,7 @@ for (const point of [0, 1, 2, 3, 4, 5, "commit"]) {
     const changed = await baselineStore();
     await change(changed);
     for (const text of affected) same("B2-A15", "affected_group_closed", changed.resolve(...ref(text)).processing_eligible, false, `${name} ${text}`);
-    same("B2-A15", "unaffected_group_open", changed.resolve("binance", "syn-acct-09").processing_eligible, true, name);
+    same("B2-A15", "unaffected_group_open", changed.resolve("firstrade", "syn-acct-09").processing_eligible, true, name);
     changed.close();
   }
   // Missing schema or truncated local enumeration never certifies a subset.

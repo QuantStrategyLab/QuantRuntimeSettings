@@ -8,8 +8,7 @@
       "broker_environment": "paper",
       "runtime_status_target_id": "longbridge.paper",
       "supported_domains": [
-        "us_equity",
-        "hk_equity"
+        "us_equity"
       ]
     },
     {
@@ -20,8 +19,7 @@
       "broker_environment": "live",
       "runtime_status_target_id": "longbridge.sg",
       "supported_domains": [
-        "us_equity",
-        "hk_equity"
+        "us_equity"
       ]
     },
     {
@@ -33,8 +31,7 @@
       "broker_environment": "live",
       "runtime_status_target_id": "longbridge.hk",
       "supported_domains": [
-        "us_equity",
-        "hk_equity"
+        "us_equity"
       ]
     }
   ],
@@ -51,8 +48,7 @@
       "broker_environment": "live",
       "runtime_status_target_id": "ibkr.soxl",
       "supported_domains": [
-        "us_equity",
-        "hk_equity"
+        "us_equity"
       ]
     },
     {
@@ -67,8 +63,7 @@
       "broker_environment": "live",
       "runtime_status_target_id": "ibkr.tqqq",
       "supported_domains": [
-        "us_equity",
-        "hk_equity"
+        "us_equity"
       ]
     }
   ],

@@ -168,7 +168,7 @@ import { NOW, account, historyDays, get, body, assertNoPrivate, conforms } from 
   const baseOptions = {
     longbridge: [
       { key: "sg", label: "LongBridge SG", target_name: "sg", supported_domains: ["us_equity"] },
-      { key: "hk", label: "LongBridge HK", target_name: "hk", supported_domains: ["hk_equity"], observation_role: "active" },
+      { key: "hk", label: "LongBridge HK", target_name: "hk", supported_domains: ["us_equity"], observation_role: "active" },
       { key: "snap", label: "LongBridge Snap", target_name: "snap", supported_domains: ["us_equity"],
         snapshot_only: true, default_execution_mode: "live", default_strategy_profile: "core_portfolio" },
       { key: "old", label: "LongBridge Old", target_name: "old", supported_domains: ["us_equity"], observation_role: "archived" },

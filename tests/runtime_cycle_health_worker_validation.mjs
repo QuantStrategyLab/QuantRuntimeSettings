@@ -248,7 +248,7 @@ try {
     { authorization: "wrong" }, { authorization: baseEnv.EXECUTION_EVIDENCE_SYNC_TOKEN },
     { authorization: baseEnv.IBKR_ACCOUNT_FACTS_SYNC_TOKEN }, { binding: "" }, { binding: "0".repeat(64) },
     { env: { IBKR_ACCOUNT_FACTS_SYNC_TOKEN: token } }, { env: { SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN: token } },
-    { env: { EXECUTION_EVIDENCE_SYNC_TOKEN: token } }, { env: { BINANCE_ACCOUNT_FACTS_SYNC_TOKEN: token } },
+    { env: { EXECUTION_EVIDENCE_SYNC_TOKEN: token } },
     { env: { STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ longbridge: [account, { ...account, key: "duplicate" }] }) } },
     { env: { STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ longbridge: [account], ibkr: [{ ...account, key: "cross-platform-duplicate" }] }) } },
     { env: { STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ longbridge: [{ ...account, service_name: "wrong-service" }] }) } },

@@ -65,7 +65,7 @@ for (const missingAt of [1,2]) {
  assert.equal(JSON.parse(out[0]).category,"comparison_failed");assert.equal(process.exitCode,1);assert.ok(!out[0].includes("PRIVATE"));
 }
 const writers = steps.filter(step => /\bsecret put\b|\/api\/internal\/sync-strategy-profiles/.test(step));
-assert.equal(writers.length, 17, "inspect every secret and profile writer");
+assert.equal(writers.length, 16, "inspect every secret and profile writer");
 for (const step of writers) {
   const name = step.split("\n")[0];
   const gate = step.match(/^        if: (.+)$/m)?.[1];
@@ -138,9 +138,6 @@ for (const private_release_check of ["baseline", "candidate"]) {
   assert.equal(evaluate(deployGate, { private_release_check }), false, "private readback cannot deploy");
   assert.equal(evaluate(rollbackGate, { private_release_check, rollback_to_pre_release: true }), false, "private readback cannot roll back");
 }
-assert.doesNotMatch(workflow, /skip_binance_receiver_checks|verify_binance_account_facts_receiver\.mjs/i);
-assert.match(deploy, /- name: Validate optional Binance account-facts binding\n        if: env\.BINANCE_ACCOUNT_FACTS_BINDING_JSON != ''/);
-assert.match(deploy, /node tests\/binance_receiver_deploy_acceptance_validation\.mjs/);
 assert.match(deploy, /name: Build new console and embedded assets/);
 assert.match(deploy, /npx wrangler@4\.106\.0 deploy --config wrangler\.toml/);
 assert.match(preflight, /environment: runtime-strategy-switch/);

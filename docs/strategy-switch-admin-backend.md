@@ -42,7 +42,7 @@ Without the KV binding, `/admin` is read-only and the Worker falls back to secre
 ## Security Boundary
 
 - The admin backend stores GitHub logins, GitHub organization names, and account routing metadata only.
-- Account config may include `supported_domains`, such as `us_equity` or `hk_equity`, so unsupported strategies are filtered in the UI and rejected by the Worker.
+- Account config may include `supported_domains`, such as `us_equity`, so unsupported strategies are filtered in the UI and rejected by the Worker.
 - OAuth requests the `read:org` scope to verify membership in configured admin or allowlist organizations.
 - Broker passwords, tokens, API keys, and cloud credentials stay out of this config.
 - Admin writes use POST and same-origin checks.

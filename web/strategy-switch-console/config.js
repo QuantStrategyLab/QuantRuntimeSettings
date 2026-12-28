@@ -26,11 +26,6 @@ export const PLATFORM_META = {
     "label": "QMT",
     "code": "QM",
     "accent": "var(--qmt)"
-  },
-  "binance": {
-    "label": "Binance",
-    "code": "BN",
-    "accent": "var(--bn)"
   }
 };
 
@@ -38,8 +33,7 @@ export const PLATFORM_CONFIG = {
   "longbridge": {
     "dry_run_only": false,
     "supported_domains": [
-      "us_equity",
-      "hk_equity"
+      "us_equity"
     ],
     "margin_policy": true,
     "reserved_cash": true,
@@ -57,8 +51,7 @@ export const PLATFORM_CONFIG = {
   "ibkr": {
     "dry_run_only": false,
     "supported_domains": [
-      "us_equity",
-      "hk_equity"
+      "us_equity"
     ],
     "margin_policy": true,
     "reserved_cash": true,
@@ -125,24 +118,6 @@ export const PLATFORM_CONFIG = {
     "execution_mode": "dry_run",
     "service_name": "qmt-quant-service",
     "default_execution_mode": "dry_run"
-  },
-  "binance": {
-    "dry_run_only": false,
-    "supported_domains": [
-      "crypto"
-    ],
-    "margin_policy": false,
-    "reserved_cash": false,
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "supported_execution_modes": [
-      "live",
-      "dry_run"
-    ],
-    "execution_mode": "live",
-    "service_name": "binance-platform",
-    "default_execution_mode": "live"
   }
 };
 
@@ -162,7 +137,7 @@ export const RUNTIME_CATALOG_PROJECTION = {
   "data_status": "catalog_only",
   "source": {
     "path": "platform-config.json",
-    "content_sha256": "sha256:a1edd65fdbd82f9269524aa830eda1ba20299d01d440b0a7696dff1516043e96",
+    "content_sha256": "sha256:2281ef6e078bbe2ba1855735e990a3caf0fba9940227e67a8085c7557bdedd4d",
     "catalog_as_of": "2026-08-19"
   },
   "policy": {
@@ -185,14 +160,14 @@ export const RUNTIME_CATALOG_PROJECTION = {
     "p4_p6_definition": "UNDEFINED"
   },
   "summary": {
-    "strategy_profile_count": 30,
+    "strategy_profile_count": 23,
     "runtime_enabled_count": 8,
     "live_switchable_count": 7,
     "lifecycle_stage_counts": {
       "live_candidate": 1,
-      "research_active": 17,
+      "research_active": 11,
       "runtime_enabled": 8,
-      "shadow_active": 4
+      "shadow_active": 3
     }
   },
   "strategies": [
@@ -368,52 +343,6 @@ export const RUNTIME_CATALOG_PROJECTION = {
       "blocked_live_reason": "shadow_candidate_requires_evidence_package"
     },
     {
-      "profile": "hk_global_etf_tactical_rotation",
-      "label": "港股ETF战术轮动",
-      "label_en": "HK ETF Tactical Rotation",
-      "label_zh": "港股ETF战术轮动",
-      "domain": "hk_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
-      "profile": "hk_low_vol_dividend_quality_snapshot",
-      "label": "港股红利质量",
-      "label_en": "HK Dividend Quality",
-      "label_zh": "港股红利质量",
-      "domain": "hk_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "missing_current_promotion_evidence_and_preauthorized_autonomy_policy"
-    },
-    {
-      "profile": "hk_equity_combo",
-      "label": "港股恒生组合",
-      "label_en": "HK Core Combo",
-      "label_zh": "港股恒生组合",
-      "domain": "hk_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
       "profile": "cn_industry_etf_rotation",
       "label": "A股行业ETF轮动",
       "label_en": "CN Industry ETF Rotation",
@@ -551,64 +480,6 @@ export const RUNTIME_CATALOG_PROJECTION = {
       "blocked_live_reason": "research_backtest_only_requires_evidence_package"
     },
     {
-      "profile": "crypto_live_pool_rotation",
-      "label": "加密池轮动",
-      "label_en": "Crypto Pool Rotation",
-      "label_zh": "加密池轮动",
-      "domain": "crypto",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "missing_current_promotion_evidence_and_preauthorized_autonomy_policy"
-    },
-    {
-      "profile": "crypto_btc_dca",
-      "label": "BTC定投",
-      "label_en": "BTC DCA",
-      "label_zh": "BTC定投",
-      "domain": "crypto",
-      "lifecycle_stage": "shadow_active",
-      "runtime_enabled": false,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "shadow_candidate_requires_evidence_package"
-    },
-    {
-      "profile": "crypto_trend_rotation",
-      "label": "山寨趋势轮动",
-      "label_en": "Altcoin Trend",
-      "label_zh": "山寨趋势轮动",
-      "domain": "crypto",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
-      "profile": "crypto_equity_combo",
-      "label": "加密动量组合",
-      "label_en": "Crypto Core Combo",
-      "label_zh": "加密动量组合",
-      "domain": "crypto",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
       "profile": "core_portfolio",
       "label": "核心组合",
       "label_en": "Core Portfolio",
@@ -664,8 +535,7 @@ export const DEFAULT_ACCOUNT_OPTIONS = {
       "label": "LongBridge",
       "target_name": "preview",
       "supported_domains": [
-        "us_equity",
-        "hk_equity"
+        "us_equity"
       ],
       "cash_currency": "USD",
       "default_execution_mode": "live",
@@ -678,8 +548,7 @@ export const DEFAULT_ACCOUNT_OPTIONS = {
       "label": "IBKR",
       "target_name": "preview",
       "supported_domains": [
-        "us_equity",
-        "hk_equity"
+        "us_equity"
       ],
       "cash_currency": "USD",
       "default_execution_mode": "live",
@@ -724,19 +593,6 @@ export const DEFAULT_ACCOUNT_OPTIONS = {
       "service_name": "qmt-quant-service",
       "default_execution_mode": "dry_run"
     }
-  ],
-  "binance": [
-    {
-      "key": "default",
-      "label": "Binance",
-      "target_name": "default",
-      "supported_domains": [
-        "crypto"
-      ],
-      "cash_currency": "USD",
-      "service_name": "binance-platform",
-      "default_execution_mode": "live"
-    }
   ]
 };
 
@@ -745,8 +601,7 @@ export const PLATFORM_REPOSITORIES = {
   "ibkr": "QuantStrategyLab/InteractiveBrokersPlatform",
   "schwab": "QuantStrategyLab/CharlesSchwabPlatform",
   "firstrade": "QuantStrategyLab/FirstradePlatform",
-  "qmt": "QuantStrategyLab/QmtPlatform",
-  "binance": "QuantStrategyLab/BinancePlatform"
+  "qmt": "QuantStrategyLab/QmtPlatform"
 };
 
 export const DCA_SUPPORTED_PLATFORMS = new Set(["longbridge", "ibkr", "schwab", "firstrade"]);
@@ -756,8 +611,7 @@ export const DEFAULT_VARIABLE_SCOPES = {
   "ibkr": "repository",
   "schwab": "repository",
   "firstrade": "repository",
-  "qmt": "repository",
-  "binance": "repository"
+  "qmt": "repository"
 };
 
 export const DOMAIN_LABELS = {
@@ -765,17 +619,9 @@ export const DOMAIN_LABELS = {
     "zh": "美股",
     "en": "US Equity"
   },
-  "hk_equity": {
-    "zh": "港股",
-    "en": "HK Equity"
-  },
   "cn_equity": {
     "zh": "A股",
     "en": "CN A-share"
-  },
-  "crypto": {
-    "zh": "加密",
-    "en": "Crypto"
   }
 };
 
@@ -914,24 +760,6 @@ export const STRATEGY_FEATURES = {
     "dca": false,
     "combo": true
   },
-  "hk_global_etf_tactical_rotation": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "hk_low_vol_dividend_quality_snapshot": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "hk_equity_combo": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": true
-  },
   "cn_industry_etf_rotation": {
     "income_layer": false,
     "option_overlay": false,
@@ -981,30 +809,6 @@ export const STRATEGY_FEATURES = {
     "combo": false
   },
   "cn_equity_combo": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": true
-  },
-  "crypto_live_pool_rotation": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "crypto_btc_dca": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "crypto_trend_rotation": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "crypto_equity_combo": {
     "income_layer": false,
     "option_overlay": false,
     "dca": false,
@@ -1071,10 +875,6 @@ export const PLATFORM_REPOSITORY_ENV_KEYS = {
   "qmt": [
     "STRATEGY_SWITCH_QMT_REPO",
     "RUNTIME_SETTINGS_QMT_REPO"
-  ],
-  "binance": [
-    "STRATEGY_SWITCH_BINANCE_REPO",
-    "RUNTIME_SETTINGS_BINANCE_REPO"
   ]
 };
 
@@ -1084,6 +884,5 @@ export const OBSERVABILITY_PLATFORMS = [
   "schwab",
   "firstrade",
   "qmt",
-  "binance",
   "alpaca"
 ];

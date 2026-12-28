@@ -361,11 +361,10 @@ export async function readFactsModel(env, deps, config, now, scope = null) {
     if (!(storedByAccount instanceof Map)) throw new TypeError("invalid stored facts");
     // The shared management cohort; the production wiring supplies `deps.managementReadback`.
     const management = deps.managementReadback ? managementCohort(await deps.managementReadback(env)) : null;
-    const binanceFacts = await readBinanceFacts(env, deps, now);
     // Partition before management classification and physical-identity deduplication.
     // Both projections validate against the full binding set and the same stored read.
     const build = accountOptions => buildAccountFactsReadModel({
-      accountOptions, bindings, storedByAccount, now, management, binanceFacts,
+      accountOptions, bindings, storedByAccount, now, management,
     });
     const fullActiveModel = build(scope?.activeConfig.value.options ?? config.value.options);
     let model = fullActiveModel;
@@ -431,15 +430,3 @@ export async function deskAccountsResponse(request, env, deps) {
  * The implementation is shared with the credentials read.
  */
 export const accountsCredentialCalendarProjection = defaultCredentialCalendarProjection;
-
-async function readBinanceFacts(env, deps, now) {
-  if (typeof deps.binanceFacts !== "function") return null;
-  const read = await readOnce(() => deps.binanceFacts(env, now));
-  return read.ok ? read.value : {
-    platform: "binance",
-    binding_read_failed: true,
-    data_status: "unavailable",
-    unavailable_reason: "binance_facts_read_failed",
-    balances: [],
-  };
-}

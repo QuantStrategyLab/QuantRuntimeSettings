@@ -88,7 +88,7 @@ class ProvisionGcpKmsPolicyRootsTest(unittest.TestCase):
             bootstrap.write_or_validate_root_record(destination=destination, root=altered, as_of=AS_OF)
 
     def test_private_root_records_are_closed_and_self_validating(self):
-        for platform in ("longbridge", "ibkr", "schwab", "firstrade", "binance", "runtime"):
+        for platform in ("longbridge", "ibkr", "schwab", "firstrade", "runtime"):
             project = f"example-{platform}-project"
             with self.subTest(platform=platform):
                 root = bootstrap.build_root_record(project=project, public_key_pem=self.public_key_pem, as_of=AS_OF)

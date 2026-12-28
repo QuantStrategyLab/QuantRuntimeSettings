@@ -22,7 +22,7 @@ export function validateObservation(value) {
   const invalid = () => { throw new Error('observation_invalid'); };
   if (!exactKeys(value, envelopeKeys) || Buffer.byteLength(JSON.stringify(value)) > 131072 ||
       value.schema_version !== 'qsl_reconciliation_observation_source_snapshot.v1' ||
-      value.source_id !== 'binance.reconciliation_observation.mock' ||
+      value.source_id !== 'firstrade.reconciliation_observation.mock' ||
       !Number.isFinite(time(value.generated_at)) || !Number.isFinite(time(value.computed_at)) ||
       time(value.computed_at) > time(value.generated_at) ||
       !['ready', 'stale', 'unavailable'].includes(value.data_status) ||
@@ -30,7 +30,7 @@ export function validateObservation(value) {
       !codes(value.errors) || !Array.isArray(value.observations) || value.observations.length !== 1) invalid();
   const row = value.observations[0];
   if (!exactKeys(row, rowKeys) || !identifier(row.observation_id, 'fixture-observation-') ||
-      row.platform !== 'binance' || row.environment !== 'synthetic' ||
+      row.platform !== 'firstrade' || row.environment !== 'synthetic' ||
       !identifier(row.strategy_profile, 'synthetic_') || !identifier(row.scope_version, 'synthetic-') ||
       !(row.reference_version === null || identifier(row.reference_version, 'synthetic-')) ||
       !(row.report_id === null || identifier(row.report_id, 'fixture-report-')) ||

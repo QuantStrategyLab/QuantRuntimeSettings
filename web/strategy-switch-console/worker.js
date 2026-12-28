@@ -1,7 +1,6 @@
 import { bindDeskReads } from "./application/desk/n1.js";
 import { loadBaseAccountOptions } from "./application/worker/runtime_support/config_store.js";
 import { performanceBenchmarkResponse } from "./application/console_api/performance_benchmarks.js";
-import { binanceDetailCommand } from "./binance_detail_archive.js";
 import { createDeskAuth, DeskError, deskErrorResponse } from "./application/desk/http.js";
 import { DeskReadbackStore, deskReadbackResponse, buildReadback, readbackTargets } from "./application/desk/readback.js";
 import { deskCredentialsResponse } from "./application/desk/credentials.js";
@@ -42,14 +41,6 @@ import { CredentialMaintenanceError, initializeCredentialMaintenance, credential
 import { V2_ASSETS, V2_PAGE_HTML, V2_BUILD_ID } from "./v2_asset_map.js";
 import { CycleHealthError, canonicalCycleJson, cycleHealthSha256, normalizeCycleHealth, normalizeCycleInstant, compareCycleInstants, cycleCoverageComplete, cycleHealthAttemptKey, cycleHealthFaultCategory, cycleHealthFaultTime } from "./runtime_cycle_health.js";
 import { RUNTIME_DAILY_TARGET, RUNTIME_DAILY_TARGETS, RUNTIME_DAILY_TIMEZONE, runtimeDailyBusinessDate, runtimeDailyTarget, runtimeDailyBoundAccountKey, runtimeDailyRunIssue, parseRuntimeDailyTargetKey } from "./runtime_daily_contract.js";
-import {
-  BINANCE_FACTS_KEY, BINANCE_FACTS_MAX_BYTES, BinanceFactsError,
-  normalizeBinanceFactsBinding, binanceFactsOptionMatches, assertBinanceFactsSourceBinding,
-  normalizeBinanceAccountFacts, projectBinanceAccountFacts,
-  binanceWalletHistoryEntry, binanceWalletHistoryStorageKey, normalizeBinanceWalletHistoryEntry,
-  projectBinanceWalletHistoryFromSources,
-  assertBinanceFactsHistoryBindings, BINANCE_WALLET_HISTORY_MAX_DAYS,
-} from "./binance_account_facts.js";
 import { DEFAULT_STRATEGY_PROFILES } from "./strategy_profiles_asset.js";
 import { canonicalStrategyProfile, sameStrategyProfile } from "./strategy_identity.js";
 import {
@@ -231,12 +222,6 @@ const {
   attachResearchPromotionApplicationPreparation,
   auditEventAction,
   auditEventsResponse,
-  binanceAccountFactsReadinessResponse,
-  binanceAccountFactsResponse,
-  binanceDetailArchiveResponse,
-  binanceDigestSnapshotResponse,
-  binancePrivateScopeResponse,
-  binanceWalletHistoryResponse,
   BOOTSTRAP_CONFIG_JS,
   BOOT_RECOVERY_JS,
   buildRiskProfileBindings,
@@ -354,8 +339,6 @@ const {
   syncAccountFactsResponse,
   syncAccountPeriodReturnResponse,
   syncAdaptiveSelectionSourceResponse,
-  syncBinanceAccountFactsResponse,
-  syncBinancePrivateScopeResponse,
   syncControlPlaneResponse,
   syncControlPlaneSourceResponse,
   syncDefaultStrategyForAccount,
@@ -430,8 +413,7 @@ export default {
           json, readSession, accountOptions: loadAccountOptionsConfig, facts: accountFactsResponse,
           executions: readBoundAccountExecutions,
           history: (req, e) => accountFactsHistoryResponse(req, e, new URL(req.url)),
-          binanceCurrent: binanceAccountFactsResponse,
-          wallet: (req, e) => binanceWalletHistoryResponse(req, e, new URL(req.url)), benchmarks: marketBenchmarkResponse,
+          benchmarks: marketBenchmarkResponse,
           // The shared management cohort for `scope=all` (Q5).
           managementReadback: fetchManagementReadback,
         });
@@ -605,35 +587,11 @@ export default {
       if (url.pathname === "/api/reconciliation-recovery-confirmations" && request.method === "POST") {
         return await recordReconciliationRecoveryConfirmationResponse(request, env);
       }
-      if (url.pathname === "/api/internal/binance-private-scope" && request.method === "POST") {
-        return await syncBinancePrivateScopeResponse(request, env);
-      }
-      if (url.pathname === "/api/binance-private-scope" && request.method === "GET") {
-        return await binancePrivateScopeResponse(request, env);
-      }
-      if (url.pathname === "/api/internal/binance-account-facts/archive" && request.method === "GET") {
-        return await binanceDetailArchiveResponse(request, env, url);
-      }
-      if (url.pathname === "/api/internal/binance-account-facts/digest" && request.method === "GET") {
-        return await binanceDigestSnapshotResponse(request, env, url);
-      }
       if (url.pathname === "/api/internal/digest-portfolio-context" && request.method === "GET") {
         return await digestPortfolioContextResponse(request, env, url, digestPortfolioContextDeps());
       }
       if (url.pathname === "/api/internal/runtime-control-config" && request.method === "GET") {
         return await runtimeControlConfigResponse(request, env, url, runtimeControlConfigDeps());
-      }
-      if (url.pathname === "/api/internal/binance-account-facts" && request.method === "GET") {
-        return await binanceAccountFactsReadinessResponse(request, env);
-      }
-      if (url.pathname === "/api/internal/binance-account-facts" && request.method === "POST") {
-        return await syncBinanceAccountFactsResponse(request, env);
-      }
-      if (url.pathname === "/api/binance-account-facts" && request.method === "GET") {
-        return await binanceAccountFactsResponse(request, env);
-      }
-      if (url.pathname === "/api/binance-account-facts/history" && request.method === "GET") {
-        return await binanceWalletHistoryResponse(request, env, url);
       }
       if (url.pathname === "/api/internal/runtime-stop-result" && request.method === "POST") {
         return await acceptHkStopResult(request, env);

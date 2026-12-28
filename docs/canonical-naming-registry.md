@@ -42,7 +42,7 @@ Related specifications:
 
 ## 1. Closed platform slugs
 
-Only the five registered platform slugs are valid in canonical schemas:
+Only the four registered platform slugs are valid in canonical schemas:
 
 | Slug | Status | Human label (EN / ZH) | Legacy aliases |
 | --- | --- | --- | --- |
@@ -50,11 +50,9 @@ Only the five registered platform slugs are valid in canonical schemas:
 | `firstrade` | `active` | Firstrade | — |
 | `ibkr` | `active` | IBKR | `interactive-brokers`, `interactive_brokers` |
 | `longbridge` | `active` | LongBridge | `longport`, `lb` |
-| `binance` | `dormant` | Binance | — |
 
 Notes:
 
-- `binance` is marked `dormant` (deferred post-`HORIZON`, per Item 17).
 - There is zero active A-share venue (`cn_a_share` / `qmt` are excluded from the
   closed platform enum).
 
@@ -63,11 +61,11 @@ Notes:
 Canonical account slots use the three-part tuple `{platform}:{env}:{slot}`:
 
 - Pattern:
-  `^(schwab|firstrade|ibkr|longbridge|binance):(live|paper|research):[a-z0-9][a-z0-9_-]{0,31}$`
+  `^(schwab|firstrade|ibkr|longbridge):(live|paper|research):[a-z0-9][a-z0-9_-]{0,31}$`
 - Allowed `env` values: `live`, `paper`, `research`.
 - Synthetic examples: `ibkr:live:a1`..`ibkr:live:a4`, `longbridge:paper:pilot`,
   `longbridge:live:sg`, `longbridge:live:hk`, `schwab:live:main`,
-  `firstrade:live:main`, `binance:live:dormant`, `binance:research:archive`.
+  `firstrade:live:main`.
 - Raw brokerage account IDs and unqualified bare keys (such as `live` without a
   platform prefix when multiple platforms share that suffix) are rejected.
 
@@ -76,7 +74,7 @@ Canonical account slots use the three-part tuple `{platform}:{env}:{slot}`:
 Canonical strategy IDs use four lowercase alphanumeric segments
 `{market}_{asset}_{family}_{horizon}`:
 
-- Pattern: `^(us|hk|global|crypto)_[a-z0-9]+_[a-z0-9]+_[a-z0-9]+$`
+- Pattern: `^(us|global)_[a-z0-9]+_[a-z0-9]+_[a-z0-9]+$`
 - `version` (e.g., `v5`, `v7`) and `risk_tier` are stored as separate metadata
   fields — never suffixed onto `strategy_id` (for example, `us_soxl_trend_v2`
   and `tqqq_growth_income_v7_aggressive` are rejected).
@@ -92,13 +90,10 @@ intact in existing configs/ledgers via `legacy_aliases`):
 | `us_soxx_core_daily` | `active_pilot` | `soxl_soxx_core_only_p2_v7_longterm_compounding_cash_reserve` |
 | `global_etf_rot_weekly` | `phase8_review` | `global_etf_rotation` |
 | `us_russell50_rot_weekly` | `phase8_review` | `russell_top50_leader_rotation` |
-| `hk_etf_rot_weekly` | `phase8_review` | `hk_global_etf_tactical_rotation` |
-| `hk_div_qual_daily` | `phase8_review` | `hk_low_vol_dividend_quality_snapshot` |
 | `us_ibit_dca_weekly` | `phase8_review` | `ibit_smart_dca` |
-| `crypto_btc_dca_weekly` | `phase8_review` | `crypto_btc_dca` |
 
 Legacy `cn_equity` profiles are permanently abandoned/archived with zero new
-canonical promotion under `us|hk|global|crypto`.
+canonical promotion under `us|global`.
 
 ## 4. Plugin IDs and capability classes
 

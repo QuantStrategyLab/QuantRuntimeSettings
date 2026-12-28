@@ -86,19 +86,15 @@ const draftProfiles = __test.normalizeStrategyProfilesPayload([
 ]);
 assert.doesNotThrow(() => __test.assertAccountDraftPatch(draftProfiles, draftObserved, { strategy_profile: "supported" }, ""));
 assert.throws(() => __test.assertAccountDraftPatch(draftProfiles, draftObserved, { strategy_profile: "missing" }, ""), /account_settings_strategy_rejected/);
-assert.throws(() => __test.assertAccountDraftPatch(__test.normalizeStrategyProfilesPayload([{ profile: "hk_paper", label: "HK", domain: "hk_equity", allowed_execution_modes: ["paper", "live"], option_overlay_enabled: true }]), draftObserved, { strategy_profile: "hk_paper" }, ""), /account_settings_strategy_rejected/);
+assert.throws(() => __test.assertAccountDraftPatch(__test.normalizeStrategyProfilesPayload([{ profile: "cn_paper", label: "CN", domain: "cn_equity", allowed_execution_modes: ["paper", "live"], option_overlay_enabled: true }]), draftObserved, { strategy_profile: "cn_paper" }, ""), /account_settings_strategy_rejected/);
 assert.throws(() => __test.assertAccountDraftPatch(draftProfiles, draftObserved, { option_overlay_enabled: true }, ""), /account_settings_option_rejected/);
 assert.throws(() => __test.assertAccountDraftPatch(draftProfiles, { ...draftObserved, draft: { overrides: { strategy_profile: "supported" } } }, { option_overlay_enabled: false }, ""), /account_settings_option_rejected/);
 assert.throws(() => __test.assertAccountDraftPatch(draftProfiles, { ...draftObserved, draft: { overrides: { strategy_profile: "supported", option_overlay_enabled: false } } }, { strategy_profile: "plain" }, ""), /account_settings_option_strategy_conflict/);
 assert.doesNotThrow(() => __test.assertAccountDraftPatch(draftProfiles, { ...draftObserved, draft: { overrides: { option_overlay_enabled: false } } }, { strategy_profile: "plain", option_overlay_enabled: null }, ""));
-const cryptoProfiles = __test.normalizeStrategyProfilesPayload([
-  { profile: "with_options", label: "With", domain: "crypto", allowed_execution_modes: ["paper", "live"], option_overlay_enabled: true },
-]);
 const qmtProfiles = __test.normalizeStrategyProfilesPayload([
   { profile: "with_options", label: "With", domain: "cn_equity", allowed_execution_modes: ["paper", "live"], option_overlay_enabled: true },
 ]);
 for (const [platform, profiles, config] of [
-  ["binance", cryptoProfiles, { supported_domains: ["crypto"] }],
   ["qmt", qmtProfiles, { supported_domains: ["cn_equity"] }],
 ]) {
   const bound = { platform, config, draft: { status: "current", overrides: { strategy_profile: "with_options" } } };
@@ -1085,7 +1081,7 @@ const crossMarket = await call("/api/account-settings", {
     platform: "longbridge", key: "sg",
     expected_draft_revision: missedRead.body.draft.revision,
     identity: missedRead.body.identity,
-    overrides: { strategy_profile: "hk_global_etf_tactical_rotation" },
+    overrides: { strategy_profile: "cn_industry_etf_rotation" },
   },
 });
 assert.equal(crossMarket.status, 400);
@@ -1437,12 +1433,12 @@ assert.equal(missing.body.effective_read.dca_mode.reason, "dca_not_applicable");
 assert.equal(Object.hasOwn(missing.body.effective, "dca_base_investment_usd"), false);
 assert.equal(missing.body.effective_read.dca_base_investment_usd.reason, "dca_not_applicable");
 hkDcaVariables = [
-  { name: "STRATEGY_PROFILE", value: "crypto_btc_dca" },
+  { name: "STRATEGY_PROFILE", value: "legacy_dca" },
   { name: "DCA_MODE", value: "smart" },
   { name: "DCA_BASE_INVESTMENT_USD", value: "400" },
 ];
 const namedOnly = await knownCall("/api/account-settings?platform=longbridge&key=hk");
-assert.equal(namedOnly.body.effective.strategy_profile.value, "crypto_btc_dca");
+assert.equal(namedOnly.body.effective.strategy_profile.value, "legacy_dca");
 assert.equal(Object.hasOwn(namedOnly.body.effective, "dca_mode"), false);
 assert.equal(namedOnly.body.effective_read.dca_mode.reason, "dca_not_applicable");
 assert.equal(Object.hasOwn(namedOnly.body.effective, "dca_base_investment_usd"), false);

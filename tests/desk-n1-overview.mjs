@@ -57,10 +57,9 @@ await validateDormantCoverage({ account, world, conforms, golden });
   // Wave 2 backfill: runsToday separates scheduled control targets from observation-plane targets.
   const activeTarget = { id: "firstrade/target0", platform: "firstrade", key: "fake-0", config: {} };
   const pausedTarget = { id: "longbridge/hk", platform: "longbridge", key: "hk", config: { observation_role: "paused" } };
-  const binanceTarget = { id: "binance/spot", platform: "binance", key: "spot", config: {} };
   const activeSummaryRow = summaryFor([account(0)], "2030-01-08").accounts[0];
   const obsExcludedRuns = runsToday({
-    targets: [activeTarget, pausedTarget, binanceTarget],
+    targets: [activeTarget, pausedTarget],
     summary: { accounts: [activeSummaryRow] },
     businessDate: "2030-01-08",
     now: NOW,
@@ -76,7 +75,7 @@ await validateDormantCoverage({ account, world, conforms, golden });
   });
   assert.ok(obsFailedRuns.coverage.reasons.includes("read_failed"), "present failed observation row still surfaces read_failed");
   const obsOnlyRuns = runsToday({
-    targets: [pausedTarget, binanceTarget],
+    targets: [pausedTarget],
     summary: { accounts: [] },
     businessDate: "2030-01-08",
     now: NOW,

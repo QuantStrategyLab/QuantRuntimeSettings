@@ -164,7 +164,7 @@ the corresponding amount. They are null when daily returns cannot be supported.
 Observation dates retain producer-provided daily labels; the API does not
 reinterpret an intraday timestamp as a US session date. Range boundaries use
 Asia/Shanghai as above. Stock calendars mark Saturdays and Sundays non-trading.
-Binance-only calendars include every calendar day. There is no stored holiday
+There is no stored holiday
 calendar: an absent weekday is `snapshot_missing`, not a presumed holiday.
 The prior stock close must be the immediately preceding weekday; an intervening
 missing weekday makes daily change unavailable. No multi-day change is assigned
@@ -179,7 +179,6 @@ clients retain the console's existing locale-aware up/down colors.
 | IBKR | Broker balances and up to 366 daily snapshots | Optional `stocks_only`, optional average cost | Unavailable: interval-return reports do not provide daily flows | Not connected |
 | Schwab | Broker balances and up to 366 daily snapshots | Optional `strategy_symbols_only`, optional average cost | Unavailable: complete flows absent | Not connected |
 | Firstrade | Broker balances and up to 366 daily snapshots | Not carried by this schema | Unavailable: complete flows absent | Not connected |
-| Binance | Stored USDT wallet-valuation history | Not a stock-position source | Unavailable: complete flows absent | Not connected |
 | Other configured platforms | No connected snapshot-history source | Unavailable | Unavailable | Not connected |
 
 This table describes source capabilities, not the presence of data in any specific

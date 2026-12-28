@@ -183,7 +183,6 @@ def _console_metadata(platforms, domains, meta):
         "schwab": "SCHWAB",
         "firstrade": "FIRSTRADE",
         "qmt": "QMT",
-        "binance": "BINANCE",
     }
     for pid, pdata in platforms.items():
         prefix = var_prefixes.get(pid, pid.upper().replace("-", "_"))

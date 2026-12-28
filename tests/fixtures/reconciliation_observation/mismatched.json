@@ -1,13 +1,13 @@
 {
   "schema_version": "qsl_reconciliation_observation_source_snapshot.v1",
-  "source_id": "binance.reconciliation_observation.mock",
+  "source_id": "firstrade.reconciliation_observation.mock",
   "generated_at": "2000-01-01T00:02:00+00:00",
   "computed_at": "2000-01-01T00:02:00+00:00",
   "data_status": "ready",
   "observations": [
     {
       "observation_id": "fixture-observation-mismatched",
-      "platform": "binance",
+      "platform": "firstrade",
       "strategy_profile": "synthetic_reconciliation",
       "environment": "synthetic",
       "scope_version": "synthetic-scope-v1",

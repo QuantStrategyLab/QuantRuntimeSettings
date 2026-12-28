@@ -182,7 +182,7 @@ for (const [label, options, reason] of [
   const episode = unparseable.mapping.entries.find(entry => entry.legacy_key === "syn-acct-09").episodes[0];
   episode.locator = { ...episode.locator, path_qualification: "unparseable_identity_path" };
   const unparseableAuthority = deriveMappingAuthority(unparseable, policyFor(), META);
-  assert.deepEqual([byKey(unparseableAuthority, "binance/syn-acct-09").evidence_state, byKey(unparseableAuthority, "binance/syn-acct-09").reasons], ["unknown", ["identity_path_unparseable"]], "A06: unknown resolved evidence");
+  assert.deepEqual([byKey(unparseableAuthority, "firstrade/syn-acct-09").evidence_state, byKey(unparseableAuthority, "firstrade/syn-acct-09").reasons], ["unknown", ["identity_path_unparseable"]], "A06: unknown resolved evidence");
   assert.equal(unparseableAuthority.accounts.filter(account => account.evidence_state === "known").length, 9, "A06: only the affected account leaves authority");
   const without = structuredClone(complete.private);
   without.mapping.entries = without.mapping.entries.filter(entry => entry.legacy_key !== "syn-acct-04");

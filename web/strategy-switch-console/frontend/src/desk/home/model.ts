@@ -44,7 +44,7 @@ const EXPLICIT_LIVE_SCOPES = new Set(["live", "main", "default", "spot"]);
  *   raw slugs ("live-u...") and strategy aliases ("soxl", "tqqq") never pass through.
  * - region_or_env (LongBridge): normalized scope token ("SG" | "HK" | "Paper" | "Live"); unrecognized
  *   scopes stay empty rather than defaulting to "Live".
- * - live_or_paper / dormant (Schwab, Firstrade, Binance): explicit "Paper" or explicit live scopes
+ * - live_or_paper / dormant (Schwab, Firstrade): explicit "Paper" or explicit live scopes
  *   ("Live"); unrecognized/masked inputs never default to "Live".
  */
 export function accountIdentifier(
@@ -89,7 +89,7 @@ export function accountIdentifier(
  * Full canonical account display name:
  * - IBKR: `IBKR U18308207` (validated U/DU numeric ID)
  * - LongBridge: `LongBridge SG`, `LongBridge HK`, `LongBridge Paper`
- * - Other brokers: `Schwab Live`, `Firstrade Live`, `Binance Live`
+ * - Other brokers: `Schwab Live`, `Firstrade Live`
  */
 export function accountName(
   row: Pick<N1BookRow, "platform" | "target_id" | "platform_label" | "account_suffix" | "account_ref">,

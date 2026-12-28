@@ -259,7 +259,6 @@ assert.deepEqual(brokerBadge("IBKR"), { code: "IB", tone: "ibkr" });
 assert.deepEqual(brokerBadge("Interactive Brokers"), { code: "IB", tone: "ibkr" });
 assert.deepEqual(brokerBadge("Firstrade"), { code: "FT", tone: "firstrade" });
 assert.deepEqual(brokerBadge("LongBridge"), { code: "LB", tone: "longbridge" });
-assert.deepEqual(brokerBadge("Binance"), { code: "BN", tone: "binance" });
 assert.deepEqual(brokerBadge("  Vanguard  "), { code: "VA", tone: "other" });
 assert.deepEqual(brokerBadge(null), { code: "AC", tone: "other" });
 assert.deepEqual(brokerBadge(""), { code: "AC", tone: "other" });
@@ -366,7 +365,6 @@ assert.equal(overviewAccountRef("schwab", { broker_environment: "paper", account
 assert.equal(overviewAccountRef("ibkr", { broker_environment: "paper", account_selector: "U00001234" }, "sim", "IBKR").account_ref, "paper", "IBKR broker_environment=paper with non-DU selector maps to paper");
 assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "main", "Schwab").account_ref, "main", "arbitrary non-IBKR numeric selector is not leaked unmasked");
 assert.equal(overviewAccountRef("firstrade", { label: "Private 99887766", account_selector: "99887766" }, "custom-slot", "Firstrade").account_ref, "Firstrade ••••7766", "unlisted scope/key with selector falls back to maskedAccount");
-assert.equal(overviewAccountRef("binance", { account_selector: "" }, "custom-slot", "Binance").account_ref, "Binance", "empty suffix falls back to clean platform label without trailing dots");
 assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
 
 // End-to-end: application-layer overviewTotals projects observed_live from authoritative

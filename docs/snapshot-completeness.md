@@ -15,7 +15,7 @@ production audit. Replace it with verified private configuration before approval
 `window_days` defaults to 30 and is bounded to 366. The end is the previous UTC
 date, preserving 30 complete dates rather than counting the unfinished current
 day; only dates whose collection deadline has passed are expected. A continuous
-UTC calendar is used for crypto. Exchange calendars must include `id`, `source`,
+UTC calendar covers each completed date. Exchange calendars must include `id`, `source`,
 `timezone`, inclusive `start`/`end`, and the authoritative `sessions` list of
 `date` and timezone-aware `close_at`. Set `grace_seconds` for the collector's
 publication deadline. Published close instants carry holidays, early closes and
@@ -30,7 +30,7 @@ Continuous-calendar snapshots retain their original UTC date. Use an actual
 broker as-of timestamp for historical statements; do not relabel collection time.
 
 The protected `targets` inventory includes every account/binding to audit.
-Platforms are `longbridge`, `firstrade`, `schwab`, `ibkr`, `binance`, `alpaca`,
+Platforms are `longbridge`, `firstrade`, `schwab`, `ibkr`, `alpaca`,
 `qmt` and `ftmo`. `status: active` requires a complete contract; other statuses
 produce `not_configured`, never a green result. Omitted platforms are also
 reported as `not_configured`. The operator must reconcile this inventory
@@ -63,31 +63,6 @@ to full orders, a strategy-only holding list to the whole account, or a wallet
 valuation summary to asset detail. The latest observation is checked, so an old
 complete record cannot hide a newer incomplete one. Access/identity failures
 stop that target while other targets continue.
-
-## Binance daily detail
-
-The Worker now persists the entire validated `binance_account_facts.v1` report in
-`binance_detail_daily`, keyed by account, source binding and UTC observation date.
-The latest report for a day wins; older input and conflicting equal timestamps
-are rejected. The existing DO transaction validates an immediate SQL readback
-before the ingestion response can acknowledge success. This table has no TTL or
-automatic deletion. The two-day latest KV cache and 366-day wallet valuation
-projection keep their existing contracts.
-
-`GET /api/internal/binance-account-facts/archive?date=YYYY-MM-DD` uses the existing
-dedicated Binance facts bearer authorization and trusted binding. It returns
-the private raw daily report, `404` for absence, and `503` for unavailable or
-invalid data. It is not a public/session API. A guard target uses
-`archive: {kind: binance_detail, url: <private archive URL>, token_env: <mounted
-environment variable name>}`. Keep this bearer credential within the approved
-client. Sharing it with a new job requires a separate secret/access review.
-The reader currently selects the active binding; retaining a retired binding
-does not automatically authorize a new client to read it.
-
-This preserves only what the collector actually supplied: Spot and Flexible
-Earn detail. Funding, Margin, Futures, Locked Earn, full orders and fills are
-not invented. Existing expired KV data cannot be reconstructed from wallet
-valuation history.
 
 ## Backfill and alerts
 
@@ -137,8 +112,8 @@ invocation and mounted-secret access are separate narrowly scoped grants.
 
 After approval, deploy the reviewed Worker and guard image, install the
 protected configuration, and activate the cloud schedule. Verify a natural job
-execution, private report readback, a known missing-day alert, Binance detail
-readback after cache expiry, and a real-history-only recovery when available.
+execution, private report readback, a known missing-day alert,
+and a real-history-only recovery when available.
 Report deployment, scheduler activation, sender ACK and recipient receipt
 separately. Rollback pauses only the new scheduler and restores the prior
 Worker/image; retain archived financial records. Any gcloud operator command

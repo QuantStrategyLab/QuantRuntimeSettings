@@ -10,8 +10,8 @@
     {
       "key": "strategy_profile",
       "label": "strategy_profile",
-      "saved": {"status": "known", "value": "hk_global_etf_tactical_rotation", "observed_at": "2030-01-07T13:00:00Z"},
-      "platform": {"status": "known", "value": "hk_global_etf_tactical_rotation", "observed_at": "2030-01-07T14:31:12Z"},
+      "saved": {"status": "known", "value": "us_equity_combo_core", "observed_at": "2030-01-07T13:00:00Z"},
+      "platform": {"status": "known", "value": "us_equity_combo_core", "observed_at": "2030-01-07T14:31:12Z"},
       "state": "match"
     },
     {

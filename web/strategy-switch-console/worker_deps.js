@@ -6,7 +6,6 @@ import { readConfigJsonBatch } from "./application/config_kv.js";
 import { readOwnerQueueSources12A } from "./application/console_api/inbox.js";
 import { todaySummary } from "./application/console_api/operations.js";
 import { accountsCredentialCalendarProjection } from "./application/desk/accounts.js";
-import { loadStoredBinanceAccountFacts } from "./application/desk/binance_facts.js";
 import { deskReadbackSessionOwner } from "./application/desk/readback.js";
 import { parseOverviewFxToBase, readColdSafePortfolioSnapshot } from "./application/digest_portfolio_context/live_snapshot.js";
 import { readColdSafeFlowDiagnostics } from "./application/digest_portfolio_context/diagnostics.js";
@@ -22,7 +21,6 @@ import {
   supportedExecutionModesForPlatform,
 } from "./application/strategy_and_account_normalizers/helpers.js";
 import { loadAccountFactsBindings, loadStoredAccountFactsMap } from "./application/worker/runtime_support/account_facts.js";
-import { trustedBinanceFactsBinding } from "./application/worker/runtime_support/binance.js";
 import {
   appendAuditLog,
   loadAccountOptionsConfig,
@@ -82,8 +80,6 @@ export function buildDeskN1BaseDeps(options) {
     factsBindings: e => loadAccountFactsBindings(e, { propagateReadErrors: true }),
     // The stored-facts loader issues only the allowlisted account_facts_list read.
     factsStored: (e, options, bindings) => loadStoredAccountFactsMap(e, options, bindings),
-    // Unified Desk BFF bridge: reads the verified stored Binance snapshot via domain loader.
-    binanceFacts: (e, now) => loadStoredBinanceAccountFacts(e, { trustedBinanceFactsBinding, readConfigJson }, { now }),
     runtimeLifecycle: e => aggregateRuntimeTargetLifecycleSources(e),
     ownerQueueSources: (req, e, { credential, now }) => readOwnerQueueSources12A(req, e, {
       owner: ownerDecisionQueueResponse,

@@ -9,7 +9,7 @@ Source of truth: `QuantRuntimeSettings/platform-config.json` → `notifications.
 | `<sentinel-telegram-secret>` | **Single** organization sentinel bot (monitoring, daily digest, plugin alerts, execution paths) |
 | `<legacy-crisis-secret>` | **Deprecated**, retained for rollback only |
 
-Each platform GCP project holds a copy of the sentinel secret under the same name (same bot): `<firstrade-project-id>`, `<longbridge-project-id>`, `<schwab-project-id>`, `<ibkr-project-id>`, plus crypto GCP projects if used.
+Each platform GCP project holds a copy of the sentinel secret under the same name (same bot): `<firstrade-project-id>`, `<longbridge-project-id>`, `<schwab-project-id>`, `<ibkr-project-id>`.
 
 Legacy per-platform bot secrets must not be used for execution digests:
 
@@ -20,7 +20,6 @@ Legacy per-platform bot secrets must not be used for execution digests:
 | `<legacy-telegram-secret>` | Legacy |
 | `<legacy-schwab-secret>` | Legacy |
 
-Binance's GitHub secret `TELEGRAM_BOT_TOKEN` must point to the **same sentinel bot**; public repositories record names only, never token values.
 
 ## GitHub variable contract (names only)
 
@@ -48,7 +47,7 @@ Configuration block: `notifications.quant_sentinel.daily_digest` (schema `qsl.da
 ### Behavior
 
 - **Single message** through the unified QuantSentinel bot rather than one bot per platform.
-- **Actually-ran filter:** includes only platforms/strategies that ran in the window (hourly crypto when cycles ran, month-end DCA on run days; non-running strategies omitted).
+- **Actually-ran filter:** includes only platforms/strategies that ran in the window (month-end DCA on run days; non-running strategies omitted).
 - **No runs:** verified empty heartbeat (short message). **Runs with zero fills:** heartbeat header, expanding observation blocks if candidate fields are present.
 - **Fills > 0:** daily digest header, prioritizing observation blocks.
 - **Observation fields (evidence-backed only, never fabricated):** `strategy_label`, `equity`, `holdings[]` (`symbol`/`value`/`qty`), `signal_summary`, `rebalance_kind` / `rebalance_conclusion`, optional `tips` / `account_hint`. Block header `[account]` resolves `account_hint` → `{platform_id} {account_scope|execution_mode}` (e.g., `schwab live`, `ibkr live`, `firstrade paper`) → short `opaque_account_uid` → `target_id`. GitHub workflow success proves execution existence only and never populates balances or holdings.
@@ -58,14 +57,13 @@ Configuration block: `notifications.quant_sentinel.daily_digest` (schema `qsl.da
 
 - Layout flag: `--layout sections_v2` / env `DIGEST_LAYOUT` / `workflow_dispatch` input `layout`. **Scheduled runs stay fixed on `v1`**; switching requires separate authorization (NOTIFY-04 B7).
 - Window: New York business day `B` maps to Shanghai report date `B+1`, covering `[B 06:00, B+1 06:00)` `Asia/Shanghai` (`[B-1 22:00, B 22:00)` UTC); receipts record `window{start_local,end_local,start_utc,end_utc,report_date}`.
-- Section order: Pending attention (errors, stale candidates, unknown evidence) → US daily strategies (market closed on NY weekends; missing-evidence note on weekdays) → DCA (`us_dca_month_end` and crypto `*_dca`, shown only when run) → Crypto intraday (shown only when run) → Coverage.
-- Section assignment prefers candidate `section` (`us_daily` / `dca` / `crypto_intraday`), falling back to `platform-config.json` domain / `scheduler_profile`. A Binance BTC DCA leg inside hourly strategies requires a separate `section=dca` candidate row (B3).
+- Section order: Pending attention (errors, stale candidates, unknown evidence) → US daily strategies (market closed on NY weekends; missing-evidence note on weekdays) → DCA (`us_dca_month_end`, shown only when run) → Coverage.
+- Section assignment prefers candidate `section` (`us_daily` / `dca`), falling back to `platform-config.json` domain / `scheduler_profile`.
 
 ### Production digest schedule
 
 - Timezone: `Asia/Singapore`
 - Daily send at 07:00; read-only receipt check at 07:30. Sent by the Cloud Run service `qsl-daily-digest` via Cloud Scheduler, the only production sender (live configs are kept out of this repo). Legacy Actions cron is retired; the stats window still closes at 06:00.
-- Crypto strategies merge into the same window whenever UTC cycles ran.
 
 ### Copy and i18n
 
@@ -86,7 +84,6 @@ QuantSentinel · Daily digest
 Business date: 2026-10-08
 [Active today]
 - ibkr / soxl_soxx_trend_income · orders 2 · fills 2 · ok
-- binance / crypto_equity_combo · cycles 4 · fills 1 · ok
 ```
 
 Observation heartbeat block (fields supplied by producer candidates):
@@ -169,7 +166,6 @@ Run evidence unknown or unreadable; link health cannot be confirmed.
 - Aggregation key: `platform_id + strategy + opaque_account_uid|unknown + target_id|unknown`.
 - Delivery: `TELEGRAM_TOKEN` secret reference + `QSL_GLOBAL_TELEGRAM_CHAT_ID`, with GCS deduplication ledger per scope and report date.
 - Preview: `workflow_dispatch` requires `dry_run=true`; Cloud Run `/preview` returns safe status only without reserving or sending.
-- Binance: `TELEGRAM_BOT_TOKEN` alignment notes reside in `platform-config.json` → `daily_digest.aggregator.binance_alignment_note_*`.
 
 ## VPS / Cloud Run references
 
@@ -203,7 +199,7 @@ python3 python/scripts/send_daily_digest_telegram.py --route-check --probe-secre
 
 | Alias | Retirement conditions (all required) | Pre-removal step |
 | --- | --- | --- |
-| `TG_TOKEN` | All consumers inject `TELEGRAM_TOKEN` or `TELEGRAM_TOKEN_SECRET_NAME`→`<sentinel-telegram-secret>`; Binance/plugins drop `TG_TOKEN`; >= 1 business week of `--route-check` with `token_alias_used=false` and no `TG_TOKEN` warnings | Mark deprecation date in Environment/org inventory; keep read-only for one week |
+| `TG_TOKEN` | All consumers inject `TELEGRAM_TOKEN` or `TELEGRAM_TOKEN_SECRET_NAME`→`<sentinel-telegram-secret>`; >= 1 business week of `--route-check` with `token_alias_used=false` and no `TG_TOKEN` warnings | Mark deprecation date in Environment/org inventory; keep read-only for one week |
 | `GLOBAL_TELEGRAM_CHAT_ID` | All consumers inject `QSL_GLOBAL_TELEGRAM_CHAT_ID`; heartbeats/canaries/syncs stop reading `GLOBAL_*`; >= 1 business week of clean `--route-check` | Same as above |
 | `STRATEGY_PLUGIN_ALERT_TELEGRAM_CHAT_IDS` (digest fallback) | Global digest depends solely on `QSL_GLOBAL_*`; plugin multi-chat uses its own documented contract | Document plugin route before removing digest fallback |
 | Legacy platform bot secret names (`<legacy-longbridge-secret>`, etc.) | All GitHub variables point to `<sentinel-telegram-secret>`; no platform `gcloud secrets access` calls on old names; PAPER preview equality verified | See legacy secret table above |
@@ -227,6 +223,6 @@ Note: several `LongBridgePlatform` scripts prioritize `GLOBAL_TELEGRAM_CHAT_ID` 
 ## Verification (no secret leakage)
 
 - Permitted: manual `workflow_dispatch` on platform `paper-notification-preview` (synthetic PAPER preview, no orders).
-- Confirm `TELEGRAM_TOKEN_SECRET_NAME` (or Binance `TELEGRAM_BOT_TOKEN`) points to the same sentinel bot beforehand.
+- Confirm `TELEGRAM_TOKEN_SECRET_NAME` points to the same sentinel bot beforehand.
 - Reports record delivery status, path, revision, and observation time only—never tokens, chat IDs, or balances.
 - Same-named env/secret entries do not prove identical underlying bots without equality checks; healthy no-order / dry-run ticks stay quiet while real orders and exceptions still alert.

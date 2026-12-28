@@ -11,7 +11,7 @@ import daily_digest_notify as digest
 from notification_snapshot.unified_contract import NotificationEvent, sgt_business_window
 from notification_approved_gates import merge_reasons, validated_reasons
 
-PLATFORMS = ("ibkr", "schwab", "longbridge", "binance", "firstrade", "qrs")
+PLATFORMS = ("ibkr", "schwab", "longbridge", "firstrade", "qrs")
 ROUTINE_KINDS = {"routine_cycle", "healthy_heartbeat", "order_submitted", "fill"}
 IDENTITY = ("platform_id", "opaque_account_uid", "target_id", "strategy_profile", "source_run_id")
 

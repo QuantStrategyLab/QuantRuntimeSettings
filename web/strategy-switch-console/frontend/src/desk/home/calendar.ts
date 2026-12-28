@@ -182,7 +182,6 @@ export function effectiveCredentialItems(data: Credentials, nowIso?: string): Cr
 }
 
 export type SuppressionReasonKey =
-  | "credentials.calendar.reason.platform_dormant_under_v2"
   | "credentials.calendar.reason.no_automated_credential_api"
   | "credentials.calendar.reason.environment_disabled"
   | "credentials.calendar.reason.feature_not_provisioned"
@@ -191,7 +190,6 @@ export type SuppressionReasonKey =
 /** Plain words for a suppression reason; unknown reasons never render raw. */
 export function suppressionReasonKey(reason: string | null | undefined): SuppressionReasonKey {
   switch (reason) {
-    case "platform_dormant_under_v2": return "credentials.calendar.reason.platform_dormant_under_v2";
     case "no_automated_credential_api": return "credentials.calendar.reason.no_automated_credential_api";
     case "environment_disabled": return "credentials.calendar.reason.environment_disabled";
     case "feature_not_provisioned": return "credentials.calendar.reason.feature_not_provisioned";

@@ -6,7 +6,7 @@ import {
   runtimeDailyRunIssue,
   runtimeDailyTarget,
 } from "../../runtime_daily_contract.js";
-import { platformDailyProjectionPolicy } from "../../platform_adapters.js";
+import { isPlatformRetired, platformDailyProjectionPolicy } from "../../platform_adapters.js";
 import { HttpError } from "../http_error.js";
 import { canonicalResearchTaskJson } from "../research_task/helpers.js";
 import {
@@ -79,10 +79,10 @@ export function runtimeDailyRegistryEntries(registry) {
   if (!runtimeDailyExactKeys(registry, ["schema_version", "bindings"])
     || registry.schema_version !== "qsl_runtime_daily_bindings.v1" || !Array.isArray(registry.bindings) || registry.bindings.length > 64)
     throw Error("runtime_daily_bindings_invalid");
-  return registry.bindings.map(item => {
+  return registry.bindings.filter(item => !isPlatformRetired(item?.platform)).map(item => {
     const platform = item?.platform || "ibkr";
     const keys = ["account_key", "target_id", "source_binding_id", "strategy_profile", "target_key", ...(Object.hasOwn(item || {}, "platform") ? ["platform"] : [])];
-    if (!runtimeDailyExactKeys(item, keys) || !["ibkr", "longbridge", "firstrade", "binance"].includes(platform)
+    if (!runtimeDailyExactKeys(item, keys) || !["ibkr", "longbridge", "firstrade"].includes(platform)
       || !runtimeDailyBoundedText(item.account_key, 120) || !runtimeDailyBoundedText(item.target_id, 120)
       || typeof item.source_binding_id !== "string" || !/^[a-f0-9]{64}$/.test(item.source_binding_id)
       || !runtimeDailyBoundedText(item.strategy_profile, 120)) throw Error("runtime_daily_bindings_invalid");

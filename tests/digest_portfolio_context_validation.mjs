@@ -5,7 +5,7 @@ import worker, { RuntimeInstances, __test } from "../web/strategy-switch-console
 import { TOKEN, NOW, DAY, BASE_ENV, happyDeps, call } from "./digest-context-fixtures.mjs";
 
 const OTHER_TOKEN_NAMES = [
-  "BINANCE_DIGEST_READ_TOKEN", "BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", "ACCOUNT_FACTS_SYNC_TOKEN",
+  "ACCOUNT_FACTS_SYNC_TOKEN",
   "IBKR_ACCOUNT_FACTS_SYNC_TOKEN", "SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN", "FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN",
   "RECONCILIATION_RECOVERY_SYNC_TOKEN", "RECONCILIATION_RECOVERY_CONTROLLER_TOKEN",
   "STRATEGY_SWITCH_SYNC_TOKEN", "SESSION_SECRET", "RUNTIME_SETTINGS_DISPATCH_TOKEN",
@@ -96,7 +96,7 @@ for (const day of [null, "", "2026-2-3", "20261203", "2026-02-30", "2025-13-01",
   });
   assert.equal(result.response.headers.get("Content-Type"), "application/json; charset=utf-8");
   assert.equal(result.response.headers.get("Cache-Control"), "private, no-store");
-  for (const secret of [TOKEN, BASE_ENV.SESSION_SECRET, BASE_ENV.BINANCE_DIGEST_READ_TOKEN,
+  for (const secret of [TOKEN, BASE_ENV.SESSION_SECRET,
     "acct-secret", "SecretBroker", "secret@example.com"]) {
     assert.equal(result.text.includes(secret), false, `leaked ${secret}`);
   }

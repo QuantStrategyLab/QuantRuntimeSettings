@@ -284,7 +284,6 @@ export const en = {
   "credentials.calendar.not_read": "Not read yet",
   "credentials.calendar.no_action": "No action needed",
   "credentials.calendar.expiry_unavailable": "Expiry not available",
-  "credentials.calendar.reason.platform_dormant_under_v2": "Platform is dormant",
   "credentials.calendar.reason.no_automated_credential_api": "No automatic read from this platform",
   "credentials.calendar.reason.environment_disabled": "Environment is off",
   "credentials.calendar.reason.feature_not_provisioned": "Feature not set up",
@@ -425,7 +424,7 @@ export const en = {
   "needs_you.data_stale.action": "Open accounts",
 
   // Alerts page (§3.17 / §3.18).
-  "alerts.mock.config_drift.title": "HK ETF rotation: saved value no longer matches the platform",
+  "alerts.mock.config_drift.title": "US Core Combo: saved value no longer matches the platform",
   "alerts.mock.config_drift.detail": "Two settings differ. Found by the daily read-back.",
   "alerts.mock.credential_expiring.title": "Schwab refresh token expires in 2 days 03 hours",
   "alerts.mock.credential_expiring.detail": "Refresh it manually before it expires; follow the schwab-token-refresh runbook.",
@@ -537,7 +536,6 @@ export const en = {
 
   // Market sessions and the ribbon tape, shared by the logs page and the overview.
   "market.US": "US",
-  "market.HK": "HK",
   "market.CN": "A-shares",
   "session.state.open": "Trading",
   "session.state.closed": "Closed",

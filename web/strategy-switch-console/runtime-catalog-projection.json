@@ -22,7 +22,7 @@
   "schema_version": "qsl.runtime_catalog_projection.v1",
   "source": {
     "catalog_as_of": "2026-08-19",
-    "content_sha256": "sha256:a1edd65fdbd82f9269524aa830eda1ba20299d01d440b0a7696dff1516043e96",
+    "content_sha256": "sha256:2281ef6e078bbe2ba1855735e990a3caf0fba9940227e67a8085c7557bdedd4d",
     "path": "platform-config.json"
   },
   "strategies": [
@@ -199,52 +199,6 @@
     },
     {
       "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package",
-      "can_switch_live": false,
-      "domain": "hk_equity",
-      "frozen": true,
-      "label": "港股ETF战术轮动",
-      "label_en": "HK ETF Tactical Rotation",
-      "label_zh": "港股ETF战术轮动",
-      "lifecycle_stage": "research_active",
-      "profile": "hk_global_etf_tactical_rotation",
-      "runtime_enabled": false
-    },
-    {
-      "allowed_execution_modes": [
-        "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "missing_current_promotion_evidence_and_preauthorized_autonomy_policy",
-      "can_switch_live": false,
-      "domain": "hk_equity",
-      "frozen": true,
-      "label": "港股红利质量",
-      "label_en": "HK Dividend Quality",
-      "label_zh": "港股红利质量",
-      "lifecycle_stage": "research_active",
-      "profile": "hk_low_vol_dividend_quality_snapshot",
-      "runtime_enabled": false
-    },
-    {
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package",
-      "can_switch_live": false,
-      "domain": "hk_equity",
-      "frozen": true,
-      "label": "港股恒生组合",
-      "label_en": "HK Core Combo",
-      "label_zh": "港股恒生组合",
-      "lifecycle_stage": "research_active",
-      "profile": "hk_equity_combo",
-      "runtime_enabled": false
-    },
-    {
-      "allowed_execution_modes": [
         "paper",
         "dry_run"
       ],
@@ -383,64 +337,6 @@
     {
       "allowed_execution_modes": [
         "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "missing_current_promotion_evidence_and_preauthorized_autonomy_policy",
-      "can_switch_live": false,
-      "domain": "crypto",
-      "label": "加密池轮动",
-      "label_en": "Crypto Pool Rotation",
-      "label_zh": "加密池轮动",
-      "lifecycle_stage": "research_active",
-      "profile": "crypto_live_pool_rotation",
-      "runtime_enabled": false
-    },
-    {
-      "allowed_execution_modes": [
-        "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "shadow_candidate_requires_evidence_package",
-      "can_switch_live": false,
-      "domain": "crypto",
-      "label": "BTC定投",
-      "label_en": "BTC DCA",
-      "label_zh": "BTC定投",
-      "lifecycle_stage": "shadow_active",
-      "profile": "crypto_btc_dca",
-      "runtime_enabled": false
-    },
-    {
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package",
-      "can_switch_live": false,
-      "domain": "crypto",
-      "label": "山寨趋势轮动",
-      "label_en": "Altcoin Trend",
-      "label_zh": "山寨趋势轮动",
-      "lifecycle_stage": "research_active",
-      "profile": "crypto_trend_rotation",
-      "runtime_enabled": false
-    },
-    {
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package",
-      "can_switch_live": false,
-      "domain": "crypto",
-      "label": "加密动量组合",
-      "label_en": "Crypto Core Combo",
-      "label_zh": "加密动量组合",
-      "lifecycle_stage": "research_active",
-      "profile": "crypto_equity_combo",
-      "runtime_enabled": false
-    },
-    {
-      "allowed_execution_modes": [
-        "paper",
         "dry_run",
         "live"
       ],
@@ -488,12 +384,12 @@
   "summary": {
     "lifecycle_stage_counts": {
       "live_candidate": 1,
-      "research_active": 17,
+      "research_active": 11,
       "runtime_enabled": 8,
-      "shadow_active": 4
+      "shadow_active": 3
     },
     "live_switchable_count": 7,
     "runtime_enabled_count": 8,
-    "strategy_profile_count": 30
+    "strategy_profile_count": 23
   }
 }

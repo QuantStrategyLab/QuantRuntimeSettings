@@ -160,7 +160,7 @@ assert.deepEqual(allSupportNames.filter(name => /inventory/i.test(name) || Objec
   INVENTORY_COMPATIBILITY_EXPORTS, "runtime_support inventory compatibility baseline is empty");
 // Its own `sha256Hex` is an unrelated shared helper, not an inventory re-export.
 assert.deepEqual(allSupportNames.filter(name => Object.values(modules).some(module => Object.hasOwn(module, name))), ["sha256Hex"]);
-// Check the new pilot exports explicitly and keep the prior export baseline pinned.
+// Check the new pilot exports explicitly and pin the remaining non-pilot exports.
 const pilotExports = [
   "PILOT_RELAY_WORKFLOW", "PILOT_REQUEST_MAX_BYTES", "PILOT_SERVICES", "PILOT_STATUS_MAX_BYTES",
   "PILOT_STATUS_PREFIX", "PILOT_STATUS_SCHEMA", "PILOT_STOP_KINDS",
@@ -170,8 +170,8 @@ const pilotExports = [
 ];
 assert.deepEqual(allSupportNames.filter(name => pilotExports.includes(name)), pilotExports);
 const supportNames = allSupportNames.filter(name => !pilotExports.includes(name));
-assert.equal(supportNames.length, 806);
-assert.equal(sha(supportNames), "917df5618691fd30d3b111a6ed95ba9aa8fbe3d6ccefdcf6e63c379b2aeb12c4", "runtime_support exports intact");
+assert.equal(supportNames.length, 784);
+assert.equal(sha(supportNames), "a97ac4f32f628a1b7de5cafb445402e9daf4994808a17b85d02a13663fc4fc2b", "runtime_support exports intact");
 assert.doesNotMatch(source(new URL("application/worker/runtime_support.js", CONSOLE)), /account_identity_inventory/, "runtime_support does not import the inventory");
 assert.deepEqual(effects, [], "importing runtime_support has no network effect");
 
@@ -288,8 +288,7 @@ try {
   assert.deepEqual(kvPage.body.keys.map(item => [item.name, item.state]), [["account_options", "exported"], ["auth_config", "scope_excluded"]]);
   assert.equal(kvPage.body.keys[0].identity.fields["ibkr[0].key"], "extract-account");
   const envPage = await call("section=env");
-  assert.deepEqual(envPage.body.bindings.map(item => [item.name, item.state]), [["STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON", "present"],
-    ["BINANCE_ACCOUNT_FACTS_BINDING_JSON", "absent"], ["BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON", "absent"]]);
+  assert.deepEqual(envPage.body.bindings.map(item => [item.name, item.state]), [["STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON", "present"]]);
   assert.equal((await call("section=kv", { envOverride: { ACCOUNT_IDENTITY_INVENTORY_KV_ENABLED: "false" } })).body.error, "section_disabled");
   // Stale, corrupt and failed object responses fall back to fixed codes.
   for (const [failure, status, error] of [

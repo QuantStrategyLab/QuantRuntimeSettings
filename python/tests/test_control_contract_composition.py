@@ -256,7 +256,7 @@ class ControlContractCompositionTest(unittest.TestCase):
             self._validate(bundle, activation, record)
 
         bundle, activation, record = self._composition()
-        other_bundle = self._bundle(platform="binance-platform")
+        other_bundle = self._bundle(platform="other-platform")
         with self.assertRaises(reconciliation_record_contract.ReconciliationValidationError):
             reconciliation_record_contract.validate_reconciliation_record(
                 record, expected_bundle=other_bundle, expected_activation=activation, as_of=AS_OF

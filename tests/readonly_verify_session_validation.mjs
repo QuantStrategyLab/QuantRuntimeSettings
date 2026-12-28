@@ -49,7 +49,6 @@ function testEnv() {
     EXECUTION_EVIDENCE_SYNC_TOKEN: "test-execution-evidence-sync-token",
     IBKR_RUNTIME_DAILY_SYNC_TOKEN: "test-ibkr-runtime-daily-sync-token",
     ACCOUNT_FACTS_SYNC_TOKEN: "test-account-facts-sync-token",
-    BINANCE_ACCOUNT_FACTS_SYNC_TOKEN: "test-binance-account-facts-sync-token",
     ACCOUNT_DIAGNOSIS_SYNC_TOKEN: "test-account-diagnosis-sync-token",
     RESEARCH_TASK_SYNC_TOKEN: "test-research-task-sync-token",
     RESEARCH_PROMOTION_SYNC_TOKEN: "test-research-promotion-sync-token",
@@ -232,7 +231,6 @@ test("worker rejects admin-only GET routes under __readonly_verify with HTTP 403
   const adminGetRoutes = [
     ...new Set([
       ...PUBLIC_ROUTES.filter((r) => r.id.startsWith("/api/admin/") && r.effects?.GET).map((r) => r.id),
-      "/api/binance-private-scope",
       "/api/risk-profiles",
     ]),
   ];

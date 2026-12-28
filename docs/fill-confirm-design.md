@@ -7,7 +7,7 @@ owner-approved implementation is required before any runtime integration.
 ## Purpose and evidence boundary
 
 Confirm the eventual outcome of an already submitted order for IBKR, Schwab,
-LongBridge, Binance and Firstrade. Reuse each platform's existing order identity,
+LongBridge and Firstrade. Reuse each platform's existing order identity,
 protected archive, reconciliation and notification storage. The daily summary
 only projects supplied evidence; it never queries a broker or becomes an
 execution authority. Failure to confirm must remain visible, without resubmitting,
@@ -118,7 +118,6 @@ and broker API; no live capability was tested for this design.
 | IBKR | Existing order outcome / execution reconciliation; verify client/session order ID versus permanent identity and account | Gateway reconnect, partials, late executions, options legs, executions unavailable despite terminal status |
 | Schwab | Existing archived submission/order identity and order/execution readback | Outer report success versus inner status, replaced child orders, receipt time skew and source conflicts |
 | LongBridge | Existing account-scoped order details and executions producer | Market/account separation, decimal quantities, delayed updates, cancelled partials |
-| Binance | Existing account/product-scoped order and trade facts | Spot versus derivatives, client/order/trade ID scope, cumulative fills, fees and decimal precision |
 | Firstrade | Existing order-history/execution adapter if available and approved | Session expiry, insufficient final-status evidence, history lag; unsupported reads remain unconfirmed |
 
 Do not infer confirmation from workflow success, a healthy heartbeat, an object
@@ -160,7 +159,7 @@ This proposal does not enable these alerts or dispatch a Telegram workflow.
 
 ## Future implementation acceptance
 
-Use fake clocks, fake IDs, in-memory storage and broker fakes only. Cover all five
+Use fake clocks, fake IDs, in-memory storage and broker fakes only. Cover all four
 brokers: working-to-filled, deadline expiry, partial then cancelled, rejected,
 missing ID, read failure after partial evidence, permission failure, rate limits,
 restart recovery, concurrent CAS conflict, out-of-order observations, corrected

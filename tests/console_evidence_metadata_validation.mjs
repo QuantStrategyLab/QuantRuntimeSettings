@@ -13,7 +13,7 @@ const normalized = __test.normalizeStrategyProfilesPayload([
   profile("empty", { allowed_execution_modes: [] }),
   profile("missing_modes", { allowed_execution_modes: undefined }),
   profile("frozen", { frozen: true }),
-  profile("other_domain", { domain: "hk_equity" }),
+  profile("other_domain", { domain: "cn_equity" }),
   profile("nonboolean", { can_switch_live: "invalid" }),
 ]);
 const account = { supported_domains: ["us_equity"], account_scope: "HK", broker_environment: "live", label: "HK · USD" };

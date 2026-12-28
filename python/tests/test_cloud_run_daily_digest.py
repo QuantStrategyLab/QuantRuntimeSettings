@@ -87,7 +87,7 @@ class CloudRunDigestTests(unittest.TestCase):
         self.store.candidate = only_bound_candidate
         self.run_request(configuration=self.enable(), platform_config=platform_config)
         text = self.sent[0]
-        self.assertIn('Platforms without a digest source: IBKR, LongBridge, Binance, Firstrade, QMT', text)
+        self.assertIn('Platforms without a digest source: IBKR, LongBridge, Firstrade, QMT', text)
         self.assertNotIn('Console aggregates platform data', text)
         self.assertEqual(text.count('🏦 '), 1)
 
@@ -100,7 +100,7 @@ class CloudRunDigestTests(unittest.TestCase):
         }
         self.run_request(configuration=self.enable(), platform_config=platform_config)
         text = self.sent[0]
-        self.assertIn('Platforms without a digest source: IBKR, LongBridge, Binance, Firstrade', text)
+        self.assertIn('Platforms without a digest source: IBKR, LongBridge, Firstrade', text)
         self.assertNotIn('QMT', text)
         self.assertNotIn('Console aggregates platform data', text)
 
@@ -671,11 +671,11 @@ class CloudRunDigestTests(unittest.TestCase):
         self.assertNotIn(ROW['opaque_account_uid'], stream.getvalue())
         self.assertNotIn('Daily account report', stream.getvalue())
 
-    def test_five_platform_raw_account_ids_are_not_rendered(self):
+    def test_platform_raw_account_ids_are_not_rendered(self):
         from contextlib import redirect_stdout, redirect_stderr
         from dataclasses import replace
         identities = {'ibkr': 'U0000001', 'schwab': '00000002', 'firstrade': '00000003',
-                      'longbridge': 'LB000004', 'binance': 'fake-binance-user'}
+                      'longbridge': 'LB000004'}
         expected, sources, mappings = [], {}, {}
         for platform, identity in identities.items():
             item = {**ROW, 'platform_id': platform, 'order_count': 1, 'fill_count': 1}
@@ -694,7 +694,7 @@ class CloudRunDigestTests(unittest.TestCase):
         for identity in identities.values():
             self.assertNotIn(identity, self.sent[0])
             self.assertNotIn(identity, public)
-        self.assertEqual(self.sent[0].count('Orders submitted: 1 | Fill reports: 1'), 5)
+        self.assertEqual(self.sent[0].count('Orders submitted: 1 | Fill reports: 1'), len(identities))
 
     def test_approved_private_binding_hint_is_applied_to_its_exact_target(self):
         from dataclasses import replace
@@ -786,7 +786,7 @@ class CloudRunDigestTests(unittest.TestCase):
         from dataclasses import replace
 
         binding = {**EXPECTED[0], 'platform_id': 'schwab', 'receipt_candidate': True,
-                   'expected_runs': 22, 'strategy_profile': 'crypto_live_pool_rotation'}
+                   'expected_runs': 22, 'strategy_profile': 'synthetic_hourly'}
         cfg = replace(self.enable(), expected=[binding])
         row = {**{k: v for k, v in ROW.items() if k != 'notification_event'},
                **{k: binding[k] for k in app.IDENTITY},

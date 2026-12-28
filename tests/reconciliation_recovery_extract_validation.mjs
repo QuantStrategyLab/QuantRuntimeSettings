@@ -145,7 +145,7 @@ assert.equal(emptyReconciliationRecoverySourceSnapshot("x").source_id, "unavaila
 const now = Date.parse("2026-11-14T12:00:00.000Z");
 const recovery = normalizeReconciliationRecoveryRequest({
   recovery_id: "demo_recovery",
-  platform: "binance",
+  platform: "firstrade",
   strategy_profile: "soxl_soxx_trend_income",
   environment: "live",
   reconciliation_state: "RECONCILE_ONLY",

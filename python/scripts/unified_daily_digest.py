@@ -294,7 +294,7 @@ def _render_consolidated(payload: DailyDigestInput, *, max_units: int,
         _execution_unconfirmed(row) for row in payload.runs) else ""
     lines.append(" · ".join(counts) + confirmation)
     inventory = []
-    platforms = dict.fromkeys(("ibkr", "schwab", "firstrade", "longbridge", "binance", "qrs", *sources))
+    platforms = dict.fromkeys(("ibkr", "schwab", "firstrade", "longbridge", "qrs", *sources))
     for platform in platforms:
         source = sources.get(platform)
         fallback = ("管理站" if zh else "Management console") if platform == "qrs" else ""

@@ -3,7 +3,7 @@
  *
  * Pure zero-external-side-effect leaf module under application/credential_calendar/:
  * - Imports only inward from application/naming_canonical/.
- * - Defines the closed 5-platform universe (#1220), finite opaque credential_id
+ * - Defines the closed 4-platform universe (#1220), finite opaque credential_id
  *   allowlist, finite opaque renewal_runbook_ref allowlist, and closed suppression
  *   reasons. Contains ZERO raw account IDs, ZERO secrets, and ZERO private locators.
  */
@@ -44,7 +44,6 @@ export const CREDENTIAL_TYPES = Object.freeze([
   "longbridge_live_access_token",
   "longbridge_live_hk_access_token",
   "schwab_oauth_refresh_token",
-  "binance_api_key_dormant",
   "firstrade_session_credential",
 ]);
 export const CREDENTIAL_TYPE_SET = new Set(CREDENTIAL_TYPES);
@@ -59,7 +58,6 @@ export const CREDENTIAL_TYPE_LABELS = deepFreeze({
   longbridge_live_access_token: "LongBridge SG",
   longbridge_live_hk_access_token: "LongBridge HK",
   schwab_oauth_refresh_token: "Schwab",
-  binance_api_key_dormant: "Binance",
   firstrade_session_credential: "Firstrade",
 });
 
@@ -69,7 +67,6 @@ export const CREDENTIAL_TYPE_KINDS = deepFreeze({
   longbridge_live_access_token: "oauth_refresh",
   longbridge_live_hk_access_token: "oauth_refresh",
   schwab_oauth_refresh_token: "oauth_refresh",
-  binance_api_key_dormant: "api_key",
   firstrade_session_credential: "session",
 });
 
@@ -100,7 +97,6 @@ export const CREDENTIAL_PHASES = Object.freeze([
 ]);
 
 export const SUPPRESSION_REASONS = Object.freeze([
-  "platform_dormant_under_v2",
   "no_automated_credential_api",
   "environment_disabled",
   "feature_not_provisioned",
@@ -127,10 +123,6 @@ export const REGISTERED_RUNBOOK_REFS = deepFreeze({
   "runbook:cred:schwab-oauth-refresh:v1": {
     platform: "schwab",
     credential_type: "schwab_oauth_refresh_token",
-  },
-  "runbook:cred:binance-dormant-review:v1": {
-    platform: "binance",
-    credential_type: "binance_api_key_dormant",
   },
   "runbook:cred:firstrade-manual-review:v1": {
     platform: "firstrade",
@@ -183,15 +175,6 @@ export const REGISTERED_CREDENTIALS = deepFreeze({
     account_slot: "schwab:live:main",
     renewal_runbook_ref: "runbook:cred:schwab-oauth-refresh:v1",
     expected_ttl_days: 7,
-  },
-  cred_binance_live_dormant: {
-    credential_id: "cred_binance_live_dormant",
-    platform: "binance",
-    credential_type: "binance_api_key_dormant",
-    default_environment: "live",
-    account_slot: "binance:live:dormant",
-    renewal_runbook_ref: "runbook:cred:binance-dormant-review:v1",
-    expected_ttl_days: null,
   },
   cred_firstrade_live_main: {
     credential_id: "cred_firstrade_live_main",

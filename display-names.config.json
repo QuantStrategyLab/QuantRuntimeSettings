@@ -1,23 +1,5 @@
 {
   "accounts": {
-    "binance": {
-      "crypto_combo": {
-        "en": "live",
-        "zh": "实盘"
-      },
-      "default": {
-        "en": "live",
-        "zh": "实盘"
-      },
-      "Binance": {
-        "en": "live",
-        "zh": "实盘"
-      },
-      "binance": {
-        "en": "live",
-        "zh": "实盘"
-      }
-    }
   },
   "lanes": {
     "live": {
@@ -54,10 +36,6 @@
     "cn_stock_momentum_rotation": {
       "zh": "A股股票动量轮动",
       "en": "CN Stock Momentum Rotation"
-    },
-    "crypto_leader_rotation": {
-      "en": "Crypto Leader Rotation",
-      "zh": "加密领涨轮动"
     },
     "global_etf_confidence_vol_gate": {
       "zh": "全球 ETF 置信波动门控",

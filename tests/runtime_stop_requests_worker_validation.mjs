@@ -19,7 +19,7 @@ function account(extra = {}) {
     deployment_selector: "synthetic-hk", account_scope: "HK",
     account_selector: "synthetic-account", service_name: "longbridge-quant-hk-service",
     runtime_status_target_id: "longbridge.hk",
-    supported_domains: ["hk_equity"], broker_environment: "paper",
+    supported_domains: ["us_equity"], broker_environment: "paper",
     default_execution_mode: "live", default_strategy_profile: "retired-synthetic-profile",
     ...extra,
   };

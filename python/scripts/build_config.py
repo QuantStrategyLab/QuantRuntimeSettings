@@ -1211,7 +1211,7 @@ def strategy_to_json_compat(strategies: dict) -> list[dict]:
 
 
 def _sort_key(sdata: dict) -> tuple[int, str]:
-    domain_order = {"us_equity": 0, "hk_equity": 1, "cn_equity": 2, "crypto": 3}
+    domain_order = {"us_equity": 0, "cn_equity": 1}
     return (domain_order.get(sdata.get("domain", ""), 99), sdata.get("label", ""))
 
 

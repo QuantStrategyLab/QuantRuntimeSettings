@@ -3,7 +3,7 @@ import { DeskError, deskResponse, deskJson, deskErrorResponse } from "./http.js"
 import { withIdempotency } from "./idempotency.js";
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { OBSERVATION_ROLES } from "../strategy_and_account_normalizers/constants.js";
-import { platformDefaultObservationRole, validatePlatformAccountId } from "../../platform_adapters.js";
+import { isPlatformRetired, platformDefaultObservationRole, validatePlatformAccountId } from "../../platform_adapters.js";
 
 export const READBACK_KEYS = Object.freeze(["strategy_profile", "broker_environment", "income_layer_enabled",
   "option_overlay_enabled", "reserved_cash_floor", "reserved_cash_ratio", "dca_mode",
@@ -27,7 +27,7 @@ const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
 /**
  * Control-plane role of one configured target. An explicit, recognized
  * `config.observation_role` wins; a target without one keeps the V2 Option A
- * dormant default (`snapshot_only: true` or the Binance snapshot-only platform)
+ * dormant default (`snapshot_only: true`)
  * and everything else is an active control target.
  */
 export function targetObservationRole(target) {
@@ -38,7 +38,7 @@ export function targetObservationRole(target) {
       if (OBSERVATION_ROLE_SET.has(normalized)) return normalized;
     }
     // An unrecognized declared role fails safe into the control plane across all
-    // platforms (including Binance) so a typo cannot silently shrink coverage.
+    // platforms so a typo cannot silently shrink coverage.
     return "active";
   }
   if (target?.config?.snapshot_only === true) return "snapshot_only";
@@ -291,7 +291,7 @@ export function buildReadback({ target, observed, platform = {}, platformReason 
 }
 
 export function readbackTargets(config) {
-  return Object.entries(config.options || {}).flatMap(([platform, options]) => options.map(option => ({
+  return Object.entries(config.options || {}).filter(([platform]) => !isPlatformRetired(platform)).flatMap(([platform, options]) => options.map(option => ({
     id: `${platform}/${option.target_name}`, platform, key: option.key, config: option, revision: config.revision, optionsCount: options.length,
   })));
 }

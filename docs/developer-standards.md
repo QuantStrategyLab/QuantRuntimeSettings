@@ -11,12 +11,10 @@ QuantRuntimeSettings (configuration + Strategy Switch Console)
 
 Strategy repositories (independent)
 ├── CnEquityStrategies                -> cn_equity domain
-├── UsEquityStrategies                -> us_equity domain
-├── HkEquityStrategies                -> hk_equity domain
-└── CryptoStrategies                  -> crypto domain
+└── UsEquityStrategies                -> us_equity domain
 
 Execution platforms (independent)
-└── IBKR / Charles Schwab / Firstrade / LongBridge -> us_equity, hk_equity
+└── IBKR / Charles Schwab / Firstrade / LongBridge -> us_equity
 ```
 
 ## Configuration workflow

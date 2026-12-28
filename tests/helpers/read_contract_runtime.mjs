@@ -299,7 +299,7 @@ export function witnessFixtures(sources, consoleDir) {
     },
     "graph-unpinned-package": { edits: readInject("    new ReviewChild().invoke(this.sql);", 'import { ReviewBase } from "synthetic-unpinned-base";\nclass ReviewChild extends ReviewBase {}\n') },
     "graph-builtin-rejected": { edits: [{ file: DO, prepend: 'import { readFileSync as reviewRead } from "node:fs";\n' }] },
-    "graph-alternate-url": { edits: [{ file: DO, prepend: 'import { binanceDetailCommand as reviewCopy } from "../../binance_detail_archive.js?copy";\n' }] },
+    "graph-alternate-url": { edits: [{ file: DO, prepend: 'import { runtimeDailyTarget as reviewCopy } from "../../runtime_daily_contract.js?copy";\n' }] },
     "bounds-task-budget": { edits: [readEdit("const reviewLoop = () => { setTimeout(reviewLoop, 0); setTimeout(reviewLoop, 0); }; reviewLoop();")] },
     "bounds-interval": { edits: [readEdit("setInterval(() => {}, 0);")] },
     "bounds-delayed-timer": { edits: [readEdit("setTimeout(() => {}, 1000);")] },

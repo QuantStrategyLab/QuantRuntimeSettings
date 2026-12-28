@@ -67,7 +67,7 @@ multiple accounts share the same failure text. Budget selection keeps account
 summaries before optional observations and never retains an observation after
 omitting its account context.
 
-The legacy consolidated preview lists IBKR, Schwab, Firstrade, LongBridge, Binance and the
+The legacy consolidated preview lists IBKR, Schwab, Firstrade, LongBridge and the
 management console. An explicitly unbound source says it is not included and
 its run state is unknown. A missing inventory says coverage is unknown. This
 display does not bind a new source, collect another platform, or make unknown
@@ -105,11 +105,6 @@ When run counts may overlap, the report shows the largest verified count or
 number of distinct observed records, whichever is higher. The total remains
 unknown. Approved risk blocks show the verified reason. An unconfirmed execution
 only carries a pending order status when there is evidence of an order.
-
-Binance is retired. The daily digest no longer reads the console's Binance
-account-facts snapshot endpoint or the `DIGEST_BINANCE_SNAPSHOT_ENDPOINT` /
-`DIGEST_BINANCE_SNAPSHOT_TOKEN` settings; portfolio and console rendering keep
-the existing retired-platform handling.
 
 The account report omits runtime links and technical evidence. The compact
 deadline fallback keeps trades, assets and holdings unknown and retains the
@@ -333,9 +328,7 @@ sender and schedules still holds.
    credentials in its digest job and an unconditional dry-run sender. Its old
    installable workflow copy has been removed; do not reinstall it.
 4. Disable the old VPS briefing sender/timer only after verifying it owns no
-   required collector work. Retain Binance's original collector/runtime and
-   archived financial evidence. Remove uninstalled VPS relay proposals, not
-   unrelated systemd units or other organizations' AI services.
+   required collector work. Preserve archived financial evidence.
 5. Validate the next natural report and same-day duplicate suppression, then
    extend target coverage in the existing platform order. Revert a Cloud Run
    image against the same ledger if necessary. Never re-enable the old Actions
@@ -419,7 +412,7 @@ execution processing and cannot replace an unknown fill count.
 
 Known zero counters suppress a row only when its execution and evidence state
 are healthy. Blocked or failed runs remain visible with zero observed orders.
-LongBridge and Binance use the same identity, window, deduplication and unknown
+LongBridge uses the same identity, window, deduplication and unknown
 coverage rules as other brokers. Platform support does not create production
 bindings or turn a disabled target into a verified zero-activity window.
 

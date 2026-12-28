@@ -99,6 +99,8 @@ export function normalizeStrategyProfilesPayload(payload, fieldName = "strategy 
     assertPlainObject(item, `${fieldName}[${index}]`);
     const profile = cleanCurrentStrategy(item.profile || item.strategy_profile);
     if (!profile) throw new Error(`${fieldName}[${index}].profile is invalid`);
+    // Old stores can contain retired profiles alongside the active catalog.
+    if (["hk_equity", "crypto"].includes(String(item.domain || "").trim()) || /^(hk|crypto)[_-]/.test(profile)) continue;
     if (seen.has(profile)) continue;
     seen.add(profile);
     const entry = {
@@ -428,15 +430,18 @@ export function normalizeSupportedDomains(value, fieldName) {
   const items = Array.isArray(value)
     ? value
     : String(value || "").split(/[\s,;]+/);
-  if (!items.length || items.length > STRATEGY_HEALTH_DOMAINS.length) {
+  // The previous four-domain catalog can still appear in stored account options.
+  if (!items.length || items.length > 4) {
     throw new Error(`${fieldName} must list one or more strategy domains`);
   }
   const result = [];
   for (const item of items) {
+    // A retired-only restriction must not grant access to another market.
+    if (item === "hk_equity" || item === "crypto") continue;
     const domain = cleanStrategyDomain(item, fieldName);
     if (!result.includes(domain)) result.push(domain);
   }
-  if (!result.length) throw new Error(`${fieldName} must list one or more strategy domains`);
+  if (!result.length) return [...new Set(items)];
   return result;
 }
 

@@ -283,11 +283,11 @@ assert.equal(unclassifiedInterval.primary[1].breakBefore, true,
   "missing both an account observation and a benchmark close is not proof of a holiday");
 const cryptoPoints = ["2026-10-16", "2026-10-17", "2026-10-18", "2026-10-19"]
   .map((date, i) => ({ date, value: 100 + i, externalFlow: 0 }));
-const cryptoHistory = { id: "binance:synthetic-crypto", currency: "USDT", crypto: true, points: cryptoPoints };
+const cryptoHistory = { id: "legacy:synthetic-crypto", currency: "USDT", crypto: true, points: cryptoPoints };
 const cryptoGap = { ...cryptoHistory, points: [cryptoPoints[0], cryptoPoints[3]] };
 assert.equal(aggregateEquity([cryptoGap]).points[1].breakBefore, true);
 assert.equal(aggregateEquityHistory([cryptoGap], "USDT").points[1].breakBefore, true);
-const cryptoBlocks = performanceBlocks({ accounts: [{ platform: "binance", account_key: "synthetic-crypto" }],
+const cryptoBlocks = performanceBlocks({ accounts: [{ platform: "legacy", account_key: "synthetic-crypto" }],
   histories: [cryptoHistory], today: cryptoPoints.at(-1).date, year: 2026, month: 10,
   benchmarks: [{ id: "synthetic-us-stock-index", points: [
     { date: "2026-10-16", value: 100 }, { date: "2026-10-19", value: 101 }] }] });
@@ -295,22 +295,6 @@ assert.deepEqual(cryptoBlocks.returns.points.map(p => p.date), cryptoPoints.map(
   "a qualified crypto curve retains Saturday and Sunday instead of adopting a stock benchmark calendar");
 assert.deepEqual(cryptoBlocks.returns.benchmarks, []);
 assert.equal(cryptoBlocks.returns.coverage.trading_dates, "calendar_days");
-const cryptoRoute = await performanceResponse(new Request(
-  "https://synthetic.invalid/api/performance/assets?scope=synthetic-crypto&platform=binance"), {}, {
-  json: (body, status = 200) => Response.json(body, { status }),
-  readSession: async () => ({ allowed: true }),
-  accountOptions: async () => ({ options: { binance: [{ key: "synthetic-crypto", broker_environment: "live" }] } }),
-  facts: async () => Response.json({ accounts: [] }),
-  wallet: async () => Response.json({ currency: "USDT", points: cryptoGap.points.map(p => ({
-    observation_date: p.date, observed_at: `${p.date}T12:00:00Z`, amount: String(p.value) })) }),
-  history: async () => { throw Error("broker history must not be used for crypto"); },
-  benchmarks: async () => Response.json({ points: [] }),
-});
-assert.equal(cryptoRoute.status, 200);
-const cryptoRouteBody = await cryptoRoute.json();
-assert.deepEqual(cryptoRouteBody.points.map(p => p.date), cryptoGap.points.map(p => p.date));
-assert.equal(cryptoRouteBody.points[1].breakBefore, true,
-  "the wallet route carries 24x7 semantics to the published asset curve");
 console.log("backend_core_market_calendar_regression: PASS (stock weekends, declared/unknown closures, crypto 24x7 and untrimmed observations)");
 
 await import("./native_daily_returns_validation.mjs");

@@ -2,6 +2,7 @@
 // SQL helpers reused by RuntimeInstances. Every action here reads SQLite or KV
 // without initializing, creating, caching, or repairing anything; `/internal/desk-read`
 // is dispatched before `initializeStorage`, and its SQL facade admits SELECT only.
+import { isPlatformRetired } from "../../platform_adapters.js";
 import { accountFactsIdentityDates } from "../account_facts/read.js";
 import { externalFlowEnabled, readExternalFlow, readExternalFlowCoverage } from "../account_facts/external_flow.js";
 import {
@@ -108,7 +109,7 @@ function readHistory(sql) {
 function readInstanceState(sql) {
   const state = readState(sql);
   return {
-    ok: true, revision: state.revision, instances: state.instances, initialized: state.initialized,
+    ok: true, revision: state.revision, instances: state.instances.filter(item => !isPlatformRetired(item.platform)), initialized: state.initialized,
     account_options: runtimeInstanceAccountOptions(state.instances), history: readHistory(sql),
     no_order: true, execution_authority_granted: false,
   };

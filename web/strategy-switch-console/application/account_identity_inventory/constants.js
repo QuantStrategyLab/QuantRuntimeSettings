@@ -89,7 +89,7 @@ export const TABLE_SPECS = Object.freeze([
     { json: ["context_json", "payload_json"] }),
   c("account_execution_reports", 8, ["platform", "account_key", "source_binding_id"], ["platform", "account_key", "source_binding_id", "context_json", "metadata_json"],
     { json: ["context_json"], reportMetadata: "metadata_json" }),
-  // Created by the Binance detail command itself, not by ordinary initialization.
+  // Historical detail storage was created separately from ordinary initialization.
   c("binance_detail_daily", 9, ["account_key", "binding_id", "observation_date"], ["account_key", "binding_id", "observation_date", "payload_json"],
     { opaque: ["payload_json"], lazy: "binance_detail_command" }),
   c("account_diagnosis_tasks", 10, ["request_id"], ["request_id", "platform", "account_key", "target_id", "trigger", "observed_at", "checks_json",

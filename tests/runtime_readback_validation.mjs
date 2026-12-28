@@ -226,7 +226,7 @@ for (const variant of ["bound", "unbound", "existing", "legacy", "instance"]) {
 
 {
   const kv = new Map([
-    ["account_options", JSON.stringify({ schwab: fixture.schwab, binance: fixture.binance })],
+    ["account_options", JSON.stringify({ schwab: fixture.schwab, binance: [{ key: "live", target_name: "live" }] })],
     ["account_observation_role:binance/live", JSON.stringify({ observation_role: "active" })],
   ]);
   const env = { STRATEGY_SWITCH_CONFIG: { get: async key => kv.get(key) ?? null, put: async () => assert.fail("unexpected write") } };

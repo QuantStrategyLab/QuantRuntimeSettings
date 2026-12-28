@@ -7,8 +7,6 @@
         "../../tests/**/*.{js,mjs}",
         "../../scripts/**/*.mjs",
         "backup_ibkr_primary_binding.mjs",
-        "binance_daily_binding.mjs",
-        "binance_daily_source_reader.mjs",
         "compare_ibkr_daily_binding.mjs",
         "configure_ibkr_period_return.mjs",
         "execute_ibkr_daily_setup.mjs",

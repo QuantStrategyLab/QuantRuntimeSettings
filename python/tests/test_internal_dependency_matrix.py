@@ -151,7 +151,6 @@ dependencies = [
         tracked_consumers = {
             "CharlesSchwabPlatform",
             "FirstradePlatform",
-            "HkEquityStrategies",
             "InteractiveBrokersPlatform",
             "LongBridgePlatform",
             "UsEquityStrategies",
@@ -250,7 +249,7 @@ dependencies = [
             {
                 "ExampleA/pyproject.toml": "quant-platform-kit @ git+https://github.com/QuantStrategyLab/QuantPlatformKit.git@a11",
                 "ExampleB/requirements.txt": "us-equity-strategies @ git+https://github.com/QuantStrategyLab/UsEquityStrategies.git@b22",
-                "ExampleB/requirements-lock.txt": "crypto-strategies @ git+https://github.com/QuantStrategyLab/CryptoStrategies.git@c33",
+                "ExampleB/requirements-lock.txt": "cn-equity-strategies @ git+https://github.com/QuantStrategyLab/CnEquityStrategies.git@c33",
             }
         )
 
@@ -259,7 +258,7 @@ dependencies = [
 
         self.assertEqual(rows, [
             ("ExampleA", "pyproject.toml", "quant-platform-kit", "QuantPlatformKit", "a11"),
-            ("ExampleB", "requirements-lock.txt", "crypto-strategies", "CryptoStrategies", "c33"),
+            ("ExampleB", "requirements-lock.txt", "cn-equity-strategies", "CnEquityStrategies", "c33"),
             ("ExampleB", "requirements.txt", "us-equity-strategies", "UsEquityStrategies", "b22"),
         ])
 

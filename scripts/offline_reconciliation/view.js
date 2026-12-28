@@ -18,7 +18,7 @@
     np: { cls: 'np', mark: '?', label: 's_np' },
   };
   const PLATFORM_LABELS = Object.freeze({
-    ibkr: 'IBKR', binance: 'Binance', schwab: 'Schwab',
+    ibkr: 'IBKR', schwab: 'Schwab',
     longbridge: 'LongBridge', firstrade: 'Firstrade',
   });
 
@@ -127,7 +127,7 @@
       },
     },
     {
-      platform: 'binance', account_key: 'acct-0002', forward_reconciliation: {
+      platform: 'firstrade', account_key: 'acct-0002', forward_reconciliation: {
         schema_version: 'qsl.forward_reconciliation_read.v1', informational_only: true,
         generated_at: '2026-11-03T00:40:00+08:00', forward_start_date: '2026-11-03',
         source_status: 'stale', source: {

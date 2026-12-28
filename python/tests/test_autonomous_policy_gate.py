@@ -117,7 +117,7 @@ class AutonomousPolicyGateTest(unittest.TestCase):
             "dependencies": {
                 "qpk": {"id": "quant-platform-kit", "revision": self._revision("3"), "artifact_sha256": self._sha("4")},
                 "strategy": {"id": "us-equity-strategies", "revision": self._revision("a"), "artifact_sha256": self._sha("5")},
-                "pipeline": {"id": "crypto-live-pool-pipelines", "revision": self._revision("6"), "artifact_sha256": self._sha("7")},
+                "pipeline": {"id": "us-equity-snapshot-pipelines", "revision": self._revision("6"), "artifact_sha256": self._sha("7")},
                 "platform": {"id": "interactive-brokers", "revision": self._revision("8"), "artifact_sha256": self._sha("9")},
             },
         }

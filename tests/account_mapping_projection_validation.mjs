@@ -239,7 +239,7 @@ const SINGLE = await collect(SINGLE_INSTANCES);
   duplicated.mapping.entries.push(structuredClone(duplicated.mapping.entries.find(entry => entry.legacy_key === "syn-acct-09")));
   const duplicate = await project({ ...inputOf(duplicated), effective: ENABLED });
   noneKnown(duplicate, "A06: duplicate reader entry");
-  assert.deepEqual(rowsOf(duplicate, "binance/syn-acct-09").map(row => [row.evidence_state, row.management_status]), [["conflict", "unknown"]], "A06: a duplicate chooses no winner");
+  assert.deepEqual(rowsOf(duplicate, "firstrade/syn-acct-09").map(row => [row.evidence_state, row.management_status]), [["conflict", "unknown"]], "A06: a duplicate chooses no winner");
 }
 
 // A07 current-state-consistency: the derived identity must still be the one

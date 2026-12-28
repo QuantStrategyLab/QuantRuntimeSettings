@@ -6,9 +6,7 @@ call per daily report. Sharing a bot with platform runtimes does not combine
 their independent sends: cycle notifications and urgent attention pages are
 separate from the scheduled central digest.
 
-Binance [PR #378](https://github.com/QuantStrategyLab/BinancePlatform/pull/378)
-adds opt-in candidates and intentionally does not enable production. The
-Schwab and IBKR candidate producers and this repository's private-store reader
+The Schwab and IBKR candidate producers and this repository's private-store reader
 already exist. Reuse them; no additional notify repository, bot, server,
 database or IAM changes are needed.
 

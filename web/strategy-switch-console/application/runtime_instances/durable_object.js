@@ -3,6 +3,7 @@ import { initializeExecutions } from "../account_facts/executions.js";
 import { DeskError } from "../desk/http.js";
 import { DeskReadbackStore, readbackTargets } from "../desk/readback.js";
 import { DESK_READ_DO_PATH, deskReadCapability, deskReadResponse } from "./desk_n1_readback.js";
+import { isPlatformRetired } from "../../platform_adapters.js";
 import { HttpError } from "../http_error.js";
 import { KvDirectory, DIRECTORY_PATH } from "../../kv_directory.js";
 import { initializeSecretRotation, durableRotationCommand } from "../../secretRotation.js";
@@ -416,7 +417,8 @@ export class RuntimeInstances {
 
   response(state) {
     return {
-      ok: true, ...state, account_options: runtimeInstanceAccountOptions(state.instances),
+      ok: true, ...state, instances: state.instances.filter(item => !isPlatformRetired(item.platform)),
+      account_options: runtimeInstanceAccountOptions(state.instances),
       history: this.sql.exec("SELECT entry FROM instance_history ORDER BY revision DESC LIMIT 50").toArray().map((row) => JSON.parse(row.entry)),
       no_order: true, execution_authority_granted: false,
     };

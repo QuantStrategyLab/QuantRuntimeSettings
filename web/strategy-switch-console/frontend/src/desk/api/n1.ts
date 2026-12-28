@@ -180,7 +180,7 @@ const BOOK_RUNTIME_FIELDS: Record<string, Check> = {
 // ---------------------------------------------------------------- ribbon
 
 const isSession = (value: unknown) => closed(value, {
-  market: oneOf("US", "HK", "CN"), state: oneOf("open", "closed", "pre", "post", "unknown"),
+  market: oneOf("US", "CN"), state: oneOf("open", "closed", "pre", "post", "unknown"),
   open_utc: nullable(isClock), close_utc: nullable(isClock), next_change_at: nullable(isIso), holiday: nullable(isString),
 });
 const isTape = (value: unknown) => closed(value, {

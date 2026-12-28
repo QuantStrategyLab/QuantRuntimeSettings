@@ -80,12 +80,11 @@ for (const [observations, reason] of [[[], "no_snapshot"], [[points[0]], "insuff
 const { performanceResponse } = await import("../web/strategy-switch-console/application/console_api/performance_routes.js");
 const deps = {
   json: (body, status = 200) => Response.json(body, { status }), readSession: async () => ({ allowed: true }),
-  accountOptions: async () => ({ options: { synthetic: [{ key: "alpha" }], binance: [{ key: "wallet" }] } }),
+  accountOptions: async () => ({ options: { synthetic: [{ key: "alpha" }] } }),
   facts: async () => Response.json({ accounts: [input.accounts[0]] }),
   history: async request => new URL(request.url).searchParams.get("projection") === "currencies"
     ? Response.json({ok:true,platform:"synthetic",account_key:"alpha",projection:"currencies",currencies:["USD"]})
     : Response.json({ platform: "synthetic", account_key: "alpha", currencies: ["USD"], series: { currency: "USD", points: [] } }),
-  wallet: async () => Response.json({ currency: "USDT", points: [{ observation_date: "2026-10-16", observed_at: "2026-10-16T10:00:00Z", amount: "50" }] }),
   benchmarks: async () => Response.json({ points: [] }),
 };
 const request = new Request("https://console.example/api/performance/assets");
@@ -94,9 +93,7 @@ assert.equal(response.status, 200);
 const body = await response.json();
 assert.equal(body.per_currency.find((r) => r.currency === "USD").total, 100);
 assert.notEqual(body.per_currency.find((r) => r.currency === "USD").unavailable_reason, "incomplete_account_coverage", "history failures do not remove valid current snapshots");
-assert.equal(body.per_currency.find((r) => r.currency === "USDT").total, 50);
 assert.equal(body.freshness_summary.threshold_hours, 1);
-assert.equal(body.account_freshness.find((r) => r.platform === "binance").as_of, "2026-10-16T10:00:00Z");
 assert.equal((await performanceResponse(new Request(request.url, { method: "POST" }), {}, deps)).status, 405);
 assert.equal((await performanceResponse(request, {}, { ...deps, readSession: async () => null })).status, 401);
 console.log("console_currency_totals_validation: PASS (native totals, zero/empty/partial, timestamp thresholds, per-account flags, qualified drawdown, honest reasons, read-only adapter)");

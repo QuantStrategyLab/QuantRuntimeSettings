@@ -79,9 +79,9 @@ const ranged = alertsOk.items.find(item => item.id === "alert_demo_0005");
 assert.deepEqual(alertWhen(ranged), { kind: "range", first: "14:26", last: "14:31" });
 
 // 5. Logs model: runs and drift come from the ribbon tape, levels from the tail.
-assert.deepEqual(runSummary(ribbonOk.tape), { runs: 5, drift: 1 });
+assert.deepEqual(runSummary(ribbonOk.tape), { runs: 4, drift: 1 });
 assert.deepEqual(runSummary([]), { runs: 0, drift: 0 });
-assert.deepEqual(levelCounts(logsOk.items), { all: 11, error: 1, warn: 2, info: 7, debug: 1 });
+assert.deepEqual(levelCounts(logsOk.items), { all: 10, error: 1, warn: 2, info: 6, debug: 1 });
 assert.equal(tapeStateKey({ state: "done", outcome: "drift" }), "tape.outcome.drift");
 assert.equal(tapeStateKey({ state: "scheduled", outcome: null }), "tape.state.scheduled");
 

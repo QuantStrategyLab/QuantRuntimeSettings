@@ -3,7 +3,7 @@ import json
 
 
 def dry_run_name(platform):
-    return "BINANCE_DRY_RUN" if platform == "binance" else f"{platform.upper()}_DRY_RUN_ONLY"
+    return f"{platform.upper()}_DRY_RUN_ONLY"
 
 
 def effective_name(values, name):

@@ -182,11 +182,10 @@ export function applyCashflowPerformance(blocks, input, env) {
     cashflow_method: r.cashflow_method, approximate: r.approximate,
     ...(r.approximate ? { sizing_eligible: false, breaker_eligible: false, verdict_eligible: false, method_version: null } : {}) });
   if (blocks.summary.metric_reasons) blocks.summary.metric_reasons.twr = null;
-  const crypto = input.accounts.every(account => account.platform === "binance");
   const daily = r.periods.flatMap(({ date }) => {
-    if (!crypto && [0, 6].includes(new Date(dateMs(date)).getUTCDay())) return [];
+    if ([0, 6].includes(new Date(dateMs(date)).getUTCDay())) return [];
     let previous = dateMs(date) - 86400000;
-    if (!crypto) while ([0, 6].includes(new Date(previous).getUTCDay())) previous -= 86400000;
+    while ([0, 6].includes(new Date(previous).getUTCDay())) previous -= 86400000;
     const previousDate = new Date(previous).toISOString().slice(0, 10);
     const periods = r.periods.filter(period => period.date > previousDate && period.date <= date);
     if (periods[0]?.previous_date !== previousDate || periods.at(-1)?.date !== date) return [];

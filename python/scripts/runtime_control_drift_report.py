@@ -40,7 +40,6 @@ PLATFORM_FLAG_NAMES: dict[str, dict[str, str]] = {
                "reserve": "SCHWAB_RESERVED_CASH_RATIO"},
     "firstrade": {"dry_run": "FIRSTRADE_DRY_RUN_ONLY", "cash_only": "FIRSTRADE_CASH_ONLY_EXECUTION",
                   "reserve": "FIRSTRADE_RESERVED_CASH_RATIO"},
-    "binance": {"dry_run": "BINANCE_DRY_RUN"},
     "qmt": {"dry_run": "QMT_DRY_RUN_ONLY"},
 }
 LEGACY_CASH_ONLY = "CASH_ONLY_EXECUTION"

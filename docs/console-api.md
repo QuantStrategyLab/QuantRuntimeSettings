@@ -136,8 +136,8 @@ history. `currency` selects one native-currency cohort; if omitted, the first
 currency in sorted order is used. Unknown selections return 400. The calendar
 uses that cohort's existing cashflow or broker-native return calculation; it
 does not sum currencies, convert asset changes into returns, or treat missing
-cashflows as zero. Crypto observation dates remain calendar days, including
-weekends. Other performance endpoints retain their existing multi-currency
+cashflows as zero.
+Other performance endpoints retain their existing multi-currency
 response and do not inherit the calendar selection.
 
 Daily calendar cells actually replaced by the timed-flow or qualified native
@@ -273,9 +273,8 @@ contains `account_key`, `target_id`, `source_binding_id`, `strategy_profile`,
 `target_key`, and optionally `platform` (omitted for existing IBKR entries).
 IBKR target keys use `service|strategy_profile|scope|opaque`, with a random
 32-character lowercase hexadecimal suffix. Entries must uniquely match their
-existing protected account option and source binding. Binance uses its existing
-wallet binding; the protected registration must be established only after its
-runtime target and wallet identity are independently matched. Missing registration is `not_connected`; collisions
+existing protected account option and source binding.
+Missing registration is `not_connected`; collisions
 or mismatches are `partial/runtime_daily_binding_conflict`, and unreadable
 registration or bindings are `read_failed`. Stored records are checked against
 the registration and binding fingerprint, so a change cannot reattribute history.
@@ -408,29 +407,6 @@ was atomic and do not authorize a deployment or rollback.
 `unknown` reports diagnostic uncertainty. It is never a successful delivery
 and never a root-cause determination.
 
-## Native Binance account-card reads
-
-Account cards and account details read the existing authenticated
-`GET /api/binance-account-facts` independently of `/api/account-facts`.
-Match the report to the directory by exact `platform` and `account_key`; a
-different account's report must not supply its amount, timestamp or asset count.
-Refresh uses the same explicit page refresh as the other account sources.
-
-`report_status=available` covers the reported Spot + Flexible Earn quantities.
-The optional `wallet_valuation` has its own scope,
-`provider_returned_wallet_rows`, and its own observation time. Display a valid
-decimal-string USDT amount as **Wallet valuation**, preserving its precision
-and the amount-visibility preference. It is not account NAV, cash, cost basis,
-profit or TWR and does not join the generic live-account total. Funding, margin,
-futures and locked Earn remain outside the quantity inventory's coverage.
-
-Missing or unavailable valuation does not erase valid scoped quantities.
-A successful empty inventory is distinct from missing reports, expired reports,
-unavailable sources and HTTP read failures. None of these states supplies zero
-or implies that a previously connected source was never connected. Keep scope
-and diagnostic state in accessible titles and machine-readable attributes
-without adding persistent audit prose to the account cards.
-
 ## Run-control availability
 
 `/api/accounts/run-controls` is the backend authority for button availability.
@@ -445,9 +421,7 @@ that the later request will succeed.
 The display API requires admin for action buttons, while legacy POST permissions
 remain unchanged. Generic enable stays false with
 `strategy_application_not_connected`. Stop uses configured target identity and
-existing durable HK pending/unknown state. Resume is offered only after the
-existing Binance source validator accepts a fresh backend read; its opaque
-`resume_binding.runtime_target_sha256` is passed to the existing controller.
+existing durable HK pending/unknown state. Resume is unavailable.
 Profile approval requires a current identity-bound, profile-only draft, a
 selectable non-DCA profile, a fresh readback of a disabled runtime target and
 no active application. This API never approves, dispatches or changes anything.

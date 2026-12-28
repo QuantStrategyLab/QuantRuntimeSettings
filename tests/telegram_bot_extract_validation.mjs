@@ -257,7 +257,7 @@ assert.deepEqual(violations(base, "http.js"), []);
 
 // The injected bot dependency object: exact keys, no session reader, read-only storage commands.
 const botDeps = __test.deskN1Deps(BOT_READ_SESSION);
-const REVIEWED_KEYS = ["auth", "now", "options", "profiles", "domains", "eligibility", "command", "factsBindings", "factsStored", "binanceFacts",
+const REVIEWED_KEYS = ["auth", "now", "options", "profiles", "domains", "eligibility", "command", "factsBindings", "factsStored",
   "runtimeLifecycle", "ownerQueueSources", "readbacks9a", "cashFlows", "readFxToBase", "managementReadback", "daily", "runtimeDay"].sort();
 assert.deepEqual(Object.keys(botDeps).sort(), REVIEWED_KEYS);
 assert.equal(botDeps.ownerQueueSources, undefined);
@@ -271,7 +271,7 @@ const depsFile = ts.createSourceFile("worker_deps.js", depsSource, ts.ScriptTarg
 const fnBody = (name) => depsFile.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === name);
 const calledIn = (fn) => { const names = new Set(); (function v(n) { if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) names.add(n.expression.text); ts.forEachChild(n, v); })(fn); return names; };
 const STORAGE_READS = new Set(["loadAccountOptionsConfig", "loadStrategyProfilesConfig", "loadAccountFactsBindings", "loadStoredAccountFactsMap",
-  "loadStoredBinanceAccountFacts", "aggregateRuntimeTargetLifecycleSources", "readAccountCashFlows", "deskN1ReadCommand", "readConfigJson",
+  "aggregateRuntimeTargetLifecycleSources", "readAccountCashFlows", "deskN1ReadCommand", "readConfigJson",
   "readConfigJsonBatch", "readOwnerQueueSources12A", "deskReadbackSessionOwner", "supportedDomainsForAccount", "runtimeDailyReadModelEnabled",
   "runtimeDailyPublicBindings", "runtimeDailyRegisteredBindings", "runtimeDailyResponse", "todaySummary", "buildDeskN1BaseDeps", "buildDailyDeps", "readRegistered", "digestFxToBase"]);
 for (const name of ["buildDeskN1BaseDeps", "buildDailyDeps", "buildDeskN1Deps"]) {

@@ -30,7 +30,6 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     }),
     dailyProjection: DEFAULT_DAILY_PROJECTION_POLICY,
     defaultObservationRole: "active",
-    retired: false,
   }),
   longbridge: Object.freeze({
     id: "longbridge",
@@ -52,7 +51,6 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
       allowUnboundLegacyRecord: true,
     }),
     defaultObservationRole: "active",
-    retired: false,
   }),
   schwab: Object.freeze({
     id: "schwab",
@@ -74,7 +72,6 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
       allowUnboundLegacyRecord: false,
     }),
     defaultObservationRole: "active",
-    retired: false,
   }),
   firstrade: Object.freeze({
     id: "firstrade",
@@ -93,26 +90,6 @@ export const PLATFORM_DESCRIPTORS = Object.freeze({
     }),
     dailyProjection: DEFAULT_DAILY_PROJECTION_POLICY,
     defaultObservationRole: "active",
-    retired: false,
-  }),
-  binance: Object.freeze({
-    id: "binance",
-    label: "Binance",
-    shortCode: "BN",
-    identityStyle: "dormant",
-    accountIdPattern: null,
-    paperAccountIdPattern: null,
-    sourceKinds: Object.freeze([]),
-    externalFlowSource: null,
-    capabilities: Object.freeze({
-      history: false,
-      externalFlow: false,
-      runtimeControl: false,
-      storedCredentialMaintenance: false,
-    }),
-    dailyProjection: DEFAULT_DAILY_PROJECTION_POLICY,
-    defaultObservationRole: "snapshot_only",
-    retired: true,
   }),
 });
 
@@ -136,7 +113,7 @@ export function platformLabel(platform) {
   return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : "";
 }
 
-/** Canonical 2-letter avatar badge code (e.g. "IB", "LB", "SC", "FT", "BN"). */
+/** Canonical 2-letter avatar badge code (e.g. "IB", "LB", "SC", "FT"). */
 export function platformShortCode(platform) {
   const descriptor = getPlatformDescriptor(platform);
   if (descriptor) return descriptor.shortCode;
@@ -169,7 +146,8 @@ export function platformDefaultObservationRole(platform) {
 
 /** True when a platform has been retired and should be excluded from active Desk views. */
 export function isPlatformRetired(platform) {
-  return getPlatformDescriptor(platform)?.retired === true;
+  // Previously saved rosters and cached responses may still contain this account.
+  return normalizePlatformKey(platform) === "binance";
 }
 
 /** True when a platform names accounts by validated broker account IDs (e.g., IBKR U/DU IDs). */

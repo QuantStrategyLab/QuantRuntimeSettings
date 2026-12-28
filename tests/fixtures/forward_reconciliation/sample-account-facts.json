@@ -28,7 +28,7 @@
       }
     },
     {
-      "platform": "binance",
+      "platform": "firstrade",
       "account_key": "acct-0002",
       "forward_reconciliation": {
         "schema_version": "qsl.forward_reconciliation_read.v1",

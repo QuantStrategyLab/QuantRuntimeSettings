@@ -15,7 +15,7 @@ class OperatorFormatTests(unittest.TestCase):
         _, text, _, _ = build([candidate()])
         for section in ("结果", "范围", "证据", "覆盖", "下一步"):
             self.assertIn(f"【{section}】", text)
-        for platform in ("IBKR", "Schwab", "Firstrade", "LongBridge", "Binance", "管理站"):
+        for platform in ("IBKR", "Schwab", "Firstrade", "LongBridge", "管理站"):
             self.assertIn(platform, text)
         self.assertIn("未纳入本期汇总，运行状态未知", text)
         self.assertIn("已核验目标无交易", text)

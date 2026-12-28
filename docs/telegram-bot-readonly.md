@@ -65,7 +65,6 @@ migrated and a digest run has passed with the new name.
 Owner steps for the rename, in order (workflows are not edited here):
 
 1. Confirm the GitHub secret `TELEGRAM_BOT_TOKEN` is the same bot as `TELEGRAM_TOKEN`.
-   Today it feeds `TG_TOKEN` (the legacy Binance name) and may be a different bot.
 2. Migrate `cloud_run_daily_digest.py` and `snapshot_completeness.py` to the new name.
 3. In `daily-digest-notify.yml` and `digest-bot-identity.yml`, pass
    `TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}` and drop `TG_TOKEN`;

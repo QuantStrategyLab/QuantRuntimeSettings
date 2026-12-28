@@ -85,7 +85,7 @@ def broker_account_identity(platform, value):
         return value.upper() if re.fullmatch(r"(?i)D?U[0-9]{5,16}", value) else ""
     if platform in {"schwab", "firstrade"}:
         return value if re.fullmatch(r"(?:Account )?[0-9][0-9 .-]{4,24}[0-9]", value) else ""
-    return value if platform in {"longbridge", "binance"} else ""
+    return value if platform == "longbridge" else ""
 
 
 def safe_display_text(value: object) -> str:

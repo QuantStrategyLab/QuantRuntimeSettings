@@ -31,7 +31,7 @@ const soxl = {
 
 const hk = {
   target_id: "longbridge/hk", platform: "longbridge", platform_label: "LongBridge", account_ref: "LB•••0005", account_suffix: "0005",
-  strategy: known({ profile: "hk_global_etf_tactical_rotation", label: "HK ETF Tactical Rotation" }),
+  strategy: known({ profile: "us_equity_combo_core", label: "US Core Combo" }),
   mode: known("live"), runtime: { status: "unknown", reason: "identity_unverified" },
   runtime_enabled: false, scheduler_state: "paused", deployment_observed_at: "2026-11-02T09:06:00Z",
   nav: { status: "known", currency: "HKD", amount: "1113000.00", usd: "142700.00", observed_at: "2026-11-02T09:06:00Z" },
@@ -82,20 +82,6 @@ const firstrade = {
   return_basis: "nav_change_unadjusted",
 } satisfies BookRow;
 
-const binance = {
-  target_id: "binance/spot", platform: "binance", platform_label: "Binance", account_ref: "BN•••0006", account_suffix: "0006",
-  strategy: known({ profile: "btc_dca", label: "BTC DCA" }),
-  mode: known("live"), runtime: known("running", "2026-11-02T14:31:48Z"),
-  runtime_enabled: false, scheduler_state: "dormant", deployment_observed_at: FACTS_AT,
-  nav: { status: "known", currency: "USDT", amount: "78070.00", usd: "78070.00", observed_at: FACTS_AT },
-  day_change: { ratio: "0.0087", amount: "673.00", currency: "USD" },
-  sparkline_30d: spark(74100, 78070, 700, 5.1),
-  drawdown: { ratio: "-0.045", limit_ratio: "-0.15", state: "ok" },
-  config: { state: "synced", drift_count: 0, checked_at: READ_AT },
-  last_run: { at: "2026-11-02T14:30:00Z", outcome: "filled" },
-  return_basis: "nav_change_unadjusted",
-} satisfies BookRow;
-
 const curveDates = days("2026-10-09", 25);
 const portfolio = navPath(100, 103.9, curveDates.length, 0.55, 0.7);
 let peak = 0;
@@ -113,19 +99,19 @@ export const ok = {
   reporting_currency: "USD",
   totals: {
     status: "complete",
-    coverage: { included: 6, total: 6, excluded_reasons: [] },
+    coverage: { included: 5, total: 5, excluded_reasons: [] },
     fx: { status: "known", as_of: "2026-11-02T14:00:00Z", source: "overview_fx" },
-    nav: "1189800.00",
-    day_change: { amount: "6976.00", ratio: "0.0059" },
+    nav: "1111730.00",
+    day_change: { amount: "6303.00", ratio: "0.0057" },
     drawdown: { ratio: "-0.049", limit_ratio: "-0.15", peak_date: "2026-09-18" },
     gross_exposure_ratio: "0.964",
     leveraged_etf_exposure_ratio: "0.412",
-    runs_today: { done: 11, expected: 12, pending: [{ target_id: "ibkr/tqqq", due_at: "2026-11-02T20:55:00Z" }] },
+    runs_today: { done: 10, expected: 11, pending: [{ target_id: "ibkr/tqqq", due_at: "2026-11-02T20:55:00Z" }] },
     config_drift: { count: 1, target_ids: ["longbridge/hk"] },
     data_age_seconds: 367,
   },
   // Backend risk order: near-limit drawdown, drift, then NAV.
-  book: [soxl, hk, tqqq, schwab, firstrade, binance],
+  book: [soxl, hk, tqqq, schwab, firstrade],
   equity_curve: {
     range: "1M",
     portfolio: { dates: curveDates, indexed: portfolio },
@@ -161,7 +147,7 @@ export const degraded = {
   totals: {
     ...ok.totals,
     status: "partial",
-    coverage: { included: 4, total: 6, excluded_reasons: ["physical_identity_unverified", "coverage_incomplete"] },
+    coverage: { included: 4, total: 5, excluded_reasons: ["coverage_incomplete"] },
     nav: "969030.00",
     day_change: null,
     gross_exposure_ratio: null,
@@ -172,11 +158,6 @@ export const degraded = {
     soxl,
     { ...hk, nav: { status: "stale", currency: "HKD", amount: "1113000.00", usd: null, observed_at: "2026-10-31T09:06:00Z", age_seconds: 192367 } },
     tqqq, schwab, firstrade,
-    { ...binance, nav: { status: "unknown", reason: "read_failed", observed_at: null }, day_change: null,
-      sparkline_30d: { points: [], dates_from: null, dates_to: null, gap_dates: [] },
-      drawdown: { ratio: null, limit_ratio: "-0.15", state: "unknown" },
-      config: { state: "unknown", drift_count: 0, checked_at: null }, last_run: null,
-      runtime: { status: "unknown", reason: "read_failed" } },
   ],
   equity_curve: { ...ok.equity_curve, benchmark: { id: null, label: null, indexed: [] } },
   needs_you: [

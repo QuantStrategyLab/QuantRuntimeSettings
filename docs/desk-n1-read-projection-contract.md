@@ -238,8 +238,8 @@ readbacks, credentials and alert-delivery routes intact.
   asset change is never presented as a return series: the curve and its
   derived risk ratios stay unknown in that case. Mixed currencies are
   `mixed_currency`. Observation-plane targets whose history source is
-  unsupported (`observation_role !== "active"` with `failure: "not_supported"`,
-  such as default V2 Option A `snapshot_only` Binance) stay visible in
+  unsupported (`observation_role !== "active"` with `failure: "not_supported"`)
+  stay visible in
   `return_basis.per_target` as `"unavailable"` without poisoning the active
   cohort curve to `coverage_incomplete`; if only unsupported observation-plane
   targets exist, `equity` stays `unknown("not_supported")`. Explicitly active

@@ -70,17 +70,11 @@ const CALENDAR = {
   schema_version: "qsl.credential_calendar.v1",
   projection_version: "c-sa-26-v1",
   evaluated_at: READ_AT,
-  platforms_supported: ["schwab", "firstrade", "ibkr", "longbridge", "binance"],
-  platforms_present: ["schwab", "firstrade", "ibkr", "longbridge", "binance"],
-  counts: { total: 4 },
+  platforms_supported: ["schwab", "firstrade", "ibkr", "longbridge"],
+  platforms_present: ["schwab", "firstrade", "ibkr", "longbridge"],
+  counts: { total: 3 },
   records: [
     calendarRecord(),
-    calendarRecord({
-      credential_id: "cred_binance_live_dormant", platform: "binance", credential_type: "binance_api_key_dormant",
-      environment: "live", applicability: "not_applicable", evidence_source: "operator_declared",
-      phase: "not_applicable", days_remaining: null, requires_action: false, expires_at: null,
-      suppression_reason: "platform_dormant_under_v2", label: "Binance", kind: "api_key", limit_days: null,
-    }),
     calendarRecord({
       credential_id: "cred_firstrade_live_main", platform: "firstrade", credential_type: "firstrade_session_credential",
       environment: "live", applicability: "unsupported", evidence_source: "operator_declared",
@@ -97,7 +91,7 @@ const CALENDAR = {
 };
 const payload = { ok: true, schema_version: "qsl.desk.credentials.v1", generated_at: READ_AT, items: [legacyIbkr], credential_calendar: CALENDAR };
 const merged = effectiveCredentialItems(payload);
-assert.equal(merged.length, 4, "calendar records become the cards, suppressed ones included");
+assert.equal(merged.length, 3, "calendar records become the cards");
 const ibkr = merged.find(item => item.id === "cred_ibkr_flex_live_a1");
 assert.equal(ibkr.credential_id, "cred_ibkr_flex_live_a1");
 assert.equal(ibkr.runbook, legacyIbkr.runbook, "runbook survives a legacy/calendar id mismatch");
@@ -110,10 +104,8 @@ assert.equal(ibkr.phase, "7");
 assert.equal(ibkr.requires_action, true);
 
 const t = deskTranslate;
-const dormant = merged.find(item => item.id === "cred_binance_live_dormant");
 const unsupported = merged.find(item => item.id === "cred_firstrade_live_main");
 const unobserved = merged.find(item => item.id === "cred_schwab_live_main");
-assert.deepEqual(calendarState(dormant, t), { label: "No action needed", note: "Platform is dormant", tone: "none" });
 assert.deepEqual(calendarState(unsupported, t), { label: "Expiry not available", note: "No automatic read from this platform", tone: "unknown" });
 assert.deepEqual(calendarState(unobserved, t), { label: "Not read yet", note: null, tone: "unknown" });
 assert.equal(calendarState(ibkr, t), null, "an ordinary due record keeps the day count");
@@ -121,7 +113,6 @@ const failure = renewalLine(ibkr, t);
 assert.deepEqual(failure, { tone: "error", text: "Auto-renewal failed", manual: true });
 assert.equal(failure.text.includes("token refresh failed"), false, "raw server text is never rendered");
 assert.equal(renewalLine(unobserved, t), null);
-assert.equal(renewalLine(dormant, t), null);
 
 // A type the UI has never seen still renders its server label, never the raw id.
 const novel = credentialItemsFromCalendar({ ...CALENDAR, records: [calendarRecord({
@@ -208,11 +199,9 @@ const pressedModeLabel = row => row.match(/<button[^>]*aria-pressed="true"[^>]*>
   const html = render(h(CredentialsDrawer, {
     open: true, items: merged, readAt: READ_AT, onClose: () => {},
   }));
-  for (const id of ["cred_ibkr_flex_live_a1", "cred_binance_live_dormant", "cred_firstrade_live_main", "cred_schwab_live_main"]) {
+  for (const id of ["cred_ibkr_flex_live_a1", "cred_firstrade_live_main", "cred_schwab_live_main"]) {
     assert.ok(html.includes(`data-credential-id="${id}"`), `${id} rendered`);
   }
-  assert.ok(html.includes(localT("credentials.calendar.no_action")), `suppressed card is labelled`);
-  assert.ok(html.includes(localT("credentials.calendar.reason.platform_dormant_under_v2")), `suppression reason is visible`);
   assert.ok(html.includes(localT("credentials.calendar.expiry_unavailable")), `unsupported card is labelled`);
   assert.ok(html.includes(localT("credentials.calendar.not_read")), `unobserved card is labelled`);
   assert.ok(html.includes(localT("credentials.renewal.failed")), `failed renewal is plain copy`);
@@ -344,7 +333,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     expires_at: null, phase: "unsupported", days_remaining: null, requires_action: false, investigation_required: false,
     reminder_suppressed: true, suppression_reason: "new_reason_code", unsupported_visible: true, status_reason: "no_automated_credential_api",
   };
-  const calendar = { ...CALENDAR, platforms_supported: ["schwab", "firstrade", "ibkr", "longbridge", "binance", "newbroker"], platforms_present: ["newbroker"], counts: { ...counts, total: 1, unsupported: 1, brand_new_bucket: 0 }, records: [full] };
+  const calendar = { ...CALENDAR, platforms_supported: ["schwab", "firstrade", "ibkr", "longbridge", "newbroker"], platforms_present: ["newbroker"], counts: { ...counts, total: 1, unsupported: 1, brand_new_bucket: 0 }, records: [full] };
   const response = { ...payload, credential_calendar: calendar };
   assert.ok(check(response), `a new platform, type, runbook, reason and count key still validate: ${ajv.errorsText(check.errors)}`);
   assert.equal(check({ ...response, credential_calendar: { ...calendar, records: [{ ...full, platform: "Bad Platform!" }] } }), false, "the shape is still enforced");
@@ -367,7 +356,6 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     { target_id: "schwab/live", platform: "schwab", platform_label: "Schwab", account_ref: "live", account_suffix: "live", expectedId: "Live", expectedName: "Schwab Live" },
     { target_id: "schwab/custom", platform: "schwab", platform_label: "Schwab", account_ref: "Schwab ••••", account_suffix: "", expectedId: "", expectedName: "Schwab" },
     { target_id: "firstrade/live", platform: "firstrade", platform_label: "Firstrade", account_ref: "live", account_suffix: "rade", expectedId: "Live", expectedName: "Firstrade Live" },
-    { target_id: "binance/live", platform: "binance", platform_label: "Binance", account_ref: "live", account_suffix: "Binance", expectedId: "Live", expectedName: "Binance Live" },
   ];
   for (const row of syntheticRows) {
     {

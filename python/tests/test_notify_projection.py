@@ -52,8 +52,8 @@ class NotifyProjectionTests(unittest.TestCase):
                             if any(token in line for token in ("Orders 1", "Orders: 1", "Submitted 1", "提交1", "订单：1")):
                                 self.assertIn("待确认" if locale == "zh" else "unconfirmed", line)
 
-    def test_longbridge_and_binance_use_half_open_sgt_windows(self):
-        for platform in ("longbridge", "binance"):
+    def test_longbridge_and_firstrade_use_half_open_sgt_windows(self):
+        for platform in ("longbridge", "firstrade"):
             rows = []
             for index, (stamp, day) in enumerate((
                     ("2026-10-15T05:59:59+08:00", "2026-10-14"),
@@ -88,9 +88,9 @@ class NotifyProjectionTests(unittest.TestCase):
         self.assertEqual(run["status"], "alert")
         self.assertEqual([a, b, c], original)
 
-    def test_longbridge_and_binance_are_counted_once_with_missing_coverage_unknown(self):
+    def test_longbridge_and_firstrade_are_counted_once_with_missing_coverage_unknown(self):
         rows = [candidate(run="synthetic-" + p, platform_id=p, order_count=2, fill_count=3)
-                for p in ("longbridge", "binance")]
+                for p in ("longbridge", "firstrade")]
         for item in rows:
             item.pop("notification_event")
         expected = deepcopy(rows)
@@ -98,9 +98,9 @@ class NotifyProjectionTests(unittest.TestCase):
         self.assertEqual(len(p.runs), 2)
         self.assertEqual(sum(item.order_count for item in p.runs), 4)
         self.assertEqual(receipt["total_fills"], 6)
-        for platform in ("longbridge", "binance"):
+        for platform in ("longbridge", "firstrade"):
             self.assertEqual(collected.notification_summary["source_inventory"][platform]["covered_targets"], 1)
-            self.assertIn("LongBridge" if platform == "longbridge" else "Binance", text)
+            self.assertIn("LongBridge" if platform == "longbridge" else "Firstrade", text)
         _, text, _, receipt = build(rows[:1], expected=expected)
         self.assertIsNone(receipt["total_fills"])
         self.assertIn("全窗口统计未知", text)

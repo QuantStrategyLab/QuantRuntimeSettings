@@ -116,9 +116,10 @@ for (const [change, reason] of [
   assert.equal(result.asset_coverage.accounts[0].reason, reason);
   assert.equal(JSON.stringify(result.asset_coverage).includes("private"), false);
 }
-const separate = buildAccountFactsReadModel({accountOptions: {binance: [{key: "synthetic-wallet"}]}});
-assert.deepEqual(separate.asset_coverage.accounts, [{platform: "binance", account_key: "synthetic-wallet",
-  status: "unavailable", reason: "source_not_supported", observation_date: null, observed_finished_at: null}]);
+const mixed = input([{identity: "synthetic-active"}]);
+const current = buildAccountFactsReadModel(mixed);
+mixed.accountOptions.binance = [{key: "synthetic-wallet"}];
+assert.deepEqual(buildAccountFactsReadModel(mixed), current, "a stored retired option cannot change coverage or totals");
 assert.deepEqual(buildAccountFactsReadModel().asset_coverage.accounts, []);
 
 const sharedBinding = input([{identity: "synthetic-a"}, {identity: "synthetic-b"}]);

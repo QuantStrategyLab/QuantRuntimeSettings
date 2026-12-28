@@ -292,20 +292,18 @@ const handlers = {
     assert.equal(changesAcrossUnsched[1].status, "ok");
     assert.equal(changesAcrossUnsched[1].amount, 5);
 
-    // operations helper & opt-in todaySummary recognize 2025-01-09 closure for equities while preserving unknown out-of-range dates & 24/7 binance.
+    // operations helper & opt-in todaySummary recognize 2025-01-09 closure for equities while preserving unknown out-of-range dates.
     assert.equal(resolveOperationsMarketSession("2025-01-09", { platform: "ibkr" }).projected_state, "closed");
-    assert.equal(resolveOperationsMarketSession("2025-01-09", { platform: "binance" }).is_trading_day, true);
     const opsSummary = await todaySummary(
       new Request("https://console.example/api/runtime/today"),
       {},
       {
         dailyBindings: async () => [
           { platform: "ibkr", account_key: "a1", target_key: "t1", status: "bound" },
-          { platform: "binance", account_key: "b1", target_key: "t2", status: "bound" },
         ],
         daily: async () => Response.json({ account_key: "a1", platform: "ibkr", date: "2025-01-09", record: null }),
       },
-      [{ platform: "ibkr", key: "a1" }, { platform: "binance", key: "b1" }],
+      [{ platform: "ibkr", key: "a1" }],
       Date.parse("2025-01-09T15:00:00Z"),
       { useMarketCalendar: true },
     );

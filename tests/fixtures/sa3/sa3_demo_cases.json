@@ -52,7 +52,7 @@
       }
     },
     "SA3-D6": {
-      "description": "C-SA-26 5-platform UTC boundary equality, unknown investigation routing, operator_declared non-upgrade, and evidenced suppression",
+      "description": "C-SA-26 4-platform UTC boundary equality, unknown investigation routing, operator_declared non-upgrade, and evidenced suppression",
       "evaluated_at": "2026-06-01T12:00:00.000Z"
     },
     "SA3-D7": {
