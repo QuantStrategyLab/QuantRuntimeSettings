@@ -245,7 +245,7 @@ jobs:
       environment: runtime-strategy-switch
       base_url: ${{ vars.STRATEGY_SWITCH_CONSOLE_URL }}
       pages_json: '[{"path":"/v2/","selector":"#root"}]'
-      write_guard_path: /api/ux1/draft
+      write_guard_path: /api/account-diagnosis
       ttl_seconds: 300
       upload_screenshots: false
     secrets:
@@ -697,10 +697,6 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID: ${{ secrets.STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID || vars.STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID }}
       STRATEGY_SWITCH_CONSOLE_URL: ${{ vars.STRATEGY_SWITCH_CONSOLE_URL }}
-      UX1_PREVIEW_MODE: ${{ vars.UX1_PREVIEW_MODE }}
-      UX1_UES_REVISION: ${{ vars.UX1_UES_REVISION }}
-      UX1_RUNTIME_EPOCH: ${{ vars.UX1_RUNTIME_EPOCH }}
-      UX1_EXPECTED_EVIDENCE_HASHES: ${{ vars.UX1_EXPECTED_EVIDENCE_HASHES }}
       ACCOUNT_FACTS_READ_MODEL_ENABLED: ${{ vars.ACCOUNT_FACTS_READ_MODEL_ENABLED }}
       RUNTIME_DAILY_READ_MODEL_ENABLED: ${{ vars.RUNTIME_DAILY_READ_MODEL_ENABLED }}
       CONSOLE_EXTERNAL_FLOW_ENABLED: ${{ vars.CONSOLE_EXTERNAL_FLOW_ENABLED }}
@@ -709,7 +705,6 @@ jobs:
       STRATEGY_HEALTH_SYNC_TOKEN: ${{ secrets.STRATEGY_HEALTH_SYNC_TOKEN }}
       CONTROL_PLANE_SYNC_TOKEN: ${{ secrets.CONTROL_PLANE_SYNC_TOKEN }}
       AAB_VALIDATION_SYNC_TOKEN: ${{ secrets.AAB_VALIDATION_SYNC_TOKEN }}
-      RESEARCH_TASK_SYNC_TOKEN: ${{ secrets.RESEARCH_TASK_SYNC_TOKEN }}
       RESEARCH_PROMOTION_SYNC_TOKEN: ${{ secrets.RESEARCH_PROMOTION_SYNC_TOKEN }}
       EXECUTION_EVIDENCE_SYNC_TOKEN: ${{ secrets.EXECUTION_EVIDENCE_SYNC_TOKEN }}
       RECONCILIATION_RECOVERY_SYNC_TOKEN: ${{ secrets.RECONCILIATION_RECOVERY_SYNC_TOKEN }}
@@ -1609,7 +1604,6 @@ jobs:
       - name: Prepare Wrangler config
         env:
           RENDER_AND_COMPARE_ONLY: ${{ inputs.render_and_compare_only }}
-          UX1_RESEARCH_JOB_TOKEN: ${{ secrets.UX1_RESEARCH_JOB_TOKEN }}
           RELEASE_FRONTEND_ASSETS: ${{ inputs.release_frontend_assets }}
         run: |
           set -euo pipefail
@@ -1749,54 +1743,6 @@ jobs:
               # The account-facts check above already requires a [vars] section.
               text = text.replace("[vars]\n", f"[vars]\n{external_flow_line}\n", 1)
 
-          mode = os.environ.get("UX1_PREVIEW_MODE", "")
-          if mode and mode != "github_actions":
-              raise SystemExit("UX1_PREVIEW_MODE must be empty or github_actions.")
-          if mode == "github_actions":
-              import json
-              import re
-
-              ues = os.environ.get("UX1_UES_REVISION", "").strip()
-              epoch = os.environ.get("UX1_RUNTIME_EPOCH", "").strip()
-              token = os.environ.get("UX1_RESEARCH_JOB_TOKEN", "")
-              hashes_text = os.environ.get("UX1_EXPECTED_EVIDENCE_HASHES", "")
-              if not re.fullmatch(r"[a-f0-9]{40}", ues):
-                  raise SystemExit("UX1_UES_REVISION must be a 40-character lowercase SHA.")
-              if not re.fullmatch(r"[a-f0-9]{32}", epoch):
-                  raise SystemExit("UX1_RUNTIME_EPOCH must be a 32-character lowercase hex value.")
-              if not re.fullmatch(r"[!-~]{16,256}", token):
-                  raise SystemExit("UX1_RESEARCH_JOB_TOKEN must contain 16-256 printable non-space ASCII characters.")
-              expected_keys = {
-                  "r7_policy_sha256",
-                  "r8_policy_sha256",
-                  "capital_policy_sha256",
-                  "settlement_policy_sha256",
-                  "raw_manifest_sha256",
-                  "r6_manifest_sha256",
-                  "r6_materialized_file_sha256",
-              }
-              try:
-                  hashes = json.loads(hashes_text)
-              except (TypeError, json.JSONDecodeError):
-                  raise SystemExit("UX1_EXPECTED_EVIDENCE_HASHES must be a JSON object with all seven evidence hashes.")
-              if (
-                  not isinstance(hashes, dict)
-                  or set(hashes) != expected_keys
-                  or any(not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value) for value in hashes.values())
-              ):
-                  raise SystemExit("UX1_EXPECTED_EVIDENCE_HASHES must contain exactly seven lowercase SHA-256 hashes.")
-
-              ux1_vars = {
-                  "UX1_PREVIEW_MODE": mode,
-                  "UX1_UES_REVISION": ues,
-                  "UX1_RUNTIME_EPOCH": epoch,
-                  "UX1_EXPECTED_EVIDENCE_HASHES": hashes_text,
-              }
-              vars_header = "[vars]\n"
-              if vars_header not in text:
-                  raise SystemExit("wrangler.toml.example must contain a [vars] section.")
-              rendered_vars = "".join(f"{key} = {json.dumps(value)}\n" for key, value in ux1_vars.items())
-              text = text.replace(vars_header, vars_header + rendered_vars, 1)
           if os.environ.get("RELEASE_FRONTEND_ASSETS") == "true":
               # --keep-vars preserves remote values only when no local values
               # override them. This release changes code/assets, never flags.
@@ -2302,15 +2248,6 @@ jobs:
           npx wrangler@4.106.0 deploy --config wrangler.toml
 
       # Secret writes require an explicit manual opt-in.
-      - name: Sync UX1 research job token
-        if: (github.event_name == 'workflow_dispatch' && inputs.sync_secrets) && (env.UX1_PREVIEW_MODE == 'github_actions') && !inputs.render_and_compare_only
-        env:
-          UX1_RESEARCH_JOB_TOKEN: ${{ secrets.UX1_RESEARCH_JOB_TOKEN }}
-        working-directory: web/strategy-switch-console
-        run: |
-          set -euo pipefail
-          printf '%s' "$UX1_RESEARCH_JOB_TOKEN" | npx wrangler@4.106.0 secret put UX1_RESEARCH_JOB_TOKEN --config wrangler.toml
-
       - name: Sync optional control-plane ingress token
         if: (github.event_name == 'workflow_dispatch' && inputs.sync_secrets) && (env.CONTROL_PLANE_SYNC_TOKEN != '') && !inputs.render_and_compare_only
         working-directory: web/strategy-switch-console
@@ -2331,13 +2268,6 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$STRATEGY_HEALTH_SYNC_TOKEN" | npx wrangler@4.106.0 secret put STRATEGY_HEALTH_SYNC_TOKEN --config wrangler.toml
-
-      - name: Sync optional research-task ingress token
-        if: (github.event_name == 'workflow_dispatch' && inputs.sync_secrets) && (env.RESEARCH_TASK_SYNC_TOKEN != '') && !inputs.render_and_compare_only
-        working-directory: web/strategy-switch-console
-        run: |
-          set -euo pipefail
-          printf '%s' "$RESEARCH_TASK_SYNC_TOKEN" | npx wrangler@4.106.0 secret put RESEARCH_TASK_SYNC_TOKEN --config wrangler.toml
 
       - name: Sync optional research-promotion ingress token
         if: (github.event_name == 'workflow_dispatch' && inputs.sync_secrets) && (env.RESEARCH_PROMOTION_SYNC_TOKEN != '') && !inputs.render_and_compare_only

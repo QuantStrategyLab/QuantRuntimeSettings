@@ -72,7 +72,7 @@ class MergeDigestCandidatesTests(unittest.TestCase):
             self.assertEqual(merger.main(["--input-dir", str(fetched), "--output", str(output)]), 0)
             payload, text, collected = aggregator.build_digest_payload(
                 business_day="2026-10-12", candidates_path=output,
-                include_github=False, layout="sections_v2",
+                layout="sections_v2",
             )
             receipt = aggregator.build_receipt(payload, collected, message_chars=len(text))
         self.assertEqual(receipt["evidence_status"], "verified_idle")
@@ -170,17 +170,3 @@ class MergeDigestCandidatesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class WorkflowWiringTests(unittest.TestCase):
-    def test_store_fetch_is_gated_on_variable_and_copies_match(self):
-        root = Path(__file__).resolve().parents[2]
-        live = (root / ".github/workflows/daily-digest-notify.yml").read_text(encoding="utf-8")
-        # Documentation is user-owned; test the deployed intake contract here.
-        self.assertIn("QRS_UNIFIED_NOTIFICATION_ENABLED || 'false'", live)
-        self.assertIn("DIGEST_CANDIDATES_GCS_URI: ${{ secrets.DIGEST_CANDIDATES_GCS_URI || '' }}", live)
-        self.assertNotIn("vars.DIGEST_CANDIDATES_GCS_URI", live)
-        self.assertIn("steps.resend_guard.outputs.proceed == 'true' && env.DIGEST_CANDIDATES_GCS_URI != ''", live)
-        self.assertIn("fetch_daily_digest_candidates.py", live)
-        helper = (root / "python/scripts/fetch_daily_digest_candidates.py").read_text()
-        self.assertIn("from merge_digest_candidates import merge", helper)

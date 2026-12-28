@@ -42,7 +42,6 @@ function testEnv() {
     MARKET_BENCHMARK_SYNC_TOKEN: "test-market-benchmark-sync-token",
     STRATEGY_SWITCH_SYNC_TOKEN: "test-strategy-switch-sync-token",
     CONTROL_PLANE_SYNC_TOKEN: "test-control-plane-sync-token",
-    ADAPTIVE_SELECTION_SYNC_TOKEN: "test-adaptive-selection-sync-token",
     M0_RESEARCH_SYNC_TOKEN: "test-m0-research-sync-token",
     RECONCILIATION_RECOVERY_SYNC_TOKEN: "test-reconciliation-recovery-sync-token",
     RECONCILIATION_RECOVERY_CONTROLLER_TOKEN: "test-reconciliation-controller-token",
@@ -50,9 +49,7 @@ function testEnv() {
     IBKR_RUNTIME_DAILY_SYNC_TOKEN: "test-ibkr-runtime-daily-sync-token",
     ACCOUNT_FACTS_SYNC_TOKEN: "test-account-facts-sync-token",
     ACCOUNT_DIAGNOSIS_SYNC_TOKEN: "test-account-diagnosis-sync-token",
-    RESEARCH_TASK_SYNC_TOKEN: "test-research-task-sync-token",
     RESEARCH_PROMOTION_SYNC_TOKEN: "test-research-promotion-sync-token",
-    UX1_RESEARCH_JOB_TOKEN: "test-ux1-job-token",
   };
 }
 
@@ -206,7 +203,6 @@ test("worker rejects admin and non-admin POST routes carrying __readonly_verify 
   const cases = [
     { path: "/api/admin/kv-directory", pattern: /admin required/i },
     { path: "/api/switch", pattern: /readonly/i },
-    { path: "/api/ux1/draft", pattern: /readonly/i },
     { path: "/api/account-diagnosis", pattern: /readonly/i },
     { path: "/api/desk/readbacks", pattern: /readonly/i },
   ];

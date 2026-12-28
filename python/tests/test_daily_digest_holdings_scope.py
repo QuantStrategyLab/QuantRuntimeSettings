@@ -52,7 +52,6 @@ def _render(rows, locale="zh"):
             business_day="2026-10-09",
             locale=locale,
             candidates_path=path,
-            include_github=False,
         )
     return payload, text
 

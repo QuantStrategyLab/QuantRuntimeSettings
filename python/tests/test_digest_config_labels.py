@@ -154,7 +154,7 @@ class ConfigLabelTests(unittest.TestCase):
             output, errors = io.StringIO(), io.StringIO()
             with patch.object(aggregator, 'build_digest_payload', return_value=(value, render(value), collected)), \
                     redirect_stdout(output), redirect_stderr(errors):
-                code = aggregator.main(['--no-github'])
+                code = aggregator.main([])
             self.assertEqual(code, 0)
             self.assertNotIn('private-label', output.getvalue() + errors.getvalue())
             self.assertNotIn('00000099', output.getvalue() + errors.getvalue())

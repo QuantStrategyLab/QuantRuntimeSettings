@@ -89,27 +89,6 @@ import {
   AccountFactsError,
 } from "./account_facts.js";
 import {
-  UX1_DRAFT_SCHEMA,
-  UX1_EVIDENCE_HASH_KEYS,
-  UX1_STUDY,
-  Ux1InputError,
-  assertUx1DraftPost,
-  assertUx1IntentPost,
-  assertUx1PreviewPost,
-  buildUx1PreviewRequest,
-  canonicalJson,
-  classifyUx1Draft,
-  defaultUx1Draft,
-  localUx1Preview,
-  normalizeUx1Draft,
-  projectUx1CalculatorResult,
-  ux1CustomDraft,
-  ux1Fingerprint,
-  ux1IntentAllowed,
-  ux1IntentRecord,
-  ux1ReceiptId,
-} from "./ux1_research_contract.js";
-import {
   OVERVIEW_FX_PROXY_PATH,
   OVERVIEW_FX_UPSTREAM_URL,
   overviewFxResponse as overviewFxResponseImpl,
@@ -153,11 +132,6 @@ import {
   ACCOUNT_DIAGNOSIS_INTERNAL_PREFIX,
 } from "./application/account_diagnosis/constants.js";
 import {
-  UX1_CALCULATOR_DEADLINE_MS,
-  UX1_CALCULATOR_MAX_BYTES,
-  UX1_JOB_UNKNOWN_AFTER_MS,
-} from "./application/ux1/constants.js";
-import {
   runtimeInstanceCommand,
 } from "./application/runtime_instances/command.js";
 import { readSession, makeSession } from "./application/auth/session.js";
@@ -168,19 +142,6 @@ import {
   MANAGEMENT_APPLY_ROUTE, POLICY_PROVISION_ROUTE, accountManagementApplyResponse, accountMappingPolicyResponse,
 } from "./application/runtime_instances/account_management_http.js";
 import { startLogin, finishLogin } from "./application/auth/login.js";
-import {
-  ux1DraftGet,
-  ux1DraftPost,
-  ux1PreviewPost,
-  ux1IntentPost,
-  ux1JobClaimPost,
-  ux1JobResultPost,
-  presentUx1Preview,
-  projectUx1Job,
-  ux1RunMatches,
-  ux1RuntimeEpoch,
-  readUx1CalculatorExchange,
-} from "./application/ux1/research.js";
 
 import * as api from './application/worker/runtime_support.js';
 import { RuntimeInstances } from "./application/runtime_instances/durable_object.js";
@@ -212,7 +173,6 @@ const {
   accountOptionMatchesInputs,
   accountSettingsAuditChanges,
   accountSettingsResponse,
-  adaptiveSelectionResponse,
   adminConfigResponse,
   aggregateRuntimeTargetLifecycleSources,
   approveAccountSettingsProfileApplication,
@@ -226,10 +186,8 @@ const {
   BOOTSTRAP_CONFIG_JS,
   BOOT_RECOVERY_JS,
   buildRiskProfileBindings,
-  calculateAdaptiveSelectionDecisionDigest,
   calculateM0ResearchLedgerSha256,
   calculateReconciliationRecoveryConfirmationSha256,
-  calculateResearchTaskSha256,
   calculateRiskProfileBindingSha256,
   calculateRiskProfileSelectionSha256,
   canonicalResearchTaskJson,
@@ -245,13 +203,12 @@ const {
   deskAuth,
   deskTargetReadback,
   dispatchAccountDiagnosis,
-  dispatchRuntimeStop, dispatchSwitch, effectiveAccountSettings, emptyAdaptiveSelectionPayload,
+  dispatchRuntimeStop, dispatchSwitch, effectiveAccountSettings,
   pilotStatusResponse, syncPilotStatusResponse, pilotCommandResponse, pilotRuntimeControlResponse,
   emptyControlPlanePayload,
   emptyExecutionEvidencePayload,
   emptyM0ResearchDashboardPayload,
   emptyReconciliationRecoveryPayload,
-  emptyResearchTaskPayload,
   executionEvidenceResponse,
   fetchResearchPromotionTicketResponse,
   fetchWithTimeout,
@@ -272,7 +229,6 @@ const {
   m0ResearchLedgerResponse,
   marketBenchmarkResponse,
   normalizeAccountOptionsPayload,
-  normalizeAdaptiveSelectionSourceSnapshot,
   normalizeControlPlaneSnapshot,
   normalizeControlPlaneSourceSnapshot,
   normalizeExecutionEvidenceSourceSnapshot,
@@ -280,8 +236,6 @@ const {
   normalizeReconciliationRecoveryConfirmation,
   normalizeReconciliationRecoverySourceSnapshot,
   normalizeResearchPromotionTicket,
-  normalizeResearchTask,
-  normalizeResearchTaskSourceSnapshot,
   normalizeRiskProfileBindingRegistry,
   normalizeRuntimeTargetLifecycleTarget,
   normalizeStrategyProfilesPayload,
@@ -309,7 +263,6 @@ const {
   researchPromotionReviewBinding,
   researchPromotionReviewMaterial,
   researchPromotionTicketsResponse,
-  researchTaskResponse,
   resolvedVariableScope,
   responseHeaders,
   reviseMarketBenchmarkResponse,
@@ -339,7 +292,6 @@ const {
   syncAccountExternalFlowResponse,
   syncAccountFactsResponse,
   syncAccountPeriodReturnResponse,
-  syncAdaptiveSelectionSourceResponse,
   syncControlPlaneResponse,
   syncControlPlaneSourceResponse,
   syncDefaultStrategyForAccount,
@@ -348,7 +300,6 @@ const {
   syncMarketBenchmarkResponse,
   syncReconciliationRecoverySourceResponse,
   syncResearchPromotionTicketResponse,
-  syncResearchTaskSourceResponse,
   syncRuntimeDailyResponse,
   syncRuntimeTargetLifecycleSourceResponse,
   syncStrategyProfilesConfig,
@@ -540,12 +491,6 @@ export default {
       if (url.pathname === "/api/control-plane" && request.method === "GET") {
         return await controlPlaneResponse(request, env);
       }
-      if (url.pathname === "/api/internal/sync-adaptive-selection-source" && request.method === "POST") {
-        return await syncAdaptiveSelectionSourceResponse(request, env);
-      }
-      if (url.pathname === "/api/adaptive-selection" && request.method === "GET") {
-        return await adaptiveSelectionResponse(request, env);
-      }
       if (url.pathname === "/api/internal/sync-m0-research-ledger" && request.method === "POST") {
         return await syncM0ResearchLedgerResponse(request, env);
       }
@@ -648,13 +593,6 @@ export default {
       if (url.pathname.startsWith(ACCOUNT_DIAGNOSIS_INTERNAL_PREFIX)) {
         return await accountDiagnosisInternalResponse(request, env, url);
       }
-      if (url.pathname === "/api/internal/sync-research-task-source" && request.method === "POST") {
-        return await syncResearchTaskSourceResponse(request, env);
-      }
-      if (url.pathname === "/api/research-tasks" && request.method === "GET") {
-        return await researchTaskResponse(request, env);
-      }
-
       if (url.pathname === "/api/internal/sync-research-promotion-ticket" && request.method === "POST") {
         return await syncResearchPromotionTicketResponse(request, env);
       }
@@ -672,15 +610,6 @@ export default {
       }
       if (url.pathname.startsWith("/api/internal/research-promotion-application/")) {
         return await researchPromotionApplicationInternalResponse(request, env, url);
-      }
-      if (url.pathname === "/api/ux1/draft" && request.method === "GET") return await ux1DraftGet(request, env);
-      if (url.pathname === "/api/ux1/draft" && request.method === "POST") return await ux1DraftPost(request, env);
-      if (url.pathname === "/api/ux1/preview" && request.method === "POST") return await ux1PreviewPost(request, env);
-      if (url.pathname === "/api/ux1/intent" && request.method === "POST") return await ux1IntentPost(request, env);
-      if (url.pathname === "/api/ux1/jobs/claim" && request.method === "POST") return await ux1JobClaimPost(request, env);
-      if (url.pathname === "/api/ux1/jobs/result" && request.method === "POST") return await ux1JobResultPost(request, env);
-      if (url.pathname === "/api/ux1/draft" || url.pathname === "/api/ux1/preview" || url.pathname === "/api/ux1/intent" || url.pathname === "/api/ux1/jobs/claim" || url.pathname === "/api/ux1/jobs/result") {
-        return json({ ok: false, error: "method_not_allowed" }, 405);
       }
       if (url.pathname === "/api/logout" && request.method === "POST") return logout(request);
       if (url.pathname === "/api/switch" && request.method === "POST") return await dispatchSwitch(request, env);
@@ -822,9 +751,6 @@ export const __test = {
   normalizeControlPlaneSourceSnapshot,
   controlPlaneResearchSnapshotFreshness,
   emptyControlPlanePayload,
-  normalizeAdaptiveSelectionSourceSnapshot,
-  calculateAdaptiveSelectionDecisionDigest,
-  emptyAdaptiveSelectionPayload,
   normalizeM0ResearchLedgerTransport,
   calculateM0ResearchLedgerSha256,
   projectM0ResearchDashboardForRead,
@@ -835,16 +761,7 @@ export const __test = {
   normalizeReconciliationRecoveryConfirmation,
   normalizeExecutionEvidenceSourceSnapshot,
   emptyExecutionEvidencePayload,
-  calculateResearchTaskSha256,
-  normalizeResearchTask,
-  normalizeResearchTaskSourceSnapshot,
-  emptyResearchTaskPayload,
   makeSession,
-  presentUx1Preview,
-  projectUx1Job,
-  ux1RunMatches,
-  ux1RuntimeEpoch,
-  readUx1CalculatorExchange,
   normalizeAccountFactsBindings,
   normalizeAccountFactsHistoryPayload,
   buildAccountFactsReadModel,
@@ -853,9 +770,6 @@ export const __test = {
   accountFactsOptionMatchesBinding,
   accountFactsErrorResponse,
   canonicalizeAccountFactsHistory,
-  ux1JobUnknownAfterMs: UX1_JOB_UNKNOWN_AFTER_MS,
-  ux1CalculatorDeadlineMs: UX1_CALCULATOR_DEADLINE_MS,
-  ux1CalculatorMaxBytes: UX1_CALCULATOR_MAX_BYTES,
   supportedDomainsForAccount,
   updateAccountOptionsDefaultStrategy,
   withTimeout,

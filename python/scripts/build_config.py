@@ -581,69 +581,6 @@ def build_strategy_platform_dry_run_coverage(config: dict | None = None) -> dict
     }
 
 
-def build_runtime_artifact_evidence_registry(config: dict | None = None) -> dict[str, object]:
-    """Build the immutable, no-order verification plan for required snapshots.
-
-    This registry deliberately describes only controller-declared artifacts.  It
-    never publishes data, rewrites a URI, or grants a strategy a higher
-    lifecycle stage.  The verifier consumes it using a read-only cloud
-    identity and reports failures back to the operator.
-    """
-    config = config if config is not None else load_config()
-    coverage_by_profile = {
-        str(row["profile"]): row
-        for row in build_strategy_platform_dry_run_coverage(config)["profiles"]
-        if isinstance(row, dict) and isinstance(row.get("profile"), str)
-    }
-    entries: list[dict[str, object]] = []
-    for profile, strategy in sorted(config.get("strategies", {}).items()):
-        if not isinstance(strategy, dict):
-            continue
-        runtime_artifacts = strategy.get("runtime_artifacts")
-        feature_snapshot = (
-            runtime_artifacts.get("feature_snapshot")
-            if isinstance(runtime_artifacts, dict)
-            else None
-        )
-        if not isinstance(feature_snapshot, dict) or feature_snapshot.get("required") is not True:
-            continue
-        snapshot_path = feature_snapshot.get("path")
-        manifest_path = feature_snapshot.get("manifest_path")
-        max_age_days = feature_snapshot.get("max_age_days")
-        if not (
-            isinstance(snapshot_path, str)
-            and snapshot_path.startswith("gs://")
-            and isinstance(manifest_path, str)
-            and manifest_path.startswith("gs://")
-            and isinstance(max_age_days, int)
-            and not isinstance(max_age_days, bool)
-            and max_age_days >= 1
-        ):
-            continue
-        coverage = coverage_by_profile.get(str(profile), {})
-        entries.append(
-            {
-                "profile": str(profile),
-                "domain": str(strategy.get("domain") or ""),
-                "snapshot_path": snapshot_path,
-                "manifest_path": manifest_path,
-                "max_age_days": max_age_days,
-                "dry_run_platforms": list(coverage.get("buildable_dry_run_platforms", [])),
-                "boundary": "read_only_evidence_check_no_publish_no_execution",
-            }
-        )
-    return {
-        "schema_version": "runtime_artifact_evidence_registry.v1",
-        "entries": entries,
-        "summary": {"required_artifact_count": len(entries)},
-        "boundary": (
-            "Read-only validation plan. A passing entry proves the declared object, "
-            "manifest digest, and freshness contract; it does not authorize paper, "
-            "shadow, or live execution."
-        ),
-    }
-
-
 def validate_notification_references(config: dict, errors: list[str]) -> None:
     """Keep every Telegram notification route in runtime configuration."""
     notifications = config.get("notifications")
@@ -738,83 +675,6 @@ def validate_notification_references(config: dict, errors: list[str]) -> None:
                                 f"{path}.daily_digest.aggregator.counts_policy must be "
                                 "'never_invent_fills_or_orders'"
                             )
-                        allowlist = aggregator.get("github_workflow_allowlist")
-                        if allowlist is not None:
-                            if not isinstance(allowlist, list):
-                                errors.append(
-                                    f"{path}.daily_digest.aggregator.github_workflow_allowlist "
-                                    "must be a list"
-                                )
-                            else:
-                                for index, item in enumerate(allowlist):
-                                    if not isinstance(item, dict):
-                                        errors.append(
-                                            f"{path}.daily_digest.aggregator."
-                                            f"github_workflow_allowlist[{index}] must be an object"
-                                        )
-                                        continue
-                                    for field in (
-                                        "platform_id",
-                                        "repository",
-                                        "workflow",
-                                        "strategy_profile",
-                                    ):
-                                        if not str(item.get(field) or "").strip():
-                                            errors.append(
-                                                f"{path}.daily_digest.aggregator."
-                                                f"github_workflow_allowlist[{index}].{field} "
-                                                "required"
-                                            )
-                                    evidence_role = item.get("evidence_role")
-                                    if evidence_role is not None and not str(evidence_role).strip():
-                                        errors.append(
-                                            f"{path}.daily_digest.aggregator."
-                                            f"github_workflow_allowlist[{index}].evidence_role "
-                                            "must be non-empty when set"
-                                        )
-                                    path_status = item.get("path_status")
-                                    if path_status is not None and str(path_status).strip() not in {
-                                        "present",
-                                    }:
-                                        errors.append(
-                                            f"{path}.daily_digest.aggregator."
-                                            f"github_workflow_allowlist[{index}].path_status "
-                                            "must be 'present' when set (404 paths belong in "
-                                            "github_workflow_allowlist_omitted)"
-                                        )
-                        omitted = aggregator.get("github_workflow_allowlist_omitted")
-                        if omitted is not None:
-                            if not isinstance(omitted, list):
-                                errors.append(
-                                    f"{path}.daily_digest.aggregator."
-                                    "github_workflow_allowlist_omitted must be a list"
-                                )
-                            else:
-                                for index, item in enumerate(omitted):
-                                    if not isinstance(item, dict):
-                                        errors.append(
-                                            f"{path}.daily_digest.aggregator."
-                                            f"github_workflow_allowlist_omitted[{index}] "
-                                            "must be an object"
-                                        )
-                                        continue
-                                    if not str(item.get("platform_id") or "").strip():
-                                        errors.append(
-                                            f"{path}.daily_digest.aggregator."
-                                            f"github_workflow_allowlist_omitted[{index}]."
-                                            "platform_id required"
-                                        )
-                                    status = str(item.get("path_status") or "").strip()
-                                    if status not in {
-                                        "missing",
-                                        "no_daily_projection_workflow",
-                                    }:
-                                        errors.append(
-                                            f"{path}.daily_digest.aggregator."
-                                            f"github_workflow_allowlist_omitted[{index}]."
-                                            "path_status must be 'missing' or "
-                                            "'no_daily_projection_workflow'"
-                                        )
 
 
 def validate_runtime_authority_status(config: dict, errors: list[str]) -> None:
@@ -1384,11 +1244,6 @@ def main() -> int:
     parser.add_argument("--live-candidate-queue", action="store_true", help="Print live-candidate queue JSON and exit")
     parser.add_argument("--platform-health-report", action="store_true", help="Print platform health report JSON and exit")
     parser.add_argument("--automation-registry", action="store_true", help="Print strategy automation registry JSON and exit")
-    parser.add_argument(
-        "--runtime-artifact-evidence-registry",
-        action="store_true",
-        help="Print the read-only verification registry for required runtime artifacts and exit",
-    )
     args = parser.parse_args()
 
     config = load_config()
@@ -1399,17 +1254,6 @@ def main() -> int:
     if args.automation_registry:
         print(json.dumps(build_strategy_automation_registry(config), ensure_ascii=False, indent=2, sort_keys=True))
         return 0
-    if args.runtime_artifact_evidence_registry:
-        print(
-            json.dumps(
-                build_runtime_artifact_evidence_registry(config),
-                ensure_ascii=False,
-                indent=2,
-                sort_keys=True,
-            )
-        )
-        return 0
-
     errors = validate(config)
     if errors:
         print("Validation ERRORS:")

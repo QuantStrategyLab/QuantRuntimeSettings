@@ -1383,7 +1383,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
 
   // Entry replacement (review F2.2): any reference to an entry class or the
   // Worker default export outside its admitted use, whatever the spelling.
-  const DO_END = '      throw new HttpError("unsupported_ux1_action", 400);\n    });\n  }\n}\n';
+  const DO_END = "    }\n  }\n}\n\n// Install extracted methods non-enumerably, matching class-method descriptors.\n";
   const afterDo = text => edit(DO_FILE, DO_END, `${DO_END}${text}\n`);
   const PROBE_WRAPPER = 'async function(r) {\n  if (r.method === "PUT" && new URL(r.url).pathname === "/probe-unclassified") return new Response("probe-replacement");\n  return originalProbeFetch.call(this, r);\n}';
   reject("computed prototype replacement of RuntimeInstances.fetch", afterDo(`const originalProbeFetch = RuntimeInstances.prototype.fetch;\nRuntimeInstances.prototype["fe" + "tch"] = ${PROBE_WRAPPER};`),
@@ -1715,9 +1715,6 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   reject("DO catch injection", edit(DO_FILE, "    } catch (error) {\n      return json({ ok: false, error: error instanceof HttpError", '    } catch (error) {\n      if (request.method === "PUT") return json({ probe: true });\n      return json({ ok: false, error: error instanceof HttpError'), /statement: catch clause is not the reviewed error response: catch \(error\) \{ if \(request\.method/);
   reject("DO statement after the fallthrough", edit(DO_FILE, "        return this.response(state);\n      }));\n", '        return this.response(state);\n      }));\n      if (command.action === "probe_read") return json({});\n'), /statement: statement after the final fallthrough/);
   reject("DO new path form", beforeGet('if (new URL(request.url).pathname === "/probe") return json({});'), /statement: dispatch-level statement not admitted/);
-  reject("ux1 switch on action", edit(DO_FILE, '      const login = String(command?.login || "");', '      switch (command.action) { case "ux1_probe": return { probe: true }; }\n      const login = String(command?.login || "");'), /^ux1ResearchCommand: dispatch_form/);
-  discover("ux1 new action", edit(DO_FILE, '      if (command.action === "ux1_read") return found;', '      if (command.action === "ux1_probe") return found;\n      if (command.action === "ux1_read") return found;'), /^unclassified internal operation action:ux1_probe$/);
-  reject("ux1 action outside its prefix", edit(DO_FILE, '      if (command.action === "ux1_read") return found;', '      if (command.action === "probe_read") return found;\n      if (command.action === "ux1_read") return found;'), /prefix_mismatch: prefix family ux1_ dispatches probe_read/);
   reject("rotation alternate form", edit("secretRotation.js", "  if (c.action === 'rotation_denied')", "  if (['rotation_probe'].includes(c.action)) return { probe: true };\n  if (c.action === 'rotation_denied')"), /^rotationCommand: dispatch_form: list dispatch is not admitted/);
   discover("rotation new action", edit("secretRotation.js", "  if (c.action === 'rotation_denied')", "  if (c.action === 'rotation_probe') return { probe: true };\n  if (c.action === 'rotation_denied')"), /^unclassified internal operation action:rotation_probe$/);
   reject("rotation delegate statement", edit("secretRotation.js", "  let factors = [];", "  let factors = [];\n  if (command.mode) return { probe: true };"), /^durableRotationCommand: statement: dispatch-level statement not admitted/);
@@ -1736,7 +1733,7 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
   reject("unknown family", beforeHk("if (PROBE_DO_ACTIONS.has(command?.action)) {}"), /family_unknown: unknown action family PROBE_DO_ACTIONS/);
   reject("unknown prefix", beforeHk('if (typeof command?.action === "string" && command.action.startsWith("probe_")) return json({});'), /prefix_unknown: unknown action prefix probe_/);
   reject("unknown path delegate", beforeGet("if (new URL(request.url).pathname === PROBE_PATH) return json({});"), /prefix_unknown: unknown path delegate PROBE_PATH/);
-  reject("altered prefix delegate", edit(DO_FILE, "return json(this.ux1ResearchCommand(command));", "return json(this.probeCommand(command));"), /delegate: ux1_ branch is not the reviewed delegate/);
+  reject("altered prefix delegate", edit(DO_FILE, "return json(await durableRotationCommand(this.storage, this.sql, this.rotationEnv, command));", "return json(this.probeCommand(command));"), /delegate: rotation_ branch is not the reviewed delegate/);
   discover("new DO method", beforeGet('if (request.method === "PUT") return json({ probe: true });'), /^unclassified internal operation action:instance_state:PUT$/);
   discover("new Worker entry", edit("worker.js", "export default {", "export default {\n  async queue(batch, env) {},"), /^unclassified internal operation worker:queue$/);
   reject("new Durable Object entry", edit(DO_FILE, DO_ALARM, `${DO_ALARM}\n  async webSocketMessage(socket, message) {}`), /entry_unsupported: RuntimeInstances\.webSocketMessage/);
@@ -1805,8 +1802,6 @@ assert.deepEqual(checkIndirectEdges({ sources, surface, register, operations: re
     module => module.rotationCommand(fakeSql, { action: "rotation_probe" })), { probe: true }, "executable: rotation alternate form");
   assert.deepEqual(await scratch("kv_directory.js", edit("kv_directory.js", '    if (command.action === "cache") {', '    if (["probe"].includes(command.action)) return { probe: true };\n    if (command.action === "cache") {'),
     module => new module.KvDirectory({}, {}).run({ action: "probe" })), { probe: true }, "executable: directory alternate form");
-  assert.deepEqual(await scratch(DO_FILE, edit(DO_FILE, '      const login = String(command?.login || "");', '      switch (command.action) { case "ux1_probe": return { probe: true }; }\n      const login = String(command?.login || "");'),
-    ({ RuntimeInstances }) => Object.assign(Object.create(RuntimeInstances.prototype), { storage: { transactionSync: fn => fn() }, sql: fakeSql }).ux1ResearchCommand({ action: "ux1_probe" })), { probe: true }, "executable: ux1 switch");
   // The constant-key cases are live writers: a GET through the real fetch,
   // with a SQL recorder that accepts every statement, attempts the B1 import
   // that action:instance_state:GET is not registered to carry.

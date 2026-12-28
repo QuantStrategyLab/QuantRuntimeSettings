@@ -1,6 +1,6 @@
 // Session, logout and worker entry-point helpers extracted from runtime_support.js.
 import { PLATFORM_CONFIG } from "../../../config.js";
-import { readSession } from "../../auth/session.js";
+import { readSession, isReadonlyVerifyMutation, READONLY_VERIFY_MUTATION_ERROR } from "../../auth/session.js";
 import { decisionFields } from "../../console_api/presentation.js";
 import { createDeskAuth } from "../../desk/http.js";
 import { HttpError } from "../../http_error.js";
@@ -9,7 +9,6 @@ import { runtimeInstanceCommand, runtimeInstanceFields } from "../../runtime_ins
 import { cleanChoice, cleanSlug } from "../../schema_validators.js";
 import { SUPPORTED_PLATFORMS } from "../../strategy_and_account_normalizers/constants.js";
 import { cleanAccountOption, normalizeBrokerEnvironment } from "../../strategy_and_account_normalizers/helpers.js";
-import { requireUx1Session } from "../../ux1/research.js";
 import { buildAdminState } from "./account_settings.js";
 import { loadLegacyAccountOptionsConfig, loadStrategyProfilesConfig } from "./config_store.js";
 import { json, requireSameOrigin } from "./http_utils.js";
@@ -32,7 +31,12 @@ export async function credentialMaintenanceResponse(request, env, url) {
       action = `credential_maintenance_${suffix}`;
     } else if (request.method !== "GET") throw new HttpError("method_not_allowed", 405);
   } else {
-    const session = await requireUx1Session(request, env);
+    const session = await readSession(request, env);
+    if (!session) throw new HttpError("login required", 401);
+    if (!session.allowed) throw new HttpError("allowlist required", 403);
+    if (isReadonlyVerifyMutation(request, session)) {
+      throw new HttpError(READONLY_VERIFY_MUTATION_ERROR, 403);
+    }
     if (request.method === "POST") {
       if (!session.admin) throw new HttpError("admin required", 403);
       requireSameOrigin(request, { requireOrigin: true });

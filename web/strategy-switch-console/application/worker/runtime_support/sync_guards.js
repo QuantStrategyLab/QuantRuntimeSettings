@@ -9,14 +9,6 @@ import { loadAccountFactsBindings, requireDedicatedAccountFactsSyncToken } from 
 import { loadAccountOptionsConfig } from "./config_store.js";
 import { json, readBoundedJson } from "./http_utils.js";
 
-export function requireDedicatedAdaptiveSelectionSyncToken(request, env) {
-  const expected = String(env.ADAPTIVE_SELECTION_SYNC_TOKEN || "");
-  if (!expected) throw new HttpError("adaptive selection sync token is not configured", 500);
-  const header = request.headers.get("Authorization") || "";
-  const token = header.match(/^Bearer\s+(.+)$/i)?.[1] || "";
-  if (token !== expected) throw new HttpError("adaptive selection sync token is invalid", 401);
-}
-
 export function requireDedicatedExecutionEvidenceSyncToken(request, env) {
   const expected = String(env.EXECUTION_EVIDENCE_SYNC_TOKEN || "");
   if (!expected) throw new HttpError("execution evidence sync token is not configured", 500);

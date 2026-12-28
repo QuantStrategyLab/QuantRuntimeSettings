@@ -34,14 +34,13 @@ def config(expected=()):
     }}}}
 
 
-def render(rows, *, locale="zh", layout="v1", expected=(), environment=None, contents=None, github=None):
+def render(rows, *, locale="zh", layout="v1", expected=(), environment=None, contents=None):
     with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, environment or {}, clear=True):
         path = Path(tmp) / "candidates.json"
         path.write_text(contents if contents is not None else json.dumps({"runs": rows}))
-        with mock.patch.object(aggregator, "load_platform_config", return_value=config(expected)), \
-             mock.patch.object(aggregator, "collect_from_github_workflows", return_value=github):
+        with mock.patch.object(aggregator, "load_platform_config", return_value=config(expected)):
             return aggregator.build_digest_payload(
-                business_day=DAY, candidates_path=path, include_github=github is not None,
+                business_day=DAY, candidates_path=path,
                 locale=locale, layout=layout,
             )
 
@@ -163,16 +162,15 @@ class DailyDigestUXTests(unittest.TestCase):
             for mode in ("unreadable", "unconfigured", "not_found", "stale"):
                 with self.subTest(locale=locale, layout=layout, mode=mode):
                     row = fixture()[4]
-                    stubs = aggregator.GithubEvidenceResult(rows=[dict(row, evidence_provenance="github_workflow_stub")], sources_queried=1)
                     environment = {}
                     if mode == "unreadable":
                         environment["DIGEST_CANDIDATES_STORE_STATUS"] = "failed"
                     elif mode == "unconfigured":
-                        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(aggregator, "load_platform_config", return_value=config()), mock.patch.object(aggregator, "collect_from_github_workflows", return_value=stubs):
+                        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(aggregator, "load_platform_config", return_value=config([row])):
                             _, text, _ = aggregator.build_digest_payload(business_day=DAY, locale=locale, layout=layout)
                         self.assertIn("SOURCE_NOT_CONFIGURED", text)
                         continue
                     rows = [dict(row, business_day="2026-10-08")] if mode == "stale" else []
                     _, text, _ = render(rows, locale=locale, layout=layout, environment=environment,
-                                        contents="invalid" if mode == "unreadable" else None, github=stubs)
+                                        contents="invalid" if mode == "unreadable" else None, expected=[row])
                     self.assertIn({"unreadable": "EVIDENCE_UNREADABLE", "not_found": "EVIDENCE_NOT_FOUND", "stale": "EVIDENCE_STALE_BUSINESS_DAY"}[mode], text)

@@ -131,7 +131,6 @@ const vite = await createServer({ root, envDir: false, server: { host: '127.0.0.
         '/api/config': scenario.startsWith('control-demo') ? { ...config, accountOptions:{ibkr:[{...account,key:'synthetic-alpha',target_name:'synthetic-alpha'},{...account,key:'synthetic-beta',target_name:'synthetic-beta'}]}, platformMeta:{ibkr:{label:'IBKR',console_visible:true}}, currentStrategies:{} } : scenario === 'declaration-demo' ? { ...config, accountOptions:{longbridge:[{key:'synthetic-alpha',label:'Synthetic alpha'}]}, currentStrategies:{} } : scenario === 'no-accounts' ? { ...config, accountOptions: {} } : config,
         '/api/runtime-target-lifecycle': { data_status: 'unavailable', targets: [] },
         '/api/control-plane': { data_status: 'ready', candidates: [] },
-        '/api/ux1/draft': { revision: 0, draft: {} },
         '/api/owner-decisions': { data_status: scenario === 'source-stale' ? 'stale' : 'ready', candidates: [] },
         '/api/reconciliation-recovery': { data_status: 'ready', recoveries: [] },
         '/api/research-promotion-tickets': { data_status: 'ready', tickets: scenario === 'many-decisions' ? Array.from({length: 12}, (_, i) => ticket(i + 1)) : [], applications: [] },
