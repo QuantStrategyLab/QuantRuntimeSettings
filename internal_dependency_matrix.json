@@ -62,7 +62,7 @@
       "path": "pyproject.toml",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "9d96bb2dcce2d558165d31560cb2023864a00bf4"
+      "ref": "5e192caa78730241d132d5f81eaef65c187825c2"
     },
     {
       "consumer_repo": "InteractiveBrokersPlatform",
@@ -76,7 +76,7 @@
       "path": "uv.lock",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "9d96bb2dcce2d558165d31560cb2023864a00bf4"
+      "ref": "5e192caa78730241d132d5f81eaef65c187825c2"
     },
     {
       "consumer_repo": "InteractiveBrokersPlatform",
@@ -91,6 +91,13 @@
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
       "ref": "65b249cbf7cfafc170af350a61e9bcd49049fc9c"
+    },
+    {
+      "consumer_repo": "LongBridgePlatform",
+      "path": "pyproject.toml",
+      "package": "us-equity-snapshot-pipelines",
+      "source_repo": "UsEquitySnapshotPipelines",
+      "ref": "c93be2a9c56392e56bf30e83edf06bbfaf2a3a1d"
     },
     {
       "consumer_repo": "LongBridgePlatform",
@@ -105,6 +112,13 @@
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
       "ref": "65b249cbf7cfafc170af350a61e9bcd49049fc9c"
+    },
+    {
+      "consumer_repo": "LongBridgePlatform",
+      "path": "uv.lock",
+      "package": "us-equity-snapshot-pipelines",
+      "source_repo": "UsEquitySnapshotPipelines",
+      "ref": "c93be2a9c56392e56bf30e83edf06bbfaf2a3a1d"
     },
     {
       "consumer_repo": "LongBridgePlatform",
