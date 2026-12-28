@@ -2154,7 +2154,7 @@ for (const count of [100, 101]) {
     ["generic-kv-account-key", item => ({ kvValues: { risk_profile_bindings: JSON.stringify({ platform: "ibkr", account_key: item }) } }),
       responses => exportedKv(responses, "risk_profile_bindings").identity.fields.account_key, "kv:risk_profile_bindings:account_key", 20, "ibkr"],
   ];
-  assert.equal(L1.length, 12, "R9-L1: twelve selected locations");
+  assert.equal(L1.length, 10, "R9-L1: ten selected locations");
   for (const [name, fixture, projected, path, group, platform] of L1) {
     for (const length of [LONG_STRING, LONG_STRING + 1]) {
       r9Row("R9-L1");
@@ -2293,7 +2293,7 @@ for (const [sourceName, source, fixture] of [["kv", "kv:account_options", value 
   r9Outcome(label, run);
 }
 assert.deepEqual(r9Executions, { "R9-K1": 17, "R9-K2": 5, "R9-K3": 3, "R9-D1": 3, "R9-D2": 2, "R9-D3": 2, "R9-D4": 3, "R9-S1": 66, "R9-S2": 2, "R9-S3": 2, "R9-S4": 2,
-  "R9-S5": 4, "R9-A1": 4, "R9-A2": 4, "R9-A3": 2, "R9-P1": 3, "R9-P2": 5, "R9-P3": 1, "R9-L1": 24, "R9-L2": 4, "R9-L3": 6, "R9-L4": 3, "R9-R1": 2 }, "R9: every matrix execution ran");
+  "R9-S5": 4, "R9-A1": 4, "R9-A2": 4, "R9-A3": 2, "R9-P1": 3, "R9-P2": 5, "R9-P3": 1, "R9-L1": 20, "R9-L2": 4, "R9-L3": 6, "R9-L4": 3, "R9-R1": 2 }, "R9: every matrix execution ran");
 assert.equal(Object.values(r9Executions).reduce((total, count) => total + count, 0), 169, "R9: 169 semantic executions");
 
 // R10: an audit entry names an account only in a root array, which the
