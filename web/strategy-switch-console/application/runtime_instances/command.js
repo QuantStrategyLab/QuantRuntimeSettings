@@ -51,6 +51,10 @@ export async function runtimeInstanceDeskRead(env, command) {
   return runtimeInstanceRequest(env, `https://runtime-instances${DESK_READ_DO_PATH}`, command);
 }
 
+export function activeRuntimeInstances(instances) {
+  return instances.filter(item => !isPlatformRetired(item.platform));
+}
+
 export function runtimeInstanceAccountOptions(instances) {
   const options = {};
   for (const instance of instances) {

@@ -3,19 +3,17 @@ import { initializeExecutions } from "../account_facts/executions.js";
 import { DeskError } from "../desk/http.js";
 import { DeskReadbackStore, readbackTargets } from "../desk/readback.js";
 import { DESK_READ_DO_PATH, deskReadCapability, deskReadResponse } from "./desk_n1_readback.js";
-import { isPlatformRetired } from "../../platform_adapters.js";
 import { HttpError } from "../http_error.js";
 import { KvDirectory, DIRECTORY_PATH } from "../../kv_directory.js";
 import { initializeSecretRotation, durableRotationCommand } from "../../secretRotation.js";
 import { initializeCredentialMaintenance } from "../../credentialMaintenance.js";
-import { runtimeInstanceAccountOptions } from "./command.js";
 import { ux1MutateJob, ux1SelectSlot, ux1SlotPayload } from "../ux1/research.js";
 import { ACCOUNT_DIAGNOSIS_DO_ACTIONS } from "../account_diagnosis/constants.js";
 import { CycleHealthError, compareCycleInstants, cycleCoverageComplete } from "../../runtime_cycle_health.js";
 import { CredentialMaintenanceError, credentialMaintenanceCommand } from "../../credentialMaintenance.js";
 import { RotationError } from "../../secretRotationStepUp.js";
 
-import { runtimeInstanceConflict } from "./command.js";
+import { activeRuntimeInstances, runtimeInstanceAccountOptions, runtimeInstanceConflict } from "./command.js";
 import { projectAccountManagement } from "./mapping_projection.js";
 import { initializeAccountManagement } from "./account_management.js";
 import { deskErrorResponse } from "../desk/http.js";
@@ -417,7 +415,7 @@ export class RuntimeInstances {
 
   response(state) {
     return {
-      ok: true, ...state, instances: state.instances.filter(item => !isPlatformRetired(item.platform)),
+      ok: true, ...state, instances: activeRuntimeInstances(state.instances),
       account_options: runtimeInstanceAccountOptions(state.instances),
       history: this.sql.exec("SELECT entry FROM instance_history ORDER BY revision DESC LIMIT 50").toArray().map((row) => JSON.parse(row.entry)),
       no_order: true, execution_authority_granted: false,

@@ -1,0 +1,262 @@
+diff --git a/.github/workflows/configure-ibkr-period-return.yml b/.github/workflows/configure-ibkr-period-return.yml
+index 5508ebf7..ab1c1bda 100644
+--- a/.github/workflows/configure-ibkr-period-return.yml
++++ b/.github/workflows/configure-ibkr-period-return.yml
+@@ -18,7 +18,7 @@ on:
+         type: choice
+         required: false
+         default: ibkr
+-        options: [ibkr, longbridge, firstrade, binance]
++        options: [ibkr, longbridge, firstrade]
+       comparison_nonce:
+         description: Public random nonce for protected daily binding comparison
+         type: string
+@@ -62,8 +62,6 @@ jobs:
+       DAILY_COMPARISON_PLATFORM: ${{ inputs.comparison_platform }}
+       DAILY_COMPARISON_NONCE: ${{ inputs.comparison_nonce }}
+       DAILY_COMPARISON_DIGEST: ${{ inputs.comparison_digest }}
+-      RUNTIME_SETTINGS_GH_TOKEN: ${{ inputs.mode == 'match-daily-binding' && inputs.comparison_platform == 'binance' && secrets.RUNTIME_SETTINGS_GH_TOKEN || '' }}
+-      BINANCE_ACCOUNT_FACTS_BINDING_JSON: ${{ inputs.mode == 'match-daily-binding' && inputs.comparison_platform == 'binance' && secrets.BINANCE_ACCOUNT_FACTS_BINDING_JSON || '' }}
+       TARGET_ID: ${{ inputs.target_id }}
+       OVERWRITE: ${{ inputs.overwrite }}
+     steps:
+@@ -79,8 +77,7 @@ jobs:
+         id: app-token
+         if: >-
+           vars.RUNTIME_SETTINGS_APP_CLIENT_ID != '' &&
+-          ((inputs.mode != 'match-additional-1' && inputs.mode != 'match-daily-binding') ||
+-          (inputs.mode == 'match-daily-binding' && inputs.comparison_platform == 'binance'))
++          inputs.mode != 'match-additional-1' && inputs.mode != 'match-daily-binding'
+         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+         with:
+           client-id: ${{ vars.RUNTIME_SETTINGS_APP_CLIENT_ID }}
+@@ -91,12 +88,10 @@ jobs:
+         working-directory: web/strategy-switch-console
+         env:
+           GH_TOKEN: ${{ inputs.mode != 'match-additional-1' && inputs.mode != 'match-daily-binding' && (steps.app-token.outputs.token || secrets.RUNTIME_SETTINGS_GH_TOKEN) || '' }}
+-          RUNTIME_SETTINGS_GH_TOKEN: ${{ inputs.mode == 'match-daily-binding' && inputs.comparison_platform == 'binance' && (steps.app-token.outputs.token || secrets.RUNTIME_SETTINGS_GH_TOKEN) || '' }}
+         run: |
+           set -euo pipefail
+           # No legacy KV/default comparison may qualify an operational decision.
+-          # Binance has a separate source reader and does not read profiles here.
+-          if [ "${CONFIGURE_MODE:-}" = "match-daily-binding" ] && [ "${DAILY_COMPARISON_PLATFORM:-}" != "binance" ]; then
++          if [ "${CONFIGURE_MODE:-}" = "match-daily-binding" ]; then
+             echo "status=blocked reason=strategy_profiles_consumer_frozen business_writes=0"
+             exit 1
+           fi
+@@ -131,10 +126,6 @@ jobs:
+           fi
+           if [ "$CONFIGURE_MODE" = "match-daily-binding" ]; then
+             [[ "$DAILY_COMPARISON_NONCE" =~ ^[a-f0-9]{64}$ && "$DAILY_COMPARISON_DIGEST" =~ ^[a-f0-9]{64}$ ]] || exit 1
+-            if [ "$DAILY_COMPARISON_PLATFORM" = "binance" ]; then
+-              node ./binance_daily_source_reader.mjs "$temp_dir/account-options.json"
+-              exit $?
+-            fi
+             if ! npx --yes wrangler@4.106.0 kv key get strategy_profiles \
+               --namespace-id "$STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID" --remote > "$temp_dir/profiles.json" 2>/dev/null; then
+               echo "status=blocked reason=strategy_profiles_read_failed"
+diff --git a/.github/workflows/configure-ibkr-primary-daily-once.yml b/.github/workflows/configure-ibkr-primary-daily-once.yml
+index 8fd36601..dd21f0ca 100644
+--- a/.github/workflows/configure-ibkr-primary-daily-once.yml
++++ b/.github/workflows/configure-ibkr-primary-daily-once.yml
+@@ -19,7 +19,7 @@ on:
+         description: Previously matched execution platform
+         type: choice
+         required: false
+-        options: [longbridge, firstrade, binance]
++        options: [longbridge, firstrade]
+       execution_digest:
+         description: Nonce-bound existing source comparison digest
+         required: false
+@@ -68,7 +68,6 @@ jobs:
+       DAILY_EXECUTION_PLATFORM: ${{ inputs.execution_platform }}
+       DAILY_EXECUTION_DIGEST: ${{ inputs.execution_digest }}
+       DAILY_EXISTING_EXECUTION_SOURCES: ${{ inputs.existing_execution_sources }}
+-      BINANCE_ACCOUNT_FACTS_BINDING_JSON: ${{ secrets.BINANCE_ACCOUNT_FACTS_BINDING_JSON }}
+       DAILY_COMPARISON_NONCE: ${{ inputs.comparison_nonce }}
+       DAILY_COMPARISON_RUN_1: ${{ inputs.comparison_run_1 }}
+       DAILY_COMPARISON_RUN_2: ${{ inputs.comparison_run_2 }}
+diff --git a/.github/workflows/deploy-strategy-switch-console.yml b/.github/workflows/deploy-strategy-switch-console.yml
+index 9b50050a..7ff1b4ee 100644
+--- a/.github/workflows/deploy-strategy-switch-console.yml
++++ b/.github/workflows/deploy-strategy-switch-console.yml
+@@ -718,9 +718,6 @@ jobs:
+       IBKR_ACCOUNT_FACTS_SYNC_TOKEN: ${{ secrets.IBKR_ACCOUNT_FACTS_SYNC_TOKEN }}
+       SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN: ${{ secrets.SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN }}
+       FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN: ${{ secrets.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN }}
+-      BINANCE_ACCOUNT_FACTS_SYNC_TOKEN: ${{ secrets.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN }}
+-      BINANCE_ACCOUNT_FACTS_BINDING_JSON: ${{ secrets.BINANCE_ACCOUNT_FACTS_BINDING_JSON }}
+-      BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON: ${{ secrets.BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON || '[]' }}
+     steps:
+       - name: Checkout
+         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+@@ -1329,8 +1326,6 @@ jobs:
+           node tests/ibkr_period_return_validation.mjs
+           node --experimental-strip-types tests/market_benchmark_validation.mjs
+           node tests/console_catalog_release_validation.mjs
+-          node --experimental-default-type=module tests/binance_account_facts_validation.mjs
+-          node tests/binance_receiver_deploy_acceptance_validation.mjs
+ 
+       - name: Build config & assets from platform-config.json
+         if: ${{ !inputs.render_and_compare_only }}
+@@ -1610,21 +1605,6 @@ jobs:
+           node tests/external_flow_date_precision_validation.mjs
+           node tests/native_daily_returns_validation.mjs
+ 
+-      - name: Validate optional Binance account-facts binding
+-        if: env.BINANCE_ACCOUNT_FACTS_BINDING_JSON != '' && !inputs.render_and_compare_only
+-        working-directory: web/strategy-switch-console
+-        run: |
+-          set -euo pipefail
+-          node --input-type=module <<'JS'
+-          import { normalizeBinanceFactsBinding, assertBinanceFactsSourceBinding, assertBinanceFactsHistoryBindings } from './binance_account_facts.js';
+-          try {
+-            const binding = normalizeBinanceFactsBinding(JSON.parse(process.env.BINANCE_ACCOUNT_FACTS_BINDING_JSON));
+-            await assertBinanceFactsSourceBinding(binding);
+-            const history = process.env.BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON || '[]';
+-            await assertBinanceFactsHistoryBindings(JSON.parse(history), binding);
+-          }
+-          catch { console.error('binance_account_facts_binding_invalid'); process.exit(1); }
+-          JS
+ 
+       - name: Prepare Wrangler config
+         env:
+@@ -1660,18 +1640,6 @@ jobs:
+           ibkr_account_facts_token = os.environ.get("IBKR_ACCOUNT_FACTS_SYNC_TOKEN", "")
+           schwab_account_facts_token = os.environ.get("SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN", "")
+           firstrade_account_facts_token = os.environ.get("FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN", "")
+-          binance_account_facts_token = os.environ.get("BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", "")
+-          binance_account_facts_binding = os.environ.get("BINANCE_ACCOUNT_FACTS_BINDING_JSON", "")
+-          binance_account_facts_history = os.environ.get("BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON", "") or "[]"
+-          if bool(binance_account_facts_token) != bool(binance_account_facts_binding):
+-              raise SystemExit("Binance account-facts token and binding must be configured together.")
+-          if binance_account_facts_history != "[]" and not binance_account_facts_binding:
+-              raise SystemExit("Binance account-facts history bindings require a current binding.")
+-          if binance_account_facts_token and (
+-              binance_account_facts_token != binance_account_facts_token.strip()
+-              or any(ord(c) < 0x20 or ord(c) == 0x7f for c in binance_account_facts_token)
+-          ):
+-              raise SystemExit("Binance account-facts token contains invalid whitespace or HTTP controls.")
+           account_facts_token_has_http_controls = any(
+               ord(character) < 0x20 or ord(character) == 0x7f
+               for character in account_facts_token
+@@ -1711,7 +1679,6 @@ jobs:
+                   ibkr_account_facts_token,
+                   schwab_account_facts_token,
+                   firstrade_account_facts_token,
+-                  binance_account_facts_token,
+               ) if token
+           ]
+           if len(set(account_facts_tokens)) != len(account_facts_tokens):
+@@ -2428,14 +2395,6 @@ jobs:
+           set -euo pipefail
+           printf '%s' "$FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN" | npx wrangler@4.106.0 secret put FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN --config wrangler.toml
+ 
+-      - name: Sync optional Binance account-facts credentials
+-        if: (github.event_name == 'workflow_dispatch' && inputs.sync_secrets) && (env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN != '') && !inputs.render_and_compare_only
+-        working-directory: web/strategy-switch-console
+-        run: |
+-          set -euo pipefail
+-          printf '%s' "$BINANCE_ACCOUNT_FACTS_SYNC_TOKEN" | npx wrangler@4.106.0 secret put BINANCE_ACCOUNT_FACTS_SYNC_TOKEN --config wrangler.toml
+-          printf '%s' "$BINANCE_ACCOUNT_FACTS_BINDING_JSON" | npx wrangler@4.106.0 secret put BINANCE_ACCOUNT_FACTS_BINDING_JSON --config wrangler.toml
+-          printf '%s' "$BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON" | npx wrangler@4.106.0 secret put BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON --config wrangler.toml
+ 
+       - name: Sync M0 research-ledger ingress token
+         if: github.event_name == 'workflow_dispatch' && inputs.sync_secrets && !inputs.render_and_compare_only
+diff --git a/.github/workflows/manual-runtime-stop.yml b/.github/workflows/manual-runtime-stop.yml
+index 9d73bc6d..ab821e29 100644
+--- a/.github/workflows/manual-runtime-stop.yml
++++ b/.github/workflows/manual-runtime-stop.yml
+@@ -81,7 +81,6 @@ jobs:
+       RUNTIME_SETTINGS_SCHWAB_REPO: ${{ vars.RUNTIME_SETTINGS_SCHWAB_REPO }}
+       RUNTIME_SETTINGS_FIRSTRADE_REPO: ${{ vars.RUNTIME_SETTINGS_FIRSTRADE_REPO }}
+       RUNTIME_SETTINGS_QMT_REPO: ${{ vars.RUNTIME_SETTINGS_QMT_REPO }}
+-      RUNTIME_SETTINGS_BINANCE_REPO: ${{ vars.RUNTIME_SETTINGS_BINANCE_REPO }}
+     steps:
+       - name: Checkout
+         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+diff --git a/.github/workflows/manual-strategy-switch.yml b/.github/workflows/manual-strategy-switch.yml
+index d24119a8..3620f096 100644
+--- a/.github/workflows/manual-strategy-switch.yml
++++ b/.github/workflows/manual-strategy-switch.yml
+@@ -14,7 +14,6 @@ on:
+           - schwab
+           - firstrade
+           - qmt
+-          - binance
+       target_name:
+         description: "Target name, e.g. sg, live, live-u1599-tqqq."
+         required: true
+@@ -223,7 +222,6 @@ jobs:
+       RUNTIME_SETTINGS_SCHWAB_REPO: ${{ vars.RUNTIME_SETTINGS_SCHWAB_REPO }}
+       RUNTIME_SETTINGS_FIRSTRADE_REPO: ${{ vars.RUNTIME_SETTINGS_FIRSTRADE_REPO }}
+       RUNTIME_SETTINGS_QMT_REPO: ${{ vars.RUNTIME_SETTINGS_QMT_REPO }}
+-      RUNTIME_SETTINGS_BINANCE_REPO: ${{ vars.RUNTIME_SETTINGS_BINANCE_REPO }}
+     steps:
+       - name: Require QSL_PROMOTION_ROOT_PROJECTS_JSON
+         shell: bash
+@@ -424,7 +422,6 @@ jobs:
+             schwab) mounts_variable="SCHWAB_STRATEGY_PLUGIN_MOUNTS_JSON" ;;
+             firstrade) mounts_variable="FIRSTRADE_STRATEGY_PLUGIN_MOUNTS_JSON" ;;
+             qmt) mounts_variable="QMT_STRATEGY_PLUGIN_MOUNTS_JSON" ;;
+-            binance) mounts_variable="BINANCE_STRATEGY_PLUGIN_MOUNTS_JSON" ;;
+             *) echo "Unsupported platform: ${PLATFORM}" >&2; exit 2 ;;
+           esac
+           target_environment=""
+diff --git a/.github/workflows/validate.yml b/.github/workflows/validate.yml
+index 45ca1693..e153c9b3 100644
+--- a/.github/workflows/validate.yml
++++ b/.github/workflows/validate.yml
+@@ -144,8 +144,6 @@ jobs:
+           node tests/console_v2_assets_validation.mjs
+           node tests/console_deploy_safety_validation.mjs
+           node --test tests/console_active_module_probe.test.mjs
+-          node --test tests/binance_digest_reader_release.test.mjs
+-          node --test tests/console_binance_desk_bff_unification.test.mjs
+           npm ci --prefix web/strategy-switch-console/frontend
+           node --test tests/console_946_patch_unit.test.mjs tests/console_54e_baseline_report.test.mjs tests/console_946_54e_patch.test.mjs tests/console_946_54e_pipeline_unit.test.mjs tests/console_946_backend_release.test.mjs tests/console_946_backend_workflow.test.mjs
+           node --test tests/console_946_readonly_state.test.mjs tests/console_946_readonly_flow.test.mjs
+@@ -197,15 +195,11 @@ jobs:
+           node tests/digest_truthfulness_validation.mjs
+           node tests/external_flow_receiver_validation.mjs
+           node tests/external_flow_date_precision_validation.mjs
+-          node tests/binance_account_facts_validation.mjs
+-          node tests/binance_receiver_deploy_acceptance_validation.mjs
+           node tests/account_facts_binding_workflow_validation.mjs
+           node tests/firstrade_account_facts_preparation_validation.mjs
+           node tests/ibkr_runtime_lifecycle_inspection_validation.mjs
+           node tests/ibkr_primary_binding_backup_validation.mjs
+           node tests/ibkr_daily_binding_comparison_validation.mjs
+-          node tests/binance_daily_binding_validation.mjs
+-          node tests/binance_daily_source_reader_validation.mjs
+           node tests/ibkr_daily_setup_checks_validation.mjs
+           node tests/ibkr_daily_version_prepare_validation.mjs
+           node tests/ibkr_daily_setup_validation.mjs
+@@ -251,7 +245,6 @@ jobs:
+           node tests/sa4_desk_8a_9a_12a_na_validation.mjs
+           node tests/strategy_health_snapshot_extract_validation.mjs
+           node tests/adaptive_selection_snapshot_extract_validation.mjs
+-          node tests/binance_private_scope_extract_validation.mjs
+           node tests/execution_evidence_snapshot_extract_validation.mjs
+           node tests/runtime_target_lifecycle_extract_validation.mjs
+           node tests/runtime_daily_projection_extract_validation.mjs
+@@ -268,7 +261,6 @@ jobs:
+           node tests/initial_enrollment_worker_validation.mjs
+           node --experimental-strip-types tests/decision_review_material_pure_validation.mjs
+           node tests/console_api_contract_validation.mjs
+-          node tests/console_binance_current_holdings_validation.mjs
+           node tests/console_api_worker_validation.mjs
+           node tests/decision_cockpit_api_validation.mjs
+           node tests/runtime_readback_validation.mjs
+@@ -290,11 +282,9 @@ jobs:
+           node tests/runtime_stop_requests_worker_validation.mjs
+           node tests/runtime_control_request_validation.mjs
+           node tests/runtime_control_receipt_validation.mjs
+-          node --experimental-default-type=module tests/binance_resume_worker_validation.mjs
+           node --experimental-default-type=module tests/ux1_research_worker_validation.mjs
+           node --experimental-default-type=module tests/ux1_async_worker_validation.mjs
+           node --experimental-strip-types --test tests/console_runtime_state_validation.mjs
+-          node --experimental-strip-types --test tests/binance_private_scope_worker_validation.mjs
+           node tests/account_management_storage_validation.mjs
+           node tests/account_management_gates_validation.mjs
+           node tests/account_management_readback_validation.mjs
