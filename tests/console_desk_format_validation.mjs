@@ -4,7 +4,7 @@ import {
   formatMoney, moneyParts, formatDecimal, formatRatio, limitUsedPercent, formatAge, formatAgo,
   formatUtcHm, formatUtcHms, formatUtcDayLabel, clockOffsetMs, serverNowIso, secondsBetween,
 } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
-import { formatZonedDay, formatZonedHm, formatZonedTime } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
+import { formatZonedDay, formatZonedHm, zoneName, formatZonedTime } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
 import { en } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
 import { deskTranslate, readReasonKey } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 import { monitorQuiet, monitorText } from "../web/strategy-switch-console/frontend/src/desk/home/pilot-reasons.ts";
@@ -102,6 +102,7 @@ for (const key of Object.keys(en)) {
 {
   const iso = "2026-11-02T19:26:00Z"; // 14:26 in New York (EST)
   assert.equal(formatZonedTime(iso, "America/New_York"), "Nov 2, 14:26");
+  assert.deepEqual(["America/New_York", "UTC", "Asia/Seoul", null].map(zoneName), ["New York (ET)", "UTC", "Seoul", "New York (ET)"]);
   assert.equal(formatZonedTime(iso, "America/New_York", true), "Nov 2, 2026, 14:26");
   assert.equal(formatZonedDay(iso, "America/New_York"), "Nov 2");
   assert.equal(formatZonedHm(iso, "America/New_York"), "14:26");

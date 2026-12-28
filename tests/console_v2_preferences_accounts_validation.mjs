@@ -14,6 +14,9 @@ for (const languages of [['zh-CN'],['en-SG'],['fr','zh-TW'],['fr']]) {
 const saved = {...loadPreferences(), theme:'light'};
 assert.equal(savePreferences(saved), true);
 assert.deepEqual(loadPreferences(),saved);
+assert.equal(saved.timeSource, 'console', 'the configured zone applies until the user chooses');
+assert.equal(savePreferences({...saved, timeSource:'device'}) && loadPreferences().timeSource, 'device');
+savePreferences(saved);
 const storageSet = window.localStorage.setItem;
 window.localStorage.setItem = () => { throw new Error("storage unavailable"); };
 assert.equal(savePreferences({...saved, theme:'dark'}), false);

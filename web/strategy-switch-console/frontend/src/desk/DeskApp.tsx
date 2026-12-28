@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invalidatePrivateSession, postJson } from "../api/client";
-import { loadPreferences, resolveTheme, savePreferences, type ThemePreference } from "../lib/prefs";
+import { loadPreferences, resolveTheme, savePreferences, type ThemePreference, type TimeSource } from "../lib/prefs";
 import { createDeskApi, fixtureExposure, type DeskResult } from "./api/endpoints.ts";
 import { resolveMockScenario } from "./api/mock.ts";
 import type { DeskSession } from "./contract/types";
 import type { N1Ribbon } from "./contract/n1";
-import { clockOffsetMs, resolveTimeZone, serverNowIso } from "./format.ts";
+import { clockOffsetMs, deviceTimeZone, resolveTimeZone, serverNowIso } from "./format.ts";
 import { deskTranslate, type DeskTranslate } from "./i18n/index.ts";
 import { deskHash, parseRoute, urlOverrides, type DeskArea, type DeskFocus } from "./router.ts";
 import { classifySessionFailure, deskAccess, type SessionFailure } from "./shell/access.ts";
@@ -32,6 +32,7 @@ export default function DeskApp() {
   const api = useMemo(() => createDeskApi({ forcedScenario: scenario }), [scenario]);
 
   const [masked, setMasked] = useState(false);
+  const [timeSource, setTimeSource] = useState<TimeSource>(() => loadPreferences().timeSource);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => overrides.theme ?? loadPreferences().theme);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
   const theme = resolveTheme(themePreference, systemDark);
@@ -145,6 +146,11 @@ export default function DeskApp() {
     if (!overrides.theme) savePreferences({ ...loadPreferences(), theme: next });
   }, [overrides.theme]);
 
+  const chooseTimeSource = useCallback((next: TimeSource) => {
+    setTimeSource(next);
+    savePreferences({ ...loadPreferences(), timeSource: next });
+  }, []);
+
   const toggleMask = useCallback(() => setMasked(prev => !prev), []);
 
   const retry = () => setSessionEpoch(value => value + 1);
@@ -172,7 +178,8 @@ export default function DeskApp() {
   const mockPartial = exposure === "partial";
   const serverClock = session.state === "ready" && offsetMs !== null;
   const nowIso = serverNowIso(serverClock ? offsetMs : null, clientNow);
-  const timeZone = session.state === "ready" ? resolveTimeZone(session.result.data.time_zone) : resolveTimeZone(null);
+  const consoleZone = resolveTimeZone(session.state === "ready" ? session.result.data.time_zone : null);
+  const timeZone = timeSource === "device" ? deviceTimeZone() ?? consoleZone : consoleZone;
   const ribbonFreshness: FreshnessChipState = effectiveRibbonFreshness(ribbon);
   const viewer = access === "open" && session.state === "ready" && session.result.source === "live" ? session.result.data : null;
   const showPilot = !!viewer && (viewer.admin || viewer.readonly_verify === true);
@@ -201,7 +208,7 @@ export default function DeskApp() {
     >
       {quotaReached && <p role="alert">{t("read.reason.kv_daily_limit")}</p>}
       {access === "open" ? (
-          <HomePage api={api} t={t} route={route} jump={jump} onRoute={go} quotaShown={quotaReached} masked={masked} timeZone={timeZone} nowIso={nowIso} theme={theme}
+          <HomePage api={api} t={t} route={route} jump={jump} onRoute={go} quotaShown={quotaReached} masked={masked} timeZone={timeZone} nowIso={nowIso} theme={theme} consoleZone={consoleZone} timeSource={timeSource} onTimeSource={chooseTimeSource}
             refreshToken={refreshToken} onFreshness={setPageFreshness} onTodo={setTodo} onToggleMask={toggleMask} onTheme={setTheme} onSignOut={signOut} userLogin={viewer?.login ?? null} stopOpen={showPilot && stopOpen} intraday={showPilot ? intraday : null}
             controls={showPilot ? <PilotCards readOnly={!viewer.admin} masked={masked} onIntraday={setIntraday} onFreshness={setPilotFreshness} onStopOpen={setStopOpen} nowIso={nowIso} refreshToken={refreshToken}
               session={ribbonReady?.sessions.find(item => item.market === "US")?.state ?? "unknown"} /> : null} />

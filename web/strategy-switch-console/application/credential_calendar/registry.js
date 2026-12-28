@@ -130,6 +130,9 @@ export const REGISTERED_RUNBOOK_REFS = deepFreeze({
   },
 });
 
+// The daily account read renews these short logins itself, shortly before they end. Only a missed renewal needs a person.
+export const SELF_RENEWING_CREDENTIAL_TYPES = Object.freeze(["longbridge_live_access_token", "longbridge_live_hk_access_token"]);
+
 export const REGISTERED_CREDENTIALS = deepFreeze({
   cred_ibkr_flex_live_a1: {
     credential_id: "cred_ibkr_flex_live_a1",

@@ -7,6 +7,8 @@ import type { AlertDelivery, Credentials } from "../contract/types";
 import type { PortfolioReport as Report } from "../contract/portfolio";
 import { readValue } from "../api/n1.ts";
 import type { DeskTranslate } from "../i18n/index.ts";
+import type { TimeSource } from "../../lib/prefs";
+import { zoneName } from "../format.ts";
 import type { FreshnessChipState } from "../components/stateModel.ts";
 import { useDeskLoad, type Loadable } from "../components/useDeskLoad.ts";
 import { useNarrow } from "../components/useNarrow.ts";
@@ -88,6 +90,10 @@ export interface HomePageProps {
   onRoute: (area: DeskArea, options?: { focus?: DeskFocus | null; account?: string | null }) => void;
   masked: boolean;
   theme: "light" | "dark";
+  /** The configured zone, and whose clock the user chose. */
+  consoleZone?: string;
+  timeSource?: TimeSource;
+  onTimeSource?: (source: TimeSource) => void;
   timeZone?: string;
   nowIso?: string;
   /** Changes when the shell asks for a reload of every read on the page. */
@@ -110,7 +116,7 @@ export interface HomePageProps {
 }
 
 /** Owns the reads and writes of the console and lays them out in four areas; only the chosen one is visible. */
-export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, timeZone, nowIso, refreshToken = 0, quotaShown = false, controls = null, stopOpen = false, intraday = null, onToggleMask, onTheme, onTodo, onFreshness, onSignOut, userLogin = null }: HomePageProps) {
+export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, timeZone, consoleZone = timeZone, timeSource = "console", onTimeSource, nowIso, refreshToken = 0, quotaShown = false, controls = null, stopOpen = false, intraday = null, onToggleMask, onTheme, onTodo, onFreshness, onSignOut, userLogin = null }: HomePageProps) {
   const overview = useDeskLoad<DeskResult<N1Overview>>(() => api.overview(), [api]);
   const portfolio = useDeskLoad<DeskResult<Report>>(() => api.portfolio(), [api]);
   const credentials = useDeskLoad<DeskResult<Credentials>>(() => api.credentials(), [api]);
@@ -289,6 +295,10 @@ export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, time
         <div className="mrd-v5setting"><span>{t("set.theme")}</span>
           <span className="mrd-v5seg" role="group" aria-label={t("set.theme")}>
             {(["light", "dark"] as const).map(item => <button key={item} type="button" aria-pressed={theme === item} onClick={() => onTheme(item)}>{t(`set.${item}`)}</button>)}
+          </span></div>
+        <div className="mrd-v5setting"><span>{t("set.times")}</span>
+          <span className="mrd-v5seg" role="group" aria-label={t("set.times")}>
+            {(["console", "device"] as const).map(item => <button key={item} type="button" aria-pressed={timeSource === item} onClick={() => onTimeSource?.(item)}>{item === "device" ? t("set.times_device") : zoneName(consoleZone)}</button>)}
           </span></div>
         <div className="mrd-v5setting"><span>{t("set.amounts")}</span>
           <button type="button" className="mrd-v5pill" aria-pressed={masked} onClick={onToggleMask}>{t(masked ? "overview.privacy.show" : "overview.privacy.hide")}</button></div>

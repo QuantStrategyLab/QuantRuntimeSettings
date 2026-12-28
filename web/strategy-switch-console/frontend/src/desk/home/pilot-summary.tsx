@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { formatAge, formatAgo } from "../format";
 import { explainReason, monitorText } from "./pilot-reasons";
 import {
-  display, pilotFreshness, sampleFields,
+  display, pilotFreshness, pilotNotStarted, sampleFields,
   type CardProps, type Controls, type Delivery, type Operations, type PilotRecord, type StopReceipt, type StopResult, type StopState,
 } from "./pilot-status";
 
@@ -12,7 +12,7 @@ type Call = NonNullable<Status["calls"]>[number];
 type Decision = Status["decisions"][number];
 type Ago = (at: string | null | undefined) => string;
 export type StopRow = { stop: StopReceipt; result?: StopResult; historical: boolean };
-export type Facts = Pick<CardProps, "service" | "record" | "ops" | "nowIso" | "session"> & {
+export type Facts = Pick<CardProps, "service" | "record" | "ops" | "nowIso" | "session" | "unreported"> & {
   available: boolean; pending: boolean; state: StopState | null; controls?: Controls;
 };
 
@@ -175,6 +175,7 @@ export function pilotSentence(facts: Facts, warned: boolean): Sentence {
     return { text: state === "stopped" && kind === "pause" ? "Paused." : STOPS[state], tone: state === "stopped" ? "quiet" : state === "not_confirmed" ? "block" : "warn" };
   }
   if (record === undefined) return { text: "Reading the trading status…", tone: "quiet" };
+  if (!facts.pending && pilotNotStarted(facts)) return { text: "Not started yet. No trading program has ever reported here.", tone: "quiet" };
   const { current } = record?.status ?? {};
   const on = service === "paper" ? controls?.permit === "enabled" && controls.jobs === "enabled"
     : current?.permit === "enabled" && current.jobs_paused === false && ops?.runtime?.enabled === true;
