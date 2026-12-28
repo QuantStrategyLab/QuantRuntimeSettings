@@ -9,7 +9,7 @@ document.documentElement.lang = "en";
 
 const root = document.getElementById("root");
 // The single-page Meridian desk is the sole entry: legacy ?page= deep links are mapped
-// to the matching desk drawer by searchDrawer() rather than booting the retired console.
+// to the area that answers them (see desk/router.ts).
 if (root) {
   mountDesk(root);
 }

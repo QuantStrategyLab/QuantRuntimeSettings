@@ -14,7 +14,7 @@ export type Receipt = {
   workflow_run_id: string | null;
 };
 export type StopReceipt = Receipt & { confirmed_at: string | null; check: Receipt | null };
-type Operations = {
+export type Operations = {
   runtime?: { service: Service; request_id: string; runtime_request_id: string; kind: string; enabled: boolean; stop_revision: number } | null;
   stops: StopReceipt[];
   complete: boolean;
@@ -43,6 +43,13 @@ export type Controls = {
   zero_check_pending: boolean;
   awaiting: "registration" | "resume" | "reset" | "reconcile" | null;
 };
+/** The intraday part reports with PAPER. Its times stand still outside its session. */
+export type Intraday = {
+  mode: "shadow" | "paper" | "live"; state: string; paused: boolean | null; stop_request_id: string | null;
+  sampled_at: string | null; generated_at: string;
+  position_value: number | null; today: number | null; since_start: number | null; last_problem: string | null;
+  last_trade: { at: string; symbol: string; side: "buy" | "sell"; quantity: number; price: number } | null;
+};
 export type PilotRecord = {
   generated_at: string;
   heartbeat?: { checked_at: string; delivery?: Delivery };
@@ -64,15 +71,17 @@ export type PilotRecord = {
     current?: { source: string | null; at: string | null; permit: string | null; jobs_paused: boolean | null;
       jobs_at: string | null; snapshot_historical: boolean };
     calls?: { at: string; outcome: string; reasons: string[]; orders: string[] }[];
+    /** Null when it could not be read; absent when nothing reports it. */
+    intraday?: Intraday | null;
   };
 };
 type PilotRead = {
   services: Record<Service, PilotRecord | null>;
-  ops?: Record<Service, Operations> | null;
+  ops?: (Record<Service, Operations> & { intraday?: Operations }) | null;
   stop_repository?: string | null;
 };
 export type StatusProps = { record: PilotRecord | null | undefined; nowIso: string; session: MarketSessionState; ops?: Operations };
-export type CardProps = StatusProps & { service: Service; repository?: string | null; reload: () => void; readOnly?: boolean };
+export type CardProps = StatusProps & { service: Service; repository?: string | null; reload: () => void; readOnly?: boolean; masked?: boolean };
 
 const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
 function validReceipt(row: Receipt) {
@@ -81,7 +90,7 @@ function validReceipt(row: Receipt) {
       : ["reserved", "rejected", "unknown"].includes(row.phase) && row.workflow_run_id === null);
 }
 
-function validOps(ops: Operations, service: Service) {
+function validOps(ops: Operations, service: Service | "intraday") {
   return Array.isArray(ops?.stops) && ops.stops.length <= 4 && typeof ops.complete === "boolean"
     && (ops.latest_request_at === null || pilotTimestamp(ops.latest_request_at))
     && ops.stops.every(stop => validReceipt(stop) && stop.operation === "stop"
@@ -106,7 +115,11 @@ export function usePilotStatus(refreshToken: number) {
             const record = result.services[service];
             if (validPilotRecord(service, record)) next.services[service] = record;
           }
-          if (result.ops && validOps(result.ops.paper, "paper") && validOps(result.ops.live, "live")) next.ops = result.ops;
+          if (result.ops && validOps(result.ops.paper, "paper") && validOps(result.ops.live, "live")) {
+            const { paper, live, intraday } = result.ops;
+            // An older Worker sends no intraday requests, and unreadable ones must not cost PAPER and LIVE theirs.
+            next.ops = { paper, live, ...(intraday && validOps(intraday, "intraday") && { intraday }) };
+          }
           if (typeof result.stop_repository === "string" && /^[\w-]+\/[\w-][\w.-]*$/.test(result.stop_repository)) {
             next.stop_repository = result.stop_repository;
           }
@@ -183,6 +196,16 @@ export function stopState({ service, ops, record, nowIso }: Omit<CardProps, "rel
     return "not_confirmed";
   }
   return "stopped";
+}
+
+export type StopState = NonNullable<ReturnType<typeof stopState>>;
+
+/** A stop on file still needs a person: it is unconfirmed, or its emergency steps are open. */
+export function stopNeedsOwner(card: Omit<CardProps, "reload">): boolean {
+  const observation = pilotObservation(card.record, card.ops?.latest_request_at, card.nowIso);
+  const available = observation.available && !observation.pending;
+  const controls = card.record?.status.controls;
+  return stopState(card, available) === "not_confirmed" || Boolean(controls?.open_emergency || controls?.zero_check_pending);
 }
 
 export function display(value: boolean | number | string | null | undefined) {

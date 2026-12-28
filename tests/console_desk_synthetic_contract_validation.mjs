@@ -6,6 +6,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createDeskApi } from "../web/strategy-switch-console/frontend/src/desk/api/endpoints.ts";
 import { worstFreshness } from "../web/strategy-switch-console/frontend/src/desk/components/stateModel.ts";
+import { validPilotRecord } from "../web/strategy-switch-console/contracts/pilot-status.js";
+import { pilotScenarios } from "../web/strategy-switch-console/frontend/scripts/pilot-synthetic.mjs";
 import { brokersFreshness } from "../web/strategy-switch-console/frontend/src/desk/home/freshnessModel.ts";
 
 const port = process.env.QSL_CONTRACT_SMOKE_PORT || "4179";
@@ -20,7 +22,7 @@ server.stdout.on("data", chunk => { output += chunk; });
 server.stderr.on("data", chunk => { output += chunk; });
 
 // Every endpoint is live here: the same wiring as production, reading from the synthetic server.
-const live = { session: "live", ribbon: "live", overview: "live", accounts: "live", credentials: "live", switchTargets: "live",
+const live = { session: "live", ribbon: "live", overview: "live", portfolio: "live", accounts: "live", credentials: "live", switchTargets: "live",
   switchStrategies: "live", performance: "live", alerts: "not_connected", alertDelivery: "live", logs: "not_connected" };
 const api = createDeskApi({
   forcedScenario: null, delayMs: 0, sources: live,
@@ -34,7 +36,7 @@ const api = createDeskApi({
 async function readHome(scenario) {
   await fetch(`${base}/v2/?qa=${scenario}`); // the dev server takes its scenario from the page request
   const reads = {};
-  for (const name of ["session", "ribbon", "overview", "accounts", "credentials", "performance", "alertDelivery"]) {
+  for (const name of ["session", "ribbon", "overview", "portfolio", "accounts", "credentials", "performance", "alertDelivery"]) {
     reads[name] = await api[name]();
     assert.equal(reads[name].source, "live", `${scenario}: ${name} is read from the server, not from a fixture`);
   }
@@ -59,6 +61,14 @@ try {
   assert.equal(degraded.overview.data.freshness.data_status, "stale", "degraded: the overview is stale");
   const degradedDot = worstFreshness([{ kind: "read", ...degraded.ribbon.data.freshness }, { kind: "read", ...degraded.overview.data.freshness }, brokersFreshness(degraded.accounts.data)]);
   assert.equal(degradedDot.data_status, "stale", "degraded: the status dot is never fresh");
+
+  // Every made-up trading state passes the contract of the real one.
+  for (const scenario of pilotScenarios) {
+    await fetch(`${base}/v2/?qa=${scenario}`);
+    const { services, ops } = await (await fetch(`${base}/api/desk/pilot/status`)).json();
+    for (const service of ["paper", "live"]) assert.ok(validPilotRecord(service, services[service]), `${scenario}: ${service}`);
+    assert.ok(ops.intraday, scenario);
+  }
 
   // Reads that have no backend route stay unavailable in live mode; they never fall back to fixtures.
   await assert.rejects(api.alerts(), /desk_not_connected:alerts/);

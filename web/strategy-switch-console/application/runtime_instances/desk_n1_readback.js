@@ -4,8 +4,10 @@
 // is dispatched before `initializeStorage`, and its SQL facade admits SELECT only.
 import { isPlatformRetired } from "../../platform_adapters.js";
 import { accountFactsIdentityDates } from "../account_facts/read.js";
+import { readExecutions } from "../account_facts/executions.js";
 import { externalFlowEnabled, readExternalFlow, readExternalFlowCoverage } from "../account_facts/external_flow.js";
 import {
+  ACCOUNT_FACTS_HISTORY_MAX_DAYS,
   ACCOUNT_FACTS_SUPPORTED_PLATFORMS,
   AccountFactsError,
   FIRSTRADE_ACCOUNT_FACTS_PLATFORM,
@@ -37,6 +39,7 @@ const ACCOUNT_FACTS_HISTORY_SOURCE_ACTIONS = Object.freeze([
   "account_executions_put",
 ]);
 const DESK_READ_ACTIONS = Object.freeze([
+  "market_benchmark_read",
   "pilot_ops_read",
   "runtime_control_pilot_read",
   "account_facts_list",
@@ -308,7 +311,11 @@ export function readAccountFactsHistory(sql, command, externalFlowOn) {
       account_scope: row.account_scope,
     });
   }
-  return { ok: true, days,
+  let executions;
+  if (command.review === true && platform === IBKR_ACCOUNT_FACTS_PLATFORM) {
+    try { executions = readExecutions(sql, context); } catch { /* Optional on old storage. */ }
+  }
+  return { ok: true, days, ...(executions ? { executions } : {}),
     externalFlow: readExternalFlow(sql, context, { dateOnly: !externalFlowOn, allowMissingTable: true }),
   };
 }
@@ -426,6 +433,20 @@ export function readApplicationLatest(sql, command, { allowMissingTable = false 
   return { ok: true, application: researchPromotionApplicationFromRow(row) };
 }
 
+function reportMarket(sql, { from, to }) {
+  try {
+    // At most four fields for eleven funds over the account retention window.
+    const limit = 4 * 11 * ACCOUNT_FACTS_HISTORY_MAX_DAYS;
+    const points = sql.exec(`SELECT series_id, observation_date, close FROM market_benchmark_daily
+      WHERE observation_date BETWEEN ? AND ? AND series_id LIKE '%.%' LIMIT ?`, from, to, limit + 1).toArray();
+    if (points.length > limit) throw new Error("market_history_truncated");
+    return { ok: true, points };
+  } catch (error) {
+    if (isMissingSqlTableError(error, "market_benchmark_daily")) return { ok: true, points: [] };
+    throw error;
+  }
+}
+
 // --- Dispatch ---------------------------------------------------------------
 
 function requireActor(command) {
@@ -449,6 +470,7 @@ export async function deskReadResponse(request, cap) {
         || !DESK_READ_ACTIONS.includes(command.action)) {
       return respond({ ok: false, error: "unsupported_desk_read_action" }, 400);
     }
+    if (command.action === "market_benchmark_read") return respond(reportMarket(cap.sql, command));
     if (command.action === "pilot_ops_read") return respond(readPilotOps(cap.sql, command.status));
     if (command.action === "runtime_control_pilot_read") return respond(readPilotControl(cap.sql, readState(cap.sql), command));
     if (command.action === "account_facts_list") return respond(listAccountFactsObservations(cap.sql, command));

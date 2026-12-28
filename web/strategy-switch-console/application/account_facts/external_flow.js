@@ -1,4 +1,5 @@
 // Private account-facts extension. Never infer complete coverage from an empty list.
+import { platformExternalFlowSource } from "../../platform_adapters.js";
 import { dateMs } from "../../performance_math.js";
 
 export const EXTERNAL_FLOW_SCHEMA = "external_flow.v1";
@@ -42,7 +43,7 @@ export function normalizeExternalFlow(raw, { now = Date.now(), maxWindows = 31, 
     const dated = raw.schema_version === DATED_FLOW_SCHEMA && w?.time_precision === "date";
     if (!exact(w, ["currency", "date", "period_start", "period_end", "coverage", "source", "records", ...(dated ? ["time_precision"] : [])])
         || !/^[A-Z][A-Z0-9]{2,9}$/.test(w.currency) || !Number.isFinite(dateMs(w.date))
-        || !SOURCES.has(w.source) || !(dated ? w.coverage === "reported" : ["complete", "incomplete"].includes(w.coverage))
+        || !SOURCES.has(w.source) || !(dated ? ["reported", "final"].includes(w.coverage) : ["complete", "incomplete"].includes(w.coverage))
         || !Array.isArray(w.records)) throw flowError();
     const start = dated ? dateMs(w.period_start) : instant(w.period_start);
     const end = dated ? dateMs(w.period_end) : instant(w.period_end);
@@ -157,7 +158,7 @@ export function mergeExternalFlow(prior, incoming) {
     const old = rows.get(windowKey(w));
     if (old && stable(old) !== stable(w)) {
       // Coverage may be completed later, but facts already accepted are immutable.
-      if ((old.coverage !== "incomplete" && old.time_precision !== "date") || w.source !== old.source
+      if (old.coverage === "final" || (old.coverage !== "incomplete" && old.time_precision !== "date") || w.source !== old.source
           || old.records.some(r => !w.records.some(n => stable(n) === stable(r)))) throw flowError("external_flow_conflict", 409);
     }
     rows.set(windowKey(w), w);
@@ -195,7 +196,7 @@ export function readExternalFlowCoverage(sql, context) {
         || storedIdentity.slice(4).some(value => value !== null && typeof value !== "string")) return unknown("read_error");
     if (row.context_json !== identity(context)) return unknown("identity_mismatch");
     const flow = normalizeExternalFlow(JSON.parse(row.payload_json), { maxWindows: 4096, maxRecords: 4096 });
-    const source = { ibkr: "ibkr_flex", schwab: "schwab_transactions", longbridge: "longbridge_cashflow" }[context.platform];
+    const source = platformExternalFlowSource(context.platform);
     if (!source || flow.windows.some(w => w.source !== source)) return unknown("read_error");
     const allRefs = new Set(), groups = new Map();
     for (const w of flow.windows) {

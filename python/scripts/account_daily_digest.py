@@ -13,11 +13,13 @@ from daily_digest_notify import block_reason_text
 from display_names import broker_account_identity, display_name, safe_display_text
 from notification_approved_gates import render_reasons
 from portfolio_digest_text import (
+    account_layout,
     coverage_suffix as _coverage_suffix,
     delayed_data_text as _delayed_data_text,
     fx_missing_count as _fx_missing_count,
     fx_missing_text as _fx_missing_text,
     portfolio_balance_lines as _portfolio_balance_lines,
+    portfolio_headlines,
     portfolio_return_line as _portfolio_return_line,
 )
 from notification_snapshot.unified_contract import SGT, sgt_business_window
@@ -729,10 +731,9 @@ def _portfolio_risk_line(portfolio_context):
     raw_tier = portfolio_context.get('risk_tier') if isinstance(portfolio_context, Mapping) else None
     tier_key = str(raw_tier).strip().lower() if isinstance(raw_tier, str) else ''
     tier_pair = _PORTFOLIO_RISK_TIERS.get(tier_key)
-    label = '🛡️ Risk tier: '
+    label = '🛡️ Configured risk tier: '
     if not tier_pair:
-        return label + 'Inactive'
-    tier_name = tier_pair
+        return '🛡️ Risk tier: Unavailable'
     parts = []
     exposure = portfolio_context.get('exposure_pct')
     if not isinstance(exposure, bool) and _number(exposure) and 0 <= exposure <= 100:
@@ -743,10 +744,7 @@ def _portfolio_risk_line(portfolio_context):
     state_pair = _PORTFOLIO_RISK_STATES.get(state_key)
     if state_pair:
         parts.append(state_pair)
-    if not parts:
-        return label + tier_name
-    joined = ' · '.join(parts)
-    return f'{label}{tier_name} ({joined})'
+    return label + tier_pair + (' (' + ' · '.join(parts) + ')' if parts else '')
 
 
 def _portfolio_equity_summary(groups, facts, portfolio_context):
@@ -937,13 +935,9 @@ def _portfolio_attention_items(missing_snapshots, blocked_count, unconfirmed_cou
                                business_day=None):
     items = []
     if blocked_count > 0:
-        items.append(
-            f'{blocked_count} run(s) blocked by risk controls'
-        )
+        items.append(f'{blocked_count} run(s) blocked by risk controls')
     if unconfirmed_count > 0:
-        items.append(
-            f'{unconfirmed_count} execution status(es) unconfirmed'
-        )
+        items.append(f'{unconfirmed_count} execution status(es) unconfirmed')
     ctx = portfolio_context if isinstance(portfolio_context, Mapping) else {}
     delayed = _delayed_data_text(ctx, business_day)
     if delayed:
@@ -993,8 +987,13 @@ def render_portfolio_daily(payload, expected, outcomes, *, facts=None, portfolio
     return_line = _portfolio_return_line(portfolio_context, getattr(payload, 'business_day', None))
     trading_text, blocked_count, unconfirmed_count = _portfolio_trading_summary(groups, payload, facts)
 
-    lines = [title, '', risk_line, '💰 Equity: ' + equity_text, *_portfolio_balance_lines(portfolio_context),
-             return_line, '🔁 Trading: ' + trading_text]
+    headlines = portfolio_headlines(portfolio_context, payload.business_day)
+    lines = account_layout(portfolio_context, payload.business_day, risk_line, trading_text)
+    if headlines and not lines:
+        lines = [title, *headlines, risk_line, '🔁 Automated trading: ' + trading_text]
+    elif not lines:
+        lines = [title, '', risk_line, '💰 Equity: ' + equity_text, *_portfolio_balance_lines(portfolio_context),
+                 return_line, '🔁 Trading: ' + trading_text]
     attention = _portfolio_attention_items(
         missing_snapshots, blocked_count, unconfirmed_count, portfolio_context,
         getattr(payload, 'business_day', None),
@@ -1006,14 +1005,15 @@ def render_portfolio_daily(payload, expected, outcomes, *, facts=None, portfolio
         for index, item in enumerate(attention):
             bullet = '• ' + item
             remaining = len(attention) - index - 1
-            suffix = (f'{remaining + 1} more attention item(s) omitted')
-            if _units('\n'.join([*lines, bullet, suffix])) <= max_units:
+            if _units('\n'.join([*lines, bullet, f'{remaining + 1} more attention item(s) omitted'])) <= max_units:
                 lines.append(bullet)
             else:
                 omitted = len(attention) - index
                 break
         if omitted:
             lines.append(f'{omitted} more attention item(s) omitted')
+    while lines and _units('\n'.join(lines)) > max_units:
+        lines.pop()
     return '\n'.join(lines)
 
 

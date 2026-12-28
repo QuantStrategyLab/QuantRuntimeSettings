@@ -77,6 +77,7 @@ export function buildDeskN1BaseDeps(options) {
     domains: supportedDomainsForAccount,
     eligibility: deskStrategyEligibility,
     command: deskN1ReadCommand,
+    reportMarket: (env, from, to) => runtimeInstanceDeskRead(env, { action: "market_benchmark_read", from, to }),
     factsBindings: e => loadAccountFactsBindings(e, { propagateReadErrors: true }),
     // The stored-facts loader issues only the allowlisted account_facts_list read.
     factsStored: (e, options, bindings) => loadStoredAccountFactsMap(e, options, bindings),
@@ -217,9 +218,9 @@ export function digestPortfolioContextDeps(buildDeskDeps) {
     readRiskSummary: (env) => digestEnvObject(env, "DIGEST_PORTFOLIO_RISK_JSON"),
     readPerformanceSummary: () => undefined,
     readFxToBase: (env) => digestFxToBase(env),
-    readLiveSnapshot: async (env, _day, fxToBase) => {
+    readLiveSnapshot: async (env, day, fxToBase) => {
       try {
-        return await readColdSafePortfolioSnapshot(env, buildDeskDeps(), { fxToBase });
+        return await readColdSafePortfolioSnapshot(env, buildDeskDeps(), { fxToBase, day });
       } catch (error) {
         console.warn("digest_portfolio_context_snapshot_read_failed", error?.name || "error");
         return undefined;

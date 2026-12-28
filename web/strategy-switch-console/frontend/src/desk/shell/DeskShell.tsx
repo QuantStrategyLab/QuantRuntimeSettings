@@ -4,6 +4,7 @@ import type { FreshnessChipState } from "../components/stateModel.ts";
 import type { Mode } from "../contract/types";
 import type { N1Read } from "../contract/n1";
 import type { DeskTranslate } from "../i18n/index.ts";
+import type { DeskArea } from "../router.ts";
 import { AuthPage } from "../pages/AuthPage";
 import { MockBanner, RefreshPrompt } from "./Banners";
 import { TopBar, type GatewayChip, type NextRunRead, type ShellLock } from "./TopBar";
@@ -11,8 +12,6 @@ import { TopBar, type GatewayChip, type NextRunRead, type ShellLock } from "./To
 export interface DeskShellProps {
   t: DeskTranslate;
   gateway: GatewayChip;
-  alertCount?: number | null;
-  alertUnknown?: boolean;
   mode?: N1Read<Mode> | null;
   nextRun?: NextRunRead | null;
   nowIso: string;
@@ -25,30 +24,24 @@ export interface DeskShellProps {
   /** Offer a refresh while data is not current. */
   onRefresh?: (() => void) | null;
   lock?: ShellLock | null;
-  userLogin?: string | null;
   masked?: boolean;
-  approvals?: number | null;
+  area?: DeskArea;
+  todo?: number | null;
+  showStop?: boolean;
+  onStop?: () => void;
   onToggleMask?: () => void;
-  onSignOut?: () => void;
-  onOpenApprovals?: () => void;
-  onOpenRun?: () => void;
-  onOpenSettings?: () => void;
   children: ReactNode;
 }
 
-/** One-page desk frame: only the v5 bar above the page; no dock, no page navigation. */
+/** The frame around the one page: the bar with the four areas, notices and the content. */
 export function DeskShell(props: DeskShellProps) {
   const { lock, nextRun = null, children, mockExitHref = null, onRefresh = null, ...bar } = props;
   return (
-    <div className="mrd" data-page="home" data-access={lock ? "locked" : "open"}>
+    <div className="mrd" data-access={lock ? "locked" : "open"}>
       <a className="mrd-skip-link" href="#mrd-main">{props.t("shell.skip_to_main")}</a>
-      <div className="mrd-shell-bar mrd-v5shell">
-        <div className="mrd-shell-bar-inner mrd-v5shell-inner">
-          <TopBar {...bar} lock={lock} nextRun={lock ? null : nextRun} />
-        </div>
-      </div>
+      <div className="mrd-shell-bar"><TopBar {...bar} lock={lock} nextRun={lock ? null : nextRun} /></div>
       {!lock && props.mock ? <MockBanner t={props.t} scenario={props.mock} partial={Boolean(props.mockPartial)} exitHref={mockExitHref} /> : null}
-      <main className="mrd-main mrd-v5main" id="mrd-main" tabIndex={-1}>
+      <main className="mrd-main" id="mrd-main" tabIndex={-1}>
         {!lock && onRefresh ? <RefreshPrompt t={props.t} onRefresh={onRefresh} /> : null}
         {children}
       </main>

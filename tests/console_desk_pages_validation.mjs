@@ -109,8 +109,7 @@ assert.equal(REMINDER_PHASES.includes("14"), false);
 assert.deepEqual(reminderCounts([{ phase: "14" }, { phase: "30" }]), { not_due: 0, "30": 2, "7": 0, "1": 0, expired: 0, unknown: 0 });
 assert.equal(normalizeCredentialPhase("14"), "30");
 assert.equal(normalizeCredentialPhase("15"), "unknown");
-const homeCards = source("home/SideCards.tsx");
-assert.doesNotMatch(homeCards, /["'`]14["'`]/, "the single page has no 14-day segment");
+assert.doesNotMatch(source("home/LoginTokens.tsx"), /["'`]14["'`]/, "the single page has no 14-day segment");
 assert.equal(Object.keys(messages).includes("credentials.reminder.14"), false);
 
 // Needs-you mock routes are old console paths and must land on the desk hash routes.

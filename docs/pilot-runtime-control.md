@@ -17,22 +17,29 @@ runtime stop independently, without a confirmation step.
 Each has its own UUID. Both buttons and the independent GitHub link stay
 available when status or receipt reads fail.
 
-- **Stop sent** means the request is in flight. Relay acceptance alone
-  cannot confirm that the service stopped.
-- **Stop applied, draining** means an order already authorized can still
-  reach the broker or fill. Legacy PAPER success covers immediate controls
+Each part shows one sentence, when it was last checked, and every warning
+that needs a person. Permits, jobs, times, codes and receipts are under
+**Details**. **Running normally** requires a current permit, enabled jobs,
+complete evidence and no warning.
+
+- **Stopping, not finished yet. Treat trading as possibly on** means the
+  request is in flight. Relay acceptance alone cannot confirm that the
+  service stopped.
+- **Stopping, not finished yet. An order that was already sent can still go
+  through** means an order already authorized can still reach the broker or
+  fill. Legacy PAPER success covers immediate controls
   only. It cannot establish final drain.
-- **Stopped** requires fresh joint QIO evidence for the stop, including
+- **Stopped**, or **Paused** after a pause, requires fresh joint QIO evidence for the stop, including
   disabled permit, paused jobs and two zero samples after drain. QIO
   verifies the timeout, free lease and absence of attempts. LIVE must also
   match the current disabled runtime revision, request and kind.
-- **Not confirmed, act now** requires independent verification in the
+- **Stop not confirmed. Act now** requires independent verification in the
   broker app. Check the controls and jobs. Treat missing delivery, a
   partial stop or no matching result after three minutes as unconfirmed.
 
 Polling never sends a command. To retry, choose **Pause** or **Emergency
 stop** again to create a new UUID. For independent access, open
-**Run pilot-stop.yml on GitHub**, select protected `main`, and check the
+**Backup stop on GitHub** (`pilot-stop.yml`), select protected `main`, and check the
 service and kind against the incident before dispatch. Use the protected
 workflow history for exact identifiers. The Desk describes requests by
 environment, action, time and status.
@@ -75,10 +82,13 @@ previous stop for new decisions. Each new resume, reset, reconciliation or
 zero check is gated again in the receipt transaction before dispatch.
 Stop dispatch does not read the summary.
 
-- `/api/desk/pilot/stop` takes `service` (`paper` or `live`), `kind` (`pause`
-  or `emergency`) and an optional `request_id`.
+- `/api/desk/pilot/stop` takes `service` (`paper`, `live` or `intraday`), `kind`
+  (`pause` or `emergency`) and an optional `request_id`. `intraday` accepts
+  only `pause`.
 - `/api/desk/pilot/resume-paper` takes the latest QIO PAPER pause's
-  `request_id` as `stop_request_id` and an optional `decision_id`.
+  `request_id` as `stop_request_id` and an optional `decision_id`. For the
+  intraday sleeve, add `service` with the value `intraday` and the ID of its
+  latest pause.
 - `/api/desk/pilot/reset-paper` takes the latest QIO PAPER stop's
   `request_id` as `stop_request_id`, a boolean `cancel_all` and an optional
   `decision_id`. An emergency requires `true`.
@@ -162,6 +172,23 @@ can only suppress actions until a fresh observation arrives. The original
 emergency receipt and server confirmation identify a recheck. A reset
 receipt identifies a reconciliation even if the relay phase is still
 reserved or accepted. Neither a missing row nor a reset proves zero.
+
+PAPER may carry `intraday`, the summary of the intraday sleeve or null when
+it cannot be read. It holds `mode`, `state`, `paused`, `stop_request_id`,
+`sampled_at`, `generated_at`, `position_value`, `today`, `since_start`,
+`last_problem` from a fixed list and `last_trade`. These amounts belong to
+the sleeve alone. Its timestamps carry a UTC offset and stand still outside
+the session. Malformed sleeve evidence is stored as null and never rejects
+the core status. A sleeve pause or resume does not change the core state.
+
+The Desk shows the sleeve inside PAPER with its own **Pause**, which also
+closes its position. A pause counts as finished when a later report has
+`paused` true and the state `stopped`. Weekdays from 09:19 to 16:10 New York
+time, a sample older than 15 minutes makes the state unknown. Outside
+these hours an old sample is normal. **Request resume** appears only after a
+proven pause, or after a pause sent outside these hours. It then waits for the
+approval card. An absent field reads **Not reported yet**, null reads
+**Cannot be read**. The amounts carry no currency, so the Desk shows none.
 
 `monitor.delivery` and the optional heartbeat's `delivery` carry pending
 and failed counts, nullable `oldest_pending_seconds` and the count

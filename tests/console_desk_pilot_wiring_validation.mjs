@@ -1,4 +1,5 @@
 // Desk pilot cards wiring through the real HomePage: producer controls, stop tracking, zero checks and remounts.
+import { pilotCard, seen } from "./helpers/pilot-card.mjs";
 import { phoneSummary, stopId, checkId, confirmedAt } from "./helpers/pilot-phone.mjs";
 import { h, renderToStaticMarkup, HomePage, fixture, NOW, live, settle, session, plain, readFileSync, assert, mod, feRequire, homeDir } from "./helpers/desk-home-harness.mjs";
 
@@ -39,32 +40,32 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
     globalThis.__hooks = { i: 0, vals: [], effects: [] };
     try { return renderToStaticMarkup(card); } finally { globalThis.__hooks = state; }
   });
-  assert.match(render()[0], /Loading pilot status/);
+  assert.match(render()[0], /Reading the trading status/);
   const cleanup = hooks.effects[0].fn();
   await settle();
   assert.deepEqual(calls, ["/api/desk/pilot/status"]);
   const [paperHtml, liveHtml] = render();
-  assert.match(plain(paperHtml), /Stale · Generated 1 min ago · Sampled 15 min ago/);
+  assert.match(plain(paperHtml), /Stop not confirmed\. Act now.*Last known data is from.*The data is old \(15 min\)\. Refresh the status/);
   assert.match(plain(paperHtml), /unknown \(READ_FAILED\)/);
   assert.match(plain(paperHtml), /Permit unknown/);
   assert.doesNotMatch(plain(paperHtml), /Permit enabledno/);
-  assert.match(paperHtml, /mrd-pilot-warn">14 days left/);
-  assert.doesNotMatch(plain(paperHtml), /stopped/i);
+  assert.match(seen(paperHtml), /The trading approval ends in 14 days\. Renew it/);
+  assert.doesNotMatch(plain(paperHtml), /Stopped\.|Running/);
   assert.match(plain(paperHtml), /Unknown · The monitor did not report whether it checked calls/);
   assert.match(plain(paperHtml), /resume · refused · REVIEW_REQUIRED.*register · completed · OK/);
   assert.doesNotMatch(plain(paperHtml), /Request resume|Reset PAPER|Halted|Relay/);
-  assert.match(plain(liveHtml), /Sampled unknown.*Haltedunknown/);
-  assert.doesNotMatch(liveHtml, /Stale|Permit enabled|Capture registration/);
-  assert.doesNotMatch(render("closed")[0], /Stale/);
+  assert.match(plain(liveHtml), /State unknown.*Sampled unknown.*Haltedunknown/);
+  assert.doesNotMatch(liveHtml, /data is old|Permit enabled|Capture registration/);
+  assert.doesNotMatch(render("closed")[0], /data is old/);
   paper.snapshot.sampled_at = "2030-01-08T14:45:00Z";
   paper.approval.days_left = 15;
   services.live.generated_at = "2030-01-08T14:44:59Z";
   await poll();
-  assert.doesNotMatch(render()[0], /Stale/);
-  assert.match(render()[1], /Stale/);
+  assert.doesNotMatch(render()[0], /data is old|approval ends/);
+  assert.match(render()[1], /data is old/);
   hooks.effects.at(-1).fn();
   assert.equal(freshness[1].data_status, "stale");
-  assert.match(render("unknown")[1], /Stale/);
+  assert.match(render("unknown")[1], /data is old/);
   const full = phoneSummary(sample).services.paper;
   services.paper.status = full;
   full.controls.zero_check_pending = true;
@@ -74,34 +75,36 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
     live: { complete: true, stops: [], latest_request_at: null } };
   await poll();
   const incident = plain(render()[0]);
-  assert.match(incident, /Stop applied, draining.*Relay accepted/);
+  assert.match(incident, /Stopping, not finished yet\. An order that was already sent can still go through.*Relay accepted/);
   assert.doesNotMatch(incident, /Run 123|Generation|00000000-0000/);
   assert.doesNotMatch(plain(render()[1]), /scheduler only/);
   assert.match(incident, /Permit disabled yes · Jobs paused yes/);
   assert.match(incident, /Run Cancel All in the broker app.*I ran Cancel All/);
-  assert.match(incident, /Incident open/);
+  assert.match(seen(render()[0]), /not proven yet that no order is open\. Check open orders in the broker app/);
   assert.match(incident, /Missing calls 1 · Failed calls 2 · Alerts today 3/);
-  assert.match(incident, /2 pending · 1 failed · 1 overdue.*12 min.*Delivery overdue/);
+  assert.match(incident, /2 pending · 1 failed · 1 overdue.*12 min/);
+  assert.match(seen(render()[0]), /Alerts are overdue, so a warning may not reach you/);
+  assert.match(seen(render()[0]), /1 planned run did not happen today.*2 runs failed today.*3 alerts were raised today/);
   assert.match(incident, /blocked.*submitted, cancel_requested, terminal, unknown.*PILOT_SMOKE_REVIEW/);
   assert.doesNotMatch(incident, /Request resume|Check zero now/);
   stop.confirmed_at = confirmedAt;
   stop.check = { ...phase, operation: "zero-check", kind: "emergency", request_id: checkId };
   await poll();
   full.controls.zero_check_pending = false;
-  assert.match(plain(render()[0]), /verified zero.*Sample 1.*working orders0.*Sample 2.*pending reservations0/);
+  assert.match(plain(render()[0]), /Two checks after Cancel All found no open orders.*Sample 1.*working orders0.*Sample 2.*pending reservations0/);
   assert.doesNotMatch(plain(render()[0]), /Check zero now|00000000-0000/);
   full.controls.zero_check_pending = true;
   full.stops[0].check.samples[1].pending_reservations = null;
   full.stops[0].check.samples[1].reasons.pending_reservations = "LEASE_UNAVAILABLE";
-  assert.match(plain(render()[0]), /Incident open.*Sample 2.*unknown · LEASE_UNAVAILABLE/);
+  assert.match(plain(render()[0]), /no order is open.*Sample 2.*unknown · LEASE_UNAVAILABLE/);
   full.stops[0].request_id = crypto.randomUUID();
   full.monitor.counter_state = "read_failed";
   full.current = { ...full.current, source: "resume", permit: "may_be_enabled", jobs_paused: null };
   full.controls.permit = "may_be_enabled";
   const timeout = render()[0];
-  assert.match(timeout, /Stop not confirmed.*NEW stop request/);
+  assert.match(timeout, /role="alert"><strong>Stop not confirmed\. Act now: check the broker app, send a new stop here, or use the backup stop on GitHub/);
   assert.match(timeout, /https:\/\/github.com\/demo\/ops\/actions\/workflows\/pilot-stop.yml/);
-  assert.match(plain(timeout), /Permit may be enabled.*Unknown · The monitor could not read the call counts.*Evidence and times.*Source resume.*Historical snapshot/);
+  assert.match(plain(timeout), /Permit may be enabled.*Source resume.*Unknown · The monitor could not read the call counts.*Historical snapshot/);
   assert.doesNotMatch(plain(timeout), /QIO stopped|Missing calls|LEASE_UNAVAILABLE/);
   stop.requested_at = "2030-01-08T14:57:01Z";
   assert.doesNotMatch(render()[0], /Stop not confirmed/);
@@ -109,7 +112,7 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   assert.match(render()[0], /Stop not confirmed/);
   stop.phase = "rejected";
   stop.workflow_run_id = null;
-  assert.match(plain(render()[0]), /Not confirmed, act now.*Relay refused/);
+  assert.match(plain(render()[0]), /Stop not confirmed\. Act now.*Relay refused/);
   full.decisions[0] = { ...full.decisions[0], action: "reset-paper", result: "completed" };
   full.controls.awaiting = "registration";
   assert.match(plain(render()[0]), /Reset the broker PAPER account.*flat positions, cash/);
@@ -125,12 +128,12 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   services.paper.status = paper;
   paper.decisions[0].reason = "U" + "1".repeat(7);
   await poll();
-  assert.match(render()[0], /Pilot status unknown/);
+  assert.match(render()[0], /State unknown\. It may still be trading/);
   assertFallback(render()[0]);
   assert.doesNotMatch(render()[0], /U[0-9]{7}/);
   globalThis.__api.getJson = async () => { throw Error("offline"); };
   await poll();
-  assert.match(render()[1], /Pilot status unknown/);
+  assert.match(render()[1], /State unknown\. It may still be trading/);
   assertFallback(render()[1]);
   // A lost read, an undeployed service and an invalid record all reach the top bar as unknown, never as healthy.
   hooks.effects.at(-1).fn();
@@ -148,25 +151,6 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   else globalThis.window = previousWindow;
 }
 
-// Exercise the real pilot card handlers without account, risk or overview reads.
-function pilotCard(service, post, ops, record, readOnly = false) {
-  globalThis.__api = { postJson: post };
-  globalThis.__hooks = { i: 0, vals: [], effects: [] };
-  const card = mod.exports.PilotCards({ nowIso: NOW, session: "open", refreshToken: 0, readOnly }).props.children.find(item => item.props.service === service);
-  globalThis.__hooks = { i: 0, vals: [], effects: [] };
-  const render = () => {
-    globalThis.__hooks.i = 0;
-    return card.type({ ...card.props, ops, record, reload() {} });
-  };
-  const nodes = element => element?.type?.name === "StopHistory" ? nodes(element.type(element.props)) : !element?.props ? [] :
-    [element, ...feRequire("react").Children.toArray(element.props.children).flatMap(nodes)];
-  const find = label => nodes(render()).find(n => n.type === "button" && n.props.children === label);
-  const dialog = () => nodes(render()).find(n => n.props.confirmLabel)?.props;
-  const prompt = label => { find(label).props.onClick(); return dialog(); };
-  const checkbox = () => nodes(render()).find(n => n.props.type === "checkbox")?.props;
-  const html = () => renderToStaticMarkup(render());
-  return { find, prompt, dialog, checkbox, html, text: () => plain(html()) };
-}
 {
   const calls = [];
   const accepted = body => ({
@@ -208,7 +192,7 @@ function pilotCard(service, post, ops, record, readOnly = false) {
   await paper.prompt("Pause").onConfirm();
   assert.equal(calls[0].path, "/api/desk/pilot/stop");
   assert.equal(calls[0].body.service, "paper");
-  assert.match(paper.text(), /Relay accepted/);
+  assert.match(paper.text(), /Pause: Request sent\. Waiting for confirmation/);
   assert.doesNotMatch(paper.text(), /Run 321|[0-9a-f]{8}-[0-9a-f]{4}-/);
   assert.equal(paper.find("Request resume"), undefined, "POST response alone cannot enable resume");
   observeStop(calls[0], false);
@@ -225,7 +209,7 @@ function pilotCard(service, post, ops, record, readOnly = false) {
   await capture.onConfirm();
   assert.equal(calls[2].path, "/api/desk/pilot/register-capture");
   assert.deepEqual(Object.keys(calls[2].body), ["decision_id"]);
-  assert.match(paper.text(), /Capture registration · Relay accepted/);
+  assert.match(paper.text(), /Capture registration: Request sent\. The approval card/);
   await paper.prompt("Pause").onConfirm();
   observeStop(calls[3], false);
   const reset = paper.prompt("Reset PAPER");
@@ -235,7 +219,7 @@ function pilotCard(service, post, ops, record, readOnly = false) {
   assert.equal(calls[4].path, "/api/desk/pilot/reset-paper");
   assert.deepEqual(calls[4].body, { stop_request_id: calls[3].body.request_id, cancel_all: false, decision_id: calls[4].body.decision_id });
   assert.ok(calls[4].body.decision_id);
-  assert.match(paper.text(), /Reset PAPER · Relay accepted/);
+  assert.match(paper.text(), /Reset PAPER: Request sent\. The approval card/);
   await paper.prompt("Emergency stop").onConfirm();
   observeStop(calls[5], true);
   assert.equal(paper.find("Request resume"), undefined);
@@ -256,7 +240,7 @@ function pilotCard(service, post, ops, record, readOnly = false) {
   assert.equal(calls[6].path, "/api/desk/pilot/reset-paper");
   assert.equal(calls[6].body.cancel_all, true);
   assert.equal(calls[6].body.stop_request_id, calls[5].body.request_id);
-  assert.match(paper.text(), /Reset PAPER · Relay accepted/);
+  assert.match(paper.text(), /Reset PAPER: Request sent\. The approval card/);
 
   await paper.find("I ran Cancel All").props.onClick();
   assert.deepEqual(calls[7], { path: "/api/desk/pilot/cancel-all", body: { request_id: calls[5].body.request_id } });
@@ -264,7 +248,7 @@ function pilotCard(service, post, ops, record, readOnly = false) {
   ops.stops[0].confirmed_at = confirmedAt;
   const reloaded = pilotCard("paper", post, ops, record);
   await reloaded.find("Check zero now").props.onClick();
-  assert.match(reloaded.text(), /Check zero now · Relay accepted/);
+  assert.match(reloaded.text(), /Check zero now: Request sent/);
   assert.equal(calls[8].path, "/api/desk/pilot/zero-check");
   assert.equal(calls[8].body.request_id, calls[5].body.request_id);
   assert.notEqual(calls[8].body.check_id, calls[8].body.request_id);
@@ -282,20 +266,20 @@ function pilotCard(service, post, ops, record, readOnly = false) {
   assert.equal(reconcile.confirmDisabled, true);
   reloaded.checkbox().onChange({ target: { checked: true } });
   await reloaded.dialog().onConfirm();
-  assert.match(reloaded.text(), /Reconcile reset · Relay accepted/);
+  assert.match(reloaded.text(), /Reconcile reset: Request sent/);
   assert.equal(calls[9].path, "/api/desk/pilot/reconcile-reset");
   assert.deepEqual(calls[9].body, { reset_decision_id: original, decision_id: calls[9].body.decision_id, cancel_all: true });
   assert.notEqual(calls[9].body.decision_id, original);
   const refused = pilotCard("paper", async () => { throw new mod.exports.HttpError(409, { error: "pilot_paper_stop_required" }); });
   await refused.prompt("Pause").onConfirm();
-  assert.match(refused.text(), /Refused.*latest PAPER stop.*Refresh/);
+  assert.match(refused.text(), /Refused.*newer PAPER stop.*Refresh/);
   const live = pilotCard("live", post);
   const start = calls.length;
   await live.find("Pause").props.onClick();
   await live.find("Emergency stop").props.onClick();
   assert.deepEqual(calls.slice(start).map(({ body }) => [body.service, body.kind]), [["live", "pause"], ["live", "emergency"]]);
   assert.notEqual(calls[start].body.request_id, calls[start + 1].body.request_id);
-  assert.match(live.text(), /Not confirmed, act now/);
+  assert.match(live.text(), /Stop not confirmed\. Act now/);
   assert.equal(live.find("Request resume"), undefined);
   assert.equal(live.find("Reset PAPER"), undefined);
   assert.equal(live.find("Capture registration"), undefined);
@@ -308,7 +292,7 @@ function pilotCard(service, post, ops, record, readOnly = false) {
   await racing.prompt("Emergency stop").onConfirm();
   waiting.resolve();
   await paused;
-  assert.match(racing.text(), /Emergency stop.*Relay accepted/);
+  assert.match(racing.text(), /Emergency stop: Request sent\. Waiting for confirmation/);
   assert.equal(racing.find("Request resume"), undefined);
   assert.equal(racing.find("Reset PAPER"), undefined, "wait for the server read");
   const uncertain = pilotCard("paper", async (_, body) => ({ ...accepted(body), phase: "unknown" }));
@@ -333,39 +317,39 @@ for (const service of ["paper", "live"]) {
   const render = () => pilotCard(service, async () => assert.fail("unexpected command"), ops, record).text();
   const expect = label => {
     const text = render();
-    assert.deepEqual(text.match(/Stop sent\.|Stop applied, draining\.|Stopped\.|Not confirmed, act now\./g), [label], text);
+    assert.deepEqual(text.match(/Treat trading as possibly on until it is confirmed\.|An order that was already sent can still go through\.|Stopped\.|Stop not confirmed\. Act now/g), [label], text);
   };
   status.stops = [];
-  expect("Stop sent.");
+  expect("Treat trading as possibly on until it is confirmed.");
   receipt.phase = "unknown";
-  expect("Not confirmed, act now.");
+  expect("Stop not confirmed. Act now");
   receipt.phase = "accepted";
   status.stops = [row];
-  expect("Stop applied, draining.");
+  expect("An order that was already sent can still go through.");
   for (const result of ["stop_unconfirmed", "not_confirmed"]) {
     status.stop.last_result = row.result = result;
-    expect("Not confirmed, act now.");
+    expect("Stop not confirmed. Act now");
   }
   status.stop.last_result = row.result = "draining";
   row.jobs_paused = null;
   row.settle_until = "2030-01-08T21:00:00Z";
-  expect("Stop applied, draining.");
+  expect("An order that was already sent can still go through.");
   delete row.settle_until;
   status.stop.last_result = row.result = "stopped";
   row.runtime_revision = service === "live" ? 8 : null;
-  expect("Not confirmed, act now.");
+  expect("Stop not confirmed. Act now");
   row.jobs_paused = true;
   expect("Stopped.");
   if (service === "live") {
     ops.runtime.stop_revision++;
-    expect("Not confirmed, act now.");
+    expect("Stop not confirmed. Act now");
     ops.runtime.stop_revision--;
     ops.runtime.enabled = true;
-    expect("Not confirmed, act now.");
+    expect("Stop not confirmed. Act now");
     ops.runtime.enabled = false;
   }
   row.check.samples[1].working_orders = 1;
-  expect("Not confirmed, act now.");
+  expect("Stop not confirmed. Act now");
   row.check.samples[1].working_orders = 0;
   record.generated_at = "2030-01-08T14:30:00Z";
   assert.doesNotMatch(render(), /Stopped\./);
@@ -387,7 +371,7 @@ for (const service of ["paper", "live"]) {
   const controls = paper.controls;
   // 2 and 7. The producer folded both copies of the stop before syncing.
   Object.assign(paper.stops[0], { result: "stop_unconfirmed", permit_generation: "765432109" });
-  assert.match(render().text(), /Not confirmed, act now.*Stop not confirmed/);
+  assert.match(render().text(), /Stop not confirmed\. Act now/);
   for (const token of [original, stopId, checkId, "987654321", "765432109"]) assert.ok(!render().html().includes(token));
 
   // 4. A manual check can finish after the stop drops out of the three rows.
@@ -396,7 +380,7 @@ for (const service of ["paper", "live"]) {
   controls.zero_check_pending = true;
   assert.ok(render().find("Check zero now"));
   controls.zero_check_pending = false;
-  assert.doesNotMatch(render().text(), /Stop not confirmed|Incident open|Check zero now|verified zero/);
+  assert.doesNotMatch(render().text(), /Stop not confirmed|not proven yet|Check zero now|Two checks after/);
   assert.match(render().text(), /No pending zero check/);
   // 5. Neither the old emergency receipt nor the five latest decisions can relatch a retired run.
   paper.decisions = Array(5).fill(paper.decisions[0]);
@@ -405,17 +389,17 @@ for (const service of ["paper", "live"]) {
   assert.equal(render().prompt("Reset PAPER").confirmDisabled, false);
   incident.check = null;
   paper.stops = paper.stops.slice(0, 1);
-  assert.doesNotMatch(render().text(), /Emergency open|Run Cancel All|Stop not confirmed/);
+  assert.doesNotMatch(render().text(), /emergency stop is still open|Run Cancel All|Stop not confirmed/);
 
   // 1. A newer request remains pending after remount, even outside the displayed receipt windows.
   ops.latest_request_at = "2030-01-08T14:59:00.000000001Z";
   const pending = render();
-  assert.match(pending.text(), /Pending — current state unknown, may be enabled.*Jobs unknown.*Last evidence/);
+  assert.match(pending.text(), /Stop not confirmed.*Last known data is from.*A newer request is still being processed\. Treat trading as possibly on.*Jobs unknown/);
   assert.doesNotMatch(pending.text(), /Permit disabled|Jobs paused|Request resume|Reset PAPER/);
   assert.ok(pending.find("Pause") && pending.find("Emergency stop"));
   ops.latest_request_at = "2030-01-08T14:40:00Z";
   record.generated_at = "2030-01-08T14:44:59Z";
-  assert.match(render().text(), /Current state unknown.*Last evidence.*Stale/);
+  assert.match(render().text(), /Stop not confirmed.*Last known data is from.*The data is old/);
   assert.doesNotMatch(render().text(), /Request resume|Reset PAPER|Permit disabled/);
   record.generated_at = NOW;
   controls.as_of = "2030-01-08T14:44:59Z";
@@ -433,7 +417,7 @@ for (const service of ["paper", "live"]) {
   }
   ops.latest_request_at = "2030-01-08T15:00:01Z";
   assert.doesNotMatch(render().text(), /Reconcile reset|Check zero now/);
-  assert.match(render().text(), /Pending — current state unknown/);
+  assert.match(render().text(), /A newer request is still being processed/);
   delete paper.controls;
   assert.doesNotMatch(render().text(), /Request resume|Reset PAPER|Reconcile reset|Check zero now/);
 }
@@ -459,11 +443,14 @@ for (const service of ["paper", "live"]) {
     const html = pilotCard("paper", async () => assert.fail("render cannot dispatch"),
       { latest_request_at: null, stops, complete: true, decisions: [] }, { generated_at: base.generated_at, status }).html();
     assert.doesNotMatch(html, /<details[^>]* open/);
-    return { seen: plain(html.replace(/<details[\s\S]*?<\/details>/g, "")), all: plain(html) };
+    return { seen: seen(html), all: plain(html) };
   };
   const calm = view();
-  assert.match(calm.seen, /Permit enabled · Jobs enabled.*Approval 14 days left.*Call 5 min ago · completed/);
-  assert.doesNotMatch(calm.seen, /Alert delivery|Monitor|Registration|Working orders|PILOT_QUOTE_TIME|\d{4}-\d\d-\d\dT/);
+  assert.match(calm.seen, /Running, but something needs a look\.Last checked 1 min ago\..*The trading approval ends in 14 days/);
+  const quiet = view(status => { status.approval.days_left = 60; });
+  assert.match(quiet.seen, /Running normally\.Last checked 1 min ago\./);
+  assert.doesNotMatch(quiet.seen, /Permit|Jobs|Relay|Alert delivery|Monitor|Registration|Could not be checked|Working orders|PILOT_|\d{4}-\d\d-\d\dT/);
+  assert.match(quiet.all, /Permit enabled · Jobs enabled/);
   assert.match(calm.all, /Monitor.*Recent calls \(2\).*PILOT_QUOTE_TIME.*Recent decisions \(2\).*Working orders3/);
   assert.match(calm.all, /Missing calls 0 · Failed calls 0 · Alerts today 0/);
   const partial = view(status => {
@@ -472,44 +459,57 @@ for (const service of ["paper", "live"]) {
     status.run.awaiting = null;
     Object.assign(status.controls, { permit: "may_be_enabled", jobs: "unknown" });
   });
-  assert.match(partial.seen, /Unknown · The monitor could not read the call counts/);
+  assert.match(partial.seen, /State unknown.*Could not be checked: today.*s runs\. Check the broker app/);
+  assert.match(partial.all, /Unknown · The monitor could not read the call counts/);
   assert.doesNotMatch(partial.all, /Missing calls|Failed calls|Alerts today/);
-  assert.match(partial.seen, /Next step · Unknown · Decision history is incomplete/);
+  assert.match(partial.seen, /The list of requests is incomplete, so the next step is not known/);
   assert.match(partial.all, /register · completed/);
   assert.doesNotMatch(partial.all, /Awaiting resume|Request resume/);
   const call = (outcome, reasons, orders = ["terminal"], at = "2030-01-08T14:50:00Z") => status => { status.calls[1] = { at, outcome, reasons, orders }; };
   const cases = [
-    [call("blocked", ["PILOT_SMOKE_REVIEW"]), /Needs you · The one-share test order/],
-    [call("completed", [], ["submitted", "unknown"]), /Orders submitted, unknown/],
-    [call("error", []), /error · Orders/], [call("unknown", []), /unknown · Orders terminal/], [call("blocked", []), /blocked · Orders/],
-    [status => { status.calls = []; }, /Call history unavailable.*Verify orders/],
-    [status => { status.snapshot.fields.daily_locked = true; }, /Daily lock: yes/],
-    [status => { status.snapshot.fields.unresolved_attempts = 2; }, /Unresolved attempts: 2/],
-    [status => { status.snapshot.fields.working_orders = null; status.snapshot.reasons.working_orders = "READ_FAILED"; }, /Working orders: unknown \(READ_FAILED\)/],
-    [status => { status.monitor.failed_calls = 1; }, /Failed calls 1/],
-    [status => { status.monitor.counter_state = "not_checked"; }, /Unknown · No call check was due/],
-    [status => { delete status.monitor.delivery; }, /Alert delivery unknown/],
-    [status => { status.monitor.delivery = { ...quietDelivery, pending: 1 }; }, /Oldest pending age unknown/],
-    [status => { status.monitor.delivery = { ...quietDelivery, failed: 1 }; }, /1 failed/],
-    [status => { status.run.registered = null; }, /Registration at sync · unknown/],
-    [status => { status.stop.last_result = "stop_unconfirmed"; }, /emergency · stop unconfirmed/],
-    [status => { status.decisions[1].result = "unknown"; }, /Investigate before any retry/],
-    [status => { status.decisions[0].result = "opened"; }, /Approve = add owner-approved.*Check the PR expiry/],
-    [status => { status.controls.permit = "unknown"; }, /Permit unknown/],
+    [call("blocked", ["PILOT_SMOKE_REVIEW"]), /The one-share test order.*Check the broker app.*\(10 min ago\)/],
+    [call("completed", [], ["submitted", "unknown"]), /could not confirm what happened to an order\. Check open orders/],
+    [call("error", []), /A run ended with a problem\. Check today.*s orders/], [call("unknown", []), /A run ended with a problem/], [call("blocked", []), /A run ended with a problem/],
+    [status => { status.calls = []; }, /Could not be checked: recent runs/],
+    [status => { status.snapshot.fields.daily_locked = true; }, /The daily loss limit was reached/],
+    [status => { status.snapshot.fields.cumulative_locked = true; }, /The total loss limit was reached/],
+    [status => { status.snapshot.fields.review_required = true; }, /The records need a review/],
+    [status => { status.snapshot.fields.unresolved_attempts = 2; }, /2 orders have no confirmed result\. Check open orders/],
+    [status => { status.snapshot.fields.working_orders = null; status.snapshot.reasons.working_orders = "READ_FAILED"; }, /Could not be checked: parts of the account records/],
+    [status => { status.monitor.failed_calls = 1; }, /1 run failed today/],
+    [status => { delete status.monitor.delivery; }, /Could not be checked: whether alerts reach you/],
+    [status => { status.monitor.delivery = { ...quietDelivery, pending: 1 }; }, /Could not be checked: how long alerts have been waiting/],
+    [status => { status.monitor.delivery = { ...quietDelivery, pending: 1, oldest_pending_seconds: 600 }; }, /Alerts are overdue/],
+    [status => { status.monitor.delivery = { ...quietDelivery, failed: 1 }; }, /1 alert could not be delivered/],
+    [status => { status.approval.days_left = 0; }, /The trading approval ends today/],
+    [status => { status.approval.days_left = -1; }, /The trading approval has expired/],
+    [status => { status.approval.days_left = null; }, /Could not be checked: how long the trading approval lasts/],
+    [status => { status.run.registered = null; }, /Could not be checked: the registration/],
+    [status => { status.stop.last_result = "stop_unconfirmed"; }, /The last emergency stop is not confirmed/],
+    [status => { status.decisions[1].result = "unknown"; }, /The result of the registration request is not known\. Check it on GitHub before you ask again/],
+    [status => { status.decisions[0].result = "opened"; }, /The resume request waits for your approval\. Open the card in the GitHub Telegram bot/],
   ];
+  for (const [change] of cases) {
+    const text = view(status => { status.approval.days_left = 60; change(status); }).seen;
+    assert.doesNotMatch(text, /Running normally/, "a problem or an unknown never reads as healthy");
+  }
+  for (const permit of ["unknown", "may_be_enabled"]) assert.match(view(status => { status.controls.permit = permit; }).seen, /State unknown\. It may still be trading/);
+  assert.match(view(status => { status.controls.jobs = "mixed"; }).seen, /State unknown/);
+  assert.match(view(status => { status.monitor.counter_state = "not_checked"; }).seen, /No run was due today, so none was checked/);
   for (const [change, expected] of cases) assert.match(view(change).seen, expected);
   const same = view(status => { status.calls = [55, 50, 45].map(minute => ({ at: `2030-01-08T14:${minute}:00Z`, outcome: "blocked", reasons: ["PILOT_SMOKE_REVIEW"], orders: ["terminal"] })); });
-  assert.match(same.seen, /Call 5 min ago.*Same result in 3 recent calls/);
-  assert.equal(same.seen.match(/Needs you/g).length, 1);
+  assert.match(same.seen, /\(5 min ago, 3 times\)/);
+  assert.equal(same.seen.match(/The one-share test order/g).length, 1);
   const stop = { request_id: stopId, operation: "stop", kind: "emergency", phase: "accepted", workflow_run_id: "123",
     requested_at: "2030-01-08T14:50:00Z", confirmed_at: null, check: null };
   assert.match(view(undefined, [stop]).seen, /Stop not confirmed.*Run Cancel All in the broker app.*I ran Cancel All/);
   const unread = view(status => { status.stops = [{ ...base.services.paper.stops[0], jobs_paused: null }]; }, [stop]);
-  assert.match(unread.seen, /Permit disabled yes · Jobs paused unknown/);
+  assert.match(unread.seen, /The emergency stop is not complete: planned runs may still start\. Check the broker app/);
+  assert.match(unread.all, /Permit disabled yes · Jobs paused unknown/);
   // Stale evidence keeps the unconfirmed Cancel All on screen. Only a current closed emergency retires it.
   const readBack = status => { status.stops = [base.services.paper.stops[0]]; };
   const stale = view(status => { readBack(status); status.controls.as_of = "2030-01-08T14:40:00Z"; }, [stop]);
-  assert.match(stale.seen, /History.*Run Cancel All in the broker app.*I ran Cancel All.*Current state unknown/);
+  assert.match(stale.seen, /Stop not confirmed.*Run Cancel All in the broker app.*I ran Cancel All/);
   assert.doesNotMatch(view(status => { readBack(status); status.controls.as_of = "2030-01-08T14:40:00Z"; }, [{ ...stop, confirmed_at: confirmedAt }]).seen, /Run Cancel All/);
   const newer = [56, 57, 58].map(minute => ({ ...base.services.paper.stops[0], request_id: crypto.randomUUID(), kind: "pause", check: null, at: `2030-01-08T14:${minute}:00Z` }));
   const outside = open => view(status => { status.stops = newer; status.controls.open_emergency = open; }, [stop]).seen;

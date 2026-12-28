@@ -63,7 +63,7 @@ for (const [path, maxGet, maxKeys, maxList, status = 200] of limits) {
 const quota = "kv_daily_limit";
 assert.equal(kvReadReason(Error("KV list() limit exceeded for the day.")), quota);
 assert.equal(kvReadReason(Error("KV get() network failure")), "read_failed");
-assert.match(deskTranslate(n1ReasonKey(quota)), /daily KV read limit/i);
+assert.match(deskTranslate(n1ReasonKey(quota)), /daily limit for reading data is used up/i);
 
 const body = async path => (await run(path)).body;
 kv.fail = key => key === "auth_config";

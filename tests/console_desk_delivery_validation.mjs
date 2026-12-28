@@ -68,7 +68,7 @@ test("offered credential rotation links reach the existing Health route through 
   }
 });
 
-// Needs-you items render through the approvals drawer (it replaced the Needs-you card and pages).
+// Needs-you items render through the to-do list.
 const { createRequire } = await import("node:module");
 const require = createRequire(new URL("../web/strategy-switch-console/frontend/package.json", import.meta.url));
 const React = require("react");
@@ -77,7 +77,7 @@ const overviewFixtures = await import("../web/strategy-switch-console/frontend/s
 const drawerBundle = (await require("esbuild").build({
   stdin: {
     resolveDir: fileURLToPath(new URL("../web/strategy-switch-console/frontend/src/", import.meta.url)),
-    contents: 'export { ApprovalsDrawer } from "./desk/home/Drawers";',
+    contents: 'export { Todo } from "./desk/home/Todo";',
     loader: "tsx",
   },
   bundle: true, platform: "node", format: "cjs", jsx: "automatic", write: false, logLevel: "silent",
@@ -86,8 +86,8 @@ const drawerBundle = (await require("esbuild").build({
 })).outputFiles[0].text;
 const approvalsModule = { exports: {} };
 new Function("require", "module", "exports", drawerBundle)(name => require(name), approvalsModule, approvalsModule.exports);
-const { ApprovalsDrawer } = approvalsModule.exports;
-const approvals = needs => renderToStaticMarkup(React.createElement(ApprovalsDrawer, { open: true, needs, onClose() {}, onOpenCred() {} }));
+const approvals = value => renderToStaticMarkup(React.createElement(approvalsModule.exports.Todo, { t: deskTranslate, needs: { status: "known", value, observed_at: "2026-11-02T14:00:00Z" },
+  hidden: new Set(), onHide() {}, book: [], dueTokens: 0, stopOpen: false, decision: null, expanded: true }));
 
 for (const [scenario] of [
   ["ok"],
@@ -97,14 +97,15 @@ for (const [scenario] of [
     const items = overviewFixtures[scenario].needs_you;
     for (const item of items) {
       const html = approvals([item]);
-      assert.match(html, /differs from saved config|expires within 1 day|Drawdown near limit|39 hours old/);
+      assert.match(html, /running settings differ|ends within 1 day|close to its limit|39 hours old/);
       assert.doesNotMatch(html, /needs_you\./, "no locale keys leak into the UI");
       assert.doesNotMatch(html, /[\u4e00-\u9fff]/, "no Chinese copy");
-      if (item.kind === "config_drift") assert.match(html, /enabled.*reserved_cash_ratio/, "field codes remain exact");
+      assert.doesNotMatch(html, /reserved_cash_ratio|[Dd]rift\b(?!")|read-back/, "no internal names in the text");
     }
     const unknown = { ...items[0], id: "fake_future_item", title: "Future backend title", detail: "Future detail", action: { label: "Future action", route: "/accounts" } };
     const html = approvals([unknown]);
-    for (const value of [unknown.title, unknown.detail]) assert.ok(html.includes(value), "unknown backend copy survives");
+    for (const value of [unknown.title, unknown.detail]) assert.ok(html.includes(value), "unknown backend copy survives in the details");
+    assert.doesNotMatch(html.replace(/<details class="mrd-todo-raw">.*?<\/details>/s, ""), /Future/);
   });
 }
 

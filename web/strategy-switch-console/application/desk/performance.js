@@ -10,7 +10,7 @@
 // scorecard, contribution and monthly cells are not computed here.
 import {
   ACCOUNT_FACTS_HISTORY_MAX_DAYS, FIRSTRADE_ACCOUNT_FACTS_PLATFORM, SCHWAB_ACCOUNT_FACTS_PLATFORM,
-  buildAccountFactsHistoryReadModel, projectAccountFactsHistoryCurrencies,
+  buildAccountFactsHistoryReadModel, projectAccountFactsHistoryCurrencies, projectAccountFactsHistoryPositions,
 } from "../../account_facts.js";
 import { platformSupportsHistory } from "../../platform_adapters.js";
 import { aggregateEquity, chainReturns, cleanPoints, dateMs, isAggregateAssetAccount, rangeStart } from "../../performance_math.js";
@@ -82,12 +82,12 @@ export function historyCommand(binding) {
  * unbound/unreadable accounts still make the cohort incomplete instead of
  * silently shrinking it.
  */
-export async function readCohortHistories(env, deps, { config, facts }) {
+export async function readCohortHistories(env, deps, { config, facts, report = false, review = false }) {
   const targets = readbackTargets(config.value);
   const members = [];
   for (const target of targets) {
     const row = facts.ok ? factsRowFor(facts.model, target) : null;
-    if (!isAggregateAssetAccount({ brokerEnvironment: target.config?.broker_environment ?? null, facts: row })) continue;
+    if (!report && !isAggregateAssetAccount({ brokerEnvironment: target.config?.broker_environment ?? null, facts: row })) continue;
     const member = {
       target_id: target.id,
       platform: target.platform,
@@ -106,9 +106,14 @@ export async function readCohortHistories(env, deps, { config, facts }) {
       continue;
     }
     const binding = bindings[0];
-    const listed = await readOnce(() => deps.command(env, historyCommand(binding)));
+    const listed = await readOnce(() => deps.command(env, { ...historyCommand(binding), ...(review ? { review: true } : {}) }));
     if (!listed.ok || listed.value?.ok !== true || !Array.isArray(listed.value.days)) { member.failure = "read_failed"; continue; }
     const days = listed.value.days;
+    if (report) member.windows = listed.value.externalFlow?.windows ?? [];
+    if (review) {
+      member.positions = projectAccountFactsHistoryPositions({ days, binding });
+      member.executions = listed.value.executions;
+    }
     for (const currency of projectAccountFactsHistoryCurrencies({ days, binding })) {
       const model = buildAccountFactsHistoryReadModel({
         platform: target.platform, accountKey: target.key, currency, option: target.config, binding, days,

@@ -1,7 +1,7 @@
 import { pilotTimestamp, pilotObservation } from "../../../contracts/pilot-status.js";
 import { HK_STOP_REQUEST_ID } from "../../hk_stop/constants.js";
 import { HttpError } from "../../http_error.js";
-import { PILOT_SERVICES, PILOT_STOP_KINDS } from "../../pilot_ops/constants.js";
+import { PILOT_SERVICES, PILOT_STOP_KINDS, PILOT_STOP_SERVICES } from "../../pilot_ops/constants.js";
 import { pilotRequest, validPilotOutcome } from "../../pilot_ops/helpers.js";
 
 function exists(sql) {
@@ -60,14 +60,14 @@ function latestRequest(sql, service) {
   return confirmed && confirmed > row.requested_at ? confirmed : row.requested_at;
 }
 
-function recentDecisions(sql) {
-  const rows = sql.exec(`SELECT * FROM pilot_ops_receipt WHERE service = 'paper'
+function recentDecisions(sql, service) {
+  const rows = sql.exec(`SELECT * FROM pilot_ops_receipt WHERE service = ?
     AND operation IN ('reset-paper', 'register-capture', 'open-resume', 'reconcile-reset')
-    ORDER BY rowid DESC LIMIT 5`).toArray();
+    ORDER BY rowid DESC LIMIT 5`, service).toArray();
   // Preserve a routing target for reconciliation even after five unrelated requests.
   if (rows.length === 5 && !rows.some(row => row.operation === "reset-paper" && row.phase !== "rejected")) {
-    const reset = sql.exec(`SELECT * FROM pilot_ops_receipt WHERE service = 'paper'
-      AND operation = 'reset-paper' AND phase != 'rejected' ORDER BY rowid DESC LIMIT 1`).toArray()[0];
+    const reset = sql.exec(`SELECT * FROM pilot_ops_receipt WHERE service = ?
+      AND operation = 'reset-paper' AND phase != 'rejected' ORDER BY rowid DESC LIMIT 1`, service).toArray()[0];
     if (reset) rows[4] = reset;
   }
   return rows.map(project);
@@ -77,10 +77,10 @@ function recentDecisions(sql) {
 export function readPilotOps(sql) {
   const ready = exists(sql);
   const services = {};
-  for (const service of PILOT_SERVICES) {
+  for (const service of PILOT_STOP_SERVICES) {
     const history = ready ? recentStops(sql, service) : { stops: [], complete: true };
     history.latest_request_at = ready ? latestRequest(sql, service) : null;
-    if (service === "paper") history.decisions = ready ? recentDecisions(sql) : [];
+    if (service !== "live") history.decisions = ready ? recentDecisions(sql, service) : [];
     services[service] = history;
   }
   return { ok: true, services };
@@ -103,8 +103,20 @@ function confirmCancel(sql, id) {
   return { ok: true, request_id: id, confirmed_at };
 }
 
+// The sleeve reports only during its session. An overnight pause is known from its receipt.
+// QIO checks the exact permit, release and flat evidence before it opens the decision.
+function intradayPause(sql, input, record) {
+  const latest = sql.exec(`SELECT * FROM pilot_ops_receipt WHERE service = 'intraday' AND operation = 'stop'
+    AND phase != 'rejected' ORDER BY rowid DESC LIMIT 1`).toArray()[0];
+  const status = record?.status.intraday;
+  const known = [latest?.request_id, status?.paused === true ? status.stop_request_id : null];
+  if (!known.includes(input.stop_request_id)) throw new HttpError("pilot_paper_pause_required", 409);
+  return "pause";
+}
+
 function claimedKind(sql, input, record) {
   if (!input.stop_request_id && !input.reset_decision_id) return input.kind;
+  if (input.service === "intraday") return intradayPause(sql, input, record);
   const controls = record?.status.controls;
   if (!controls || !pilotObservation(record, latestRequest(sql, "paper"), new Date().toISOString()).available) {
     throw new HttpError("pilot_controls_unavailable", 409);

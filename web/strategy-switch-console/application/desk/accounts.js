@@ -387,6 +387,7 @@ export async function readFactsModel(env, deps, config, now, scope = null) {
     }
     return {
       bindings,
+      fullActiveModel,
       model,
       ...(pausedModel ? { pausedModel, quietPausedIds } : {}),
       ...(scope?.dormant.length ? { dormantModel: build(scope.dormantOptions) } : {}),

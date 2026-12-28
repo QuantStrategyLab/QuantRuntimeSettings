@@ -5,6 +5,7 @@ import { freshnessView, upcomingRun, type FreshnessChipState } from "../componen
 import { coverageText } from "../api/n1.ts";
 import { formatAge, formatUtcDayLabel, formatUtcHm, formatZonedDay, formatZonedHm, formatZonedTime, zoneLabel } from "../format.ts";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
+import { DESK_AREAS, deskHash, type DeskArea } from "../router.ts";
 import { Icon } from "./icons";
 
 /** Gateway chip state: a read, still loading, or a failed ribbon request. Unknown is never "down". */
@@ -31,15 +32,15 @@ interface TopBarProps {
   lock?: ShellLock | null;
   mode?: N1Read<Mode> | null;
   nextRun?: NextRunRead | null;
-  userLogin?: string | null;
   masked?: boolean;
-  approvals?: number | null;
+  /** The area on screen, marked in the navigation. */
+  area?: DeskArea;
+  /** Things waiting for the owner; null while that is unknown. */
+  todo?: number | null;
+  /** Shown when this sign-in sees the trading controls: leads there from every area. */
+  showStop?: boolean;
+  onStop?: () => void;
   onToggleMask?: () => void;
-  onSignOut?: () => void;
-  onTheme?: () => void;
-  onOpenApprovals?: () => void;
-  onOpenRun?: () => void;
-  onOpenSettings?: () => void;
 }
 
 function gatewayView(chip: GatewayChip | undefined): { key: DeskKey | null; tone: string; ageSeconds?: number } {
@@ -113,77 +114,69 @@ export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate,
 }
 
 /**
- * Console v5 top bar: brand, approvals, mode, status dot, privacy eye and settings gear.
- * There is no page navigation; every control opens a drawer or toggles amounts only.
+ * Top bar: brand, the four areas, data status, amounts on or off and the way to the stop controls. On a phone
+ * the areas sit at the bottom edge, in reach of the thumb. Everything here is a link or a display switch.
  */
 export function TopBar({
   t, gateway, nowIso = "", timeZone, mode = null, nextRun = null, mockPartial = false,
-  masked = false, approvals = null, lock, mock, freshness = null, userLogin = null, onSignOut, onToggleMask, onOpenApprovals, onOpenRun, onOpenSettings,
+  masked = false, area = "overview", todo = null, showStop = false, lock, mock, freshness = null, onStop, onToggleMask,
 }: TopBarProps) {
   const chip = gatewayView(gateway);
   const next = nextRun ? nextRunView(nextRun, nowIso, t, timeZone) : null;
-  const modeKnown = mode !== null && mode.status === "known" ? mode.value : null;
   // Derive the unknown flag from the single mode read; a second prop can drift.
-  const modeUnknown = modeKnown === null;
+  const modeKnown = mode !== null && mode.status === "known" ? mode.value : null;
   const nextUnsupported = nextRun?.status === "unknown"
     && (nextRun.reason === "not_supported" || nextRun.reason === "source_unavailable");
   const runtimeTone = worstTone([
     chip.tone === "unsupported" ? null : chip.tone,
-    modeUnknown ? "unknown" : null,
+    modeKnown === null ? "unknown" : null,
     next?.tone === "unknown" && !nextUnsupported ? "unknown" : null,
   ]);
   const tone = worstTone([runtimeTone, freshnessTone(freshness)]);
   // Name the pilot when it is the only unknown, so another unknown read still looks different.
   const pilotOnly = tone === "unknown" && runtimeTone === "ok" && freshness?.kind === "failed" && freshness.source === "pilot";
-  const shortLabel = t(pilotOnly ? "status.pilot_unknown" : STATUS_LABEL[tone]);
   const detail = chip.key ? t(chip.key, { age: formatAge(chip.ageSeconds) ?? "—" }) : "";
+  const age = freshness ? freshnessView(freshness) : null;
+  const amounts = t(masked ? "overview.privacy.show" : "overview.privacy.hide");
 
   return (
-    <header className="mrd-top mrd-v5bar">
-      <a className="mrd-v5brand" href="#/desk" aria-label={t("shell.brand")}>
-        <svg className="mrd-v5logo" viewBox="0 0 64 64" aria-hidden="true">
+    <header className="mrd-bar">
+      <a className="mrd-brand" href={deskHash()} aria-label={t("shell.brand")}>
+        <svg viewBox="0 0 64 64" aria-hidden="true">
           <rect width="64" height="64" rx="14" fill="var(--mrd-violet)" />
           <path d="M14 42 H24 V33 H35 V24 H50" fill="none" stroke="var(--mrd-on-accent)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" />
-          <circle cx="50" cy="24" r="4" fill="var(--mrd-panel-2)" />
-          <path d="M14 50 H50" stroke="var(--mrd-bg)" strokeWidth="4" strokeLinecap="round" />
+          <path d="M14 50 H50" stroke="var(--mrd-on-accent)" strokeWidth="4" strokeLinecap="round" />
         </svg>
-        <span>QSL</span>
+        <span>{t("shell.brand_short")}</span>
       </a>
       {lock ? (
-        <div className="mrd-tools-primary mrd-v5primary">
-          <span className="mrd-chip mrd-lock-chip" style={{ color: "var(--mrd-unknown)" }} data-locked={lock.chip} role="status">{t(lock.chip)}<span className="mrd-sr-only"> · {t(lock.crumb)}</span></span>
-        </div>
+        <span className="mrd-lock" data-locked={lock.chip} role="status">{t(lock.chip)}<span className="mrd-sr-only"> · {t(lock.crumb)}</span></span>
       ) : (
         <>
-          <div className="mrd-tools-primary mrd-v5primary">
-          <button type="button" className="mrd-v5pill" onClick={onOpenApprovals} data-top="approvals" data-empty={approvals === 0 ? "true" : undefined} aria-label={t("home.approvals")}>
-            <span className="mrd-v5label">{t("home.approvals")}</span>
-            {approvals === null ? <b className="mrd-v5count" data-unknown="true">—</b> : approvals > 0 ? <b className="mrd-v5count">{approvals}</b> : null}
-          </button>
-          {mock ? <span className="mrd-v5pill mrd-v5mockbadge" data-mock={mockPartial ? "partial" : "all"} title={t(mockPartial ? "mock.title_partial" : "mock.title")}>{t(mockPartial ? "mock.badge_partial" : "mock.badge")}</span> : null}
-          <button type="button" className="mrd-v5pill mrd-v5status" onClick={onOpenRun} data-top="status">
-            <i className="mrd-status-dot" data-tone={tone} aria-hidden="true" />
-            <span role="status">{shortLabel}{detail ? <span className="mrd-sr-only"> · {detail}</span> : null}</span>
-          </button>
-          </div>
-          <div className="mrd-tools-meta mrd-v5meta-tools">
-          <button type="button" className="mrd-v5icon mrd-v5eye" aria-pressed={masked} onClick={onToggleMask}
-            aria-label={t(masked ? "overview.privacy.show" : "overview.privacy.hide")}
-            title={t(masked ? "overview.privacy.show" : "overview.privacy.hide")}>
-            <Icon name={masked ? "eyeOff" : "eye"} />
-          </button>
-          <button type="button" className="mrd-v5icon mrd-v5gear" onClick={onOpenSettings} aria-label={t("home.settings")} title={t("home.settings")}>
-            <Icon name="settings" />
-            {typeof approvals === "number" && approvals > 0 ? <i className="mrd-v5geardot" data-tone="attn" aria-hidden="true" /> : null}
-          </button>
-          <span className="mrd-v5sr" data-mode={modeKnown ?? "unknown"}>
-            {modeKnown ? t(`mode.${modeKnown}` as DeskKey) : t("mode.unknown_chip")}
-          </span>
-          {freshness ? (() => { const view = freshnessView(freshness); return <span className="mrd-v5sr" data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(view.key, { age: view.age ?? "—" })}</span>; })() : null}
-          <span className="mrd-v5sr mrd-clock">{clockText(nowIso, timeZone)}</span>
-          {next ? <span className="mrd-v5sr" data-next-run={next.state}>{next.text}</span> : null}
-          {userLogin ? <span className="mrd-v5sr">{userLogin}</span> : null}
-          {onSignOut ? <button type="button" className="mrd-v5pill mrd-v5navlink" onClick={onSignOut}>{t("access.signout")}</button> : null}
+          <nav className="mrd-areas" aria-label={t("shell.nav_label")}>
+            {DESK_AREAS.map(id => (
+              <a key={id} href={deskHash(id)} aria-current={id === area ? "page" : undefined} data-area={id}>
+                <Icon name={id} />
+                <span>{t(`area.${id}`)}</span>
+                {id !== "overview" || todo === 0 ? null : todo === null ? <b className="mrd-count" data-unknown="true" aria-label={t("area.todo_unknown")}>–</b>
+                  : <b className="mrd-count" aria-label={t("area.todo_count", { count: todo })}>{todo}</b>}
+              </a>
+            ))}
+          </nav>
+          <div className="mrd-tools">
+            {mock ? <span className="mrd-mockbadge" data-mock={mockPartial ? "partial" : "all"} title={t(mockPartial ? "mock.title_partial" : "mock.title")}>{t(mockPartial ? "mock.badge_partial" : "mock.badge")}</span> : null}
+            <a className="mrd-status" href={deskHash("activity")} data-top="status">
+              <i className="mrd-status-dot" data-tone={tone} aria-hidden="true" />
+              <span role="status">{t(pilotOnly ? "status.pilot_unknown" : STATUS_LABEL[tone])}{detail ? <span className="mrd-sr-only"> · {detail}</span> : null}</span>
+            </a>
+            <button type="button" className="mrd-eye" aria-pressed={masked} onClick={onToggleMask} aria-label={amounts} title={amounts}>
+              <Icon name={masked ? "eyeOff" : "eye"} />
+            </button>
+            {showStop ? <a className="mrd-stoplink" href={deskHash("overview", { focus: "controls" })} onClick={onStop}>{t("bar.stop")}</a> : null}
+            <span className="mrd-sr-only" data-mode={modeKnown ?? "unknown"}>{t(modeKnown ? `mode.${modeKnown}` as DeskKey : "mode.unknown_chip")}</span>
+            {freshness && age ? <span className="mrd-sr-only" data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(age.key, { age: age.age ?? "—" })}</span> : null}
+            <span className="mrd-sr-only">{clockText(nowIso, timeZone)}</span>
+            {next ? <span className="mrd-sr-only" data-next-run={next.state}>{next.text}</span> : null}
           </div>
         </>
       )}

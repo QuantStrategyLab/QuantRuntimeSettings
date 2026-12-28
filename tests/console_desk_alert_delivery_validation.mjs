@@ -249,23 +249,19 @@ const keys = [
   ...DELIVERY_READ_REASONS.map(reason => `alerts.delivery.reason.${reason}`),
   ...DELIVERY_SENDER_STATUSES.map(status => `alerts.delivery.sender.${status}`),
   "alerts.delivery.accepted.yes", "alerts.delivery.accepted.no", "alerts.delivery.accepted.unknown",
-  "alerts.delivery.receiver_unknown", "alerts.delivery.source.absent", "alerts.section.live", "alerts.section.mock",
-  "alerts.note.sender", "mock.badge_partial", "mock.title_partial", "alerts.delivery.read_error", "alerts.delivery.unknown",
+  "alerts.delivery.receiver_unknown", "mock.badge_partial", "mock.title_partial",
 ];
 for (const key of keys) {
   assert.ok(typeof en[key] === "string" && en[key].length > 0, `en ${key}`);
 }
 assert.doesNotMatch(en["alerts.delivery.sender.delivered"], /receiv|deliver(?:ed)? to/i, "sender copy never claims receipt");
 
-// ---------------------------------------------------------------- drawer source rules
-// The Alerts and Logs pages were replaced by the run, approvals and credentials drawers (and the
-// shared Drawer frame); those components keep the read-only rules the pages had.
-// The page-only delivery-panel assertions (mock.badge_partial, delivery source diagnostic) have no
-// surviving subject: the delivery panel is not rendered on the single page.
-for (const file of ["home/Drawers.tsx", "home/Drawer.tsx"]) {
-  const drawer = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${file}`, import.meta.url), "utf8");
-  assert.doesNotMatch(drawer, /postJson|fetch\(|XMLHttpRequest|dangerouslySetInnerHTML/, `${file}: drawers never write or inject HTML`);
-  assert.doesNotMatch(drawer, /recipients \?\? 0|targets \?\? 0|runs \?\? 0|count \?\? 0|\?\? 0\)/, `${file}: no zero-count defaults for unknown counts`);
+// ---------------------------------------------------------------- source rules
+// The components that show reads never write on their own and never turn an unknown count into zero.
+for (const file of ["Activity", "Drawer", "Todo", "Accounts", "Total", "PortfolioReport", "Parts", "LossSetting", "AccountMode", "AccountDrawer", "RiskChangeDrawer", "LoginTokens"].map(name => `home/${name}.tsx`)) {
+  const text = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${file}`, import.meta.url), "utf8");
+  assert.doesNotMatch(text, /postJson|fetch\(|XMLHttpRequest|dangerouslySetInnerHTML/, `${file}: never writes or injects HTML`);
+  assert.doesNotMatch(text, /recipients \?\? 0|targets \?\? 0|runs \?\? 0|count \?\? 0|\?\? 0\)/, `${file}: no zero-count defaults for unknown counts`);
 }
 
 console.log("console_desk_alert_delivery_validation: PASS (live client→router→adapter→guard chain, 401, partial/no_data/not_connected/read_failed/unknown/stale, source read_error_code allowlist + unknown fallback, fail-closed source guard, schema parity, fixture labels, zh-CN/en copy; synthetic only)");

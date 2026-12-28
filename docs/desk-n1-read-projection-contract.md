@@ -331,6 +331,72 @@ configuration may omit the field.
   cap does not apply. Pending decisions are outside this partial read.
 - `drawdown`, exposures: `null` (no risk thresholds or three-tier runtime).
 
+### F. Portfolio report
+
+`GET /api/desk/portfolio` requires a Desk session and takes no parameters.
+`qsl.desk.portfolio.v2` returns the last closed XNYS session and two
+`portfolios`, LIVE and PAPER. Each uses the current non-dormant roster,
+excluding disabled and display-only accounts and duplicate deployments.
+Unknown membership or identity blocks the affected total. A paused account
+with missing facts cannot silently leave the cohort. The read uses one
+bound history per account, one bounded market read on the same SELECT-only
+Desk path and the two pilot summaries. No portfolio series is stored.
+
+- Daily `points` require every member's verified USD balance at or after the
+  session close. No FX conversion or carry-forward applies. `as_of` is the
+  last complete valuation date. `current` compares it with `session`.
+  `accounts: null` means unknown scope. `gaps` counts internal breaks.
+- `start` is the first complete retained close. Optional `PORTFOLIO_LIVE_START`
+  and `PORTFOLIO_PAPER_START` pin an ISO session until it ages out of the
+  366-day window. The index starts at 1. At each verified close it multiplies
+  by (value minus all intervening signed flows) divided by the last verified
+  value. `linked_across_gap` marks a link over missing closes. Each point's
+  cash fields cover that session alone. Benchmarks invest flows on their
+  own sessions even when the portfolio has no valuation. `earned` is the
+  USD gain net of flows. `peak` tracks the index and `drawdown` is the
+  positive fractional loss from that peak.
+- Unknown flow coverage leaves returns null. Each read retries the link.
+  Once ten further XNYS sessions have closed, an unresolved interval starts
+  a new line at the first verified close after it. `restarts` counts these
+  resets within retention. The chart and digest use the new `start`.
+  A missing quote only interrupts the affected comparisons. They bridge at
+  the next verified price if splits are known and no intervening dividend,
+  flow or mix reset needs that price. Otherwise the same ten-session rule
+  restarts all lines together at the next complete close.
+- `external_flow.v2` adds date coverage `final` for a reconciled statement
+  covering every calendar date in its inclusive window. Legacy `reported`
+  events support notices only. Exact complete windows use the interval
+  between balance timestamps, excluding the opening instant. A missing
+  balance uses the XNYS close to partition exact flows. Each account
+  books its own transfer leg once. `booked` covers the requested session.
+- The reporting budgets `PORTFOLIO_LIVE_BUDGET` and `PORTFOLIO_PAPER_BUDGET`
+  accept 0.30 or 0.15 for QQQ weights of 35% or 15%. SHY takes the balance.
+  Without a budget, the mix is unavailable. All comparisons reinvest gross
+  ex-date dividends and use the same close flows without costs. Deposits use target
+  weights, withdrawals are proportional and month-end resets follow flows.
+  `weekly` compares linked returns in percentage points and balances in USD
+  at the last reported week-end. The verdict uses the return difference.
+- Market sync accepts separate series such as `raw.QQQ`, `split.QQQ`,
+  `dividend.QQQ` and optional `volume.QQQ` in the existing decimal `close`
+  field. The performance sync supplies the as-traded close, new shares per
+  old share and gross dividend per old share on the ex-date. It confirms
+  split 1 and dividend 0 only on completed sessions with a valid bar.
+  These series stay out of legacy price curves. See the
+  [revision policy](market-benchmark-revision-policy.md#portfolio-report-inputs).
+- Pilot status v1 optionally carries `services.live.portfolio` or its paper
+  equivalent with `date`, `drawdown`, `dd_eff_current`, `stage` (first, full,
+  second or ended), `book` (full or simplified) and nullable `manual_trades`.
+  Missing, expired or wrong-session evidence yields unavailable. The
+  existing digest context adds the LIVE summary in `portfolio_context.report`.
+- `GET /api/internal/quarterly-review?source=LIVE` also accepts PAPER.
+  Use a dedicated `QUARTERLY_REVIEW_READ_TOKEN` bearer with the digest
+  token format. The response contains `source`, optional `budget` and
+  `days` for the latest run of consecutive complete months, including
+  the prior month-end baseline. A missing valuation, flow or required
+  benchmark breaks a run. If no whole month qualifies, at most one
+  baseline is returned. Missing evidence is omitted, including unsupported fill
+  references and replay checks. Incomplete exports may yield no verdict.
+
 ## 5. Security and read boundary
 
 - Responses carry only masked references and public profile/target ids; no
