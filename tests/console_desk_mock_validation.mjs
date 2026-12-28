@@ -243,7 +243,7 @@ assert.deepEqual([mr.source, mr.scenario], ["mock", "ok"]);
 const macc = await mocked.accounts();
 assert.equal(macc.data.schema_version, "qsl.desk.accounts.v2");
 assert.equal(macc.data.brokers.status, "known");
-assert.equal(macc.data.brokers.value.length, 5);
+assert.equal(macc.data.brokers.value.length, 4);
 const msc = await mocked.switchStrategies("schwab/core");
 assert.deepEqual([msc.source, msc.scenario], ["mock", "ok"]);
 assert.equal(msc.data.schema_version, "qsl.desk.switch_strategies.v2");
@@ -331,7 +331,7 @@ Object.assign(DESK_SOURCES, originalSources);
   const mod = { exports: {} };
   new Function("require", "module", "exports", compiled)(feRequire, mod, mod.exports);
   const logsFixture = await import("../web/strategy-switch-console/frontend/src/desk/api/fixtures/logs.ts");
-  const logsData = { ...structuredClone(logsFixture.ok), items: [{ id: "l1", at: "2030-01-07T14:30:03Z", level: "info", source: "binance/spot", run_id: "r", message: "DCA order filled: 1 fill, 0.0012 BTC" }] };
+  const logsData = { ...structuredClone(logsFixture.ok), items: [{ id: "l1", at: "2030-01-07T14:30:03Z", level: "info", source: "firstrade/spot", run_id: "r", message: "DCA order filled: 1 fill, 0.0012 BTC" }] };
   const view = (extra) => feRequire("react-dom/server").renderToStaticMarkup(h(mod.exports.RunDrawer, {
     open: true, ribbon: null, totals: null, accounts: [], alerts: null, logs: logsData, timeZone: "UTC", onClose() {}, ...extra,
   }));
@@ -434,7 +434,7 @@ Object.assign(DESK_SOURCES, originalSources);
   const results = [
     ["ibkr/a", { operations: { save_risk_preference: true }, risk: { preference: "BALANCED_COMPOUNDING", revision: 3 }, identity: { k: 1 } }],
     ["schwab/b", { operations: { save_risk_preference: false }, risk: { preference: "GROWTH_COMPOUNDING", revision: 1 }, identity: { k: 2 } }],
-    ["binance/c", null],
+    ["firstrade/c", null],
   ];
   const parsed = readRiskSettings(results);
   assert.deepEqual(parsed.allowed, { "ibkr/a": true, "schwab/b": false }, "the gate is tracked per account; an unreadable account is not allowed");
@@ -456,11 +456,11 @@ Object.assign(DESK_SOURCES, originalSources);
   // The real load path: per-account permission from each account's own settings.
   const settingsOf = { "a": results[0][1], "b": results[1][1] };
   const liveLoad = async (platform, key) => { if (key === "c") throw Error("unreadable"); return settingsOf[key]; };
-  const live = await loadRiskState(["ibkr/a", "schwab/b", "binance/c"], false, liveLoad);
+  const live = await loadRiskState(["ibkr/a", "schwab/b", "firstrade/c"], false, liveLoad);
   assert.deepEqual(live.allowed, { "ibkr/a": true, "schwab/b": false });
   // The selected account's permission reaches the card buttons.
   const buttons = html => (html.match(/<button[^>]*disabled=""/g) ?? []).length;
-  for (const [target, disabled] of [["ibkr/a", 0], ["schwab/b", 3], ["binance/c", 3]]) {
+  for (const [target, disabled] of [["ibkr/a", 0], ["schwab/b", 3], ["firstrade/c", 3]]) {
     const reason = riskBlockedReason({ mock: false, target, allowed: live.allowed, loading: false });
     assert.equal(buttons(card({ selected: target, blockedReason: reason })), disabled, `${target}: the card follows that account's permission`);
   }

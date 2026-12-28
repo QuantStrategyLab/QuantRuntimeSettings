@@ -23,7 +23,6 @@ export const CANONICAL_PLATFORM_SLUGS = Object.freeze([
   "firstrade",
   "ibkr",
   "longbridge",
-  "binance",
 ]);
 
 export const CANONICAL_ENVIRONMENTS = Object.freeze([
@@ -34,9 +33,7 @@ export const CANONICAL_ENVIRONMENTS = Object.freeze([
 
 export const CANONICAL_MARKETS = Object.freeze([
   "us",
-  "hk",
   "global",
-  "crypto",
 ]);
 
 export const CANONICAL_STRATEGY_DISPOSITIONS = Object.freeze([
@@ -63,8 +60,8 @@ export const DISPOSITION_SET = new Set(CANONICAL_STRATEGY_DISPOSITIONS);
 export const ALIAS_KINDS = Object.freeze(["platforms", "accounts", "strategies", "plugins"]);
 export const ALIAS_KIND_SET = new Set(ALIAS_KINDS);
 
-export const ACCOUNT_SLOT_TUPLE_RE = /^(schwab|firstrade|ibkr|longbridge|binance):(live|paper|research):([a-z0-9][a-z0-9_-]{0,31})$/;
-export const STRATEGY_PROFILE_ID_RE = /^(us|hk|global|crypto)_([a-z0-9]+)_([a-z0-9]+)_([a-z0-9]+)$/;
+export const ACCOUNT_SLOT_TUPLE_RE = /^(schwab|firstrade|ibkr|longbridge):(live|paper|research):([a-z0-9][a-z0-9_-]{0,31})$/;
+export const STRATEGY_PROFILE_ID_RE = /^(us|global)_([a-z0-9]+)_([a-z0-9]+)_([a-z0-9]+)$/;
 export const STRATEGY_VERSION_FIELD_RE = /^v[0-9]+(?:\.[0-9]+)*$/;
 export const STRATEGY_FORBIDDEN_SEGMENT_RE = /^(?:v\d+|conservative|balanced|aggressive)$/;
 export const STRATEGY_FORBIDDEN_EMBEDDED_RE = /(?:_v\d+(?:_|$)|_(?:conservative|balanced|aggressive|capital_preservation|balanced_compounding|growth_compounding)(?:_|$))/;
@@ -129,12 +126,6 @@ export const CANONICAL_NAMING_REGISTRY = deepFreeze({
       status: "active",
       label_zh: "长桥证券",
       label_en: "LongBridge",
-    },
-    binance: {
-      slug: "binance",
-      status: "dormant",
-      label_zh: "币安",
-      label_en: "Binance",
     },
   },
   account_slots: [
@@ -219,24 +210,6 @@ export const CANONICAL_NAMING_REGISTRY = deepFreeze({
       label_zh: "第一证券实盘主槽位",
       label_en: "Firstrade Live Main Slot",
     },
-    {
-      slot_key: "binance:live:dormant",
-      platform: "binance",
-      env: "live",
-      slot: "dormant",
-      synthetic: true,
-      label_zh: "币安实盘休眠槽位",
-      label_en: "Binance Live Dormant Slot",
-    },
-    {
-      slot_key: "binance:research:archive",
-      platform: "binance",
-      env: "research",
-      slot: "archive",
-      synthetic: true,
-      label_zh: "币安研究存档槽位",
-      label_en: "Binance Research Archive Slot",
-    },
   ],
   strategies: [
     {
@@ -300,30 +273,6 @@ export const CANONICAL_NAMING_REGISTRY = deepFreeze({
       label_en: "Russell Top50 Leaders",
     },
     {
-      strategy_id: "hk_etf_rot_weekly",
-      market: "hk",
-      asset: "etf",
-      family: "rot",
-      horizon: "weekly",
-      version: "v1",
-      risk_tier: "BALANCED_COMPOUNDING",
-      disposition: "phase8_review",
-      label_zh: "港股ETF战术轮动",
-      label_en: "HK ETF Tactical Rotation",
-    },
-    {
-      strategy_id: "hk_div_qual_daily",
-      market: "hk",
-      asset: "div",
-      family: "qual",
-      horizon: "daily",
-      version: "v1",
-      risk_tier: "CAPITAL_PRESERVATION",
-      disposition: "phase8_review",
-      label_zh: "港股红利质量",
-      label_en: "HK Dividend Quality",
-    },
-    {
       strategy_id: "us_ibit_dca_weekly",
       market: "us",
       asset: "ibit",
@@ -334,18 +283,6 @@ export const CANONICAL_NAMING_REGISTRY = deepFreeze({
       disposition: "phase8_review",
       label_zh: "IBIT比特币定投",
       label_en: "IBIT Bitcoin DCA",
-    },
-    {
-      strategy_id: "crypto_btc_dca_weekly",
-      market: "crypto",
-      asset: "btc",
-      family: "dca",
-      horizon: "weekly",
-      version: "v1",
-      risk_tier: "BALANCED_COMPOUNDING",
-      disposition: "phase8_review",
-      label_zh: "BTC定投",
-      label_en: "BTC DCA",
     },
     {
       strategy_id: "us_tecl_trend_daily",
@@ -406,54 +343,6 @@ export const CANONICAL_NAMING_REGISTRY = deepFreeze({
       disposition: "archived",
       label_zh: "美股加速组合",
       label_en: "US Alpha Combo",
-    },
-    {
-      strategy_id: "hk_hsi_combo_daily",
-      market: "hk",
-      asset: "hsi",
-      family: "combo",
-      horizon: "daily",
-      version: "v1",
-      risk_tier: "BALANCED_COMPOUNDING",
-      disposition: "archived",
-      label_zh: "港股恒生组合",
-      label_en: "HK Core Combo",
-    },
-    {
-      strategy_id: "crypto_pool_rot_daily",
-      market: "crypto",
-      asset: "pool",
-      family: "rot",
-      horizon: "daily",
-      version: "v1",
-      risk_tier: "GROWTH_COMPOUNDING",
-      disposition: "archived",
-      label_zh: "加密池轮动",
-      label_en: "Crypto Pool Rotation",
-    },
-    {
-      strategy_id: "crypto_alt_trend_daily",
-      market: "crypto",
-      asset: "alt",
-      family: "trend",
-      horizon: "daily",
-      version: "v1",
-      risk_tier: "GROWTH_COMPOUNDING",
-      disposition: "archived",
-      label_zh: "山寨趋势轮动",
-      label_en: "Altcoin Trend",
-    },
-    {
-      strategy_id: "crypto_mom_combo_daily",
-      market: "crypto",
-      asset: "mom",
-      family: "combo",
-      horizon: "daily",
-      version: "v1",
-      risk_tier: "GROWTH_COMPOUNDING",
-      disposition: "archived",
-      label_zh: "加密动量组合",
-      label_en: "Crypto Core Combo",
     },
   ],
   plugins: [
@@ -539,9 +428,6 @@ export const CANONICAL_NAMING_REGISTRY = deepFreeze({
       { legacy_id: "longbridge:hk", canonical_id: "longbridge:live:hk" },
       { legacy_id: "schwab:live", canonical_id: "schwab:live:main" },
       { legacy_id: "firstrade:live", canonical_id: "firstrade:live:main" },
-      { legacy_id: "binance:live", canonical_id: "binance:live:dormant" },
-      { legacy_id: "binance:research:legacy", canonical_id: "binance:research:archive" },
-      { legacy_id: "binance:crypto_combo", canonical_id: "binance:research:archive" },
     ],
     strategies: [
       { legacy_id: "tqqq_growth_income", canonical_id: "us_tqqq_trend_daily" },
@@ -554,20 +440,13 @@ export const CANONICAL_NAMING_REGISTRY = deepFreeze({
       { legacy_id: "global_etf_confidence_vol_gate", canonical_id: "global_etf_rot_weekly" },
       { legacy_id: "global_macro_etf_rotation", canonical_id: "global_etf_rot_weekly" },
       { legacy_id: "russell_top50_leader_rotation", canonical_id: "us_russell50_rot_weekly" },
-      { legacy_id: "hk_global_etf_tactical_rotation", canonical_id: "hk_etf_rot_weekly" },
-      { legacy_id: "hk_low_vol_dividend_quality_snapshot", canonical_id: "hk_div_qual_daily" },
       { legacy_id: "ibit_smart_dca", canonical_id: "us_ibit_dca_weekly" },
       { legacy_id: "bitcoin_etf_smart_dca", canonical_id: "us_ibit_dca_weekly" },
-      { legacy_id: "crypto_btc_dca", canonical_id: "crypto_btc_dca_weekly" },
       { legacy_id: "tecl_xlk_trend_income", canonical_id: "us_tecl_trend_daily" },
       { legacy_id: "nasdaq_sp500_smart_dca", canonical_id: "us_ndx_dca_weekly" },
       { legacy_id: "us_equity_combo", canonical_id: "us_income_combo_daily" },
       { legacy_id: "us_equity_combo_core", canonical_id: "us_core_combo_daily" },
       { legacy_id: "us_equity_combo_leveraged", canonical_id: "us_alpha_combo_daily" },
-      { legacy_id: "hk_equity_combo", canonical_id: "hk_hsi_combo_daily" },
-      { legacy_id: "crypto_live_pool_rotation", canonical_id: "crypto_pool_rot_daily" },
-      { legacy_id: "crypto_trend_rotation", canonical_id: "crypto_alt_trend_daily" },
-      { legacy_id: "crypto_equity_combo", canonical_id: "crypto_mom_combo_daily" },
     ],
     plugins: [
       { legacy_id: "macro_risk_governor", canonical_id: "risk_macro_governor" },

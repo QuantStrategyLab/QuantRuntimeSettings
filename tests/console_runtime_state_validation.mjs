@@ -150,16 +150,15 @@ for (const sample of [
   });
 }
 
-for (const hidden of ["", "qmt", "qmt,binance"]) {
+for (const hidden of ["", "qmt", "qmt,firstrade"]) {
   test(`console visibility is deployment configuration only: ${hidden || "all visible"}`, async () => {
     const original = globalThis.fetch;
     globalThis.fetch = async () => new Response("", { status: 503 });
     try {
       const meta = await __test.loadPlatformMeta({ STRATEGY_SWITCH_HIDDEN_PLATFORMS: hidden });
       assert.equal(meta.qmt.console_visible, !hidden.includes("qmt"));
-      assert.equal(meta.binance.console_visible, !hidden.includes("binance"));
       assert.equal(meta.ibkr.console_visible, true);
-      assert.equal(Object.keys(meta).length, 6);
+      assert.equal(Object.keys(meta).length, 5);
     } finally { globalThis.fetch = original; }
   });
 }
@@ -197,7 +196,6 @@ test("all platforms remain readable within the Worker external request budget", 
     ibkr: [0, 1, 2, 3].map(i => ({ key: `example-${i}`, target_name: `example-${i}` })),
     schwab: [{ key: "default", target_name: "default" }],
     firstrade: [{ key: "default", target_name: "default" }],
-    binance: [{ key: "default", target_name: "default" }],
   };
   globalThis.fetch = async url => {
     if (++requests > 50) throw new Error("Too many subrequests");
@@ -250,12 +248,12 @@ test("failed variable-list page never publishes a partial configuration", async 
       { headers: { Link: "<https://api.github.com/example?page=2>; rel=\"next\"" } });
   };
   try {
-    const result = await __test.loadCurrentStrategies({ binance: [{ key: "default", target_name: "default" }] },
+    const result = await __test.loadCurrentStrategies({ firstrade: [{ key: "default", target_name: "default" }] },
       { RUNTIME_SETTINGS_DISPATCH_TOKEN: "synthetic-only" });
-    assert.equal(result.binance.default.runtime_target_enabled, undefined);
-    assert.equal(result.binance.default.strategy_profile, undefined);
-    assert.equal(result.binance.default.execution_evidence.value, "unknown");
-    assert.equal(result.binance.default.execution_evidence.status, "read_failed");
+    assert.equal(result.firstrade.default.runtime_target_enabled, undefined);
+    assert.equal(result.firstrade.default.strategy_profile, undefined);
+    assert.equal(result.firstrade.default.execution_evidence.value, "unknown");
+    assert.equal(result.firstrade.default.execution_evidence.status, "read_failed");
     assert.equal(requests, 2);
   } finally { globalThis.fetch = original; }
 });
@@ -268,7 +266,7 @@ test("console account metadata preserves an explicit monitoring reference", () =
 for (const scenario of ["ready", "stale", "missing", "wrong-platform", "duplicate-source", "duplicate-account", "unlinked"]) {
   test(`account monitoring match is exact and read-only: ${scenario}`, () => {
     const account = { key: "a", runtime_status_target_id: scenario === "unlinked" ? "" : "ibkr.monitor-a" };
-    const entry = { target: { target_id: "ibkr.monitor-a", target: { platform: scenario === "wrong-platform" ? "binance" : "ibkr" } } };
+    const entry = { target: { target_id: "ibkr.monitor-a", target: { platform: scenario === "wrong-platform" ? "firstrade" : "ibkr" } } };
     const targets = scenario === "missing" ? [] : scenario === "duplicate-source" ? [entry, entry] : [entry];
     const accounts = scenario === "duplicate-account" ? [account, { ...account, key: "b" }] : [account];
     const uses = new Map();
@@ -311,10 +309,6 @@ test("browsing a candidate does not make it runnable", () => {
 test("operator page has no engineering diagnostics entry point", () => {
 });
 
-test("Binance without an explicit market uses crypto, not US equities", () => {
-  assert.deepEqual(__test.inferAccountSupportedDomains("binance", {}), ["crypto"]);
-  assert.equal(__test.inferAccountSupportedDomains("binance", {}).includes("us_equity"), false);
-});
 
 for (const observation of [
   {runtime_enabled:false,scheduler_state:"paused",strategy_profile:"example",execution_mode:"live"},

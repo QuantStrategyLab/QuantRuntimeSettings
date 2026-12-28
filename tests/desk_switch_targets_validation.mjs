@@ -31,7 +31,7 @@ const config = {
     ],
     schwab: [
       { key: "schwab-core", label: "Schwab Core", target_name: "core",
-        supported_domains: ["us_equity", "hk_equity"], default_execution_mode: "not_a_mode",
+        supported_domains: ["us_equity"], default_execution_mode: "not_a_mode",
         account_selector: "U00000009" },
     ],
   },
@@ -85,7 +85,7 @@ assert.equal(unbound.account_suffix, "");
 assert.deepEqual(unbound.domains, []);
 assert.deepEqual(unbound.execution_modes, []);
 assert.deepEqual(schwab.execution_modes, [], "an out-of-vocabulary mode is not emitted");
-assert.deepEqual(schwab.domains, ["us_equity", "hk_equity"]);
+assert.deepEqual(schwab.domains, ["us_equity"]);
 
 // A broken configuration is a failure, not an empty healthy list.
 for (const bad of [null, undefined, [], {}, { options: null }, { options: [] }, { options: "x" }]) {

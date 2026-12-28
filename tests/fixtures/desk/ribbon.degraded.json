@@ -14,14 +14,6 @@
       "holiday": null
     },
     {
-      "market": "HK",
-      "state": "unknown",
-      "open_utc": null,
-      "close_utc": null,
-      "next_change_at": null,
-      "holiday": null
-    },
-    {
       "market": "CN",
       "state": "unknown",
       "open_utc": null,
@@ -32,16 +24,6 @@
   ],
   "next_run": null,
   "tape": [
-    {
-      "id": "run_demo_0001",
-      "at": "2030-01-07T14:30:00Z",
-      "target_id": "binance/spot",
-      "label": "BTC DCA",
-      "kind": "dca",
-      "outcome": null,
-      "outcome_detail": null,
-      "state": "unknown"
-    },
     {
       "id": "run_demo_0002",
       "at": "2030-01-07T13:55:00Z",
@@ -56,7 +38,7 @@
       "id": "run_demo_0003",
       "at": "2030-01-07T09:05:00Z",
       "target_id": "longbridge/hk",
-      "label": "HK close cycle",
+      "label": "Close cycle",
       "kind": "close_cycle",
       "outcome": "drift",
       "outcome_detail": "2 fields differ",

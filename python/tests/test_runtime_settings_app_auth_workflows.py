@@ -10,7 +10,6 @@ PINNED_APP_TOKEN_ACTIONS = (
 )
 MANUAL_STRATEGY_SWITCH = ".github/workflows/manual-strategy-switch.yml"
 UPGRADED_WORKFLOWS = (
-    ".github/workflows/bootstrap-binance-account-facts.yml",
     ".github/workflows/configure-ibkr-period-return.yml",
     ".github/workflows/configure-ibkr-primary-daily-once.yml",
     ".github/workflows/manual-longbridge-resume.yml",

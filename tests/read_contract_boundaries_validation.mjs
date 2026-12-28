@@ -94,8 +94,7 @@
 //    of each excepted helper under its counted spelling. A new counted caller
 //    therefore needs a register change in the same review.
 // 3. Debt that can be reproduced cheaply (B0, B1) still reproduces under the
-//    read-only trap; when it stops, close the register entry. Retired B5 is
-//    verified zero-write under the trap. Indirect edges
+//    read-only trap. Indirect edges
 //    (dependency injection, callbacks) behind B1, B3 and I2 are anchored and
 //    must stay attributed.
 // 4. The read-only trap adapter catches each write class, and each check above
@@ -789,29 +788,6 @@ assert.deepEqual(Object.fromEntries(surface.sections), Object.fromEntries(Object
   assert.throws(() => RuntimeInstances.prototype.ensureRiskProfileAuthority.call({ sql: risk.storage.sql }, { state: "valid", bindings: [] }), ReadOnlyViolation);
   assert.match(risk.violations[0]?.detail || "", /^INSERT INTO risk_profile_authority/, "B1: an absent authority is still imported by the read helper");
 
-  const { binanceDetailCommand } = await importConsole("binance_detail_archive.js");
-  const binance = createReadOnlyStorage();
-  const binding = {
-    platform: "binance", account_key: "synthetic-binance", account_scope: "synthetic-scope", target_name: "synthetic-target",
-    service_name: "", deployment_selector: "synthetic-deployment", account_selector: "synthetic-selector", target_id: "synthetic-target",
-    account_scope_sha256: "a".repeat(64), reader_revision: "b".repeat(40), approved_application_revision: "c".repeat(40),
-    source_binding: { kind: "binance_readonly_scope_revision", id: "d".repeat(64) },
-  };
-  assert.deepEqual(
-    binanceDetailCommand(binance.storage.sql, { action: "binance_detail_read", binding, date: "2030-01-02" }),
-    { ok: true, report: null },
-    "B5 retired: binance_detail_read returns a declared empty state without DDL",
-  );
-  assert.deepEqual(binance.violations, [], "B5 retired: binance_detail_read performs zero storage writes");
-  const binanceCold = createReadOnlyStorage({
-    sqlRows: () => { throw new Error("no such table: binance_detail_daily: SQLITE_ERROR"); },
-  });
-  assert.deepEqual(
-    binanceDetailCommand(binanceCold.storage.sql, { action: "binance_detail_read", binding, date: "2030-01-02", business_day: true }),
-    { ok: true, report: null },
-    "B5 retired: missing-table binance_detail_read returns null without DDL",
-  );
-  assert.deepEqual(binanceCold.violations, [], "B5 retired: missing-table binance_detail_read performs zero storage writes");
 }
 
 // 3a. The account-identity inventory is served cold, before initialization,

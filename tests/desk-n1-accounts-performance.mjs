@@ -6,8 +6,8 @@ import {
   performanceWindow, decimal,
 } from "../web/strategy-switch-console/application/desk/performance.js";
 import {
-  getPlatformDescriptor, platformDefaultObservationRole, platformExternalFlowSource, platformLabel,
-  platformShortCode, platformSupportsHistory,
+  getPlatformDescriptor, platformExternalFlowSource, platformLabel,
+  platformShortCode,
 } from "../web/strategy-switch-console/platform_adapters.js";
 import { rangeStart } from "../web/strategy-switch-console/performance_math.js";
 import { NOW, account, world, get, body, assertNoPrivate, conforms, golden } from "./desk-n1-fixtures.mjs";
@@ -71,11 +71,6 @@ import { NOW, account, world, get, body, assertNoPrivate, conforms, golden } fro
       { key: "fake-9", target_name: "target9", account_selector: "U00000009" },
       { key: "default", target_name: "live_scope", account_scope: "live", account_selector: "default" },
     ],
-    binance: [
-      { key: "spot", target_name: "spot_main", account_scope: "spot", account_selector: "spot" },
-      { key: "acct-bn", target_name: "raw_bn", account_selector: "88776655" },
-      { key: "bad-scope", target_name: "bad_scope", account_scope: "99887766", account_selector: "99887766" },
-    ],
     longbridge: [
       { key: "hk_slot", target_name: "hk_slot", account_scope: "hk", account_selector: "LB123456" },
       { key: "acct-lb", target_name: "raw_lb", account_selector: "LB123456" },
@@ -92,9 +87,6 @@ import { NOW, account, world, get, body, assertNoPrivate, conforms, golden } fro
   conforms("accounts", ibkrBody);
   const refs = Object.fromEntries(ibkrBody.brokers.value.flatMap(broker => broker.targets.map(row => [row.target_id, row.account_ref])));
   assert.deepEqual(refs, {
-    "binance/bad_scope": "Binance ••••7766",
-    "binance/raw_bn": "Binance ••••6655",
-    "binance/spot_main": "spot",
     "firstrade/live_scope": "live",
     "firstrade/target9": "Firstrade ••••0009",
     "ibkr/tqqq": "U00000001",
@@ -306,8 +298,6 @@ import { NOW, account, world, get, body, assertNoPrivate, conforms, golden } fro
   assert.equal(platformShortCode("firstrade"), "FT");
   assert.equal(platformExternalFlowSource("schwab"), "schwab_transactions");
   assert.equal(platformExternalFlowSource("firstrade"), "firstrade_history");
-  assert.equal(platformSupportsHistory("binance"), false);
-  assert.equal(platformDefaultObservationRole("binance"), "snapshot_only");
   assert.equal(getPlatformDescriptor("ibkr")?.identityStyle, "account_id");
   const lateJoin = buildObservedCurves([
     { target_id: "ibkr/a", platform: "ibkr", failure: null, series: [{ currency: "USD", points: [
@@ -389,39 +379,4 @@ import { NOW, account, world, get, body, assertNoPrivate, conforms, golden } fro
   assert.deepEqual(nullFlow.history, { first_date: "2030-01-01", requested_from: "2030-01-01", truncated_by: null, retention_days: qualifiedLast.history.retention_days });
   assert.deepEqual(nullFlow.return_basis, { kind: "nav_change_unadjusted", per_target: { "firstrade/target0": "nav_change_unadjusted", "firstrade/target1": "nav_change_unadjusted" } });
 
-  // Wave 2 backfill: default observation-plane Binance (snapshot_only / not_supported) stays
-  // visible in return_basis.per_target as unavailable without poisoning the active cohort curve.
-  const obsBinance = { target_id: "binance/spot", platform: "binance", observation_role: "snapshot_only", failure: "not_supported", truncated: false, series: [] };
-  const withObsBinance = performanceProjection({ members: [member, obsBinance], range: "ALL", end: "2030-01-05", now: NOW });
-  assert.equal(withObsBinance.equity.status, "known", "snapshot-only Binance does not poison qualified equity curve");
-  assert.deepEqual([withObsBinance.equity.coverage.included, withObsBinance.equity.coverage.total], [1, 1]);
-  assert.deepEqual(withObsBinance.return_basis, {
-    kind: "mixed",
-    per_target: { "firstrade/target0": "nav_change_unadjusted", "binance/spot": "unavailable" },
-  });
-  // An explicitly active Binance target still fails closed on unsupported history.
-  const activeBinance = { ...obsBinance, observation_role: "active" };
-  const withActiveBinance = performanceProjection({ members: [member, activeBinance], range: "ALL", end: "2030-01-05", now: NOW });
-  assert.equal(withActiveBinance.equity.status, "unknown");
-  assert.equal(withActiveBinance.equity.reason, "coverage_incomplete");
-  assert.deepEqual([withActiveBinance.equity.coverage.included, withActiveBinance.equity.coverage.total], [1, 2]);
-  // Only unsupported observation-plane targets: unknown(not_supported), never insufficient_history.
-  const onlyObsBinance = performanceProjection({ members: [obsBinance], range: "ALL", end: "2030-01-05", now: NOW });
-  assert.deepEqual([onlyObsBinance.equity.status, onlyObsBinance.equity.reason, onlyObsBinance.equity.coverage.total],
-    ["unknown", "not_supported", 0]);
-  // End-to-end deskPerformanceResponse with active Firstrade + default Binance snapshot-only target.
-  const bnPerfWorld = world({ accounts: [account(0)], history: { "fake-0": ["1000", "1010", "1005", "1020"] } });
-  const baseOpt = account(0).option;
-  bnPerfWorld.deps.options = async () => ({
-    options: {
-      firstrade: [baseOpt],
-      binance: [{ key: "spot", target_name: "spot", account_scope: "spot", account_selector: "spot", broker_environment: "live" }],
-    },
-    revision: 3,
-  });
-  const bnPerf = await body(await deskPerformanceResponse(get("/api/desk/performance"), bnPerfWorld.env, bnPerfWorld.deps));
-  conforms("performance", bnPerf);
-  assert.equal(bnPerf.equity.reason, "source_unavailable", "null cash flow reason surfaces instead of Binance coverage_incomplete");
-  assert.deepEqual([bnPerf.equity.coverage.included, bnPerf.equity.coverage.total], [0, 1]);
-  assert.deepEqual(bnPerf.return_basis.per_target, { "firstrade/target0": "nav_change_unadjusted", "binance/spot": "unavailable" });
 }

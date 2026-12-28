@@ -6,7 +6,6 @@ const DAY = "2026-12-03";
 const BASE_ENV = Object.freeze({
   DIGEST_PORTFOLIO_CONTEXT_READ_TOKEN: TOKEN,
   SESSION_SECRET: "synthetic_session_secret_000000000000000001",
-  BINANCE_DIGEST_READ_TOKEN: "synthetic_binance_digest_read_token_0000001",
 });
 
 function happyDeps(overrides = {}) {

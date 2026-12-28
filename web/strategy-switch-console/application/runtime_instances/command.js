@@ -1,3 +1,4 @@
+import { isPlatformRetired } from "../../platform_adapters.js";
 import { HttpError } from "../http_error.js";
 import { DESK_READ_DO_PATH } from "../../kv_directory.js";
 
@@ -50,10 +51,15 @@ export async function runtimeInstanceDeskRead(env, command) {
   return runtimeInstanceRequest(env, `https://runtime-instances${DESK_READ_DO_PATH}`, command);
 }
 
+export function activeRuntimeInstances(instances) {
+  return instances.filter(item => !isPlatformRetired(item.platform));
+}
+
 export function runtimeInstanceAccountOptions(instances) {
   const options = {};
   for (const instance of instances) {
     if (instance.kind !== "existing") continue;
+    if (isPlatformRetired(instance.platform)) continue;
     (options[instance.platform] ||= []).push(instance.config);
   }
   return options;

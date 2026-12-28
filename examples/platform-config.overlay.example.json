@@ -7,12 +7,6 @@
         "probe_time": "30 21,9,15 * * 0-5",
         "precheck_time": "5 21 * * 0-5"
       },
-      "hk_equity_main": {
-        "timezone": "Asia/Hong_Kong",
-        "main_time": "45 15 * * 1-5",
-        "probe_time": "35 9,13,15 * * 1-5",
-        "precheck_time": "10 9 * * 1-5"
-      },
       "cme_futures_globex": {
         "timezone": "America/New_York",
         "main_time": "30 16 * * 1-5",

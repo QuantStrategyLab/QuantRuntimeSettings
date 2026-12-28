@@ -237,8 +237,6 @@ export function ribbonSessions(date, now) {
   const usDate = date === utcDay(now) ? zonedDate(now, RUNTIME_DAILY_TIMEZONE) : date;
   const resolveVenue = (market) => {
     if (market !== "US") {
-      // C-SA-22 explicitly fails closed to unknown for unsupported venues (HK/CN).
-      resolveSession(market === "HK" ? "XHKG" : "SSE", usDate);
       return { market, state: "unknown", open_utc: null, close_utc: null, next_change_at: null, holiday: null };
     }
     const session = resolveSession("XNYS", usDate);
@@ -283,7 +281,7 @@ export function ribbonSessions(date, now) {
       holiday: session.holiday_name,
     };
   };
-  return ["US", "HK", "CN"].map(resolveVenue);
+  return ["US", "CN"].map(resolveVenue);
 }
 
 export function projectFleetExecutionMode({ accounts, voters, snapshot, now = Date.now() } = {}) {

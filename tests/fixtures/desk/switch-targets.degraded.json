@@ -8,7 +8,7 @@
       "account_ref": "U•••0001",
       "account_suffix": "0001",
       "mode": {"status": "unknown", "reason": "source_unavailable"},
-      "domains": ["us_equity", "hk_equity"],
+      "domains": ["us_equity"],
       "current_strategy": {"status": "unknown", "reason": "source_unavailable"},
       "execution_modes": ["dry_run", "paper", "live"],
       "switchable": {"allowed": false, "reason_code": "switch_not_connected"},

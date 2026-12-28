@@ -21,7 +21,6 @@ runtime = load('runtime_settings')
 class FrozenSelectionTest(unittest.TestCase):
     def test_full_target_validation_rejects_retired_profile_spellings(self):
         cases = (
-            ('python/tests/fixtures/retired_hk_combo_target.json', 'hk_global_etf_tactical_rotation'),
             ('python/tests/fixtures/retired_cn_combo_target.json', 'cn_industry_etf_rotation'),
         )
         for filename, canonical in cases:
@@ -61,17 +60,17 @@ class FrozenSelectionTest(unittest.TestCase):
                         self.assertEqual(target, original)
         errors = []
         runtime.validate_runtime_target_strategy_policy(
-            {'platform_id': 'binance', 'strategy_profile': 'global_etf_rotation', 'execution_mode': 'live'}, errors)
+            {'platform_id': 'qmt', 'strategy_profile': 'global_etf_rotation', 'execution_mode': 'live'}, errors)
         self.assertTrue(any('domain us_equity is not supported' in error for error in errors))
 
     def test_display_alias_cannot_skip_strategy_policy(self):
         errors = []
         runtime.validate_runtime_target_strategy_policy(
-            {'platform_id': 'binance', 'strategy_profile': 'bitcoin_etf_smart_dca', 'execution_mode': 'dry_run'},
+            {'platform_id': 'qmt', 'strategy_profile': 'bitcoin_etf_smart_dca', 'execution_mode': 'dry_run'},
             errors,
         )
         self.assertTrue(
-            any('domain us_equity is not supported by binance' in error for error in errors),
+            any('domain us_equity is not supported by qmt' in error for error in errors),
             errors,
         )
 
@@ -93,9 +92,9 @@ class FrozenSelectionTest(unittest.TestCase):
         config = build.load_config()
         entries = {p['profile']: p for p in build.strategy_to_json_compat(config['strategies'])}
         frozen = {p for p, item in config['strategies'].items() if item.get('frozen') is True}
-        self.assertEqual(len(frozen), 13)
+        self.assertEqual(len(frozen), 10)
         self.assertTrue(all(entries[p]['frozen'] is True for p in frozen))
-        self.assertTrue(all(not entries[p].get('frozen', False) for p in ('tqqq_growth_income', 'soxl_soxx_trend_income', 'russell_top50_leader_rotation', 'ibit_smart_dca', 'nasdaq_sp500_smart_dca', 'us_equity_combo', 'crypto_btc_dca')))
+        self.assertTrue(all(not entries[p].get('frozen', False) for p in ('tqqq_growth_income', 'soxl_soxx_trend_income', 'russell_top50_leader_rotation', 'ibit_smart_dca', 'nasdaq_sp500_smart_dca', 'us_equity_combo')))
         config['strategies']['global_etf_rotation']['frozen'] = 'true'
         self.assertIn('strategy global_etf_rotation: frozen must be boolean', build.validate(config))
 

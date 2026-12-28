@@ -73,7 +73,7 @@ class ActivationContractTest(unittest.TestCase):
                     "artifact_sha256": self._sha("5"),
                 },
                 "pipeline": {
-                    "id": "crypto-live-pool-pipelines",
+                    "id": "us-equity-snapshot-pipelines",
                     "revision": self._revision("6"),
                     "artifact_sha256": self._sha("7"),
                 },
@@ -371,7 +371,7 @@ class ActivationContractTest(unittest.TestCase):
         for mutate, message in (
             (lambda value: value["deployment_bundle"].update({"bundle_sha256": self._sha("0")}), "bundle reference"),
             (lambda value: value["deployment_bundle"].update({"bundle_id": "bundle.other"}), "bundle reference"),
-            (lambda value: value["target"].update({"platform": "binance-platform"}), "bundle target"),
+            (lambda value: value["target"].update({"platform": "other-platform"}), "bundle target"),
             (lambda value: value["target"].update({"revision": self._revision("0")}), "platform revision"),
         ):
             with self.subTest(message=message):

@@ -85,7 +85,6 @@
         "default_locale": "zh",
         "inclusion": {
           "require_actual_run": true,
-          "include_crypto_if_any_cycle_ran": true,
           "include_periodic_dca_only_on_run_day": true,
           "omit_platforms_with_no_run": true,
           "heartbeat_only_when_no_runs_or_no_fills": true
@@ -134,8 +133,6 @@
               "note_en": "Canonical entry is runtime-daily-sync.yml (publish-runtime-daily-once.yml 404); existence-only, counts unknown."
             }
           ],
-          "binance_alignment_note_zh": "Binance 历史 GH secret 名 TG_TOKEN 仍独立；对齐步骤：将 TG_TOKEN 换成与 quant-sentinel-telegram-bot-token 同一 bot，或改为 TELEGRAM_TOKEN_SECRET_NAME 模式。公开仓只记名称。",
-          "binance_alignment_note_en": "Binance still uses legacy GH secret name TG_TOKEN; align by pointing TG_TOKEN at the same bot as quant-sentinel-telegram-bot-token, or migrate to TELEGRAM_TOKEN_SECRET_NAME. Public repo records names only.",
           "workflow_install_path": ".github/workflows/daily-digest-notify.yml",
           "workflow_install_note_zh": "公开 OAuth 无 workflow scope 时，本仓以 docs/workflows/ 为真源文稿；具备 workflow 权限的维护者拷贝到 .github/workflows/ 后 schedule/dispatch 才会生效。",
           "workflow_install_note_en": "When the pushing credential lacks the workflow OAuth scope, docs/workflows/ is the authored source; a maintainer with workflow scope must copy it to .github/workflows/ before schedule/dispatch runs.",
@@ -147,14 +144,6 @@
               "path_status": "missing",
               "reason_zh": "公开仓无 publish-runtime-daily-once.yml / runtime-daily-sync.yml；heartbeat 故意不进日报 allowlist。",
               "reason_en": "No publish-runtime-daily-once.yml or runtime-daily-sync.yml in public tree; heartbeat intentionally omitted from digest allowlist."
-            },
-            {
-              "platform_id": "binance",
-              "repository": "QuantStrategyLab/BinancePlatform",
-              "requested_workflow": "publish-runtime-daily-once.yml",
-              "path_status": "missing",
-              "reason_zh": "公开仓无该文件；binance-account-facts / runtime-heartbeat 不是 runtime daily projection，不冒充成交证据。",
-              "reason_en": "File absent; binance-account-facts / runtime-heartbeat are not runtime daily projection and must not impersonate fill evidence."
             },
             {
               "platform_id": "firstrade",
@@ -188,14 +177,6 @@
         "post": {"start": "16:00", "end": "20:00", "enabled": false}
       }
     },
-    "hk_equity": {
-      "label_zh": "港股",
-      "label_en": "HK Equity",
-      "market": "HK",
-      "market_calendar": "XHKG",
-      "market_timezone": "Asia/Hong_Kong",
-      "scheduler_profile": "hk_daily"
-    },
     "cn_equity": {
       "label_zh": "A股",
       "label_en": "CN A-share",
@@ -203,14 +184,6 @@
       "market_calendar": "SSE",
       "market_timezone": "Asia/Shanghai",
       "scheduler_profile": "cn_daily"
-    },
-    "crypto": {
-      "label_zh": "加密",
-      "label_en": "Crypto",
-      "market": "CRYPTO",
-      "market_calendar": "24/7",
-      "market_timezone": "UTC",
-      "scheduler_profile": "crypto_intraday"
     }
   },
   "scheduling": {
@@ -233,18 +206,6 @@
         "probe_time": "35 9,15 * * 1-5",
         "precheck_time": "45 9 * * 1-5"
       },
-      "hk_daily": {
-        "timezone": "Asia/Hong_Kong",
-        "main_time": "45 15 * * 1-5",
-        "probe_time": "35 9,15 * * 1-5",
-        "precheck_time": "45 9 * * 1-5"
-      },
-      "hk_snapshot_month_start": {
-        "timezone": "Asia/Hong_Kong",
-        "main_time": "45 15 1-7 * *",
-        "probe_time": "35 9,15 1-7 * *",
-        "precheck_time": "45 9 1-7 * *"
-      },
       "cn_daily": {
         "timezone": "Asia/Shanghai",
         "main_time": "45 15 * * *",
@@ -256,12 +217,6 @@
         "main_time": "45 15 1-7 * *",
         "probe_time": "35 9,15 1-7 * *",
         "precheck_time": "45 9 1-7 * *"
-      },
-      "crypto_intraday": {
-        "timezone": "UTC",
-        "main_time": "0,30 * * * *",
-        "probe_time": "0 6,18 * * *",
-        "precheck_time": "55 5 * * *"
       }
     }
   },
@@ -281,8 +236,7 @@
       "repository": "QuantStrategyLab/LongBridgePlatform",
       "variable_scope": "environment",
       "supported_domains": [
-        "us_equity",
-        "hk_equity"
+        "us_equity"
       ],
       "capabilities": {
         "margin_policy": true,
@@ -296,8 +250,7 @@
         "label": "LongBridge",
         "target_name": "preview",
         "supported_domains": [
-          "us_equity",
-          "hk_equity"
+          "us_equity"
         ],
         "cash_currency": "USD",
         "default_execution_mode": "live"
@@ -324,8 +277,7 @@
       "repository": "QuantStrategyLab/InteractiveBrokersPlatform",
       "variable_scope": "repository",
       "supported_domains": [
-        "us_equity",
-        "hk_equity"
+        "us_equity"
       ],
       "capabilities": {
         "margin_policy": true,
@@ -339,8 +291,7 @@
         "label": "IBKR",
         "target_name": "preview",
         "supported_domains": [
-          "us_equity",
-          "hk_equity"
+          "us_equity"
         ],
         "cash_currency": "USD",
         "default_execution_mode": "live"
@@ -479,46 +430,6 @@
           "RUNTIME_SETTINGS_QMT_REPO"
         ],
         "service_name": "qmt-quant-service"
-      }
-    },
-    "binance": {
-      "label": "Binance",
-      "code": "BN",
-      "accent_color": "var(--bn)",
-      "css_var": "--bn: #f0b90b",
-      "repository": "QuantStrategyLab/BinancePlatform",
-      "variable_scope": "repository",
-      "supported_domains": [
-        "crypto"
-      ],
-      "capabilities": {
-        "margin_policy": false,
-        "reserved_cash": false,
-        "income_layer": false,
-        "option_overlay": false,
-        "dca": false
-      },
-      "default_account": {
-        "key": "default",
-        "label": "Binance",
-        "target_name": "default",
-        "cash_currency": "USD",
-        "supported_domains": [
-          "crypto"
-        ]
-      },
-      "deployment": {
-        "default_execution_mode": "live",
-        "supported_execution_modes": ["live", "dry_run"],
-        "dry_run_only": false,
-        "runtime_model": "oracle_vps_self_hosted",
-        "settings_activation": "next_runtime_workflow_dispatch",
-        "live_configured": true,
-        "env_repo_key": [
-          "STRATEGY_SWITCH_BINANCE_REPO",
-          "RUNTIME_SETTINGS_BINANCE_REPO"
-        ],
-        "service_name": "binance-platform"
       }
     }
   },
@@ -864,74 +775,6 @@
         "combo_mode": "dynamic"
       }
     },
-    "hk_global_etf_tactical_rotation": {
-      "frozen": true,
-      "label": "港股ETF战术轮动",
-      "label_en": "HK ETF Tactical Rotation",
-      "domain": "hk_equity",
-      "runtime_enabled": false,
-      "lifecycle_stage": "research_active",
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package",
-      "features": {
-        "income_layer": false,
-        "option_overlay": false,
-        "dca": false,
-        "combo": false
-      }
-    },
-    "hk_low_vol_dividend_quality_snapshot": {
-      "frozen": true,
-      "label": "港股红利质量",
-      "label_en": "HK Dividend Quality",
-      "domain": "hk_equity",
-      "scheduler_profile": "hk_snapshot_month_start",
-      "runtime_enabled": false,
-      "lifecycle_stage": "research_active",
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "missing_current_promotion_evidence_and_preauthorized_autonomy_policy",
-      "runtime_artifacts": {
-        "feature_snapshot": {
-          "required": true,
-          "path": "gs://<bucket>/strategy-artifacts/hk_equity/hk_low_vol_dividend_quality_snapshot_staging/hk_low_vol_dividend_quality_snapshot_factor_snapshot_latest.csv",
-          "manifest_path": "gs://<bucket>/strategy-artifacts/hk_equity/hk_low_vol_dividend_quality_snapshot_staging/hk_low_vol_dividend_quality_snapshot_factor_snapshot_latest.csv.manifest.json",
-          "max_age_days": 40
-        }
-      },
-      "features": {
-        "income_layer": false,
-        "option_overlay": false,
-        "dca": false,
-        "combo": false
-      }
-    },
-    "hk_equity_combo": {
-      "frozen": true,
-      "label": "港股恒生组合",
-      "label_en": "HK Core Combo",
-      "domain": "hk_equity",
-      "runtime_enabled": false,
-      "lifecycle_stage": "research_active",
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package",
-      "features": {
-        "income_layer": false,
-        "option_overlay": false,
-        "dca": false,
-        "combo": true,
-        "combo_mode": "dynamic"
-      }
-    },
     "cn_industry_etf_rotation": {
       "frozen": true,
       "label": "A股行业ETF轮动",
@@ -1093,87 +936,6 @@
       "label": "A股进取组合",
       "label_en": "CN Alpha Combo",
       "domain": "cn_equity",
-      "runtime_enabled": false,
-      "lifecycle_stage": "research_active",
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package",
-      "features": {
-        "income_layer": false,
-        "option_overlay": false,
-        "dca": false,
-        "combo": true,
-        "combo_mode": "dynamic"
-      }
-    },
-    "crypto_live_pool_rotation": {
-      "label": "加密池轮动",
-      "label_en": "Crypto Pool Rotation",
-      "domain": "crypto",
-      "runtime_enabled": false,
-      "lifecycle_stage": "research_active",
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "missing_current_promotion_evidence_and_preauthorized_autonomy_policy",
-      "live_continuity": {
-        "eligible": true,
-        "allowed_platforms": [
-          "binance"
-        ]
-      },
-      "features": {
-        "income_layer": false,
-        "option_overlay": false,
-        "dca": false,
-        "combo": false
-      }
-    },
-    "crypto_btc_dca": {
-      "label": "BTC定投",
-      "label_en": "BTC DCA",
-      "domain": "crypto",
-      "runtime_enabled": false,
-      "lifecycle_stage": "shadow_active",
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "shadow_candidate_requires_evidence_package",
-      "features": {
-        "income_layer": false,
-        "option_overlay": false,
-        "dca": false,
-        "combo": false
-      }
-    },
-    "crypto_trend_rotation": {
-      "label": "山寨趋势轮动",
-      "label_en": "Altcoin Trend",
-      "domain": "crypto",
-      "runtime_enabled": false,
-      "lifecycle_stage": "research_active",
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package",
-      "features": {
-        "income_layer": false,
-        "option_overlay": false,
-        "dca": false,
-        "combo": false
-      }
-    },
-    "crypto_equity_combo": {
-      "label": "加密动量组合",
-      "label_en": "Crypto Core Combo",
-      "domain": "crypto",
       "runtime_enabled": false,
       "lifecycle_stage": "research_active",
       "can_switch_live": false,

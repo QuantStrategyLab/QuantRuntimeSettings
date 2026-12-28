@@ -12,11 +12,10 @@ P0 isolates roots by runtime/GCP project: one root maps to one project's future 
 
 | GCP project | Primary repositories / domains covered | Resource status (2026-08-19 inventory) |
 | --- | --- | --- |
-| `<binance-project-id>` | `BinancePlatform`, `CryptoStrategies`, `CryptoLivePoolPipelines` | Initialized and read-verified |
 | `<schwab-project-id>` | `CharlesSchwabPlatform`, `SchwabTokenAutoRefresher` | Initialized and read-verified |
 | `<firstrade-project-id>` | `FirstradePlatform` | Initialized and read-verified |
 | `<ibkr-project-id>` | `InteractiveBrokersPlatform`, `IBKRGatewayManager`, US equity chains | Initialized and read-verified |
-| `<longbridge-project-id>` | `LongBridgePlatform`, HK equity chains | Initialized and read-verified |
+| `<longbridge-project-id>` | `LongBridgePlatform` | Initialized and read-verified |
 | `<research-project-id>` | Research, signal, and context repositories | Initialized and read-verified |
 
 Core control/reference repositories (`QuantRuntimeSettings`, `QuantPlatformKit`, `AIAuditBridge`) do not own Cloud KMS roots directly; they verify public root records only and cannot sign.
@@ -40,10 +39,10 @@ Generate local previews without network mutations first:
 
 ```bash
 python3 python/scripts/provision_gcp_kms_policy_roots.py \
-  --project <binance-project-id> --project <schwab-project-id> --project <firstrade-project-id> \
+  --project <schwab-project-id> --project <firstrade-project-id> \
   --project <ibkr-project-id> --project <longbridge-project-id> --project <research-project-id>
 ```
 
 Adding `--apply` requires explicit authorization and waits until billing prechecks pass across all projects; re-runs verify existing key purposes and algorithms without replacing keys. Public records under `docs/p0_control_roots/gcp/<project>.json` contain zero private keys, KMS credentials, or order/account data; the formerly empty `<retired-alpaca-project-id>` project was retired after migration verification and must not be treated as trusted.
 
-Root SHA-256 digests must not be passed via workflow inputs or repository variables as an "external pin". Any future read-only verification service must inject `QSL_TRUSTED_POLICY_ROOT_SHA256` from its own independently controlled deployment config. Because the six projects own isolated roots, research policies must never be issued under a broker project's root.
+Root SHA-256 digests must not be passed via workflow inputs or repository variables as an "external pin". Any future read-only verification service must inject `QSL_TRUSTED_POLICY_ROOT_SHA256` from its own independently controlled deployment config. Because these projects own isolated roots, research policies must never be issued under a broker project's root.

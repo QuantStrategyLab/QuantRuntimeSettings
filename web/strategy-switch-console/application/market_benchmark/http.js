@@ -53,7 +53,6 @@ export function requireMarketBenchmarkSyncToken(request, env) {
     env.IBKR_ACCOUNT_FACTS_SYNC_TOKEN,
     env.SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN,
     env.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN,
-    env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN,
     env.EXECUTION_EVIDENCE_SYNC_TOKEN,
   ].filter((value) => typeof value === "string" && value && value !== expected);
   if (forbidden.includes(token)) throw new HttpError("unauthorized", 401);
@@ -99,7 +98,6 @@ export function requireMarketBenchmarkRevisionToken(request, env) {
     env.IBKR_ACCOUNT_FACTS_SYNC_TOKEN,
     env.SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN,
     env.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN,
-    env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN,
     env.EXECUTION_EVIDENCE_SYNC_TOKEN,
   ].filter((value) => typeof value === "string" && value && value !== expected);
   if (forbidden.includes(token)) throw new HttpError("unauthorized", 401);

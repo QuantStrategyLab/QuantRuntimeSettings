@@ -323,7 +323,7 @@ export function validateNamingRegistry(registry) {
 
   scanSafetyViolations(registry, "registry", errors);
 
-  // Platforms: closed 5-slug set, binance dormant, zero A-share venue.
+  // Platforms use the closed broker registry.
   const platforms = registry.platforms;
   if (!platforms || typeof platforms !== "object" || Array.isArray(platforms)) {
     errors.push("platforms:must_be_object");
@@ -347,9 +347,6 @@ export function validateNamingRegistry(registry) {
       }
       if (entry.status !== "active" && entry.status !== "dormant") {
         errors.push(`platforms.${key}:invalid_status`);
-      }
-      if (key === "binance" && entry.status !== "dormant") {
-        errors.push("platforms.binance:must_be_dormant");
       }
       if (!hasNonEmptyHumanLabel(entry.label_zh) || !hasNonEmptyHumanLabel(entry.label_en)) {
         errors.push(`platforms.${key}:labels_required`);

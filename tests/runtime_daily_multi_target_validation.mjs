@@ -18,11 +18,21 @@ const summary = () => get('/api/runtime/today');
 const daily = (account,day=date) => get(`/api/runtime-daily?date=${day}&platform=ibkr&account_key=${account}&include_history=false`);
 let body = await (await summary()).json(); assert.ok(body.accounts.filter(a=>a.platform==='ibkr').every(a=>a.status==='not_connected'), 'facts bindings alone do not register daily');
 save('runtime_daily_bindings',{schema_version:'qsl_runtime_daily_bindings.v1',bindings:registry});
-const publicBindings=(await (await config()).json()).runtimeDailyBindings.filter(b=>b.platform==='ibkr');
+const originalBindings=(await (await config()).json()).runtimeDailyBindings;
+const publicBindings=originalBindings.filter(b=>b.platform==='ibkr');
 assert.equal(publicBindings.length,4); assert.ok(publicBindings.every(b=>b.status==='bound'));
 assert.ok(!JSON.stringify(publicBindings).includes(facts[0].account_selector)); assert.ok(!JSON.stringify(publicBindings).includes(facts[0].source_binding.id));
 for (const item of registry) assert.equal(runtimeDailySelectionBinding({ibkr:options},'ibkr',item.account_key,publicBindings),'bound');
 body=await (await summary()).json(); assert.deepEqual(body.accounts.filter(a=>a.platform==='ibkr').map(a=>a.status),['no_data','no_data','no_data','no_data']);
+// Retired registrations in a saved roster must not create a phantom account or a binding conflict.
+save('account_options', {ibkr:options, binance:[{key:'legacy',target_name:'legacy'}]});
+save('runtime_daily_bindings', {schema_version:'qsl_runtime_daily_bindings.v1', bindings:[
+  ...registry, {...registry[0], platform:'binance', account_key:'legacy'},
+]});
+assert.deepEqual((await (await config()).json()).runtimeDailyBindings, originalBindings);
+assert.deepEqual((await (await summary()).json()).accounts, body.accounts);
+save('account_options', {ibkr:options});
+save('runtime_daily_bindings', {schema_version:'qsl_runtime_daily_bindings.v1',bindings:registry});
 for (const [i,item] of registry.entries()) {
  const target={platform:'ibkr',service:'synthetic-service',strategy_profile:item.strategy_profile,account_scope:'live',target_key:item.target_key};
  const binding=__test.normalizeAccountFactsBindings({schema_version:'qsl_account_facts_bindings.v1',bindings:[facts[i]]}).bindings[0];
@@ -99,22 +109,6 @@ const ftProjection=structuredClone(first.projection);ftProjection.platform='firs
 env.IBKR_RUNTIME_DAILY_TARGET_KEY=JSON.stringify({ibkr:[registry[0].target_key],execution:[ftTarget]});
 const ftPost=await worker.fetch(new Request('https://fixture.example/api/runtime-daily/sync',{method:'POST',headers:{Authorization:'Bearer synthetic-sync','X-QSL-Source-Binding-ID':ftBinding.source_binding.id,'Content-Type':'application/json'},body:JSON.stringify(ftProjection)}),env);
 assert.equal(ftPost.status,200);assert.equal((await get(`/api/runtime-daily?date=${date}&platform=firstrade&account_key=ft-fixture&include_history=false`)).status,200);
-const bnBinding={platform:'binance',account_key:'bn-fixture',account_scope:'live',target_name:'bn-target',service_name:'',deployment_selector:'bn-deploy',account_selector:'bn-selector',target_id:'bn-target',account_scope_sha256:'a'.repeat(64),reader_revision:'b'.repeat(40),approved_application_revision:'c'.repeat(40),source_binding:{kind:'binance_readonly_scope_revision',id:''}};
-const material={account_scope_sha256:bnBinding.account_scope_sha256,approved_application_revision:bnBinding.approved_application_revision,reader_public_revision:bnBinding.reader_revision,scope:'spot+flexible_earn'};
-bnBinding.source_binding.id=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(material))))].map(x=>x.toString(16).padStart(2,'0')).join('');
-const bnOption={key:bnBinding.account_key,account_scope:bnBinding.account_scope,target_name:bnBinding.target_name,service_name:bnBinding.service_name,deployment_selector:bnBinding.deployment_selector,account_selector:bnBinding.account_selector};
-const bnTarget='bn-service|synthetic-profile|live';
-const bnReg={platform:'binance',account_key:bnBinding.account_key,target_id:bnBinding.target_id,source_binding_id:bnBinding.source_binding.id,strategy_profile:'synthetic-profile',target_key:bnTarget};
-env.BINANCE_ACCOUNT_FACTS_BINDING_JSON=JSON.stringify(bnBinding);save('account_options',{ibkr:options,binance:[bnOption]});save('account_facts_bindings',{schema_version:'qsl_account_facts_bindings.v1',bindings:facts});save('runtime_daily_bindings',{schema_version:'qsl_runtime_daily_bindings.v1',bindings:[...registry,bnReg]});
-const bnProjection=structuredClone(first.projection);bnProjection.platform='binance';bnProjection.records[0].platform='binance';bnProjection.records[0].target_key=bnTarget;bnProjection.records[0].target={service:'bn-service',strategy_profile:'synthetic-profile',account_scope:'live'};
-env.IBKR_RUNTIME_DAILY_TARGET_KEY=JSON.stringify({ibkr:[registry[0].target_key],execution:[bnTarget]});
-delete env.BINANCE_ACCOUNT_FACTS_BINDING_JSON;
-const absentBn=(await (await config()).json()).runtimeDailyBindings;
-assert.equal(absentBn.find(x=>x.platform==='binance').status,'conflict');assert.ok(absentBn.filter(x=>x.platform==='ibkr').every(x=>x.status==='bound'));
-env.BINANCE_ACCOUNT_FACTS_BINDING_JSON=JSON.stringify(bnBinding);
-const bnPost=await worker.fetch(new Request('https://fixture.example/api/runtime-daily/sync',{method:'POST',headers:{Authorization:'Bearer synthetic-sync','X-QSL-Source-Binding-ID':bnBinding.source_binding.id,'Content-Type':'application/json'},body:JSON.stringify(bnProjection)}),env);
-assert.equal(bnPost.status,200);assert.equal((await get(`/api/runtime-daily?date=${date}&platform=binance&account_key=bn-fixture&include_history=false`)).status,200);
-delete env.BINANCE_ACCOUNT_FACTS_BINDING_JSON;
 save('account_options',{ibkr:options});save('account_facts_bindings',{schema_version:'qsl_account_facts_bindings.v1',bindings:facts});save('runtime_daily_bindings',{schema_version:'qsl_runtime_daily_bindings.v1',bindings:registry});
 delete env.IBKR_RUNTIME_DAILY_SYNC_TOKEN; delete env.IBKR_RUNTIME_DAILY_TARGET_KEY;
 const swapped=[...registry]; swapped[0]={...swapped[0],source_binding_id:registry[1].source_binding_id}; save('runtime_daily_bindings',{schema_version:'qsl_runtime_daily_bindings.v1',bindings:swapped});

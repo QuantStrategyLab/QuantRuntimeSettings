@@ -34,7 +34,7 @@ function configText(config: N1BookRow["config"], t: DeskTranslate): string {
   return t(`config.${config.state}` as DeskKey, { count });
 }
 
-/** Broker and account labels are shown once when they are the same words (e.g. Binance · Binance). */
+/** Broker and account labels are shown once when they are the same words (e.g. Schwab · Schwab). */
 export function accountLabels(row: Pick<N1BookRow, "platform_label" | "account_ref">): { broker: string; account: string | null } {
   const broker = row.platform_label.trim();
   const account = row.account_ref.trim();

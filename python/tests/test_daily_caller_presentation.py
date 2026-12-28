@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 
 import cloud_run_daily_digest as app
-from account_daily_digest import render_account_daily
+from account_daily_digest import render_account_daily, render_portfolio_daily
 from daily_digest_notify import DailyDigestInput, DigestRunEntry
 import test_cloud_run_daily_digest as caller_fixture
 from test_cloud_run_daily_digest import EXPECTED, MemoryStore, ROW
@@ -112,6 +112,22 @@ class DailyCallerPresentationTests(unittest.TestCase):
         text, _ = self.report([filled, unknown], ["present"])
         self.assertIn("Trades recorded", text)
         self.assertIn("Some strategy runs remain unconfirmed", text)
+
+    def test_saved_wallet_and_broker_equity_use_recorded_rates(self):
+        facts = {
+            ("longbridge", "hk"): {"snapshots": [snapshot(equity=80, equity_currency="HKD")]},
+            ("binance", "legacy"): {"wallet_valuation": {"amount": "2.50", "currency": "USDT"}},
+        }
+        expected = [{**EXPECTED[0], "platform_id": platform, "opaque_account_uid": uid}
+                    for platform, uid in facts]
+        # Multiple strategy rows for the same wallet must only contribute once.
+        expected.append(expected[-1])
+        payload = DailyDigestInput(DAY, locale="en")
+        outcomes = ["present"] * len(expected)
+        context = {"base_currency": "USD", "fx_to_base": {"HKD": 0.125, "USDT": 1}}
+        report = render_portfolio_daily(payload, expected, outcomes, facts=facts, portfolio_context=context)
+        self.assertIn("Equity: ≈ USD 12.50", report)
+        self.assertIn("Equity: Unavailable", render_portfolio_daily(payload, expected, outcomes, facts=facts))
 
     def test_binance_account_label_collision_uses_distinct_headings(self):
         first = {**EXPECTED[0], "platform_id": "binance", "account_label": "Binance"}

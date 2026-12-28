@@ -262,13 +262,13 @@ class QslExceptionLifecycleWorkflowTest(unittest.TestCase):
             self.assertTrue(unexpected.exists())
             self.assertTrue(marker.exists())
 
-    def test_workflow_layout_current_checks_four_consumers_and_keeps_direction_fail_closed(self) -> None:
+    def test_workflow_layout_current_checks_two_consumers_and_keeps_direction_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory) / "qsl-workspace"
             workspace.mkdir()
             compat_root = ROOT
             ref = "4664c2b283e9409a7dae4febf8571260c9f72724"
-            for name in ("CnEquityStrategies", "UsEquityStrategies", "HkEquityStrategies", "CryptoStrategies"):
+            for name in ("CnEquityStrategies", "UsEquityStrategies"):
                 repo = workspace / name
                 repo.mkdir()
                 (repo / "qsl.toml").write_text(
@@ -285,7 +285,7 @@ class QslExceptionLifecycleWorkflowTest(unittest.TestCase):
                 )
             results = {
                 name: CHECKER._check(repo_root=workspace / name, compat_root=compat_root, scope="current")
-                for name in ("CnEquityStrategies", "UsEquityStrategies", "HkEquityStrategies", "CryptoStrategies")
+                for name in ("CnEquityStrategies", "UsEquityStrategies")
             }
             for name, result in results.items():
                 self.assertTrue(result[0], (name, result[1]))

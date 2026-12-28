@@ -11,7 +11,7 @@
     { "platform": "longbridge", "key": "syn-acct-06", "config": { "key": "syn-acct-06", "target_name": "syn-target-06", "account_selector": "syn-channel-a", "account_scope": "syn-scope-a", "service_name": "syn-service-06", "broker_environment": "live" } },
     { "platform": "longbridge", "key": "syn-acct-07", "config": { "key": "syn-acct-07", "target_name": "syn-target-07", "account_selector": "syn-channel-a", "account_scope": "syn-scope-a", "service_name": "syn-service-07", "broker_environment": "paper" } },
     { "platform": "longbridge", "key": "syn-acct-08", "config": { "key": "syn-acct-08", "target_name": "syn-target-08", "account_selector": "syn-channel-b", "account_scope": "syn-scope-b", "service_name": "syn-service-08", "broker_environment": "live" } },
-    { "platform": "binance", "key": "syn-acct-09", "config": { "key": "syn-acct-09", "target_name": "syn-target-09", "account_selector": "syn-selector-09", "service_name": "syn-service-09" } },
+    { "platform": "firstrade", "key": "syn-acct-09", "config": { "key": "syn-acct-09", "target_name": "syn-target-09", "account_selector": "syn-selector-09", "service_name": "syn-service-09" } },
     { "platform": "firstrade", "key": "syn-acct-10", "config": { "key": "syn-acct-10", "target_name": "syn-target-10", "account_selector": "syn-selector-10", "deployment_selector": "syn-deploy-10", "service_name": "syn-service-10" } }
   ],
   "policy": {
@@ -26,7 +26,7 @@
       { "management_class": "eligible", "deployments": ["longbridge/syn-acct-06"] },
       { "management_class": "eligible", "deployments": ["longbridge/syn-acct-07"] },
       { "management_class": "display_only", "deployments": ["longbridge/syn-acct-08"] },
-      { "management_class": "eligible", "deployments": ["binance/syn-acct-09"] },
+      { "management_class": "eligible", "deployments": ["firstrade/syn-acct-09"] },
       { "management_class": "eligible", "deployments": ["firstrade/syn-acct-10"] }
     ]
   },

@@ -10,12 +10,12 @@ export function firstExecutionAuthorization(registry, originals) {
     if (rows.length!==1) throw Error('binding_not_unique');
     return rows[0].target_key;
   });
-  if (new Set(ibkr).size!==4 || registry.bindings.some(row=>['longbridge','firstrade','binance'].includes(row.platform))) throw Error('invalid_existing_setup');
+  if (new Set(ibkr).size!==4 || registry.bindings.some(row=>['longbridge','firstrade'].includes(row.platform))) throw Error('invalid_existing_setup');
   return {ibkr,execution:[]};
 }
 
 export function existingExecutionAuthorization(registry, originals, existing) {
-  const execution=registry?.bindings?.filter(row=>['longbridge','firstrade','binance'].includes(row.platform));
+  const execution=registry?.bindings?.filter(row=>['longbridge','firstrade'].includes(row.platform));
   if (!Array.isArray(execution) || !Array.isArray(existing) || execution.length!==existing.length) throw Error('invalid_existing_setup');
   const keys=existing.map(source=>{
     const scope=source.platform==='longbridge' && source.account_scope==='HK'?'hk':source.account_scope;
@@ -63,7 +63,7 @@ export function prepareExecutionDailyRegistration({registry, matches, targetKeys
       ...(Object.hasOwn(entry, 'platform') ? ['platform'] : [])];
     const target = parseRuntimeDailyTargetKey(entry.target_key, platform);
     return Object.keys(entry).sort().join(',') === fields.sort().join(',')
-      && ['ibkr','longbridge','firstrade','binance'].includes(platform)
+      && ['ibkr','longbridge','firstrade'].includes(platform)
       && bounded(entry.account_key) && bounded(entry.target_id) && bounded(entry.strategy_profile)
       && hex(entry.source_binding_id) && target && target.strategy_profile === entry.strategy_profile
       && (platform !== 'ibkr' || entry.target_key.split('|').length === 4)
@@ -71,7 +71,7 @@ export function prepareExecutionDailyRegistration({registry, matches, targetKeys
   };
   if (!registry.bindings.every(validRegistration)) throw Error('invalid_registry');
   const additions = matches.map((match, index) => {
-    if (!match || !['longbridge','firstrade','binance'].includes(match.platform)
+    if (!match || !['longbridge','firstrade'].includes(match.platform)
         || !['account_key','target_id'].every(key => bounded(match[key]))
         || !['service_name','strategy_profile','account_scope'].every(key => text(match[key]))
         || !hex(match.source_binding_id)) throw Error('invalid_match');

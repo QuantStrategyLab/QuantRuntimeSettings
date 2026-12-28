@@ -59,7 +59,7 @@
       "account_suffix": "0001",
       "strategy": {
         "status": "known",
-        "value": {"profile": "hk_global_etf_tactical_rotation", "label": "HK ETF Tactical Rotation"},
+        "value": {"profile": "us_equity_combo_core", "label": "US Core Combo"},
         "observed_at": "2030-01-07T14:31:12Z"
       },
       "mode": {"status": "known", "value": "live", "observed_at": "2030-01-07T14:31:12Z"},

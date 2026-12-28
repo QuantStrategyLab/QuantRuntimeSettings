@@ -48,3 +48,16 @@ assert.throws(
   /research-only/,
 );
 assert.throws(() => helpers.normalizeBrokerEnvironment("sandbox"), /live or paper/);
+
+const stored = helpers.normalizeAccountOptionsPayload({
+  longbridge: [{ key: "hk", target_name: "hk", supported_domains: ["us_equity", "hk_equity"], cash_currency: "HKD" }],
+  binance: [{ key: "live", target_name: "live", supported_domains: ["crypto"] }],
+});
+assert.deepEqual(Object.keys(stored), ["longbridge"]);
+assert.equal(stored.longbridge[0].cash_currency, "HKD");
+assert.deepEqual(stored.longbridge[0].supported_domains, ["us_equity"]);
+assert.deepEqual(helpers.supportedDomainsForAccount("longbridge", { supported_domains: ["hk_equity"] }), []);
+assert.deepEqual(helpers.normalizeStrategyProfilesPayload([
+  { profile: "hk_legacy", domain: "hk_equity" }, { profile: "crypto_legacy", domain: "crypto" },
+  { profile: "tqqq_growth_income", domain: "us_equity" },
+]).map(row => row.profile), ["tqqq_growth_income"]);

@@ -29,7 +29,7 @@ assert.equal(formatSignedMoney(null, "USD"), null);
 // HK reports identity_unverified, so it is not running; its drift stays visible through
 // needs_you instead of being folded into the sentence.
 const okCounts = headlineCounts(overviewOk.book);
-assert.deepEqual(okCounts, { running: 5, steady: 5, drifting: 0, configUnknown: 0, runtimeUnknown: 1, total: 6 });
+assert.deepEqual(okCounts, { running: 4, steady: 4, drifting: 0, configUnknown: 0, runtimeUnknown: 1, total: 5 });
 // A running book whose config could not be read is not evidence that the saved plan matches:
 // it is counted as unknown, never as steady.
 const unreadableConfig = headlineCounts([{
@@ -40,13 +40,13 @@ assert.deepEqual(unreadableConfig, { running: 1, steady: 0, drifting: 0, configU
 // No known runtime at all: the page must say the state is unconfirmed, not that nothing runs.
 const allUnknown = headlineCounts(overviewDegraded.book.map(row => ({ ...row, runtime: { status: "unknown", reason: "read_failed" } })));
 assert.equal(allUnknown.running, 0);
-assert.equal(allUnknown.runtimeUnknown, 6, "every account is unconfirmed, not stopped");
+assert.equal(allUnknown.runtimeUnknown, 5, "every account is unconfirmed, not stopped");
 // A book whose runtime is unknown is not counted as running.
 const degradedCounts = headlineCounts(overviewDegraded.book);
-assert.equal(degradedCounts.total, 6);
+assert.equal(degradedCounts.total, 5);
 assert.equal(degradedCounts.drifting, 0);
 assert.equal(degradedCounts.steady + degradedCounts.configUnknown, degradedCounts.running);
-assert.ok(degradedCounts.running < 6, "the unreadable book drops out of the running count");
+assert.ok(degradedCounts.running < 5, "the unreadable book drops out of the running count");
 
 // ---------------------------------------------------------------- risk meters
 // 14.1% against a 15% limit is nearly full and reads as a warning, not as safe.
@@ -103,7 +103,7 @@ const misaligned = sparkPaths(["100", "101", "102"], ["2026-10-11"], "2026-10-10
 assert.equal(misaligned.length, 1);
 
 // Synthetic alert copy: fixtures carry a key, live text passes through untouched.
-assert.match(deskText("alerts.mock.config_drift.title"), /HK ETF rotation/);
+assert.match(deskText("alerts.mock.config_drift.title"), /US Core Combo/);
 assert.equal(deskText("Saved value differs"), "Saved value differs", "server text is never treated as a key");
 
 console.log("console_desk_overview_validation: PASS");

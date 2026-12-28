@@ -104,8 +104,7 @@ def digest_window_for(business_day: str) -> dict[str, str]:
 
     The report for NY session ``B`` is dated ``B+1`` in Shanghai and covers
     ``[B 06:00, B+1 06:00)`` Asia/Shanghai — i.e. ``[B-1 22:00, B 22:00)`` UTC.
-    The US close (16:00 NY = 04:00/05:00 Shanghai) of ``B`` falls inside it, and
-    a 24/7 crypto runtime contributes the cycles started inside the window.
+    The US close (16:00 NY = 04:00/05:00 Shanghai) of ``B`` falls inside it.
     """
 
     day = date.fromisoformat(business_day)
@@ -137,7 +136,8 @@ def section_for_profile(config: Mapping[str, Any], strategy_profile: str) -> str
     meta = (config.get("strategies") or {}).get(strategy_profile) or {}
     if not isinstance(meta, Mapping):
         return "us_daily"
-    if str(meta.get("domain") or "") == "crypto":
+    # Archived daily rows can predate explicit section labels.
+    if strategy_profile.startswith("crypto_"):
         return "dca" if "dca" in strategy_profile else "crypto_intraday"
     if str(meta.get("scheduler_profile") or "") == "us_dca_month_end":
         return "dca"

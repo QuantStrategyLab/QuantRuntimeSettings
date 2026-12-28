@@ -49,11 +49,11 @@ assert.equal(blocks.summary.twr_return_percent, null);
 assert.equal(blocks.summary.max_drawdown.percent, null);
 assert.equal(blocks.summary.amount, null, "USD and USDT cannot form a combined amount");
 
-// Ten synthetic account identities, including four IBKR aliases and two brokers with the same live alias.
+// Nine synthetic account identities, including four IBKR aliases and two brokers with the same live alias.
 const accounts = [
   ...["alpha", "beta", "gamma", "delta"].map(key => ({ key: `synthetic-${key}`, platform: "ibkr" })),
   ...["paper", "live", "hk"].map(key => ({ key: `synthetic-${key}`, platform: "longbridge" })),
-  { key: "live", platform: "schwab" }, { key: "live", platform: "firstrade" }, { key: "synthetic-wallet", platform: "binance" },
+  { key: "live", platform: "schwab" }, { key: "live", platform: "firstrade" },
 ].map((a, i) => ({ ...a, default_strategy_profile: `synthetic-old-${i}` }));
 const current = Object.fromEntries([...new Set(accounts.map(a => a.platform))].map(platform => [platform,
   Object.fromEntries(accounts.filter(a => a.platform === platform).map(a => [a.key, { strategy_profile: `synthetic-current-${accounts.indexOf(a)}` }]))]));
@@ -61,8 +61,8 @@ const strategyDeps = { profiles: async () => accounts.map((_, i) => ({ profile: 
 const summary = await strategySummary(request, {}, strategyDeps, accounts, current);
 validate("strategy_summary", summary);
 const refs = summary.strategies.flatMap(s => s.configured_accounts.map(a => a.account_ref));
-assert.equal(refs.length, 10);
-assert.equal(new Set(refs).size, 10);
+assert.equal(refs.length, 9);
+assert.equal(new Set(refs).size, 9);
 assert.equal(refs.filter(r => r.startsWith("ibkr:")).length, 4);
 assert.ok(refs.includes("schwab:live") && refs.includes("firstrade:live"));
 assert.equal(summary.account_assignment_status, "complete");
@@ -72,7 +72,7 @@ assert.equal(missing.strategies.flatMap(s => s.configured_accounts).length, 0, "
 
 const holdings = performanceBlocks({ accounts: accounts.map(a => ({ account_key: a.key, platform: a.platform })),
   histories: [], today: "2026-10-16", year: 2026, month: 10 }).holdings;
-assert.equal(new Set(holdings.coverage.map(a => a.account_ref)).size, 10);
+assert.equal(new Set(holdings.coverage.map(a => a.account_ref)).size, 9);
 assert.equal(holdings.rows.length, 0);
 assert.ok(holdings.coverage.every(a => a.scope === "not_connected"));
 const legacyHoldings = performanceBlocks({ accounts: [{ account_key: "synthetic-legacy" }], histories: [],

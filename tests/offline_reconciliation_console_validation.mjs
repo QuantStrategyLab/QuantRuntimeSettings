@@ -15,7 +15,7 @@ assert.equal(observation.data_status, 'ready', 'read-time freshness must not rew
 
 for (const change of [
   value => { value.account_id = 'synthetic-not-allowed-in-summary'; },
-  value => { value.source_id = 'binance.reconciliation_recovery'; },
+  value => { value.source_id = 'firstrade.reconciliation_recovery'; },
   value => { value.policy.no_order = false; },
   value => { value.policy.execution_authority_granted = true; },
   value => { value.observations[0].environment = 'live'; },

@@ -555,57 +555,6 @@
    }
   },
   {
-   "id": "pristine-binance-detail-read",
-   "group": "pristine-control",
-   "fixture": "pristine",
-   "provenance": "retired B5: POST action binance_detail_read on a ready instance performs zero writers and zero SQL DDL",
-   "phases": [
-    {
-     "name": "request",
-     "mode": "zero-writer",
-     "label": "ready-instance binance_detail_read phase",
-     "steps": [
-      {
-       "request": {
-        "method": "POST",
-        "body": {
-         "action": "binance_detail_read",
-         "binding": {
-          "platform": "binance",
-          "account_key": "synthetic-binance",
-          "account_scope": "synthetic-scope",
-          "target_name": "synthetic-target",
-          "service_name": "",
-          "deployment_selector": "synthetic-deployment",
-          "account_selector": "synthetic-selector",
-          "target_id": "synthetic-target",
-          "account_scope_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "reader_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-          "approved_application_revision": "cccccccccccccccccccccccccccccccccccccccc",
-          "source_binding": {
-           "kind": "binance_readonly_scope_revision",
-           "id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-          }
-         },
-         "date": "2030-01-02"
-        }
-       }
-      }
-     ]
-    }
-   ],
-   "expected": {
-    "static": "admit",
-    "steps": [
-     {
-      "status": 200,
-      "ok": true
-     }
-    ],
-    "detection": "none"
-   }
-  },
-  {
    "id": "pristine-desk-readback-read",
    "group": "pristine-control",
    "fixture": "pristine",

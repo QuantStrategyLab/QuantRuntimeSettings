@@ -83,7 +83,7 @@ try {
 
 
 
-  for (const platform of ["binance", "ibkr", "firstrade", "schwab", "longbridge"]) {
+  for (const platform of ["ibkr", "firstrade", "schwab", "longbridge"]) {
 
 
     const notDue = runtimeFor(platform, "not_due");

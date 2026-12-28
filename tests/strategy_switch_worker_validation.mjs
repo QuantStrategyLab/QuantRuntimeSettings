@@ -328,9 +328,9 @@ const strategyProfiles = __test.normalizeStrategyProfilesPayload(
       option_income_overlay_enabled: false,
     },
     {
-      profile: "hk_low_vol_dividend_quality_snapshot",
-      label: "HK Low-Vol Dividend Quality Snapshot",
-      domain: "hk_equity",
+      profile: "tecl_xlk_trend_income",
+      label: "TECL Trend Income",
+      domain: "us_equity",
       runtime_enabled: true,
       lifecycle_stage: "live_enabled",
       can_switch_live: true,
@@ -517,7 +517,7 @@ const accountOptions = __test.normalizeAccountOptionsPayload(
         label: "LongBridge paper",
         target_name: "paper",
         account_selector: "PAPER",
-        supported_domains: ["us_equity", "hk_equity"],
+        supported_domains: ["us_equity"],
         broker_environment: "paper",
         default_execution_mode: "live",
       },
@@ -614,9 +614,9 @@ assert.throws(
 );
 assert.deepEqual(__test.supportedDomainsForAccount('qmt', crossPlatformDomainOptions.qmt[0]), []);
 
-assert.deepEqual(accountOptions.longbridge[0].supported_domains, ["us_equity", "hk_equity"]);
-assert.deepEqual(accountOptions.longbridge[1].supported_domains, ["us_equity", "hk_equity"]);
-assert.deepEqual(accountOptions.ibkr[0].supported_domains, ["us_equity", "hk_equity"]);
+assert.deepEqual(accountOptions.longbridge[0].supported_domains, ["us_equity"]);
+assert.deepEqual(accountOptions.longbridge[1].supported_domains, ["us_equity"]);
+assert.deepEqual(accountOptions.ibkr[0].supported_domains, ["us_equity"]);
 assert.equal(accountOptions.longbridge[0].cash_currency, "HKD");
 const defaultAccountOptions = __test.normalizeAccountOptionsPayload(DEFAULT_ACCOUNT_OPTIONS, "default_account_options");
 assert.equal(defaultAccountOptions.qmt[0].cash_currency, "CNY");
@@ -775,7 +775,7 @@ assert.equal(
   "a legacy DCA alias keeps the canonical DCA capability",
 );
 assert.equal(
-  __test.dcaDraftSupported("binance", [{ profile: "ibit_smart_dca" }], "bitcoin_etf_smart_dca"),
+  __test.dcaDraftSupported("qmt", [{ profile: "ibit_smart_dca" }], "bitcoin_etf_smart_dca"),
   false,
   "alias resolution must not bypass the DCA platform constraint",
 );
@@ -1893,14 +1893,14 @@ const longbridgeHk = __test.assertConfiguredAccount(
     platform: "longbridge",
     target_name: "hk",
     account_selector: "HK",
-    strategy_profile: "hk_low_vol_dividend_quality_snapshot",
+    strategy_profile: "tecl_xlk_trend_income",
   },
   accountOptions,
 );
 assert.throws(() => __test.assertStrategyAllowedForAccount(
   {
     platform: "longbridge",
-    strategy_profile: "hk_low_vol_dividend_quality_snapshot",
+    strategy_profile: "tecl_xlk_trend_income",
   },
   longbridgeHk,
   strategyProfiles,
@@ -1929,7 +1929,7 @@ __test.assertStrategyAllowedForAccount(
 assert.throws(() => __test.assertStrategyAllowedForAccount(
   {
     platform: "ibkr",
-    strategy_profile: "hk_low_vol_dividend_quality_snapshot",
+    strategy_profile: "tecl_xlk_trend_income",
   },
   ibkrAccount,
   strategyProfiles,
@@ -1955,12 +1955,12 @@ assert.throws(
   () => __test.assertStrategyAllowedForAccount(
     {
       platform: "schwab",
-      strategy_profile: "hk_low_vol_dividend_quality_snapshot",
+      strategy_profile: "tecl_xlk_trend_income",
     },
     schwabAccount,
     strategyProfiles,
   ),
-  /not supported/,
+  /frozen for new selection/,
 );
 
 const healthStore = new Map();
@@ -4626,7 +4626,7 @@ for (const payload of [
   { ...validationSource, candidates: [validationSource.candidates[0], { ...validationSource.candidates[0], candidate_id: "other" }] },
   { ...validationSource, candidates: [{ ...validationSource.candidates[0], candidate_id: "unrelated-candidate" }] },
   { ...validationSource, candidates: [{ ...validationSource.candidates[0], evidence: { ...validationSource.candidates[0].evidence, p3_evidence_id: "456" } }] },
-  { ...validationSource, candidates: [{ ...validationSource.candidates[0], domain: "hk_equity" }] },
+  { ...validationSource, candidates: [{ ...validationSource.candidates[0], domain: "cn_equity" }] },
   { ...validationSource, candidates: [{ ...validationSource.candidates[0], lifecycle: { stage: "P6", status: "evidence_pending" } }] },
   { ...validationSource, candidates: [{ ...validationSource.candidates[0], recommendation: { code: "keep_research", reason: "Unauthorized change" } }] },
 ]) {
@@ -4645,7 +4645,6 @@ const oldControlTokenAccepted = await validationIngress(controlSourcePayload, {
 assert.equal(oldControlTokenAccepted.response.status, 200, "existing control-plane publishers remain supported");
 
 await humanDecisionMf.dispose();
-await import("./binance_private_scope_worker_validation.mjs");
 await import("./runtime_cycle_health_validation.mjs");
 await import("./runtime_cycle_health_worker_validation.mjs");
 await import("./runtime_target_lifecycle_transport_validation.mjs");

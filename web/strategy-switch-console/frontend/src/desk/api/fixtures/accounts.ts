@@ -68,24 +68,11 @@ const firstrade: BrokerHealth = {
   last_order: known({ at: "2026-10-30T19:45:00Z", count: 4 }),
 };
 
-const binance: BrokerHealth = {
-  platform: "binance",
-  label: "Binance",
-  targets: [{ target_id: "binance/spot", account_ref: "BN•••0006" }],
-  connectivity: known("up"),
-  connectivity_detail: null,
-  heartbeat: known({ at: HEARTBEAT_AT }),
-  data_freshness: { data_status: "ready", age_seconds: 367 },
-  config: { state: "synced", drift_count: 0, checked_at: READ_AT },
-  credential: credential("api_key", { status: "unknown", reason: "never_read" }, "unknown", false, "No expiry source yet."),
-  last_order: known({ at: "2026-11-02T14:30:00Z", count: 1 }),
-};
-
 export const ok = {
   ok: true,
   schema_version: "qsl.desk.accounts.v1",
   generated_at: NOW,
-  brokers: [ibkr, schwab, longbridge, firstrade, binance],
+  brokers: [ibkr, schwab, longbridge, firstrade],
 } satisfies Accounts;
 
 export const degraded = {
@@ -95,7 +82,6 @@ export const degraded = {
     schwab,
     { ...longbridge, connectivity: { status: "unknown", reason: "read_failed", observed_at: null }, heartbeat: { status: "unknown", reason: "read_failed", observed_at: null }, data_freshness: { data_status: "stale", age_seconds: 140400 }, config: { state: "unknown", drift_count: 0, checked_at: null } },
     firstrade,
-    { ...binance, credential: credential("api_key", { status: "unknown", reason: "read_failed" }, "unknown", false), last_order: { status: "unknown", reason: "read_failed", observed_at: null } },
   ],
 } satisfies Accounts;
 

@@ -71,7 +71,6 @@ The execution receipt is a shared contract; platforms must not guess fills to ap
 | LongBridge | Submitted or reconciliation required | `action_done` does not prove broker acknowledgement or fills |
 | Charles Schwab | Accepted order remains reconciliation required | Order acceptance does not prove fills |
 | Firstrade | Submitted, risk/funding blocked, or reconciliation required | Strategy cycle stage does not prove fills |
-| Binance | Explicit API status (acknowledged, partially filled, or filled) | Intent, notification, state write, or timeout does not prove fills |
 
 Network errors, timeouts, and partial results degrade conservatively to `reconciliation_required` or `failed/not_observed`, never to "no orders submitted". If a runtime target lacks a complete self-attested `strategy_release`, the producer may continue running its existing strategy but must omit the receipt; the console displays missing evidence and grants no recovery, scaling, canary, or live authority.
 

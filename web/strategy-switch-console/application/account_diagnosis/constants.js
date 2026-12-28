@@ -1,12 +1,6 @@
 export const ACCOUNT_DIAGNOSIS_REQUEST_PATH = "/api/account-diagnosis";
 export const ACCOUNT_DIAGNOSIS_INTERNAL_PREFIX = "/api/internal/account-diagnosis/";
-export const ACCOUNT_DIAGNOSIS_TARGET_ID = "binance.crypto_live_pool_rotation";
 export const ACCOUNT_DIAGNOSIS_TARGETS = Object.freeze({
-  [ACCOUNT_DIAGNOSIS_TARGET_ID]: Object.freeze({
-    platform: "binance",
-    recheckRepository: "QuantStrategyLab/BinancePlatform",
-    recheckWorkflow: "runtime-target-lifecycle.yml",
-  }),
   "longbridge.paper": Object.freeze({
     platform: "longbridge",
     recheckRepository: "QuantStrategyLab/LongBridgePlatform",

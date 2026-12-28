@@ -8,17 +8,16 @@ const fact = { platform: "ibkr", account_key: "synthetic-alpha", binding_status:
   observation_date: sourceTime.slice(0, 10), balances: [{ currency: "USD", net_assets: "100" }],
   positions_scope: "stocks_only",
   positions: [{ symbol: "SYNTHETIC", currency: "USD", quantity: "2", market_value: "24", avg_cost: "10" }] };
-const reads = { history: 0, wallet: 0, benchmarks: 0 };
+const reads = { history: 0, benchmarks: 0 };
 const deps = {
   json: (body, status = 200) => Response.json(body, { status }),
   readSession: async () => ({ allowed: true }),
   accountOptions: async () => ({ options: {
     ibkr: [{ key: fact.account_key, broker_environment: "live" }],
-    binance: [{ key: "synthetic-wallet", broker_environment: "live" }],
+    binance: [{ key: "legacy", broker_environment: "live" }],
   } }),
   facts: async () => Response.json({ accounts: [fact] }),
   history: async () => { reads.history++; throw Error("unrelated history failed"); },
-  wallet: async () => { reads.wallet++; throw Error("unrelated wallet failed"); },
   benchmarks: async () => { reads.benchmarks++; throw Error("unrelated benchmark failed"); },
 };
 const request = scope => new Request(`https://synthetic.invalid/api/performance/holdings?${scope}`);
@@ -32,9 +31,9 @@ for (const query of ["scope=synthetic-alpha&platform=ibkr", "scope=all"]) {
   assert.equal(body.rows[0].as_of, sourceTime);
   assert.equal(body.rows[0].coverage, "stocks_only");
   assert.equal(body.status, "partial", "partial inventory scope is never promoted to a full inventory");
-  assert.equal(body.coverage.length, query === "scope=all" ? 2 : 1);
+  assert.equal(body.coverage.length, 1);
 }
-assert.deepEqual(reads, { history: 0, wallet: 0, benchmarks: 0 });
+assert.deepEqual(reads, { history: 0, benchmarks: 0 });
 
 for (const changes of [{ binding_status: "missing" }, { identity_mismatch: true },
   { aggregation_status: "duplicate" }, { aggregation_status: "conflict" }]) {
@@ -45,7 +44,7 @@ for (const changes of [{ binding_status: "missing" }, { identity_mismatch: true 
   assert.equal(response.status, 200);
   assert.equal(body.rows.length, 0, "identity and duplicate protections survive source isolation");
 }
-assert.deepEqual(reads, { history: 0, wallet: 0, benchmarks: 0 });
+assert.deepEqual(reads, { history: 0, benchmarks: 0 });
 const unknownEnvironment = await performanceResponse(request("scope=synthetic-alpha&platform=ibkr"), {}, {
   ...deps, facts: async () => Response.json({ accounts: [{ ...fact, broker_environment: null,
     aggregation_status: "partial_identity" }] }),
@@ -63,7 +62,7 @@ for (const source of [async () => Response.json({ error: "private-source-error" 
   assert.ok(!body.rows?.length);
   assert.ok(!JSON.stringify(body).includes("private-source-error"));
 }
-assert.deepEqual(reads, { history: 0, wallet: 0, benchmarks: 0 });
+assert.deepEqual(reads, { history: 0, benchmarks: 0 });
 const disabled = await performanceResponse(request("scope=synthetic-alpha&platform=ibkr"), {}, {
   ...deps, facts: async () => Response.json({ error: "account_facts_disabled" }, { status: 404 }),
 });

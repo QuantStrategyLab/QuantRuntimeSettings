@@ -7,7 +7,7 @@
       "status": "decided",
       "recovery": {
         "recovery_id": "synthetic-september-recovery",
-        "platform": "binance",
+        "platform": "firstrade",
         "strategy_profile": "synthetic_reconciliation",
         "first_observed_at": "1999-09-21T00:01:00Z",
         "last_observed_at": "1999-09-21T00:01:50Z"

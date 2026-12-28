@@ -168,7 +168,7 @@ Supported domains are currently:
 
 ```text
 us_equity
-hk_equity
+cn_equity
 ```
 
 After editing the strategy catalog or page:

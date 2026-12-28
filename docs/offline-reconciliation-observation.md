@@ -2,8 +2,8 @@
 
 This companion consumer serves the **Observation Ledger** page: a read-only,
 forward-only view of `accounts[].forward_reconciliation` from the account facts
-read model. It also validates the synthetic observation envelope emitted by
-BinancePlatform, exposed through separate split API routes. It runs on loopback
+read model. Separate API routes validate a local synthetic observation
+envelope. It runs on loopback
 with Node.js 22 or later and built-in modules only. It does not import or change
 production Worker routing, embedded console assets, account configuration,
 recovery schemas, or decision handlers. Its files are outside the production
@@ -89,7 +89,7 @@ The actual September production pack is never read or modified.
 `qsl_reconciliation_observation_source_snapshot.v1` has exact envelope fields
 `schema_version`, `source_id`, `generated_at`, `computed_at`, `data_status`,
 `observations`, `errors` and `policy`. This slice permits only
-`binance.reconciliation_observation.mock`, one `binance` / `synthetic` observation,
+`firstrade.reconciliation_observation.mock`, one `firstrade` / `synthetic` observation,
 synthetic scope/profile/version labels and opaque fixture observation/report IDs.
 Unknown fields, reason codes, timestamps, executable policy and live environment
 are rejected. Maximum input size is 128 KiB. It accepts no inbound publisher writes.
@@ -101,12 +101,6 @@ report ID. `incomparable` requires partial/no coverage, zero complete samples an
 an explicit reason; missing reference, report or observation dates may be null.
 Both matched and mismatched results can be ready, and either can age to stale.
 An observation is never a recovery candidate or human decision material.
-
-Golden observation fixtures were generated from BinancePlatform's corresponding
-input fixtures using `collect_mock_observation` and the explicit simulated clock
-above. Regenerate them with the producer CLI and fresh temporary report
-directories, then copy only its redacted synthetic stdout into the corresponding
-fixture. No external data, production identity, hashes or account aliases are used.
 
 ```sh
 node tests/offline_reconciliation_console_validation.mjs
@@ -135,10 +129,3 @@ credential, observation-only atomic storage, and target-authorized read API.
 Only then should the production console use that authenticated observation read
 alongside its existing recovery read. Keep their statuses independent and retain
 the historical pack's original stale hint under the current user decision.
-
-The producer additionally needs the approved cloud environment/egress, dedicated
-Binance read-only key and permission verification, exact reference/ledger scope,
-retention and cost cap. Confirm effective deployed TTL before choosing cadence;
-start with one separately approved manual cloud execution and a disabled schedule.
-Approval for that work is separate from this mock PR. No prepare/live workflow,
-shared trading state, recovery publisher or control writes may be reused.

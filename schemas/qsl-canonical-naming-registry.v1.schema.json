@@ -36,20 +36,18 @@
     "platforms": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schwab", "firstrade", "ibkr", "longbridge", "binance"],
+      "required": ["schwab", "firstrade", "ibkr", "longbridge"],
       "properties": {
         "schwab": { "$ref": "#/$defs/activeOrDormantPlatformEntry" },
         "firstrade": { "$ref": "#/$defs/activeOrDormantPlatformEntry" },
         "ibkr": { "$ref": "#/$defs/activeOrDormantPlatformEntry" },
-        "longbridge": { "$ref": "#/$defs/activeOrDormantPlatformEntry" },
-        "binance": { "$ref": "#/$defs/dormantPlatformEntry" }
+        "longbridge": { "$ref": "#/$defs/activeOrDormantPlatformEntry" }
       },
       "allOf": [
         { "properties": { "schwab": { "properties": { "slug": { "const": "schwab" } } } } },
         { "properties": { "firstrade": { "properties": { "slug": { "const": "firstrade" } } } } },
         { "properties": { "ibkr": { "properties": { "slug": { "const": "ibkr" } } } } },
-        { "properties": { "longbridge": { "properties": { "slug": { "const": "longbridge" } } } } },
-        { "properties": { "binance": { "properties": { "slug": { "const": "binance" } } } } }
+        { "properties": { "longbridge": { "properties": { "slug": { "const": "longbridge" } } } } }
       ]
     },
     "account_slots": {
@@ -92,7 +90,7 @@
         ],
         "properties": {
           "strategy_id": { "$ref": "#/$defs/strategyProfileId" },
-          "market": { "enum": ["us", "hk", "global", "crypto"] },
+          "market": { "enum": ["us", "global"] },
           "asset": { "$ref": "#/$defs/strategySegment" },
           "family": { "$ref": "#/$defs/strategySegment" },
           "horizon": { "$ref": "#/$defs/strategySegment" },
@@ -273,7 +271,7 @@
   "$defs": {
     "platformSlug": {
       "type": "string",
-      "enum": ["schwab", "firstrade", "ibkr", "longbridge", "binance"]
+      "enum": ["schwab", "firstrade", "ibkr", "longbridge"]
     },
     "environment": {
       "type": "string",
@@ -307,17 +305,6 @@
         "label_en": { "$ref": "#/$defs/humanLabel" }
       }
     },
-    "dormantPlatformEntry": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["slug", "status", "label_zh", "label_en"],
-      "properties": {
-        "slug": { "$ref": "#/$defs/platformSlug" },
-        "status": { "const": "dormant" },
-        "label_zh": { "$ref": "#/$defs/humanLabel" },
-        "label_en": { "$ref": "#/$defs/humanLabel" }
-      }
-    },
     "accountSlotPart": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
@@ -330,7 +317,7 @@
     },
     "accountSlotKey": {
       "type": "string",
-      "pattern": "^(schwab|firstrade|ibkr|longbridge|binance):(live|paper|research):[a-z0-9][a-z0-9_-]{0,31}$",
+      "pattern": "^(schwab|firstrade|ibkr|longbridge):(live|paper|research):[a-z0-9][a-z0-9_-]{0,31}$",
       "not": {
         "anyOf": [
           { "pattern": ":(?:[^:]*[^a-z0-9])?d?u[0-9]{5,}(?:$|[^a-z0-9])" },
@@ -358,7 +345,7 @@
     },
     "strategyProfileId": {
       "type": "string",
-      "pattern": "^(us|hk|global|crypto)_[a-z0-9]+_[a-z0-9]+_[a-z0-9]+$",
+      "pattern": "^(us|global)_[a-z0-9]+_[a-z0-9]+_[a-z0-9]+$",
       "not": {
         "anyOf": [
           { "pattern": "(?:_v[0-9]+(?:_|$)|_(?:conservative|balanced|aggressive|capital_preservation|balanced_compounding|growth_compounding)(?:_|$))" },

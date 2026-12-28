@@ -55,9 +55,6 @@ leverage, reset a hard breaker, or approve a new live target.
 
 The LongBridge verification workflow checks an existing frozen target without
 issuing live authority. The dormant writer guard blocks reactivation.
-Binance has no runtime. The console no longer advertises a resume binding,
-and the obsolete `POST /api/runtime-resume` returns 404. Manual account-facts
-diagnostics remain independent of console deployment.
 
 ## Deployment readback (optional, backwards compatible)
 

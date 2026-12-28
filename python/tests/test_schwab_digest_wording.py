@@ -74,7 +74,7 @@ class SchwabDigestWordingTests(unittest.TestCase):
             self.assertIn("本轮未下单 / No orders submitted this run", text)
             self.assertEqual(aggregator.digest.global_total_fills(payload), 3)
             self.assertNotIn("全天零", text)
-        other = dict(row, platform_id="binance", target_id="binance/synthetic-target")
+        other = dict(row, platform_id="firstrade", target_id="firstrade/synthetic-target")
         for _, _, _, (_, text, _) in self.variants([other]):
             self.assertNotIn("本轮未下单", text)
 

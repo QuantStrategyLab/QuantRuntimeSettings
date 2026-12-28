@@ -46,7 +46,7 @@ const reservePolicyModes = ["current", "none", "ratio", "floor", "max"];
 const cashOnlyExecutionModes = ["current", "enabled", "disabled"];
 
 const platformConfig = {
-  binance:    { margin_policy: false, reserved_cash: false },
+  unsupported:    { margin_policy: false, reserved_cash: false },
   firstrade:  { margin_policy: true,  reserved_cash: true },
   ibkr:       { margin_policy: true,  reserved_cash: true },
   longbridge: { margin_policy: true,  reserved_cash: true },
@@ -577,7 +577,7 @@ console.log("\n=== 5. syncCashOnlyExecutionForAccount (解析为具体值) ===\n
 {
   const state = { currentStrategies: {} };
   const form = defaultReserveForm();
-  syncCashOnlyExecutionForAccount(state, form, "binance", makeAccount("preview"));
+  syncCashOnlyExecutionForAccount(state, form, "unsupported", makeAccount("preview"));
   assert(form.cashOnlyExecutionMode === "current", "5g: unsupported platform → stays 'current'");
 }
 
@@ -703,12 +703,12 @@ console.log("\n=== 7. 端到端场景 ===\n");
 {
   const form = defaultReserveForm();
   const account = makeAccount("preview");
-  // sync on binance (no margin, no reserve)
+  // sync on unsupported (no margin, no reserve)
   const state = { currentStrategies: {} };
-  syncReservePolicyForAccount(state, form, "binance", account);
-  assert(form.reservePolicyMode === "none", "7d: binance → reserve='none' (no values)");
-  syncCashOnlyExecutionForAccount(state, form, "binance", account);
-  assert(form.cashOnlyExecutionMode === "current", "7d: binance → margin='current' (no support)");
+  syncReservePolicyForAccount(state, form, "unsupported", account);
+  assert(form.reservePolicyMode === "none", "7d: unsupported → reserve='none' (no values)");
+  syncCashOnlyExecutionForAccount(state, form, "unsupported", account);
+  assert(form.cashOnlyExecutionMode === "current", "7d: unsupported → margin='current' (no support)");
 }
 
 // 7e: 用户第一次打开表单，平台从未配置过 → 所有默认为具体值

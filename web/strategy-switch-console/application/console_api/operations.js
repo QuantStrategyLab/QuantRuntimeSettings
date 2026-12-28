@@ -17,22 +17,9 @@ function nonTradingWeekend(date) {
 }
 /**
  * Resolves C-SA-22 XNYS session metadata for an operations business date.
- * Preserves 24/7 behavior for binance and falls back to weekend classification outside calendar coverage.
+ * Falls back to weekend classification outside calendar coverage.
  */
-export function resolveOperationsMarketSession(date, account = null) {
-  if (account?.platform === "binance") {
-    return {
-      is_trading_day: true,
-      session_state: "regular",
-      projected_state: "regular",
-      blocks_orders: false,
-      blocks_eligibility: false,
-      holiday_name: null,
-      reason: null,
-      calendar_version: null,
-      spec_digest: null,
-    };
-  }
+export function resolveOperationsMarketSession(date) {
   const session = resolveSession("XNYS", date);
   if (session.session_state === "unknown") {
     const weekend = nonTradingWeekend(date);
@@ -127,14 +114,14 @@ export async function todaySummary(request, env, deps, accounts, now = Date.now(
       if (body.account_key !== account.key || body.platform !== account.platform || body.date !== date)
         throw Error("daily_binding_mismatch");
       if (!body.record) {
-        if (options?.useMarketCalendar === true && account.platform !== "binance") {
-          const cal = resolveOperationsMarketSession(date, account);
+        if (options?.useMarketCalendar === true) {
+          const cal = resolveOperationsMarketSession(date);
           if (cal.projected_state === "closed") {
             return { ...base, status: "no_data",
               unavailable_reason: cal.reason === "weekend" ? "non_trading_weekend" : "market_closed" };
           }
         }
-        const weekendClosed = weekend && account.platform !== "binance";
+        const weekendClosed = weekend;
         return { ...base, status: "no_data",
           unavailable_reason: weekendClosed ? "non_trading_weekend" : "today_record_missing" };
       }

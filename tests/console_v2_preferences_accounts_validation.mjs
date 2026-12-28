@@ -38,10 +38,9 @@ assert.equal(findAccount(rows,'firstrade:live'),rows[3]);assert.equal(findAccoun
 assert.notEqual(accountKey(rows[2]),accountKey(rows[3]));
 assert.deepEqual(performanceScope('firstrade:live'),{scope:'live',platform:'firstrade'});
 assert.deepEqual(performanceScope('all'),{scope:'all',platform:undefined});
-assert.equal(accountName('crypto_combo','binance'),'live');
 assert.equal(accountName('paper','longbridge'),'paper');
 assert.equal(laneName('paper'),'paper');
-for(const id of ['russell_top50_leader_rotation','soxl_soxx_trend_income','tqqq_growth_income','global_etf_rotation','ibit_smart_dca','crypto_live_pool_rotation']) {
+for(const id of ['russell_top50_leader_rotation','soxl_soxx_trend_income','tqqq_growth_income','global_etf_rotation','ibit_smart_dca']) {
   assert.doesNotMatch(strategyName(id),/[\u3400-\u9fff]/);
   assert.notEqual(strategyName(id),id);
 }

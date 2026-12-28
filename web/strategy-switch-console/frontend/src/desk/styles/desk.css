@@ -146,7 +146,6 @@ html:has(.mrd), html:has(.mrd) body { background: var(--mrd-bg); }
 .mrd-ov-monogram[data-broker="ibkr"] { background: var(--mrd-coral); }
 .mrd-ov-monogram[data-broker="firstrade"] { background: var(--mrd-mint); }
 .mrd-ov-monogram[data-broker="longbridge"] { background: var(--mrd-sky); }
-.mrd-ov-monogram[data-broker="binance"] { background: var(--mrd-amber); }
 .mrd-ov-detail-btn { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: var(--mrd-panel-2); color: var(--mrd-ink-2); font: 500 11.5px/1.2 var(--font-sans); padding: 4px 10px; text-align: center; text-decoration: none; cursor: pointer; }
 .mrd-ov-book .mrd-ov-detail-btn::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
 .mrd-ov-detail-btn:hover { color: var(--mrd-violet); border-color: var(--mrd-violet); background: var(--mrd-tint); }

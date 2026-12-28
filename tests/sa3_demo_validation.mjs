@@ -203,8 +203,8 @@ const handlers = {
         assert.equal(out[k], v, `${c.name}.${k}`);
       }
     }
-    assert.equal(seenPlatforms.size, 5);
-    console.log("[PASS] SA3-D6: C-SA-26 5-platform UTC boundaries, unknown routing & evidence preservation");
+    assert.equal(seenPlatforms.size, 4);
+    console.log("[PASS] SA3-D6: C-SA-26 4-platform UTC boundaries, unknown routing & evidence preservation");
   },
 
   async "SA3-D7"() {

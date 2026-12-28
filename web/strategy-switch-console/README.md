@@ -23,10 +23,8 @@ These links group the existing sections; their permission, unknown-result and co
 The primary daily setup workflow permits only its existing read-only `preflight`.
 It blocks `execute`, both `multi-*` modes and both `execution-*` modes before
 checkout or provider access. The transport also rejects the four multi/execution
-modes before credential validation or external requests, including Binance
-execution mode, which still depends on the shared profile comparison.
-The period-return workflow blocks non-Binance `match-daily-binding` before any
-KV read. Its Binance comparison and other modes retain their existing behavior.
+modes before credential validation or external requests.
+The period-return workflow blocks `match-daily-binding` before any KV read.
 Blocked modes exit unsuccessfully with `strategy_profiles_consumer_frozen`;
 there is no runtime override or fallback comparison.
 
@@ -184,7 +182,6 @@ account_options
 strategy_profiles
 risk_profile_bindings
 audit_log
-private_binance_scope_report
 ```
 
 Without the KV binding, the Worker falls back to `ALLOWED_GITHUB_LOGINS`, `ALLOWED_GITHUB_ORGS`, `STRATEGY_SWITCH_ADMIN_LOGINS`, `STRATEGY_SWITCH_ADMIN_ORGS`, and `STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON`. The console does not edit those values.
@@ -270,7 +267,7 @@ Each account item supports:
   "account_scope": "demo-ibkr-tqqq",
   "service_name": "interactive-brokers-demo-ibkr-tqqq-service",
   "cash_currency": "USD",
-  "supported_domains": ["us_equity", "hk_equity"]
+  "supported_domains": ["us_equity"]
 }
 ```
 
@@ -288,7 +285,7 @@ The Worker validates dispatch inputs against this config, including whether the 
 
 For signed-in users, `/api/config` also reads the target repositories' current GitHub Variables. It prefers account-specific `CLOUD_RUN_SERVICE_TARGETS_JSON`, then matching `RUNTIME_TARGET_JSON.strategy_profile`, then `STRATEGY_PROFILE`. If no strategy is configured in GitHub variables, the page shows an empty (unconfigured) state rather than falling back to a hardcoded default.
 
-The switch form also accepts optional reserved-cash overrides: minimum reserved cash in the selected account currency and reserved-cash ratio. Set `cash_currency` to `USD` or `HKD` in account config when the account has a fixed cash currency; otherwise the page infers HKD for HK-equity strategy selections and USD for US-equity selections. Keeping the current policy leaves existing platform variables unchanged; when no explicit platform variables are configured, the platform source default is no extra reserve (`0` in the account currency and `0%`). When set, the Worker passes the values to `manual-strategy-switch.yml`, which writes the platform-specific variables such as `IBKR_MIN_RESERVED_CASH_USD` and `IBKR_RESERVED_CASH_RATIO`.
+The switch form also accepts optional reserved-cash overrides: minimum reserved cash in the selected account currency and reserved-cash ratio. Set `cash_currency` to `USD` or `HKD` in account config when the account has a fixed cash currency; otherwise the page infers USD for US-equity selections. Keeping the current policy leaves existing platform variables unchanged; when no explicit platform variables are configured, the platform source default is no extra reserve (`0` in the account currency and `0%`). When set, the Worker passes the values to `manual-strategy-switch.yml`, which writes the platform-specific variables such as `IBKR_MIN_RESERVED_CASH_USD` and `IBKR_RESERVED_CASH_RATIO`.
 
 Income-layer controls are sourced from `strategy-profiles.example.json` metadata for live-validated US equity strategies. The switch form can keep the current setting, enable the income layer with the profile default start amount and cap, or disable it. Option-layer controls use the same strategy profile metadata but only expose a three-state policy: keep current, enable the profile default recipe and budget, or disable and clear option overlay variables. Manual switch requests still cannot override direct option overlay or LEAPS fields through `extra_variables_json`; the Worker and build script reject those direct overrides.
 
@@ -302,9 +299,9 @@ When adding or renaming a strategy profile:
 
 - Add the runtime-enabled profile id and display label to `strategy-profiles.example.json`.
 - Run `python3 python/scripts/build_platform_config.py` so `strategy_profiles_asset.js` is regenerated.
-- Set `domain` on each strategy profile. Current values are `us_equity` and `hk_equity`.
+- Set `domain` on each strategy profile. Current domains are `us_equity` and `cn_equity`.
 - Set each affected account's `supported_domains` in `account-options.example.json` and the deployed KV account config. Strategy profiles are managed exclusively through GitHub variables via the strategy switch workflow.
-- Use `["us_equity", "hk_equity"]` for LongBridge and IBKR accounts unless you intentionally want to narrow a specific account.
+- Use `["us_equity"]` for LongBridge and IBKR accounts unless you intentionally want to narrow a specific account.
 - The main-branch deploy workflow updates the deployed KV `strategy_profiles` key from `strategy-profiles.example.json` after deploying the Worker. For manual deploys, call `/api/internal/sync-strategy-profiles` with the Worker sync token.
 - Make sure the platform repository's current `RUNTIME_TARGET_JSON.strategy_profile` or account-specific `CLOUD_RUN_SERVICE_TARGETS_JSON` uses the same id.
 - Let `manual-strategy-switch.yml` manage platform plugin mounts. It writes an empty `*_STRATEGY_PLUGIN_MOUNTS_JSON` payload for strategies without plugin mounts, so old strategy plugin config is cleared instead of lingering.
@@ -317,12 +314,6 @@ The console only allows live-enabled profiles whose `domain` is included in the 
 An already authorised target that entered `RECONCILE_ONLY` uses a separate, non-executable recovery path rather than the P6 new-strategy queue. A private runtime publishes a redacted `qsl_reconciliation_recovery_source_snapshot.v1` to `POST /api/internal/sync-reconciliation-recovery-source` with a dedicated `RECONCILIATION_RECOVERY_SYNC_TOKEN`; allowlisted users read `GET /api/reconciliation-recovery`, and an administrator may record `POST /api/reconciliation-recovery-confirmations`. A platform-owned controller reads only the current confirmation binding from `GET /api/internal/reconciliation-recovery-confirmation?recovery_id=...`, protected by a different `RECONCILIATION_RECOVERY_CONTROLLER_TOKEN`.
 
 An item can await confirmation only when it remains `RECONCILE_ONLY`, has one or more source-bound read-only samples within a 15-minute ordered observation window, has a current candidate digest bound to the published row, and has no blocker. Model-review outcome and reviewer count remain visible advisory information; they do not grant or veto confirmation. Source and candidate evidence expire after 30 minutes by default. The confirmation is an immutable `no_order=true`, `execution_authority_granted=false` intent only: it cannot dispatch a workflow, read broker credentials, change an account, restore runtime, or place an order. A private platform controller must re-verify its protected source before it may restore the pre-existing runtime; `manual-strategy-switch.yml` rejects all legacy continuity states so it cannot bypass this boundary.
-
-## Private Binance Asset List
-
-A restricted collector on Oracle may use the existing `RECONCILIATION_RECOVERY_SYNC_TOKEN` to submit the current Binance account's minimal asset list to `POST /api/internal/binance-private-scope`. The Worker writes only the fixed `private_binance_scope_report` KV key with a 24-hour physical TTL. Observations must be no more than 10 minutes old and may be at most 60 seconds in the future. The success acknowledgement contains only the observation time, source run ID, and asset count; asset details never enter the ordinary audit, health, recovery, or admin aggregates.
-
-`GET /api/binance-private-scope` requires both an allowed session and administrator status. Anonymous requests receive 401 and non-admin sessions receive 403. Missing, malformed, or older-than-24-hour records return `report: null`. The console shows the independent list only for an administrator viewing Binance, renders fixed-point quantities as text, and immediately clears it on logout, permission loss, or read failure. It does not persist the list in the browser, collect broker data, or expose remediation, confirmation, or order controls.
 
 ## GitHub OAuth App
 
@@ -531,7 +522,7 @@ Operator simplification: compatible strategies remain browsable even when live s
 
 Account-facts routes require `ACCOUNT_FACTS_READ_MODEL_ENABLED=true`, the existing configuration store and `STRATEGY_SWITCH_RUNTIME_INSTANCES` Durable Object. The deploy workflow renders the same-named non-secret variable from the `runtime-strategy-switch` GitHub Environment into Wrangler config; an empty value means `false`, and any other value is rejected before deploy. Enabling it also requires `ACCOUNT_FACTS_SYNC_TOKEN` to be non-empty, have no surrounding whitespace, and contain no HTTP control characters before deploy. LongBridge sync POSTs use that token. IBKR sync POSTs require the separate optional `IBKR_ACCOUNT_FACTS_SYNC_TOKEN`; when present it must be free of surrounding whitespace and HTTP control characters. The tokens must differ; a missing IBKR token rejects IBKR writes without falling back to the LongBridge token. GET `/api/account-facts` and `/api/account-facts/history?platform=longbridge&account_key=…&currency=USD` require the existing authorized session. There is no KV write fallback. Tokens are used only for preflight and Worker secret sync, never written to Wrangler TOML. Enabling the flag or configuring a token does not approve a production source.
 
-GET `/api/account-facts` adds `asset_coverage` for the existing account-facts totals only (`scope=account_facts_totals`, `source=validated_account_facts_snapshot`). Its `totals_status`/`totals_reason` mirror `totals`; each configured account has only `platform`, `account_key` (configured alias), `status`, `reason`, `observation_date` (valuation date), and `observed_finished_at` (observation time). `included` means it contributes to available totals; `excluded` identifies paper/duplicate accounts; `unavailable` gives a fixed source, binding, identity, snapshot, freshness or balance reason; `blocked` means locally eligible but the aggregate is unavailable, with an `aggregate_` reason. Binance wallet history is a separate source, reported as `source_not_supported` here. Missing/invalid dates stay null; stale dates remain explicitly stale. No amounts, broker identities, inferred zeros, carried values, interpolation or FX conversion are added. Configuration/binding read failures return sanitized HTTP 503 (`account_options_unreadable` / `account_facts_bindings_unreadable`), never a successful empty inventory. This projection does not establish holdings, cashflow or performance-history coverage.
+GET `/api/account-facts` adds `asset_coverage` for the existing account-facts totals only (`scope=account_facts_totals`, `source=validated_account_facts_snapshot`). Its `totals_status`/`totals_reason` mirror `totals`; each configured account has only `platform`, `account_key` (configured alias), `status`, `reason`, `observation_date` (valuation date), and `observed_finished_at` (observation time). `included` means it contributes to available totals; `excluded` identifies paper/duplicate accounts; `unavailable` gives a fixed source, binding, identity, snapshot, freshness or balance reason; `blocked` means locally eligible but the aggregate is unavailable, with an `aggregate_` reason. Missing/invalid dates stay null; stale dates remain explicitly stale. No amounts, broker identities, inferred zeros, carried values, interpolation or FX conversion are added. Configuration/binding read failures return sanitized HTTP 503 (`account_options_unreadable` / `account_facts_bindings_unreadable`), never a successful empty inventory. This projection does not establish holdings, cashflow or performance-history coverage.
 
 The trusted `account_facts_bindings` configuration uses `qsl_account_facts_bindings.v1`. LongBridge bindings retain their `deployment_scope_token_version` source and exact account-option identity. IBKR uses `platform=ibkr`, `source_binding.kind=deployment_runtime_account`, and separately binds the exact option `account_scope` and `account_selector`. Its history contract is `ibkr_account_snapshot_history.v1` / `ibkr_account_snapshot.v1`; the server derives platform from the schema and dedicated token, and callers cannot supply platform or account key. `account_ids` must contain exactly the native account ID selected by the server binding. IBKR balances contain only per-currency `net_assets` (nullable); cash contains per-currency `cash_balance` with an allowed source tag. The receiver never invents total cash, and a null net asset is neither plotted nor treated as zero. Binding does not prove verified physical-account ownership or live authorization; all-account totals remain unavailable.
 

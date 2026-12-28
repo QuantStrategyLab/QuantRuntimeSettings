@@ -718,9 +718,6 @@ jobs:
       IBKR_ACCOUNT_FACTS_SYNC_TOKEN: ${{ secrets.IBKR_ACCOUNT_FACTS_SYNC_TOKEN }}
       SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN: ${{ secrets.SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN }}
       FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN: ${{ secrets.FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN }}
-      BINANCE_ACCOUNT_FACTS_SYNC_TOKEN: ${{ secrets.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN }}
-      BINANCE_ACCOUNT_FACTS_BINDING_JSON: ${{ secrets.BINANCE_ACCOUNT_FACTS_BINDING_JSON }}
-      BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON: ${{ secrets.BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON || '[]' }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -1329,8 +1326,6 @@ jobs:
           node tests/ibkr_period_return_validation.mjs
           node --experimental-strip-types tests/market_benchmark_validation.mjs
           node tests/console_catalog_release_validation.mjs
-          node --experimental-default-type=module tests/binance_account_facts_validation.mjs
-          node tests/binance_receiver_deploy_acceptance_validation.mjs
 
       - name: Build config & assets from platform-config.json
         if: ${{ !inputs.render_and_compare_only }}
@@ -1610,21 +1605,6 @@ jobs:
           node tests/external_flow_date_precision_validation.mjs
           node tests/native_daily_returns_validation.mjs
 
-      - name: Validate optional Binance account-facts binding
-        if: env.BINANCE_ACCOUNT_FACTS_BINDING_JSON != '' && !inputs.render_and_compare_only
-        working-directory: web/strategy-switch-console
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'JS'
-          import { normalizeBinanceFactsBinding, assertBinanceFactsSourceBinding, assertBinanceFactsHistoryBindings } from './binance_account_facts.js';
-          try {
-            const binding = normalizeBinanceFactsBinding(JSON.parse(process.env.BINANCE_ACCOUNT_FACTS_BINDING_JSON));
-            await assertBinanceFactsSourceBinding(binding);
-            const history = process.env.BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON || '[]';
-            await assertBinanceFactsHistoryBindings(JSON.parse(history), binding);
-          }
-          catch { console.error('binance_account_facts_binding_invalid'); process.exit(1); }
-          JS
 
       - name: Prepare Wrangler config
         env:
@@ -1660,18 +1640,6 @@ jobs:
           ibkr_account_facts_token = os.environ.get("IBKR_ACCOUNT_FACTS_SYNC_TOKEN", "")
           schwab_account_facts_token = os.environ.get("SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN", "")
           firstrade_account_facts_token = os.environ.get("FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN", "")
-          binance_account_facts_token = os.environ.get("BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", "")
-          binance_account_facts_binding = os.environ.get("BINANCE_ACCOUNT_FACTS_BINDING_JSON", "")
-          binance_account_facts_history = os.environ.get("BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON", "") or "[]"
-          if bool(binance_account_facts_token) != bool(binance_account_facts_binding):
-              raise SystemExit("Binance account-facts token and binding must be configured together.")
-          if binance_account_facts_history != "[]" and not binance_account_facts_binding:
-              raise SystemExit("Binance account-facts history bindings require a current binding.")
-          if binance_account_facts_token and (
-              binance_account_facts_token != binance_account_facts_token.strip()
-              or any(ord(c) < 0x20 or ord(c) == 0x7f for c in binance_account_facts_token)
-          ):
-              raise SystemExit("Binance account-facts token contains invalid whitespace or HTTP controls.")
           account_facts_token_has_http_controls = any(
               ord(character) < 0x20 or ord(character) == 0x7f
               for character in account_facts_token
@@ -1711,7 +1679,6 @@ jobs:
                   ibkr_account_facts_token,
                   schwab_account_facts_token,
                   firstrade_account_facts_token,
-                  binance_account_facts_token,
               ) if token
           ]
           if len(set(account_facts_tokens)) != len(account_facts_tokens):
@@ -2428,14 +2395,6 @@ jobs:
           set -euo pipefail
           printf '%s' "$FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN" | npx wrangler@4.106.0 secret put FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN --config wrangler.toml
 
-      - name: Sync optional Binance account-facts credentials
-        if: (github.event_name == 'workflow_dispatch' && inputs.sync_secrets) && (env.BINANCE_ACCOUNT_FACTS_SYNC_TOKEN != '') && !inputs.render_and_compare_only
-        working-directory: web/strategy-switch-console
-        run: |
-          set -euo pipefail
-          printf '%s' "$BINANCE_ACCOUNT_FACTS_SYNC_TOKEN" | npx wrangler@4.106.0 secret put BINANCE_ACCOUNT_FACTS_SYNC_TOKEN --config wrangler.toml
-          printf '%s' "$BINANCE_ACCOUNT_FACTS_BINDING_JSON" | npx wrangler@4.106.0 secret put BINANCE_ACCOUNT_FACTS_BINDING_JSON --config wrangler.toml
-          printf '%s' "$BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON" | npx wrangler@4.106.0 secret put BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON --config wrangler.toml
 
       - name: Sync M0 research-ledger ingress token
         if: github.event_name == 'workflow_dispatch' && inputs.sync_secrets && !inputs.render_and_compare_only

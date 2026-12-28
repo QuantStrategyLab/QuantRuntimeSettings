@@ -57,9 +57,7 @@ class RuntimeSettingsTest(unittest.TestCase):
     # Restored live lanes (tqqq/soxl/ibit/russell) are intentionally runtime_enabled.
     NOT_EVIDENCED_PROFILES = (
         "nasdaq_sp500_smart_dca",
-        "hk_low_vol_dividend_quality_snapshot",
         "cn_industry_etf_rotation",
-        "crypto_live_pool_rotation",
     )
 
     def setUp(self):
@@ -272,10 +270,6 @@ class RuntimeSettingsTest(unittest.TestCase):
             self.assertEqual(deployment["settings_activation"], "cloud_run_sync_workflow")
             self.assertTrue(deployment["live_configured"])
 
-        binance = config["platforms"]["binance"]["deployment"]
-        self.assertEqual(binance["runtime_model"], "oracle_vps_self_hosted")
-        self.assertEqual(binance["settings_activation"], "next_runtime_workflow_dispatch")
-        self.assertTrue(binance["live_configured"])
 
         qmt = config["platforms"]["qmt"]["deployment"]
         self.assertEqual(qmt["runtime_model"], "not_configured")
@@ -358,11 +352,10 @@ class RuntimeSettingsTest(unittest.TestCase):
             "runtime-daily-sync.yml",
         )
         self.assertNotIn("ibkr", allow_by_platform)
-        self.assertNotIn("binance", allow_by_platform)
         omitted_ids = {
             row["platform_id"] for row in aggregator.get("github_workflow_allowlist_omitted") or []
         }
-        self.assertTrue({"ibkr", "binance", "firstrade"}.issubset(omitted_ids))
+        self.assertTrue({"ibkr", "firstrade"}.issubset(omitted_ids))
         self.assertEqual(
             sentinel["github_variable_contract"]["TELEGRAM_TOKEN_SECRET_NAME"],
             "quant-sentinel-telegram-bot-token",
@@ -395,7 +388,6 @@ class RuntimeSettingsTest(unittest.TestCase):
 
     def test_manual_writers_reject_non_main_and_do_not_claim_concurrency_complete_lock(self):
         stop = (ROOT / ".github" / "workflows" / "manual-runtime-stop.yml").read_text(encoding="utf-8")
-        self.assertFalse((ROOT / ".github" / "workflows" / "manual-binance-resume.yml").exists())
         switch = (ROOT / ".github" / "workflows" / "manual-strategy-switch.yml").read_text(encoding="utf-8")
 
         self.assertIn("if: github.ref == 'refs/heads/main'", stop)
@@ -562,10 +554,6 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             )
 
     def test_settings_activation_comes_from_platform_config(self):
-        self.assertEqual(
-            runtime_settings.platform_settings_activation("binance"),
-            "next_runtime_workflow_dispatch",
-        )
         self.assertEqual(runtime_settings.platform_settings_activation("qmt"), "not_wired")
 
     def test_manual_switch_reads_ibkr_targets_from_selected_environment_scope(self):
@@ -719,7 +707,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         self.assertIn("automation_registry", report)
         self.assertIn("automation_lane_counts", report["summary"])
         self.assertEqual(report["summary"]["dry_run_uncovered_strategy_count"], 0)
-        self.assertEqual(report["summary"]["dry_run_covered_strategy_count"], 17)
+        self.assertEqual(report["summary"]["dry_run_covered_strategy_count"], 13)
         self.assertGreater(report["summary"]["dry_run_route_count"], 0)
         self.assertGreater(
             report["summary"]["declared_dry_run_route_count"],
@@ -747,21 +735,6 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             item for item in report["checks"] if item["name"] == "strategy_platform_dry_run_coverage"
         )
         self.assertEqual(coverage_check["status"], "fail")
-
-    def test_strategy_platform_dry_run_coverage_uses_verified_snapshot_artifact(self):
-        coverage = build_config.build_strategy_platform_dry_run_coverage(build_config.load_config())
-        route = next(
-            item
-            for item in coverage["profiles"]
-            if item["profile"] == "hk_low_vol_dividend_quality_snapshot"
-        )
-
-        self.assertEqual(route["declared_dry_run_platforms"], ["ibkr", "longbridge"])
-        self.assertEqual(route["buildable_dry_run_platforms"], [])
-        self.assertEqual(route["blocked_reason"], "frozen_for_new_selection")
-        self.assertNotIn("hk_low_vol_dividend_quality_snapshot", coverage["artifact_blocked_profiles"])
-        self.assertEqual(coverage["summary"]["declared_dry_run_route_count"], 75)
-        self.assertEqual(coverage["summary"]["buildable_dry_run_route_count"], 56)
 
     def test_feature_snapshot_platform_coverage_matches_runtime_injection(self):
         self.assertEqual(
@@ -1112,48 +1085,6 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         self.assertEqual(matrix["superseded_by"]["candidate_lifecycle"], "GET /api/control-plane")
         self.assertEqual(matrix["superseded_by"]["target_execution_evidence"], "GET /api/execution-evidence")
 
-    def test_hk_global_etf_rotation_profile_remains_research_only(self):
-        expected = {
-            "lifecycle_stage": "research_active",
-            "runtime_enabled": False,
-            "can_switch_live": False,
-            "allowed_execution_modes": ["dry_run"],
-            "blocked_live_reason": "research_backtest_only_requires_evidence_package",
-        }
-        config = build_config.load_config()
-        profiles = {
-            item["profile"]: item
-            for item in json.loads(
-                (ROOT / "web/strategy-switch-console/strategy-profiles.example.json").read_text(encoding="utf-8")
-            )
-        }
-
-        for profile in ("hk_global_etf_tactical_rotation",):
-            with self.subTest(profile=profile):
-                self.assertEqual(
-                    {field: config["strategies"][profile][field] for field in expected},
-                    expected,
-                )
-                self.assertEqual({field: profiles[profile][field] for field in expected}, expected)
-                for execution_mode in ("live", "paper"):
-                    args = build_runtime_switch.build_parser().parse_args(
-                        [
-                            "--platform",
-                            "ibkr",
-                            "--target-name",
-                            "live",
-                            "--strategy-profile",
-                            profile,
-                            "--execution-mode",
-                            execution_mode,
-                            "--plugin-mode",
-                            "none",
-                        ]
-                    )
-                    with self.subTest(execution_mode=execution_mode):
-                        with self.assertRaisesRegex(ValueError, f"does not allow {execution_mode} execution"):
-                            build_runtime_switch.build_switch_target(args)
-
     def test_not_evidenced_profiles_are_catalog_demoted_fail_closed(self):
         expected = {
             "runtime_enabled": False,
@@ -1174,9 +1105,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
 
         platform_by_domain = {
             "us_equity": "ibkr",
-            "hk_equity": "ibkr",
             "cn_equity": "qmt",
-            "crypto": "binance",
         }
         actual_config = build_config.load_config()
         for profile in self.NOT_EVIDENCED_PROFILES:
@@ -1887,16 +1816,15 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         # Entity labels and currency are not market restrictions or broker permissions.
         config = build_config.load_config()
         for platform in ("longbridge", "ibkr"):
-            self.assertTrue({"us_equity", "hk_equity"}.issubset(config["platforms"][platform]["supported_domains"]))
+            self.assertTrue({"us_equity"}.issubset(config["platforms"][platform]["supported_domains"]))
         account_options = json.loads((ROOT / "web/strategy-switch-console/account-options.example.json").read_text())
         hk_account = next(row for row in account_options["longbridge"] if row["key"] == "hk")
-        self.assertTrue({"us_equity", "hk_equity"}.issubset(hk_account["supported_domains"]))
+        self.assertTrue({"us_equity"}.issubset(hk_account["supported_domains"]))
         parser = build_runtime_switch.build_parser()
         for entity, profile, market, calendar, timezone in (
             ("hk", "tqqq_growth_income", "US", "NYSE", "America/New_York"),
             ("hk", "soxl_soxx_trend_income", "US", "NYSE", "America/New_York"),
             ("sg", "tqqq_growth_income", "US", "NYSE", "America/New_York"),
-            ("hk", "hk_global_etf_tactical_rotation", "HK", "XHKG", "Asia/Hong_Kong"),
         ):
             with self.subTest(entity=entity, profile=profile):
                 args = parser.parse_args(["--platform", "longbridge", "--target-name", entity, "--strategy-profile", profile, "--execution-mode", "dry_run"])
@@ -2059,9 +1987,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
     def test_build_switch_target_preserves_dry_run_semantics_for_all_profile_domains(self):
         cases = (
             ("ibkr", "coverage-us", "global_etf_rotation"),
-            ("longbridge", "coverage-hk", "hk_global_etf_tactical_rotation"),
             ("qmt", "coverage-cn", "cn_industry_etf_rotation"),
-            ("binance", "coverage-crypto", "crypto_live_pool_rotation"),
         )
         parser = build_runtime_switch.build_parser()
         for platform, target_name, profile in cases:
@@ -2110,42 +2036,6 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
 
         self.assertEqual(route_count, coverage["summary"]["buildable_dry_run_route_count"])
 
-    def test_parked_snapshot_strategy_builds_only_with_a_verified_artifact_pair(self):
-        parser = build_runtime_switch.build_parser()
-        variable_pairs = {
-            "ibkr": ("IBKR_FEATURE_SNAPSHOT_PATH", "IBKR_FEATURE_SNAPSHOT_MANIFEST_PATH"),
-            "longbridge": (
-                "LONGBRIDGE_FEATURE_SNAPSHOT_PATH",
-                "LONGBRIDGE_FEATURE_SNAPSHOT_MANIFEST_PATH",
-            ),
-        }
-        for platform, (snapshot_variable, manifest_variable) in variable_pairs.items():
-            with self.subTest(platform=platform):
-                target = build_runtime_switch.build_switch_target(
-                    parser.parse_args(
-                        [
-                            "--platform", platform,
-                            "--service-name", "demo-service",
-                            "--target-name", f"snapshot-{platform}",
-                            "--strategy-profile", "hk_low_vol_dividend_quality_snapshot",
-                            "--execution-mode", "dry_run",
-                            "--extra-variable", f"{snapshot_variable}=gs://verified-artifacts/factor.csv",
-                            "--extra-variable", f"{manifest_variable}=gs://verified-artifacts/factor.csv.manifest.json",
-                        ]
-                    )
-                )
-                self.assertEqual(runtime_settings.effective_execution_mode(target["runtime_target"]), "dry_run")
-                self.assertTrue(target["runtime_target"]["dry_run_only"])
-                self.assertEqual(
-                    target["extra_variables"][snapshot_variable],
-                    "gs://verified-artifacts/factor.csv",
-                )
-                self.assertEqual(
-                    target["extra_variables"][manifest_variable],
-                    "gs://verified-artifacts/factor.csv.manifest.json",
-                )
-                self.assertEqual(runtime_settings.validate_target(target), [])
-
     def test_runtime_target_rejects_unwired_paper_control_mode(self):
         _, target = self.load_target("examples/targets/schwab/live.example.json")
         target["runtime_target"]["strategy_profile"] = "soxl_soxx_trend_income"
@@ -2176,42 +2066,6 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             "platform qmt has no live runtime configuration",
         ):
             build_runtime_switch.build_switch_target(args)
-
-    def test_build_switch_target_defaults_binance_repository_scope(self):
-        parser = build_runtime_switch.build_parser()
-        args = parser.parse_args(
-            [
-                "--platform",
-                "binance",
-                "--target-name",
-                "default",
-                "--strategy-profile",
-                "crypto_live_pool_rotation",
-                "--plugin-mode",
-                "none",
-            ]
-        )
-
-        target = build_runtime_switch.build_switch_target(args)
-        assignments = {item.name: item.value for item in runtime_settings.build_assignments(target)}
-
-        self.assertEqual(target["github"]["repository"], "QuantStrategyLab/BinancePlatform")
-        self.assertEqual(target["github"]["variable_scope"], "repository")
-        self.assertEqual(target["runtime_target"]["platform_id"], "binance")
-        self.assertEqual(target["runtime_target"]["service_name"], "binance-platform")
-        self.assertEqual(target["runtime_target"]["market"], "CRYPTO")
-        self.assertEqual(target["runtime_target"]["market_calendar"], "24/7")
-        self.assertEqual(target["runtime_target"]["market_timezone"], "UTC")
-        self.assertNotIn("BINANCE_DRY_RUN", assignments)
-        self.assertEqual(
-            target["runtime_target"]["scheduler"],
-            {
-                "timezone": "UTC",
-                "main_time": "0,30 * * * *",
-                "probe_time": "0 6,18 * * *",
-                "precheck_time": "55 5 * * *",
-            },
-        )
 
     def test_build_switch_target_uses_weekday_trigger_for_monthly_dca(self):
         parser = build_runtime_switch.build_parser()
@@ -2691,44 +2545,6 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         self.assertEqual(selected["IBKR_MARKET_SIGNAL_REQUIRED"], "true")
         self.assertEqual(selected["IBKR_MARKET_SIGNAL_FALLBACK_MODE"], "last_valid")
 
-    def test_build_switch_target_uses_snapshot_scheduler_window(self):
-        parser = build_runtime_switch.build_parser()
-        args = parser.parse_args(
-            [
-                "--platform",
-                "longbridge",
-                "--target-name",
-                "hk",
-                "--strategy-profile",
-                "hk_low_vol_dividend_quality_snapshot",
-                "--execution-mode",
-                "paper",
-                "--plugin-mode",
-                "none",
-                "--extra-variables-json",
-                json.dumps(
-                    {
-                        "LONGBRIDGE_FEATURE_SNAPSHOT_PATH": "gs://manual/snapshot.csv",
-                        "LONGBRIDGE_FEATURE_SNAPSHOT_MANIFEST_PATH": (
-                            "gs://manual/snapshot.csv.manifest.json"
-                        ),
-                    }
-                ),
-            ]
-        )
-
-        target = build_runtime_switch.build_switch_target(args)
-
-        self.assertEqual(
-            target["runtime_target"]["scheduler"],
-            {
-                "timezone": "Asia/Hong_Kong",
-                "main_time": "45 15 1-7 * *",
-                "probe_time": "35 9,15 1-7 * *",
-                "precheck_time": "45 9 1-7 * *",
-            },
-        )
-
     def test_build_switch_target_auto_configures_ibkr_snapshot_artifacts(self):
         cases = {
             "russell_top50_leader_rotation": (
@@ -2812,68 +2628,6 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
 
         self.assertEqual(selected["IBKR_FEATURE_SNAPSHOT_PATH"], "")
         self.assertEqual(selected["IBKR_FEATURE_SNAPSHOT_MANIFEST_PATH"], "")
-
-    def test_snapshot_strategy_uses_verified_catalog_artifact_pair(self):
-        args = build_runtime_switch.build_parser().parse_args(
-            [
-                "--platform",
-                "longbridge",
-                "--target-name",
-                "hk",
-                "--strategy-profile",
-                "hk_low_vol_dividend_quality_snapshot",
-                "--execution-mode",
-                "paper",
-                "--plugin-mode",
-                "none",
-            ]
-        )
-
-        target = build_runtime_switch.build_switch_target(args)
-        assignments = {item.name: item.value for item in runtime_settings.build_assignments(target)}
-
-        snapshot_path = (
-            "gs://<bucket>/strategy-artifacts/hk_equity/"
-            "hk_low_vol_dividend_quality_snapshot_staging/"
-            "hk_low_vol_dividend_quality_snapshot_factor_snapshot_latest.csv"
-        )
-        self.assertEqual(assignments["LONGBRIDGE_FEATURE_SNAPSHOT_PATH"], snapshot_path)
-        self.assertEqual(
-            assignments["LONGBRIDGE_FEATURE_SNAPSHOT_MANIFEST_PATH"],
-            f"{snapshot_path}.manifest.json",
-        )
-
-    def test_snapshot_strategy_accepts_explicit_platform_artifact_pair(self):
-        args = build_runtime_switch.build_parser().parse_args(
-            [
-                "--platform",
-                "longbridge",
-                "--target-name",
-                "hk",
-                "--strategy-profile",
-                "hk_low_vol_dividend_quality_snapshot",
-                "--execution-mode",
-                "paper",
-                "--plugin-mode",
-                "none",
-                "--extra-variables-json",
-                json.dumps(
-                    {
-                        "LONGBRIDGE_FEATURE_SNAPSHOT_PATH": "gs://manual/snapshot.csv",
-                        "LONGBRIDGE_FEATURE_SNAPSHOT_MANIFEST_PATH": (
-                            "gs://manual/snapshot.csv.manifest.json"
-                        ),
-                    }
-                ),
-            ]
-        )
-
-        target = build_runtime_switch.build_switch_target(args)
-
-        self.assertEqual(
-            target["extra_variables"]["LONGBRIDGE_FEATURE_SNAPSHOT_PATH"],
-            "gs://manual/snapshot.csv",
-        )
 
     def test_non_snapshot_strategy_rejects_snapshot_artifact_override(self):
         args = build_runtime_switch.build_parser().parse_args(
@@ -2978,13 +2732,12 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         registry = build_config.build_runtime_artifact_evidence_registry(config)
 
         self.assertEqual(registry["schema_version"], "runtime_artifact_evidence_registry.v1")
-        self.assertEqual(registry["summary"]["required_artifact_count"], 3)
+        self.assertEqual(registry["summary"]["required_artifact_count"], 2)
         self.assertEqual(
             {entry["profile"] for entry in registry["entries"]},
             {
                 "global_etf_rotation",
                 "russell_top50_leader_rotation",
-                "hk_low_vol_dividend_quality_snapshot",
             },
         )
         self.assertTrue(all(entry["max_age_days"] >= 1 for entry in registry["entries"]))
@@ -3011,10 +2764,10 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
 
     def test_build_config_rejects_invalid_deployment_topology(self):
         config = build_config.load_config()
-        config["platforms"]["binance"]["deployment"]["settings_activation"] = "cloud_run_sync_workflow"
+        config["platforms"]["qmt"]["deployment"]["settings_activation"] = "cloud_run_sync_workflow"
 
         self.assertIn(
-            "platform binance: settings_activation 'cloud_run_sync_workflow' "
+            "platform qmt: settings_activation 'cloud_run_sync_workflow' "
             "requires runtime_model 'cloud_run'",
             build_config.validate(config),
         )
@@ -3040,10 +2793,10 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
 
     def test_build_config_rejects_strategy_scheduler_market_timezone_mismatch(self):
         config = build_config.load_config()
-        config["strategies"]["global_etf_rotation"]["scheduler_profile"] = "hk_daily"
+        config["strategies"]["global_etf_rotation"]["scheduler_profile"] = "cn_daily"
 
         self.assertIn(
-            "strategy global_etf_rotation: scheduler timezone 'Asia/Hong_Kong' "
+            "strategy global_etf_rotation: scheduler timezone 'Asia/Shanghai' "
             "must match market_timezone 'America/New_York'",
             build_config.validate(config),
         )
@@ -3051,12 +2804,12 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
     def test_build_config_rejects_plugin_scheduler_market_timezone_mismatch(self):
         config = build_config.load_config()
         config["strategies"]["ibit_smart_dca"]["scheduler_profile_by_plugin"] = {
-            "ibit_zscore_exit": "hk_daily"
+            "ibit_zscore_exit": "cn_daily"
         }
 
         self.assertIn(
             "strategy ibit_smart_dca: plugin ibit_zscore_exit scheduler timezone "
-            "'Asia/Hong_Kong' must match market_timezone 'America/New_York'",
+            "'Asia/Shanghai' must match market_timezone 'America/New_York'",
             build_config.validate(config),
         )
 
@@ -3112,7 +2865,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         )
 
     def test_runtime_target_scheduler_rejects_extra_fields(self):
-        _, target = self.load_target("python/tests/fixtures/retired_hk_combo_target.json")
+        _, target = self.load_target("python/tests/fixtures/retired_cn_combo_target.json")
         target["runtime_target"]["scheduler"]["offset_minutes"] = 10
 
         self.assertIn(
@@ -3121,7 +2874,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         )
 
     def test_runtime_target_scheduler_requires_timezone(self):
-        _, target = self.load_target("python/tests/fixtures/retired_hk_combo_target.json")
+        _, target = self.load_target("python/tests/fixtures/retired_cn_combo_target.json")
         target["runtime_target"]["scheduler"].pop("timezone")
 
         self.assertIn(
@@ -3152,9 +2905,9 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         target = build_runtime_switch.build_switch_target(args)
         target["runtime_target"].update(
             {
-                "market": "HK",
-                "market_calendar": "XHKG",
-                "market_timezone": "Asia/Hong_Kong",
+                "market": "CN",
+                "market_calendar": "SSE",
+                "market_timezone": "Asia/Shanghai",
             }
         )
 
@@ -3185,7 +2938,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             ]
         )
         target = build_runtime_switch.build_switch_target(args)
-        target["runtime_target"]["scheduler"]["timezone"] = "Asia/Hong_Kong"
+        target["runtime_target"]["scheduler"]["timezone"] = "Asia/Shanghai"
 
         self.assertIn(
             "runtime_target.scheduler.timezone must match strategy domain us_equity: "

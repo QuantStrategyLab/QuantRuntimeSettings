@@ -15,16 +15,16 @@ let fetchAttempts = 0;
 globalThis.fetch = async () => { fetchAttempts++; throw new Error("synthetic_network_off"); };
 
 const account = {
-  key: "default", label: "Binance", target_name: "crypto_live_pool_rotation",
-  runtime_status_target_id: "binance.crypto_live_pool_rotation", supported_domains: ["crypto"],
-  service_name: "binance-platform", default_execution_mode: "live",
+  key: "default", label: "Firstrade", target_name: "primary",
+  runtime_status_target_id: "firstrade.primary", supported_domains: ["us_equity"],
+  service_name: "firstrade-platform", default_execution_mode: "live",
 };
 // With no network the Worker answers with the read_failed evidence fallback, whose
 // only per-build difference is observed_at — the exact shape the live cron produces.
 const env = {
   SESSION_SECRET: "synthetic-dedup-only",
   ALLOWED_GITHUB_LOGINS: "fixture-reader",
-  STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ binance: [account] }),
+  STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ firstrade: [account] }),
   STRATEGY_SWITCH_CONFIG: {
     async get(key) {
       if (key === "current_strategies_cache") cacheGets++;
@@ -59,7 +59,7 @@ const storedCache = () => {
   const raw = store.get("current_strategies_cache");
   return raw ? JSON.parse(raw) : null;
 };
-const currentStrategies = body => body?.currentStrategies?.binance?.default;
+const currentStrategies = body => body?.currentStrategies?.firstrade?.default;
 const assertServesScheduled = (body, label) => {
   assert.deepEqual(body.currentStrategies, scheduledCache.data,
     `${label}: /api/config must contain the stored current-strategy data`);
@@ -90,7 +90,7 @@ await Promise.allSettled(pending);
 pending = [];
 assert.equal(puts, 1, "scheduled refresh must write the cache once");
 const scheduledCache = storedCache();
-assert.ok(scheduledCache.data.binance.default.execution_evidence.observed_at,
+assert.ok(scheduledCache.data.firstrade.default.execution_evidence.observed_at,
   "the fixture payload must include the per-build stamp the production payload has");
 const seededTs = scheduledCache.ts;
 
@@ -211,12 +211,12 @@ assert.notEqual(
 // really did render must keep the window, otherwise the guard silently disables
 // the whole optimization.
 assert.equal(isDegradedCurrentStrategies({
-  binance: { default: { execution_evidence: { status: "read_failed", observed_at: "2026-11-01T04:00:00.000Z" } } },
+  firstrade: { default: { execution_evidence: { status: "read_failed", observed_at: "2026-11-01T04:00:00.000Z" } } },
 }), true, "the evidence-only read_failed shape must count as degraded");
 assert.equal(isDegradedCurrentStrategies(evidencePayload("2026-11-01T04:00:00.000Z", "100")), false,
   "a rendered payload must not count as degraded");
 assert.equal(isDegradedCurrentStrategies({
-  binance: { default: { execution_evidence: { status: "read_failed" }, current_strategy: "x" } },
+  firstrade: { default: { execution_evidence: { status: "read_failed" }, current_strategy: "x" } },
 }), false, "an account carrying strategy data is not degraded");
 assert.equal(isDegradedCurrentStrategies({}), false,
   "an unconfigured account set is not a read failure");

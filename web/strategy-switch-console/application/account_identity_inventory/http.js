@@ -280,11 +280,9 @@ function respond(body, status = 200, extra = {}) {
   }) });
 }
 
-// Exactly these three bindings, read by literal name. No caller-selected name.
+// Only the account options binding, read by literal name. No caller-selected name.
 const ENV_BINDINGS = Object.freeze([
   ["STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON", env => env.STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON],
-  ["BINANCE_ACCOUNT_FACTS_BINDING_JSON", env => env.BINANCE_ACCOUNT_FACTS_BINDING_JSON],
-  ["BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON", env => env.BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON],
 ]);
 
 const encoder = new TextEncoder();

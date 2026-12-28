@@ -42,7 +42,7 @@ Rotate credentials at the provider first → update Secret Manager / Environment
 
 ## Operational pins (diagnostic run IDs)
 
-When one-off KV diagnostics restrict allowed `source_run_id` values, store the allowed value in a GitHub Environment secret/variable (such as `BINANCE_ACCOUNT_FACTS_ALLOWED_SOURCE_RUN_ID`) rather than embedding production run IDs as public workflow defaults.
+When one-off KV diagnostics restrict allowed `source_run_id` values, store the allowed value in a GitHub Environment secret/variable rather than embedding production run IDs as public workflow defaults.
 
 ## Telegram / QuantSentinel and route aliases (P0-06)
 

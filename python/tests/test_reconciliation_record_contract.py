@@ -95,7 +95,7 @@ class ReconciliationRecordContractTest(unittest.TestCase):
                     "artifact_sha256": self._sha("5"),
                 },
                 "pipeline": {
-                    "id": "crypto-live-pool-pipelines",
+                    "id": "us-equity-snapshot-pipelines",
                     "revision": self._revision("6"),
                     "artifact_sha256": self._sha("7"),
                 },
@@ -326,7 +326,7 @@ class ReconciliationRecordContractTest(unittest.TestCase):
         mutations = (
             lambda value: value["deployment_bundle"].update({"bundle_sha256": self._sha("0")}),
             lambda value: value["activation"].update({"activation_id": "activation.other"}),
-            lambda value: value["target"].update({"platform": "binance-platform"}),
+            lambda value: value["target"].update({"platform": "other-platform"}),
             lambda value: value["expected_identity"].update({"revision": self._revision("0")}),
         )
         for mutate in mutations:

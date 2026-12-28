@@ -17,7 +17,7 @@ settles, retries or renews it.
 | SQL tables in `runtime-instances` and `console-kv-directory-v1` | `schema`, `sql`, `finalize` sections | A fixed server-side table allowlist. Unknown tables are named and counted, not paged. |
 | Durable Object KV in both objects | `do_kv` section | Every retained key, with an identity projection per known family; unknown keys are named and flagged without their values. |
 | Worker KV namespace | Optional `kv` section, or the provider API | Direct `list`/`get` only. Values are fetched only for reviewed identity-bearing families. |
-| Deployed configuration bindings | Optional `env` section | Exactly `STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON`, `BINANCE_ACCOUNT_FACTS_BINDING_JSON` and `BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON`. |
+| Deployed configuration bindings | Optional `env` section | Only `STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON`. |
 | External files, GCS archives, publisher configuration | Not covered | Needs owner-supplied evidence. The assembler reports this group as `external_evidence_required`. |
 
 ## Route contract
@@ -62,8 +62,8 @@ never echo stored values, statements, cookies or provider text.
   path and before `alarm`. The statement sequence is unchanged; ordinary
   methods reach SQL through the `sql` accessor, which initializes first.
 - **Dispatch order.** The internal path `/internal/account-identity-inventory`
-  is handled before `initializeStorage()` and before any ordinary command,
-  including the Binance detail command. A fresh object therefore reports
+  is handled before `initializeStorage()` and before any ordinary command.
+  A fresh object therefore reports
   `schema_absent`; an old schema reports exact missing tables and columns. The
   reader never creates or upgrades anything.
 - **Read contract.** Under [ADR 0002](adr/0002-observation-and-identity-boundaries.md)

@@ -46,11 +46,11 @@ Every strategy's `allowed_execution_modes` must include `dry_run`. The health re
 
 When a strategy requires `runtime_artifacts.feature_snapshot.required=true`, a default buildable route must configure paired `gs://<bucket>/...` snapshot and manifest URIs. Missing artifacts mark the strategy **PARKED**, fail `strategy_platform_dry_run_coverage` critically, and keep execution off rather than guessing URIs.
 
-Currently `global_etf_rotation`, `russell_top50_leader_rotation` (published by [UsEquitySnapshotPipelines](https://github.com/QuantStrategyLab/UsEquitySnapshotPipelines)), and `hk_low_vol_dividend_quality_snapshot` (published by [HkEquitySnapshotPipelines](https://github.com/QuantStrategyLab/HkEquitySnapshotPipelines)) enforce this requirement; automated health repairs only inspect, park, notify, and re-verify without fabricating artifacts or advancing lifecycles.
+Currently `global_etf_rotation` and `russell_top50_leader_rotation` (published by [UsEquitySnapshotPipelines](https://github.com/QuantStrategyLab/UsEquitySnapshotPipelines)) enforce this requirement; automated health repairs only inspect, park, notify, and re-verify without fabricating artifacts or advancing lifecycles.
 
 ### Read-only artifact evidence gate
 
-`Runtime Artifact Evidence Gate` generates the full required-artifact manifest from `platform-config.json` and verifies with a read-only identity that objects are readable, manifest strategy identity and SHA-256 match the snapshot, and `snapshot_as_of` stays within freshness budgets (5 calendar days for daily global ETFs covering weekends plus one holiday; 40 calendar days for monthly Russell and HK snapshots). It emits receipts and alerts only without publishing data, editing URIs, modifying targets, or submitting orders.
+`Runtime Artifact Evidence Gate` generates the full required-artifact manifest from `platform-config.json` and verifies with a read-only identity that objects are readable, manifest strategy identity and SHA-256 match the snapshot, and `snapshot_as_of` stays within freshness budgets (5 calendar days for daily global ETFs covering weekends plus one holiday; 40 calendar days for monthly Russell snapshots). It emits receipts and alerts only without publishing data, editing URIs, modifying targets, or submitting orders.
 
 ## Plugin boundary
 

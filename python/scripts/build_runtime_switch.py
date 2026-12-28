@@ -171,7 +171,6 @@ DEFAULT_VARIABLE_SCOPE = {
     "schwab": "repository",
     "firstrade": "repository",
     "qmt": "repository",
-    "binance": "repository",
 }
 REPOSITORY_SCOPED_SERVICE_INVENTORY_PLATFORMS = frozenset(
     {"longbridge", "schwab", "firstrade"}
@@ -180,7 +179,6 @@ DEFAULT_SERVICE_NAME = {
     "schwab": "charles-schwab-quant-service",
     "firstrade": "firstrade-quant-service",
     "qmt": "qmt-quant-service",
-    "binance": "binance-platform",
 }
 PLATFORM_ALIASES = {
     "firsttrade": "firstrade",

@@ -8,18 +8,18 @@ import worker, { __test, initializeDirectory } from "./helpers/directory_worker.
 
 const require = createRequire(new URL("../web/strategy-switch-console/package.json", import.meta.url));
 const { Miniflare } = require(process.env.QRT_MINIFLARE_MODULE || "miniflare");
-const targetId = "binance.crypto_live_pool_rotation";
+const targetId = "firstrade.primary";
 const longbridgeAccounts = ["paper", "hk", "sg"].map(key => ({ key, label: `LongBridge ${key}`, target_name: key,
-  runtime_status_target_id: `longbridge.${key}`, supported_domains: [key === "sg" ? "us_equity" : "hk_equity"],
+  runtime_status_target_id: `longbridge.${key}`, supported_domains: ["us_equity"],
   service_name: `longbridge-quant-${key}-service`, broker_environment: key === "paper" ? "paper" : "live",
   default_execution_mode: "live" }));
-const account = { key: "default", label: "Binance", target_name: "crypto_live_pool_rotation", runtime_status_target_id: targetId,
-  supported_domains: ["crypto"], service_name: "binance-platform", default_execution_mode: "live" };
+const account = { key: "default", label: "Firstrade", target_name: "primary", runtime_status_target_id: targetId,
+  supported_domains: ["us_equity"], service_name: "firstrade-platform", default_execution_mode: "live" };
 const nativeBinding = { schema_version: "qrs.account-diagnosis-native.v1", project: "QuantStrategyLab/QuantRuntimeSettings",
   resource: "https://native.invalid", audience: "quant-fixture", provider: "dot", profile: "account-diagnosis",
   model: "synthetic-model", worker: "synthetic-quant-worker" };
 const bindings = { SESSION_SECRET: "synthetic-only-session-key", STRATEGY_SWITCH_ADMIN_LOGINS: "fixture-admin",
-  ALLOWED_GITHUB_LOGINS: "fixture-reader", STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ binance: [account], longbridge: longbridgeAccounts }),
+  ALLOWED_GITHUB_LOGINS: "fixture-reader", STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ firstrade: [account], longbridge: longbridgeAccounts }),
   EXECUTION_EVIDENCE_SYNC_TOKEN: "synthetic-lifecycle-token", ACCOUNT_DIAGNOSIS_SYNC_TOKEN: "synthetic-diagnosis-token",
   ACCOUNT_DIAGNOSIS_AUTO_ENABLED: "false", RUNTIME_SETTINGS_DISPATCH_TOKEN: "synthetic-dispatch-token",
   ACCOUNT_DIAGNOSIS_NATIVE_BINDING_JSON: JSON.stringify(nativeBinding) };
@@ -61,16 +61,16 @@ async function nativeService(request) {
   if (!record) return new Response("{}", { status: 404 });
   return Response.json(mutate(structuredClone(record)));
 }
-function source({ platform = "binance", target = targetId, guard = "pass", heartbeat = "pass", configured = "enabled",
+function source({ platform = "firstrade", target = targetId, guard = "pass", heartbeat = "pass", configured = "enabled",
   enabled = true, scheduler = "enabled", stamp = new Date().toISOString(), sourceId = "diagnosis-fixture" } = {}) {
   return { schema_version: "qsl_runtime_target_lifecycle_source_snapshot.v1", source_id: sourceId, generated_at: stamp,
     computed_at: stamp, data_status: "ready", targets: [{ target_id: target,
-      target: { platform, configured_state: configured, execution_mode: platform === "binance" ? "live" : "dry_run" },
+      target: { platform, configured_state: configured, execution_mode: platform === "firstrade" ? "live" : "dry_run" },
       monitoring: { runtime_guard: guard, execution_heartbeat: heartbeat },
       disposition: { code: ["attention", "unavailable"].includes(guard) || ["attention", "unavailable"].includes(heartbeat) ? "parked" : configured === "disabled" ? "continue_disabled_validation" : "continue_enabled_monitoring",
         reason_code: guard === "attention" ? "runtime_guard_attention" : heartbeat === "attention" ? "execution_heartbeat_attention" : guard === "unavailable" || heartbeat === "unavailable" ? "monitoring_unavailable" : "none" },
       no_order: true, deployment: { observed_at: stamp, runtime_enabled: enabled, scheduler_state: scheduler,
-        strategy_profile: null, execution_mode: platform === "binance" ? "live" : "dry_run" } }], errors: [] };
+        strategy_profile: null, execution_mode: platform === "firstrade" ? "live" : "dry_run" } }], errors: [] };
 }
 let mf, persist, runtimeOptions, groups = 0;
 async function group(name, fn) { await fn(); groups++; console.log(`PASS ${groups}: ${name}`); }
@@ -119,7 +119,7 @@ async function call(path, { method = "GET", body, auth = "user", origin = "https
   return { status: response.status, body: await response.json() };
 }
 const seed = value => call("/api/internal/sync-runtime-target-lifecycle-source", { method: "POST", auth: "source", origin: "", body: source(value) });
-const create = (platform = "binance", key = "default", trigger = "manual_check") => call("/api/account-diagnosis", { method: "POST", body: { platform, key, trigger } });
+const create = (platform = "firstrade", key = "default", trigger = "manual_check") => call("/api/account-diagnosis", { method: "POST", body: { platform, key, trigger } });
 const readback = (id, action = "readback", more = {}) => call(`/api/internal/account-diagnosis/${id}`, {
   method: "POST", auth: "internal", origin: "", body: { request_id: id, action, ...more } });
 const taskFor = requestId => records.get(idempotency.get(`qrs-account-diagnosis:${requestId}`));
@@ -137,11 +137,11 @@ try {
   });
   await group("original auth, same-origin, body and target qualification gates", async () => {
     await reset(); await seed();
-    assert.equal((await call("/api/account-diagnosis?platform=binance&key=default", { auth: "none" })).status, 401);
-    assert.equal((await call("/api/account-diagnosis", { method: "POST", body: { platform: "binance", key: "default", trigger: "manual_check" }, origin: "https://wrong.invalid" })).status, 403);
-    assert.equal((await call("/api/account-diagnosis", { method: "POST", body: { platform: "binance", key: "default", trigger: "manual_check", task_id: "forged" } })).status, 400);
-    assert.equal((await create("binance", "missing")).status, 409);
-    assert.equal((await create("binance", "default", "incident")).status, 409);
+    assert.equal((await call("/api/account-diagnosis?platform=firstrade&key=default", { auth: "none" })).status, 401);
+    assert.equal((await call("/api/account-diagnosis", { method: "POST", body: { platform: "firstrade", key: "default", trigger: "manual_check" }, origin: "https://wrong.invalid" })).status, 403);
+    assert.equal((await call("/api/account-diagnosis", { method: "POST", body: { platform: "firstrade", key: "default", trigger: "manual_check", task_id: "forged" } })).status, 400);
+    assert.equal((await create("firstrade", "missing")).status, 409);
+    assert.equal((await create("firstrade", "default", "incident")).status, 409);
     assert.equal(posts(), 0);
   });
   await group("one actual generic task, same business identity and dedupe", async () => {
@@ -156,9 +156,9 @@ try {
     assert.equal(rechecks.length, 0);
     running(record); assert.equal((await readback(id)).body.task.status, "running");
     complete(record); const accepted = await readback(id); assert.equal(accepted.body.task.status, "succeeded");
-    assert.equal(rechecks.length, 1); assert.match(rechecks[0].url, /BinancePlatform\/actions\/workflows\/runtime-target-lifecycle\.yml\/dispatches$/);
+    assert.equal(rechecks.length, 1); assert.match(rechecks[0].url, /FirstradePlatform\/actions\/workflows\/runtime-target-lifecycle\.yml\/dispatches$/);
     assert.equal((await readback(id)).body.replayed, true); assert.equal(rechecks.length, 1);
-    const publicRead = await call("/api/account-diagnosis?platform=binance&key=default");
+    const publicRead = await call("/api/account-diagnosis?platform=firstrade&key=default");
     assert.equal(publicRead.body.task.status, "succeeded"); assert.ok(!("native" in publicRead.body.task));
   });
   await group("LongBridge exact paper/hk/sg identity and deterministic target recheck", async () => {
@@ -233,17 +233,17 @@ try {
     complete(taskFor(id)); await readback(id);
     for (const [change, expected] of [[{ guard: "attention" }, "attention"], [{ guard: "unavailable" }, "unavailable"], [{ heartbeat: "not_due" }, "passed"]]) {
       await new Promise(resolve => setTimeout(resolve, 10)); await seed(change);
-      const read = await call("/api/account-diagnosis?platform=binance&key=default");
+      const read = await call("/api/account-diagnosis?platform=firstrade&key=default");
       assert.equal(read.body.task.recheck_status, expected);
       assert.equal("checks" in read.body.task, false); assert.equal("native" in read.body.task, false);
     }
     await seed({ configured: "disabled", enabled: false, scheduler: "paused", heartbeat: "not_applicable" });
-    assert.equal((await create("binance", "default", "incident")).status, 409);
+    assert.equal((await create("firstrade", "default", "incident")).status, 409);
     assert.equal((await create()).status, 202);
     await seed({ stamp: "2020-01-01T00:00:00Z" });
-    assert.equal((await create("binance", "default", "incident")).status, 200, "stale changed fingerprint keeps unclosed original task");
+    assert.equal((await create("firstrade", "default", "incident")).status, 200, "stale changed fingerprint keeps unclosed original task");
     assert.equal(posts(), 2);
-    assert.equal((await call("/api/account-diagnosis?platform=binance&key=default")).status, 200);
+    assert.equal((await call("/api/account-diagnosis?platform=firstrade&key=default")).status, 200);
   });
   await group("unknown remains reserved across24h and a new fingerprint", async () => {
     await reset(); await seed(); loseSubmit = true; const made = await create(), id = made.body.request_id;
@@ -270,7 +270,7 @@ try {
   });
   await group("retired legacy identity remains readable but cannot acquire a native task", async () => {
     await reset(); await seed();
-    const made = await command({ action: "diagnosis_create", request_id: "11111111-1111-4111-8111-111111111111", platform: "binance", key: "default", target_id: targetId,
+    const made = await command({ action: "diagnosis_create", request_id: "11111111-1111-4111-8111-111111111111", platform: "firstrade", key: "default", target_id: targetId,
       trigger: "manual_check", observed_at: new Date().toISOString(), checks: {}, state_fingerprint: "historical",
       created_at: "2000-01-01T00:00:00Z", now: Date.now() });
     const attempt = await create(); assert.equal(attempt.body.request_id, made.task.request_id); assert.equal(posts(), 0);
@@ -332,7 +332,7 @@ try {
     // Focused function boundary: stub only the durable command and clock, no network.
     const realNow = Date.now; let now = realNow(), frozen, transportCalls = 0;
     const actions = [];
-    const fixtureTask = { request_id: "intent-deadline", platform: "binance", key: "default", target_id: targetId,
+    const fixtureTask = { request_id: "intent-deadline", platform: "firstrade", key: "default", target_id: targetId,
       trigger: "manual_check", observed_at: new Date(now).toISOString(), checks: {}, status: "queued" };
     const env = { ACCOUNT_DIAGNOSIS_NATIVE_BINDING_JSON: JSON.stringify(nativeBinding),
       ACCOUNT_DIAGNOSIS_NATIVE_TRANSPORT: { fetch() { transportCalls++; throw Error("must not call"); } },

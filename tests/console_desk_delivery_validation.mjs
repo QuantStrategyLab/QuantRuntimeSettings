@@ -31,11 +31,10 @@ test("Worker serves every clean-build resource with identical bytes", async () =
 });
 
 for (const scenario of ["ok", "degraded"]) {
-  for (const [target, domain, profile, eligibility, modes, counts] of [
-    ["binance/spot", "crypto", "crypto_btc_dca", "no_live", ["paper", "dry_run"], { all: 1, eligible: 0, paper: 1, blocked: 0 }],
-    ["longbridge/hk", "hk_equity", "hk_global_etf_tactical_rotation", "blocked", ["dry_run"], { all: 1, eligible: 0, paper: 0, blocked: 1 }],
+  for (const [target, domain, profile, eligibility, modes] of [
+    ["longbridge/hk", "us_equity", "us_equity_combo_core", "eligible", ["dry_run", "paper", "live"]],
   ]) {
-    test(`${scenario}: ${target} exposes only its domain and preserves research restrictions`, async () => {
+    test(`${scenario}: ${target} exposes the US catalog for the HK account`, async () => {
       const api = createDeskApi({ forcedScenario: scenario, delayMs: 0,
         fetchJson: async () => { throw new Error("mock catalog must not fetch"); } });
       const { data, source } = await api.switchStrategies(target);
@@ -46,8 +45,7 @@ for (const scenario of ["ok", "degraded"]) {
       assert.deepEqual([data.domain.status, data.domain.value], ["known", domain]);
       assert.equal(data.strategies.status, "known");
       const rows = data.strategies.value;
-      assert.ok(rows.length > 0);
-      for (const entry of rows) assert.equal(entry.domain, domain, "no US catalog inherited");
+      assert.ok(rows.length > 0 && rows.every(entry => entry.domain === domain));
       const entry = rows.find(entry => entry.profile === profile);
       assert.ok(entry, "existing target strategy is represented");
       assert.deepEqual([entry.eligibility.status, entry.eligibility.value], ["known", eligibility]);

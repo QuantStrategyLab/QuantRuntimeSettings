@@ -73,17 +73,6 @@ export function defaultCredentialCalendarProjection({ ibkrRecord = null, overrid
       evaluated_at: evalIso,
       evidence_source: "unobserved",
     },
-    byId.get("cred_binance_live_dormant") || {
-      ...pickBase(REGISTERED_CREDENTIALS.cred_binance_live_dormant),
-      environment: "live",
-      applicability: "not_applicable",
-      suppression_reason: "platform_dormant_under_v2",
-      expires_at: null,
-      observed_at: evalIso,
-      evaluated_at: evalIso,
-      evidence_source: "operator_declared",
-      typed_metadata: { dormant: true },
-    },
     byId.get("cred_firstrade_live_main") || {
       ...pickBase(REGISTERED_CREDENTIALS.cred_firstrade_live_main),
       environment: "live",

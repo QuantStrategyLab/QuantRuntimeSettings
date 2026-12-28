@@ -14,7 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
 UTC = timezone.utc
-PLATFORMS = {"longbridge", "firstrade", "schwab", "ibkr", "binance", "alpaca", "qmt", "ftmo"}
+PLATFORMS = {"longbridge", "firstrade", "schwab", "ibkr", "alpaca", "qmt", "ftmo"}
 FIELDS = {"cash", "positions", "orders", "fills"}
 
 
@@ -232,9 +232,6 @@ class CloudIO:
         return result is not False
 
     def read_day(self, target, day):
-        if target["archive"].get("kind") == "binance_detail":
-            result = self.read_endpoint(target["archive"], day)
-            return [] if result is None else [result["report"]]
         bucket, prefix = self.gcs(day_prefix(target["archive"]["prefix"], day))
         if not prefix.endswith("/"):
             raise AuditError("archive_configuration_invalid")
@@ -261,7 +258,7 @@ class CloudIO:
     def read_endpoint(self, config, day):
         parsed = urlsplit(config["url"])
         if (parsed.scheme != "https" or parsed.username or parsed.password or parsed.query or parsed.fragment
-                or not parsed.path.endswith(("/history", "/archive"))):
+                or not parsed.path.endswith("/history")):
             raise AuditError("history_configuration_invalid")
         token = self.env.get(config["token_env"])
         if not token:

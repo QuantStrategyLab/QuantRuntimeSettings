@@ -8,7 +8,7 @@
       "account_ref": "U•••0001",
       "account_suffix": "0001",
       "mode": {"status": "known", "value": "live", "observed_at": "2030-01-07T14:31:12Z"},
-      "domains": ["us_equity", "hk_equity"],
+      "domains": ["us_equity"],
       "current_strategy": {
         "status": "known",
         "value": {"profile": "tqqq_growth_income", "label": "TQQQ Growth Income"},

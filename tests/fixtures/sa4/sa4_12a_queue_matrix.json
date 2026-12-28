@@ -164,7 +164,7 @@
         "credential_maintenance": {
           "status": "ok", "observed_at": "2030-01-08T14:59:00Z", "cap": null, "truncated": false, "corrupt_omitted_count": 0, "errors": [],
           "csa26_records": [
-            { "platform": "binance", "credential_kind": "ed25519_key", "expires_at": "2030-01-12T00:00:00Z", "last_rotated_at": "2029-12-01T00:00:00Z" },
+            { "platform": "ibkr", "credential_kind": "flex_token", "expires_at": "2030-01-12T00:00:00Z", "last_rotated_at": "2029-12-01T00:00:00Z" },
             { "platform": "schwab", "credential_kind": "oauth_refresh", "expires_at": "2030-01-07T00:00:00Z", "last_rotated_at": "2029-11-01T00:00:00Z" }
           ]
         }
@@ -174,7 +174,7 @@
         "actionable_count": 3,
         "blocked_or_expired_count": 2,
         "total_unresolved": 5,
-        "csa26_platforms_included": ["binance", "schwab"]
+        "csa26_platforms_included": ["ibkr", "schwab"]
       }
     }
   ]

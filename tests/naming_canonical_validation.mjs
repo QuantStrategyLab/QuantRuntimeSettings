@@ -91,16 +91,15 @@ assert.equal(
 // 2. Exact key equality between CANONICAL_RISK_TIER_MAP and RISK_TIER_POLICY_BINDINGS.
 assert.deepEqual(Object.keys(CANONICAL_RISK_TIER_MAP), Object.keys(RISK_TIER_POLICY_BINDINGS));
 
-// 3. Platform slugs: closed 5, binance dormant, zero active A-share venue.
-assert.deepEqual(CANONICAL_PLATFORM_SLUGS, ["schwab", "firstrade", "ibkr", "longbridge", "binance"]);
+// 3. Platform slugs exclude unsupported venues.
+assert.deepEqual(CANONICAL_PLATFORM_SLUGS, ["schwab", "firstrade", "ibkr", "longbridge"]);
 assert.deepEqual(CANONICAL_ENVIRONMENTS, ["live", "paper", "research"]);
-assert.deepEqual(CANONICAL_MARKETS, ["us", "hk", "global", "crypto"]);
+assert.deepEqual(CANONICAL_MARKETS, ["us", "global"]);
 assert.deepEqual(CANONICAL_STRATEGY_DISPOSITIONS, ["active_pilot", "phase8_review", "archived"]);
 
 for (const slug of CANONICAL_PLATFORM_SLUGS) {
   assert.equal(isValidPlatformSlug(slug), true, `expected valid platform slug ${slug}`);
 }
-assert.equal(CANONICAL_NAMING_REGISTRY.platforms.binance.status, "dormant");
 for (const activeSlug of ["schwab", "firstrade", "ibkr", "longbridge"]) {
   assert.equal(CANONICAL_NAMING_REGISTRY.platforms[activeSlug].status, "active");
 }
@@ -116,11 +115,6 @@ for (const badSlug of ["cn_a_share", "interactive-brokers", "longport", "alpaca"
   withAshare.platforms.cn_a_share = { slug: "cn_a_share", status: "active", label_zh: "A股", label_en: "CN A-Share" };
   assert.equal(validateSchema(withAshare), false);
   assert.equal(validateNamingRegistry(withAshare).ok, false);
-
-  const withActiveBinance = cloneRegistry();
-  withActiveBinance.platforms.binance.status = "active";
-  assert.equal(validateSchema(withActiveBinance), false);
-  assert.equal(validateNamingRegistry(withActiveBinance).ok, false);
 }
 
 // 4. Account slot keys: accept canonical tuples, reject raw brokerage IDs & unsafe private locators.
@@ -132,8 +126,6 @@ for (const validSlot of [
   "longbridge:paper:pilot",
   "schwab:live:main",
   "firstrade:live:main",
-  "binance:live:dormant",
-  "binance:research:archive",
 ]) {
   const parsed = parseAccountSlotKey(validSlot);
   assert.equal(parsed.ok, true, `expected valid slot ${validSlot}`);
@@ -219,7 +211,6 @@ for (const validStrategy of [
   "us_soxl_trend_daily",
   "us_soxx_core_daily",
   "global_etf_rot_weekly",
-  "hk_div_qual_daily",
   "us_ibit_dca_weekly",
 ]) {
   assert.equal(isValidStrategyProfileId(validStrategy), true, `expected valid strategy ${validStrategy}`);
@@ -393,9 +384,6 @@ const aliasCases = [
   ["platforms", "ibkr", "ibkr", false],
   ["accounts", "ibkr:tqqq", "ibkr:live:a1", true],
   ["accounts", "longbridge:paper", "longbridge:paper:pilot", true],
-  ["accounts", "binance:live", "binance:live:dormant", true],
-  ["accounts", "binance:research:legacy", "binance:research:archive", true],
-  ["accounts", "binance:crypto_combo", "binance:research:archive", true],
   ["accounts", "ibkr:live:a1", "ibkr:live:a1", false],
   ["strategies", "tqqq_growth_income", "us_tqqq_trend_daily", true],
   ["strategies", "soxl_soxx_trend_income", "us_soxl_trend_daily", true],
@@ -607,10 +595,5 @@ assert.equal(isUnsafePrivateLocator(unsafeEmbeddedUserPath), true);
 assert.equal(isUnsafePrivateLocator("ibkr:live:a1"), false);
 assert.equal(isUnsafePrivateLocator("SOXL/SOXX Core Compounding (Cash Reserve)"), false);
 
-// Assert ADR 0002 R3 environment isolation for binance:live vs binance:research:archive.
-const binanceLiveAlias = resolveCanonicalAlias("accounts", "binance:live");
-assert.equal(binanceLiveAlias.ok, true);
-assert.equal(binanceLiveAlias.canonical, "binance:live:dormant");
-assert.notEqual(binanceLiveAlias.canonical, "binance:research:archive");
 
 console.log("naming_canonical_validation: PASS");

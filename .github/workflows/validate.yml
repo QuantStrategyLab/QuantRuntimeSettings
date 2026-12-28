@@ -144,8 +144,6 @@ jobs:
           node tests/console_v2_assets_validation.mjs
           node tests/console_deploy_safety_validation.mjs
           node --test tests/console_active_module_probe.test.mjs
-          node --test tests/binance_digest_reader_release.test.mjs
-          node --test tests/console_binance_desk_bff_unification.test.mjs
           npm ci --prefix web/strategy-switch-console/frontend
           node --test tests/console_946_patch_unit.test.mjs tests/console_54e_baseline_report.test.mjs tests/console_946_54e_patch.test.mjs tests/console_946_54e_pipeline_unit.test.mjs tests/console_946_backend_release.test.mjs tests/console_946_backend_workflow.test.mjs
           node --test tests/console_946_readonly_state.test.mjs tests/console_946_readonly_flow.test.mjs
@@ -197,15 +195,11 @@ jobs:
           node tests/digest_truthfulness_validation.mjs
           node tests/external_flow_receiver_validation.mjs
           node tests/external_flow_date_precision_validation.mjs
-          node tests/binance_account_facts_validation.mjs
-          node tests/binance_receiver_deploy_acceptance_validation.mjs
           node tests/account_facts_binding_workflow_validation.mjs
           node tests/firstrade_account_facts_preparation_validation.mjs
           node tests/ibkr_runtime_lifecycle_inspection_validation.mjs
           node tests/ibkr_primary_binding_backup_validation.mjs
           node tests/ibkr_daily_binding_comparison_validation.mjs
-          node tests/binance_daily_binding_validation.mjs
-          node tests/binance_daily_source_reader_validation.mjs
           node tests/ibkr_daily_setup_checks_validation.mjs
           node tests/ibkr_daily_version_prepare_validation.mjs
           node tests/ibkr_daily_setup_validation.mjs
@@ -251,7 +245,6 @@ jobs:
           node tests/sa4_desk_8a_9a_12a_na_validation.mjs
           node tests/strategy_health_snapshot_extract_validation.mjs
           node tests/adaptive_selection_snapshot_extract_validation.mjs
-          node tests/binance_private_scope_extract_validation.mjs
           node tests/execution_evidence_snapshot_extract_validation.mjs
           node tests/runtime_target_lifecycle_extract_validation.mjs
           node tests/runtime_daily_projection_extract_validation.mjs
@@ -268,7 +261,6 @@ jobs:
           node tests/initial_enrollment_worker_validation.mjs
           node --experimental-strip-types tests/decision_review_material_pure_validation.mjs
           node tests/console_api_contract_validation.mjs
-          node tests/console_binance_current_holdings_validation.mjs
           node tests/console_api_worker_validation.mjs
           node tests/decision_cockpit_api_validation.mjs
           node tests/runtime_readback_validation.mjs
@@ -290,11 +282,9 @@ jobs:
           node tests/runtime_stop_requests_worker_validation.mjs
           node tests/runtime_control_request_validation.mjs
           node tests/runtime_control_receipt_validation.mjs
-          node --experimental-default-type=module tests/binance_resume_worker_validation.mjs
           node --experimental-default-type=module tests/ux1_research_worker_validation.mjs
           node --experimental-default-type=module tests/ux1_async_worker_validation.mjs
           node --experimental-strip-types --test tests/console_runtime_state_validation.mjs
-          node --experimental-strip-types --test tests/binance_private_scope_worker_validation.mjs
           node tests/account_management_storage_validation.mjs
           node tests/account_management_gates_validation.mjs
           node tests/account_management_readback_validation.mjs

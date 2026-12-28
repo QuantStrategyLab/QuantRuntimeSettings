@@ -34,7 +34,7 @@ from gcp_kms_policy_gate import GcpKmsPolicyValidationError, validate_gcp_kms_po
 PAYLOAD_PREFIX = b"qsl.promotion_signature.v1\n"
 ROOT = Path(__file__).resolve().parents[2]
 # One trust domain per platform; never borrow another platform's root.
-PROMOTION_PLATFORMS = frozenset(('longbridge', 'ibkr', 'schwab', 'firstrade', 'binance'))
+PROMOTION_PLATFORMS = frozenset(('longbridge', 'ibkr', 'schwab', 'firstrade'))
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
 MAX_TTL_SECONDS = 24 * 3600
 _MAX_SIGNATURE_BYTES = 128  # DER P-256 ECDSA signatures are at most 72 bytes.

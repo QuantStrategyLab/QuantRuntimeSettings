@@ -28,7 +28,6 @@ and project numbers stay in protected configuration, not in this repository.
 | Charles Schwab | `schwab` |
 | Firstrade | `firstrade` |
 | LongBridge | `longbridge` |
-| Binance | `binance` |
 | Alpaca | `alpaca` |
 | Cross-platform / shared | `qsl` (resources) or `shared` (inside a bucket name) |
 

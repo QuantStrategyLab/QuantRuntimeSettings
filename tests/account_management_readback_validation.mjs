@@ -550,7 +550,7 @@ const group = (body, text) => { const [platform, key] = ref(text); return body.g
     ALLOWED_GITHUB_LOGINS: "fixture-reader",
     STRATEGY_SWITCH_CONFIG: kvStore,
     STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify(Object.fromEntries(
-      ["longbridge", "ibkr", "schwab", "firstrade", "binance"].map(platform => [
+      ["longbridge", "ibkr", "schwab", "firstrade"].map(platform => [
         platform,
         INSTANCES.filter(item => item.platform === platform).map(item => ({ ...item.config, key: item.key })),
       ]),
@@ -1101,7 +1101,7 @@ if (out) await writeFile(out, rec.report());
     ok("B2-A22", "r3j_journal_readback_certification");
   }
 
-  // B09 (both claimant orders), R3-W (Binance wallet physical aggregation), and B04 (coverage disposition).
+  // B09 (both claimant orders),
   {
     const { deploymentManagement, managementCohort, managementCounts, resolveCohortDispositions } =
       await import(new URL("application/account_mapping/management_cohort.js", CONSOLE));
@@ -1138,87 +1138,7 @@ if (out) await writeFile(out, rec.report());
       orderResults.push(counts);
     }
     assert.deepEqual(orderResults[0], orderResults[1]);
-
-    // R3-W: Binance physical group wallet aggregation in scope=all.
-    const binGroup = [{ management_class: "eligible", management_status: "managed", evidence_state: "known", reasons: [], scope: "live",
-      processing_eligible: true, processing_denial: null, applied: { revision: 1 },
-      deployments: [{ platform: "binance", key: "bin-a", present: true }, { platform: "binance", key: "bin-b", present: true }] }];
-    const runWallet = async ({ endpoint = "assets", scope = "all", groups = binGroup, opts = [{ key: "bin-a", broker_environment: "live" }, { key: "bin-b", broker_environment: "live" }], walletMap }) => {
-      const readback = { format: "qsl_account_management_readback.v1", status: "available", evidence_scope: "runtime_instances_sqlite",
-        observed_at: "2026-11-18T00:00:00.000Z", instance_revision: 1, policy_revision: 1, physical_grouping_complete: true,
-        groups, uncovered_deployments: [] };
-      const realNow = Date.now;
-      Date.now = () => Date.parse("2026-11-18T12:00:00Z");
-      try {
-        const res = await performanceResponse(
-          new Request(`https://console.example/api/performance/${endpoint}?scope=${scope}${scope !== "all" ? "&platform=binance" : ""}&range=ALL`),
-          {},
-          {
-            json: (b, s = 200) => Response.json(b, { status: s }),
-            readSession: async () => ({ allowed: true, login: "reader" }),
-            accountOptions: async () => ({ options: { binance: opts } }),
-            managementReadback: async () => readback,
-            wallet: async req => {
-              const k = new URL(req.url).searchParams.get("account_key");
-              return walletMap[k]?.fail ? Response.json({ error: "unavailable" }, { status: 503 }) : Response.json({ currency: "USDT", points: walletMap[k].points });
-            },
-            benchmarks: async () => Response.json({ points: [] }),
-          },
-        );
-        return await res.json();
-      } finally {
-        Date.now = realNow;
-      }
-    };
-    const pts = [
-      { observation_date: "2026-11-17", amount: "1000", observed_at: "2026-11-17T10:00:00Z", break_before: false },
-      { observation_date: "2026-11-18", amount: "1100", observed_at: "2026-11-18T10:00:00Z", break_before: false },
-    ];
-    const identical = await runWallet({ walletMap: { "bin-a": { points: pts }, "bin-b": { points: pts } } });
-    assert.deepEqual([identical.per_currency[0].total, identical.per_currency[0].account_count, identical.points.map(p => p.value)], [1100, 1, [1000, 1100]]);
-    const disjoint = await runWallet({ walletMap: { "bin-a": { points: [pts[0]] }, "bin-b": { points: [pts[1]] } } });
-    assert.deepEqual([disjoint.per_currency[0].total, disjoint.points.length, disjoint.status], [1100, 2, "ok"]);
-    const clash = await runWallet({ walletMap: { "bin-a": { points: pts }, "bin-b": { points: [pts[0], { ...pts[1], amount: "1250" }] } } });
-    assert.equal(clash.per_currency.length, 0);
-    assert.equal(clash.account_freshness[0].unavailable_reason, "aggregation_conflict");
-    const partial = await runWallet({ walletMap: { "bin-a": { fail: true }, "bin-b": { points: pts } } });
-    assert.deepEqual([partial.status, partial.per_currency[0].total, partial.coverage.read_failures], ["partial", 1100, ["bin-a"]]);
-    const twoGroups = [
-      { ...binGroup[0], deployments: [{ platform: "binance", key: "bin-1", present: true }] },
-      { ...binGroup[0], deployments: [{ platform: "binance", key: "bin-2", present: true }] },
-    ];
-    const distinct = await runWallet({ groups: twoGroups, opts: [{ key: "bin-1", broker_environment: "live" }, { key: "bin-2", broker_environment: "live" }],
-      walletMap: { "bin-1": { points: [pts[0]] }, "bin-2": { points: [{ ...pts[0], amount: "500" }] } } });
-    assert.deepEqual([distinct.per_currency[0].total, distinct.per_currency[0].account_count], [1500, 2]);
-    const single = await runWallet({ scope: "bin-a", walletMap: { "bin-a": { points: pts }, "bin-b": { points: pts } } });
-    assert.deepEqual([single.per_currency[0].total, single.per_currency[0].account_count], [1100, 1]);
-    // R3-W: canonical decimals colliding in binary64 must still conflict on
-    // latest and interior dates, while exact canonical equality agrees.
-    const hpAgreed = [
-      { observation_date: "2026-11-17", amount: "1000.00000000000000001", observed_at: "2026-11-17T10:00:00Z", break_before: false },
-      { observation_date: "2026-11-18", amount: "1000.00000000000000001", observed_at: "2026-11-18T10:00:00Z", break_before: false },
-    ];
-    const hpClash = await runWallet({
-      walletMap: {
-        "bin-a": { points: hpAgreed },
-        "bin-b": { points: [hpAgreed[0], { ...hpAgreed[1], amount: "1000.00000000000000002" }] },
-      },
-    });
-    assert.equal(hpClash.per_currency.length, 0);
-    assert.equal(hpClash.account_freshness[0].unavailable_reason, "aggregation_conflict");
-    assert.deepEqual(hpClash.points.map(p => p.date), ["2026-11-17"]);
-    const hpInterior = await runWallet({
-      walletMap: {
-        "bin-a": { points: [hpAgreed[0], { observation_date: "2026-11-18", amount: "1100", observed_at: "2026-11-18T10:00:00Z", break_before: false }] },
-        "bin-b": { points: [{ ...hpAgreed[0], amount: "1000.00000000000000002" }, { observation_date: "2026-11-18", amount: "1100", observed_at: "2026-11-18T10:00:00Z", break_before: false }] },
-      },
-    });
-    assert.equal(hpInterior.curve_status, "partial");
-    assert.equal(hpInterior.per_currency[0].total, 1100);
-    assert.deepEqual(hpInterior.points.map(p => p.date), ["2026-11-18"]);
-    const hpSame = await runWallet({ walletMap: { "bin-a": { points: hpAgreed }, "bin-b": { points: hpAgreed } } });
-    assert.deepEqual([hpSame.per_currency[0].total, hpSame.per_currency[0].account_count, hpSame.points.length], [1000, 1, 2]);
-    ok("B2-A17", "b09_and_r3w_physical_group_aggregation");
+    ok("B2-A17", "b09_physical_group_aggregation");
   }
 }
 console.log(`account_management_readback_validation ok ${Object.values(rec.rows).reduce((total, row) => total + row.checks, 0)} checks outbound=${outbound.count}`);

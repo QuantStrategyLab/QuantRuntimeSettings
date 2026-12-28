@@ -224,7 +224,7 @@ export function instanceIdentity(item) {
 }
 
 // Binance wallet history alone stores `<legacy_key>:<source_binding_id>`
-// composites (binanceWalletHistoryContext): an `account_facts_daily` row with
+// composites: an `account_facts_daily` row with
 // platform `binance` and a 64-hex source binding the key ends with. Every
 // other account key is literal, whatever its shape.
 function logicalAccount(spec, row) {

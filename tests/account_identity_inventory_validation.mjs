@@ -118,7 +118,7 @@ function populatedPlan({ adverse = false } = {}) {
       account_scope: "scope", updated_at: day(index) })), ...range(3).map(index => ({ platform: "firstrade", account_key: "orphan-key",
       observation_date: day(index), payload_json: "{bad", observed_finished_at: day(index), target_id: "t", source_binding_id: "src-x",
       account_scope: "scope", updated_at: day(index) })),
-      // A Binance wallet-history row as binanceWalletHistoryCommand stores it.
+      // A Binance wallet-history row in the historical composite format.
       { platform: "binance", account_key: `bn-main:${hex("wallet-1")}`, observation_date: day(0), payload_json: "{}", observed_finished_at: day(0),
         target_id: "target-bn", source_binding_id: hex("wallet-1"), account_scope: "scope-bn", updated_at: day(0) }]),
     rows("account_period_return", [{ account_key: "acct-000", payload_json: "{}" }, { account_key: "unattributed-key", payload_json: "{bad" }]),
@@ -357,7 +357,6 @@ const KV_VALUES = {
 };
 const ENV_SECTION = {
   STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify({ ibkr: [{ key: "acct-000", account_selector: "sel-0", token: CANARY }] }),
-  BINANCE_ACCOUNT_FACTS_BINDING_JSON: "{",
   CF_VERSION_METADATA: { id: "00000000-0000-4000-8000-000000000000", tag: "synthetic", timestamp: "2026-11-15T00:00:00Z" },
 };
 
@@ -821,7 +820,7 @@ const UNRELATED = { risk_profile_bindings: JSON.stringify({ rows: [{ platform: "
 
 // C9/C10: an environment binding's identity projection cut at its field or
 // depth bound makes group 16 and the overall result incomplete.
-const ENV_BINDING_NAMES = ["STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON", "BINANCE_ACCOUNT_FACTS_BINDING_JSON", "BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON"];
+const ENV_BINDING_NAMES = ["STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON"];
 const exportedEnv = (responses, name) => {
   const pages = responses.filter(item => item.request.section === "env");
   assert.equal(pages.length, 1, "one env response");
@@ -900,16 +899,9 @@ const summaryAggregatesOnly = (summary, label, needles = []) => {
         ["incomplete", [reason], [reason], "incomplete", "incomplete", "incomplete"], `${label}: group 16 and overall incomplete`);
     }
   }
-  // Two truncated bindings: two distinct reasons, no KV failure.
-  const [first, , third] = ENV_BINDING_NAMES;
-  const { private: both, summary } = await inventoryFull({ kvValues: UNRELATED, envValues: { [first]: nested(9), [third]: nested(9) } });
-  const reasons = [first, third].map(name => `env:${name}:identity_projection_truncated`);
-  assert.deepEqual([both.groups[16], both.group_reasons[16], envReasonsOf(both), both.kv.failed_reads, summary.kv.failed_reads, summary.status],
-    ["incomplete", reasons, reasons, [], 0, "incomplete"], "C10-env-two-bindings: two distinct private reasons");
-  summaryAggregatesOnly(summary, "C10-env-two-bindings");
   // Collected absent, invalid and empty bindings keep their dispositions.
-  for (const [label, envValues, states] of [["absent", {}, ["absent", "absent", "absent"]],
-    ["invalid-and-empty", { [first]: "{", [third]: " " }, ["invalid_json", "absent", "empty"]]]) {
+  for (const [label, envValues, states] of [["absent", {}, ["absent"]],
+    ["invalid", { [ENV_BINDING_NAMES[0]]: "{" }, ["invalid_json"]], ["empty", { [ENV_BINDING_NAMES[0]]: " " }, ["empty"]]]) {
     const { responses, private: result, summary: plain } = await inventoryFull({ kvValues: UNRELATED, envValues });
     assert.deepEqual(ENV_BINDING_NAMES.map(name => exportedEnv(responses, name).state), states, `C10-env-${label}: binding states`);
     assert.deepEqual([result.groups[16], envReasonsOf(result), result.status, plain.status], ["complete", [], ENUMERATED, ENUMERATED], `C10-env-${label}: existing disposition`);
@@ -991,7 +983,7 @@ const { normalizeAccountOption, normalizeAccountOptionsPayload } = await import(
     const other = JSON.stringify({ ibkr: [{ id: "gen-o2c" }] });
     const { private: isolated, summary } = sourceName === "kv"
       ? await inventoryFull({ kvValues: { account_options: JSON.stringify(generic), risk_profile_bindings: other, account_facts_bindings: other } })
-      : await inventoryFull({ envValues: { STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify(generic), BINANCE_ACCOUNT_FACTS_BINDING_JSON: other } });
+      : await inventoryFull({ envValues: { STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON: JSON.stringify(generic) } });
     assert.deepEqual(configuredOf(isolated).map(item => [item.legacy_key, item.locator.path]), [["acct-o2k", "ibkr[0].key"]], `O2-${sourceName}-generic-ids: only the option key`);
     assert.deepEqual([isolated.mapping.entries.map(entry => entry.legacy_key), isolated.mapping.unattributed, isolated.status],
       [["acct-o2k"], [], ENUMERATED], `O2-${sourceName}-generic-ids: no new account identity`);
@@ -1314,8 +1306,7 @@ const disposition = (label, result, summary, reasons) => {
     {
       const label = `D3-R1-${sourceName}-survivors-and-dedup`;
       const value = { ibkr: [{ key: long(600), id: long(513) }, { id: long(513) }, { key: "acct-r1" }] };
-      const extra = sourceName === "kv" ? { kvValues: { risk_profile_bindings: JSON.stringify({ rows: [{ platform: "ibkr", account_key: "acct-r1u" }] }) } }
-        : { envValues: { BINANCE_ACCOUNT_FACTS_BINDING_JSON: JSON.stringify({ platform: "binance", account_key: "acct-r1u" }) } };
+      const extra = { kvValues: { risk_profile_bindings: JSON.stringify({ rows: [{ platform: "ibkr", account_key: "acct-r1u" }] }) } };
       const { responses, private: result, summary } = await run(JSON.stringify(value), extra);
       const identity = projected(responses).identity;
       assert.deepEqual([identity.fields["ibkr[0].key"], identity.fields["ibkr[1].id"], identity.option_key_truthy], [{ long_string: 600 }, { long_string: 513 },
@@ -1386,8 +1377,7 @@ const disposition = (label, result, summary, reasons) => {
       identity_json: JSON.stringify({ ibkr: [{ platform: "ibkr", key: "acct-c1q", id: "gen-c1q" }] }), overrides_json: "{}", updated_at: day(1) }])],
     kvValues: { account_options: JSON.stringify({ ibkr: [{ key: "acct-c1k" }] }), risk_profile_bindings: shaped("ibkr", "acct-c1r"),
       account_facts_bindings: shaped("ibkr", "acct-c1f"), current_strategies_cache: JSON.stringify({ ts: 1, data: { ibkr: { "acct-c1c": { account_selector: "s" } } } }) },
-    envValues: { [OPTIONS_BINDING]: JSON.stringify({ ibkr: [{ id: "acct-c1e" }] }), BINANCE_ACCOUNT_FACTS_BINDING_JSON: shaped("binance", "acct-c1b"),
-      BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON: shaped("binance", "acct-c1h") } });
+    envValues: { [OPTIONS_BINDING]: JSON.stringify({ ibkr: [{ id: "acct-c1e" }] }) } });
   const carriers = [];
   const walk = (node, path) => {
     if (!node || typeof node !== "object") return;
@@ -1400,13 +1390,12 @@ const disposition = (label, result, summary, reasons) => {
     : response.request.section === "env" ? response.body.bindings.map((item, at) => item.name === OPTIONS_BINDING ? `${index}/bindings/${at}/identity` : null).filter(Boolean) : []);
   assert.deepEqual([carriers, expectedCarriers.length], [expectedCarriers, 3], `${label}: bits only on the two option sources (two KV passes, one env)`);
   for (const name of ["risk_profile_bindings", "account_facts_bindings", "current_strategies_cache"]) assert.deepEqual(Object.keys(exportedKv(responses, name).identity), DEFAULT_KEYS, `${label}: ${name}`);
-  for (const name of ["BINANCE_ACCOUNT_FACTS_BINDING_JSON", "BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON"]) assert.deepEqual(Object.keys(exportedEnv(responses, name).identity), DEFAULT_KEYS, `${label}: ${name}`);
   const sqlRow = responses.find(response => response.request.section === "sql" && response.request.table === "account_setting_draft").body.rows[0];
   assert.deepEqual(Object.keys(sqlRow.columns.identity_json), ["state", "bytes", ...DEFAULT_KEYS], `${label}: SQL JSON projection`);
   const episodes = legacyKey => result.mapping.entries.filter(entry => entry.legacy_key === legacyKey).flatMap(entry => entry.episodes.map(episode => [entry.platform, episode.state, episode.locator.path ?? null]));
-  assert.deepEqual([episodes("acct-c1q"), episodes("acct-c1r"), episodes("acct-c1f"), episodes("acct-c1c"), episodes("acct-c1b"), episodes("acct-c1h"), episodes("acct-c1k"), episodes("acct-c1e")],
+  assert.deepEqual([episodes("acct-c1q"), episodes("acct-c1r"), episodes("acct-c1f"), episodes("acct-c1c"), episodes("acct-c1k"), episodes("acct-c1e")],
     [[["ibkr", "store_reference", null], ["ibkr", "store_reference", "ibkr[0].key"]], [["ibkr", "kv_reference", "ibkr[0].account_key"]], [["ibkr", "kv_reference", "ibkr[0].account_key"]],
-      [["ibkr", "kv_reference", ["data", "ibkr", "acct-c1c"]]], [["binance", "env_reference", "binance[0].account_key"]], [["binance", "env_reference", "binance[0].account_key"]],
+      [["ibkr", "kv_reference", ["data", "ibkr", "acct-c1c"]]],
       [["ibkr", "configured_option", "ibkr[0].key"]], [["ibkr", "configured_option", "ibkr[0].id"]]], `${label}: mapping outcomes and locators`);
   assert.ok(!result.mapping.entries.some(entry => entry.legacy_key.startsWith("gen-")) && !result.mapping.unattributed.length, `${label}: generic IDs stay non-identities`);
   disposition(label, result, summary, []);
@@ -2164,13 +2153,8 @@ for (const count of [100, 101]) {
       responses => doKvEntriesOf(responses)[0].payload_identity.fields.account_key, "do_kv:runtime:0:payload_identity:account_key", 15, "ibkr"],
     ["generic-kv-account-key", item => ({ kvValues: { risk_profile_bindings: JSON.stringify({ platform: "ibkr", account_key: item }) } }),
       responses => exportedKv(responses, "risk_profile_bindings").identity.fields.account_key, "kv:risk_profile_bindings:account_key", 20, "ibkr"],
-    ["binance-env-binding-account-key", item => ({ envValues: { BINANCE_ACCOUNT_FACTS_BINDING_JSON: JSON.stringify({ platform: "binance", account_key: item }) } }),
-      responses => exportedEnv(responses, "BINANCE_ACCOUNT_FACTS_BINDING_JSON").identity.fields.account_key, "env:BINANCE_ACCOUNT_FACTS_BINDING_JSON:account_key", 16, "binance"],
-    ["binance-env-history-account-key", item => ({ envValues: { BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON: JSON.stringify([{ platform: "binance", account_key: item }]) } }),
-      responses => exportedEnv(responses, "BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON").identity.fields["[0].account_key"],
-      "env:BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON:[0].account_key", 16, "binance"],
   ];
-  assert.equal(L1.length, 12, "R9-L1: twelve selected locations");
+  assert.equal(L1.length, 10, "R9-L1: ten selected locations");
   for (const [name, fixture, projected, path, group, platform] of L1) {
     for (const length of [LONG_STRING, LONG_STRING + 1]) {
       r9Row("R9-L1");
@@ -2289,10 +2273,10 @@ for (const count of [100, 101]) {
     const label = "R9-L4-combined-causes sql-kv-env-markers";
     const pair = (platform, survivor) => JSON.stringify({ rows: [{ platform, account_key: lost }, { platform, account_key: survivor }] });
     const run = await inventoryFull({ sql: [rows("risk_profile_authority", [{ id: 1, revision: 1, imported: 1, bindings_json: pair("ibkr", "l4c-sql") }])],
-      kvValues: { risk_profile_bindings: pair("ibkr", "l4c-kv") }, envValues: { BINANCE_ACCOUNT_FACTS_BINDING_JSON: pair("binance", "l4c-env") } });
-    assert.deepEqual([pairs(run.private), run.private.mapping.unattributed], [[["binance", "l4c-env"], ["ibkr", "l4c-kv"], ["ibkr", "l4c-sql"]], []], `${label}: three survivors`);
+      kvValues: { risk_profile_bindings: pair("ibkr", "l4c-kv") }, envValues: { [OPTIONS_BINDING]: pair("firstrade", "l4c-env") } });
+    assert.deepEqual([pairs(run.private), run.private.mapping.unattributed], [[["firstrade", "l4c-env"], ["ibkr", "l4c-kv"], ["ibkr", "l4c-sql"]], []], `${label}: three survivors`);
     r9Outcome(label, run, { reasons: [`sql:runtime:risk_profile_authority:0:bindings_json.rows[0].account_key:${SCALAR_LOSS}`, `kv:risk_profile_bindings:rows[0].account_key:${SCALAR_LOSS}`,
-      `env:BINANCE_ACCOUNT_FACTS_BINDING_JSON:rows[0].account_key:${SCALAR_LOSS}`], incomplete: [4, 16, 20] });
+      `env:${OPTIONS_BINDING}:rows[0].account_key:${SCALAR_LOSS}`], incomplete: [4, 16, 20] });
   }
 }
 
@@ -2309,8 +2293,8 @@ for (const [sourceName, source, fixture] of [["kv", "kv:account_options", value 
   r9Outcome(label, run);
 }
 assert.deepEqual(r9Executions, { "R9-K1": 17, "R9-K2": 5, "R9-K3": 3, "R9-D1": 3, "R9-D2": 2, "R9-D3": 2, "R9-D4": 3, "R9-S1": 66, "R9-S2": 2, "R9-S3": 2, "R9-S4": 2,
-  "R9-S5": 4, "R9-A1": 4, "R9-A2": 4, "R9-A3": 2, "R9-P1": 3, "R9-P2": 5, "R9-P3": 1, "R9-L1": 24, "R9-L2": 4, "R9-L3": 6, "R9-L4": 3, "R9-R1": 2 }, "R9: every matrix execution ran");
-assert.equal(Object.values(r9Executions).reduce((total, count) => total + count, 0), 169, "R9: 169 semantic executions");
+  "R9-S5": 4, "R9-A1": 4, "R9-A2": 4, "R9-A3": 2, "R9-P1": 3, "R9-P2": 5, "R9-P3": 1, "R9-L1": 20, "R9-L2": 4, "R9-L3": 6, "R9-L4": 3, "R9-R1": 2 }, "R9: every matrix execution ran");
+assert.equal(Object.values(r9Executions).reduce((total, count) => total + count, 0), 165, "R9: 165 semantic executions");
 
 // R10: an audit entry names an account only in a root array, which the
 // reader reports as `audit_root_array` from the parsed value. Flattened
@@ -2483,15 +2467,13 @@ assert.deepEqual(r10Executions, { "R10-A1": 8, "R10-A2": 4, "R10-A3": 6, "R10-A4
 assert.equal(Object.values(r10Executions).reduce((total, count) => total + count, 0), 40, "R10: 40 semantic executions");
 
 // R10 source scope (supplemental): the shape bit is on the audit item alone,
-// beside other KV families and all three env bindings, whose projections and
+// beside other KV families and the account options binding, whose projections and
 // sidecars are unchanged.
 for (const audit of [JSON.stringify([auditEntry("save_account_settings", 512)]), JSON.stringify({ "[0]": auditEntry("save_account_settings", 512) })]) {
   const kvValues = { audit_log: audit, account_options: JSON.stringify({ ibkr: [{ key: "r10-opt", id: "r10-opt-id" }] }),
     account_facts_bindings: JSON.stringify({ bindings: [{ platform: "ibkr", account_key: "r10-fact" }] }),
     current_strategies_cache: JSON.stringify({ ts: 1, data: { ibkr: { "r10-cache": { account_selector: "s" } } } }), ...UNRELATED };
-  const envValues = { [OPTIONS_BINDING]: JSON.stringify({ ibkr: [{ key: "r10-env-opt" }] }),
-    BINANCE_ACCOUNT_FACTS_BINDING_JSON: JSON.stringify({ platform: "binance", account_key: "r10-bn" }),
-    BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON: JSON.stringify([{ platform: "binance", account_key: "r10-bn-old" }]) };
+  const envValues = { [OPTIONS_BINDING]: JSON.stringify({ ibkr: [{ key: "r10-env-opt" }] }) };
   const run = await inventoryFull({ kvValues, envValues });
   auditScope("R10-source-scope", run.responses, kvValues, envValues);
   assert.equal(run.private.status, ENUMERATED, "R10-source-scope: complete");
@@ -2545,8 +2527,7 @@ for (const [label, runPlan, adverse] of [["A3-populated-loss-free-control", plan
   assert.equal(kvLast.body.terminal, true);
   const envPage = await h.get(`${ROUTE}?section=env`);
   responses.push({ request: { section: "env" }, status: envPage.status, body: envPage.body });
-  assert.deepEqual(envPage.body.bindings.map(item => [item.name, item.state]), [["STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON", "present"],
-    ["BINANCE_ACCOUNT_FACTS_BINDING_JSON", "invalid_json"], ["BINANCE_ACCOUNT_FACTS_HISTORY_BINDINGS_JSON", "absent"]]);
+  assert.deepEqual(envPage.body.bindings.map(item => [item.name, item.state]), [["STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON", "present"]]);
   assert.equal(envPage.body.deployment_version.tag, "synthetic");
   // auth_config is read by session verification only; the KV section names it without a value.
   assert.ok(!h.kv.gets.includes("legacy_mystery_key"), "unknown KV value is never fetched");

@@ -14,9 +14,7 @@ problems in several layers, not one isolated bug:
   and construction runs no SQL. Every ordinary read of either named object
   (`runtime-instances`, `console-kv-directory-v1`) still inherits those
   writes; only the account-identity inventory and account-management readback
-  paths are dispatched before them. `binance_detail_read` originally created
-  its own table as well; table creation has moved to `binance_detail_put`
-  (B5 retired).
+  paths are dispatched before them.
 - Six read families also repair, migrate, reconcile, refresh or collect: risk
   authority import, cycle-health checkpoint migration, runtime-stop receipt
   reconciliation, credential-rotation settlement, the fresh Desk readback and
@@ -91,7 +89,7 @@ recomputed.
 | B2 | Cycle-health lazy checkpoint migration | 2027-03-14 (Owner-approved 2026-12-01 bounded replan) |
 | B3 | Runtime-stop receipt reconciliation on GET | 2027-03-14 (Owner-approved 2026-12-01 bounded replan) |
 | B4 | Credential-rotation settlement on GET | 2027-03-14 (Owner-approved 2026-12-01 bounded replan) |
-| B5 | `binance_detail_read` table creation | Retired (table creation moved to `binance_detail_put`; missing-table reads return empty without DDL) |
+| B5 | Removed detail command | Retired |
 | B6 | Fresh Desk readback admission, snapshot and alarm on GET | Retired (`GET /api/desk/readbacks` uses pure zero-write `desk_readback_read`; admission/snapshot/alarm writes stay on explicit `POST` command paths only) |
 | B7 | Config/current-strategy durable cache refresh on GET | Retired (the scheduled `[triggers] crons` refresh writes the cache; GET serves stale or computes without persisting) |
 | I1 | Technical keys rendered as account names (IBKR isolated in PR #1172; non-IBKR fallback and schema defaults remain) | 2027-03-14 (Owner-approved 2026-12-01 bounded replan) |
@@ -112,9 +110,7 @@ canonical-identity decision, promises no stored-payload migration, and adds a
 check that deleting the entry fails; `I2` produces the
 inventory-informed canonical-identity plan or bounded adapter decision; and
 `P1` closes the undeclared-scope enforcement gap and adds R4 metadata in
-batches. `B5` remains retired (`binance_detail_read` performs no DDL and
-returns `{ ok: true, report: null }` when `binance_detail_daily` is absent,
-while `binance_detail_put` validates input and creates the table explicitly).
+batches. `B5` remains retired.
 `B6` remains retired alongside `9A` pure no-write GET (`desk_readback_read`).
 `B7` is retired: the tracked `wrangler.toml.example` deployment source declares
 a 20-minute `[triggers] crons` refresh, shorter than the 90-minute KV fresh

@@ -76,7 +76,7 @@ export function historyCommand(binding) {
 
 /**
  * Cohort members and their stored daily series. Observation-plane targets whose
- * history read is unsupported (such as default V2 Option A snapshot-only Binance)
+ * history read is unsupported
  * remain visible in `return_basis.per_target` as `"unavailable"` without
  * poisoning the active cohort curve; explicitly active unsupported targets and
  * unbound/unreadable accounts still make the cohort incomplete instead of

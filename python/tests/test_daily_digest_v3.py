@@ -91,14 +91,14 @@ class DigestV3Tests(unittest.TestCase):
 
     def test_all_platforms_resolve_private_mapping_by_opaque_uid(self):
         identities = {'ibkr': 'U0000001', 'schwab': '00000002', 'firstrade': '00000003',
-                      'longbridge': 'LB000004', 'binance': 'fake-binance-user'}
+                      'longbridge': 'LB000004'}
         names = {'accounts': {platform: {'opaque-synthetic-a': identity}
                              for platform, identity in identities.items()}}
         with patch.dict(os.environ, QSL_DISPLAY_NAMES_JSON=json.dumps(names)):
             text = render(payload(*(row(platform_id=platform) for platform in identities)))
         for platform, identity in identities.items():
             self.assertIn('·' + identity, text)
-        self.assertEqual(text.count('🏦 '), 5)
+        self.assertEqual(text.count('🏦 '), 4)
         self.assertNotIn('opaque-synthetic-a', text)
 
     def test_unmapped_runtime_hints_are_masked_when_private_mapping_is_unusable(self):
@@ -130,10 +130,6 @@ class DigestV3Tests(unittest.TestCase):
                 self.assertIn('IBKR·***99', text)
                 self.assertNotIn('U0000099', text)
                 self.assertNotIn('·' + alias, text)
-        with patch.dict(os.environ, QSL_DISPLAY_NAMES_JSON='{}'):
-            text = render(payload(row('crypto_combo', platform_id='binance', execution_mode='live')))
-            self.assertIn('Binance·账户', text)
-            self.assertNotIn('实盘', text)
 
     def test_accounts_without_known_activity_are_omitted_without_claiming_idle(self):
         unknown_runs = (
@@ -214,9 +210,9 @@ class DigestV3Tests(unittest.TestCase):
         self.assertNotIn('策略：', render(payload(row(strategy_profile='synthetic-unknown-profile'))))
 
     def test_display_collisions_cannot_merge_different_platform_identities(self):
-        mapping = {'platforms': {'longbridge': 'Demo', 'binance': 'Demo'},
-                   'accounts': {'longbridge': {'synthetic-a': 'fake-user'}, 'binance': {'synthetic-a': 'fake-user'}}}
+        mapping = {'platforms': {'longbridge': 'Demo', 'schwab': 'Demo'},
+                   'accounts': {'longbridge': {'synthetic-a': '00000123'}, 'schwab': {'synthetic-a': '00000123'}}}
         with patch.dict(os.environ, QSL_DISPLAY_NAMES_JSON=json.dumps(mapping)):
-            text = render(payload(row(platform_id='longbridge'), row(platform_id='binance')))
-        self.assertEqual(text.count('Demo·fake-user'), 2)
+            text = render(payload(row(platform_id='longbridge'), row(platform_id='schwab')))
+        self.assertEqual(text.count('Demo·00000123'), 2)
         self.assertEqual(text.count('提交1笔/成交1笔'), 2)

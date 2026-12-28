@@ -30,10 +30,10 @@ def test_idle_is_silent_and_trading_is_bilingual_without_diagnostics():
     assert "ibkr" not in text and "Diagnostics" not in text and "心跳" not in text
 
 
-def test_all_five_platforms_fit_one_message_and_real_issue_is_visible():
-    rows = [row(p, fill_count=1, order_count=1) for p in ("schwab", "ibkr", "longbridge", "binance", "firstrade")]
+def test_all_platforms_fit_one_message_and_real_issue_is_visible():
+    rows = [row(p, fill_count=1, order_count=1) for p in ("schwab", "ibkr", "longbridge", "firstrade")]
     text = render(payload(*rows))
-    assert all(p in text for p in ("Schwab", "IBKR", "LongBridge", "Binance", "Firstrade"))
+    assert all(p in text for p in ("Schwab", "IBKR", "LongBridge", "Firstrade"))
     assert "Diagnostics" not in text
     text = render(payload(*rows, row("other", status="alert")))
     assert "需关注 / Diagnostics" in text and "执行异常 / Execution issue" in text
@@ -86,7 +86,7 @@ def test_empty_sender_never_resolves_credentials_or_calls_transport(tmp_path):
 # The repository CI uses unittest discovery; keep these cases visible there.
 class UnifiedDailyDigestTests(unittest.TestCase):
     test_idle = staticmethod(test_idle_is_silent_and_trading_is_bilingual_without_diagnostics)
-    test_five_platforms = staticmethod(test_all_five_platforms_fit_one_message_and_real_issue_is_visible)
+    test_five_platforms = staticmethod(test_all_platforms_fit_one_message_and_real_issue_is_visible)
     test_unknown = staticmethod(test_unknown_does_not_become_idle_and_source_errors_are_specific)
     test_length = staticmethod(test_large_digest_stays_below_telegram_utf16_budget)
     test_daily_guard = staticmethod(test_unified_guard_shares_report_date_across_locale_business_day_force_and_scope)
@@ -134,7 +134,7 @@ class UnifiedCoverageTests(unittest.TestCase):
         import daily_digest_aggregator as aggregator
         from test_daily_digest_ux import config
         expected = [dict(platform_id='schwab', strategy_profile='synthetic_core', target_id='synthetic-a'),
-                    dict(platform_id='binance', strategy_profile='synthetic_core', target_id='synthetic-b')]
+                    dict(platform_id='ibkr', strategy_profile='synthetic_core', target_id='synthetic-b')]
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'QSL_ROUTINE_NOTIFICATION_MODE': 'daily_digest'}, clear=True), patch.object(aggregator, 'load_platform_config', return_value=config()):
             path = Path(directory) / 'candidates.json'
             path.write_text(json.dumps({'runs': [dict(expected[0], actually_ran=True, business_day='2026-10-15', order_count=1, fill_count=1, status='ok')]}))

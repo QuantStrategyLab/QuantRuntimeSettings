@@ -338,7 +338,7 @@ class RuntimeStopTests(unittest.TestCase):
         self.assertNotIn("private", stderr.getvalue())
 
     def test_variable_reader_uses_actions_for_repository_and_encodes_environment(self):
-        repository = "QuantStrategyLab/BinancePlatform"
+        repository = "QuantStrategyLab/FirstradePlatform"
         for scope, expected in [
             ({"repository": repository, "variable_scope": "repository"},
              f"repos/{repository}/actions/variables?per_page=100"),
@@ -371,12 +371,12 @@ class RuntimeStopTests(unittest.TestCase):
         )
         self.assertEqual(
             runtime_settings.production_resource_key(
-                repository="QuantStrategyLab/BinancePlatform",
+                repository="QuantStrategyLab/FirstradePlatform",
                 variable_scope="repository",
                 environment=None,
                 name="RUNTIME_TARGET_ENABLED",
             ),
-            "QuantStrategyLab/BinancePlatform|repository||RUNTIME_TARGET_ENABLED",
+            "QuantStrategyLab/FirstradePlatform|repository||RUNTIME_TARGET_ENABLED",
         )
 
     def test_apply_rejects_non_main_writer_without_writing(self):

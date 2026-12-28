@@ -86,7 +86,7 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(len(guard.expected_dates(calendar, "2026-10-30", "2026-11-27",
                                                   guard.instant("2026-11-27T18:00:00Z"))), 3)
 
-    def test_crypto_does_not_use_stock_weekends_or_today(self):
+    def test_daily_calendar_includes_weekends_but_not_today(self):
         result = guard.expected_dates(target()["calendar"], "2026-10-30", "2026-11-01", NOW)
         self.assertEqual(list(result), ["2026-10-30", "2026-10-31"])
 

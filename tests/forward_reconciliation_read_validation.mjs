@@ -70,8 +70,8 @@ test("pending notification never becomes delivered without a later receipt", () 
   assert.throws(() => read({ ...evidence(), notification: { ...confirmed, confirmed_at: "2026-11-05T15:00:00Z" } }), /invalid_forward_reconciliation_evidence/);
 });
 test("existing account read projects unknown rather than trusting unbound stored extensions", () => {
-  const model = buildAccountFactsReadModel({ accountOptions: { binance: [{ key: "synthetic-wallet" }] },
-    storedByAccount: new Map([["binance:synthetic-wallet", { forward_reconciliation: evidence() }]]), now });
+  const model = buildAccountFactsReadModel({ accountOptions: { firstrade: [{ key: "synthetic-account" }] },
+    storedByAccount: new Map([["firstrade:synthetic-account", { forward_reconciliation: evidence() }]]), now });
   const result = model.accounts[0].forward_reconciliation;
   assert.ok(result, "existing read projection lacks forward contract");
   assert.equal(result.source_status, "unknown");

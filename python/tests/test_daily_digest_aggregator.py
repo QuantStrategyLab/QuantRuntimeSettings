@@ -213,7 +213,7 @@ class DailyDigestAggregatorTests(unittest.TestCase):
             by_platform["schwab"].get("evidence_role"), "manual_daily_projection"
         )
         # 404 / heartbeat-only platforms stay out of the active allowlist.
-        for absent in ("ibkr", "binance", "firstrade"):
+        for absent in ("ibkr", "firstrade"):
             self.assertNotIn(absent, by_platform)
         omitted = (
             (config.get("notifications") or {})
@@ -224,7 +224,7 @@ class DailyDigestAggregatorTests(unittest.TestCase):
             or []
         )
         omitted_ids = {str(item.get("platform_id")) for item in omitted}
-        self.assertTrue({"ibkr", "binance", "firstrade"}.issubset(omitted_ids))
+        self.assertTrue({"ibkr", "firstrade"}.issubset(omitted_ids))
 
     def test_allowlist_without_explicit_config_stays_empty(self):
         config = {

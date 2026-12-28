@@ -30,7 +30,6 @@ RUNTIME_REPORT_SCHEMA_VERSION = "runtime_report.v1"
 EXECUTION_RECEIPT_SCHEMA_VERSION = "qsl_execution_receipt.v1"
 _PLATFORM_ALIASES = {
     "alpaca": "alpaca",
-    "binance": "binance",
     "charles-schwab": "schwab",
     "charles_schwab": "schwab",
     "firstrade": "firstrade",
@@ -41,7 +40,7 @@ _PLATFORM_ALIASES = {
     "qmt": "qmt",
     "schwab": "schwab",
 }
-_DOMAINS = frozenset({"us_equity", "hk_equity", "cn_equity", "crypto"})
+_DOMAINS = frozenset({"us_equity", "cn_equity"})
 _REVISION = re.compile(r"^[0-9a-f]{40}$")
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9._=-]{1,128}$")
 _FORBIDDEN_TEXT = re.compile(r"(?:secret|token|password|credential|api[_-]?key|account|order|fill|position|capital)", re.IGNORECASE)
@@ -179,11 +178,6 @@ def _project_runtime_report(report: Mapping[str, Any]) -> tuple[dict[str, Any], 
     receipt = _mapping(report.get("runtime_release_receipt"), "runtime_report_release_unattested")
     if receipt.get("attestation_state") == "self_attested":
         release = _mapping(receipt.get("strategy_release"), "runtime_report_release_unattested")
-    elif platform == "binance" and execution_mode == "live" and report.get("execution_receipt") is not None:
-        release = _mapping(report.get("binance_live_authority"), "runtime_report_release_unattested")
-        if (not _REVISION.fullmatch(str(release.get("runtime_revision") or ""))
-                or not re.fullmatch(r"[0-9a-f]{64}", str(release.get("config_sha256") or ""))):
-            raise ExecutionEvidenceProjectionError("runtime_report_release_unattested")
     else:
         raise ExecutionEvidenceProjectionError("runtime_report_release_unattested")
     revision = release.get("strategy_revision")

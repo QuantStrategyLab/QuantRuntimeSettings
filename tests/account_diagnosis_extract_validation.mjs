@@ -12,7 +12,7 @@ import {
   accountDiagnosisResponse,
   accountDiagnosisInternalResponse,
 } from "../web/strategy-switch-console/application/account_diagnosis/http.js";
-import { ACCOUNT_DIAGNOSIS_TARGET_ID } from "../web/strategy-switch-console/application/account_diagnosis/constants.js";
+const ACCOUNT_DIAGNOSIS_TARGET_ID = "firstrade.primary";
 import { loadWorkerSurface, stripComments, surfaceImportsModule } from "./helpers/worker_surface.mjs";
 
 const diagnosisModules = [
@@ -152,7 +152,7 @@ assert.match(checksSource, /accountDiagnosisChecks/);
     accountDiagnosisStateFingerprint(ACCOUNT_DIAGNOSIS_TARGET_ID, checks),
     `${ACCOUNT_DIAGNOSIS_TARGET_ID}:${JSON.stringify(checks)}`,
   );
-  assert.ok(accountDiagnosisTargetSpec("binance", ACCOUNT_DIAGNOSIS_TARGET_ID));
+  assert.ok(accountDiagnosisTargetSpec("firstrade", ACCOUNT_DIAGNOSIS_TARGET_ID));
   assert.equal(accountDiagnosisTargetSpec("longbridge", ACCOUNT_DIAGNOSIS_TARGET_ID), null);
 }
 
@@ -169,7 +169,7 @@ function baseDeps(overrides = {}) {
     readSession: async () => ({ allowed: true, login: "fixture-admin" }),
     hasRuntimeInstanceStore: () => true,
     requireSameOrigin: () => {},
-    readBoundedJson: async () => ({ platform: "binance", key: "default", trigger: "manual_check" }),
+    readBoundedJson: async () => ({ platform: "firstrade", key: "default", trigger: "manual_check" }),
     runtimeInstanceCommand: async () => {
       throw new Error("runtimeInstanceCommand should not run in this case");
     },
@@ -188,9 +188,9 @@ function baseDeps(overrides = {}) {
 
 {
   const unauthorized = await accountDiagnosisResponse(
-    new Request("https://console.example/api/account-diagnosis?platform=binance&key=default"),
+    new Request("https://console.example/api/account-diagnosis?platform=firstrade&key=default"),
     {},
-    new URL("https://console.example/api/account-diagnosis?platform=binance&key=default"),
+    new URL("https://console.example/api/account-diagnosis?platform=firstrade&key=default"),
     baseDeps({ readSession: async () => null }),
   );
   assert.equal(unauthorized.status, 401);
@@ -199,9 +199,9 @@ function baseDeps(overrides = {}) {
 
 {
   const storageMissing = await accountDiagnosisResponse(
-    new Request("https://console.example/api/account-diagnosis?platform=binance&key=default"),
+    new Request("https://console.example/api/account-diagnosis?platform=firstrade&key=default"),
     {},
-    new URL("https://console.example/api/account-diagnosis?platform=binance&key=default"),
+    new URL("https://console.example/api/account-diagnosis?platform=firstrade&key=default"),
     baseDeps({ hasRuntimeInstanceStore: () => false }),
   );
   assert.equal(storageMissing.status, 503);

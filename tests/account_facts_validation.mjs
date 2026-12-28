@@ -103,7 +103,7 @@ const hkAccount = {
   account_selector: "HK",
   deployment_selector: "HK",
   runtime_status_target_id: "longbridge.hk",
-  supported_domains: ["us_equity", "hk_equity"],
+  supported_domains: ["us_equity"],
 };
 const sgAccount = {
   key: "sg",
@@ -113,7 +113,7 @@ const sgAccount = {
   account_scope: "sg",
   account_selector: "SG",
   deployment_selector: "lb-sg",
-  supported_domains: ["us_equity", "hk_equity"],
+  supported_domains: ["us_equity"],
 };
 const otherAccount = {
   ...account,
@@ -615,11 +615,11 @@ assert.equal(driftedTarget.balances.length, 0);
 
 await saveAccounts([account, otherAccount]);
 
-// LongBridge history cannot bind to binance.
-await saveBindings([trustedBinding({ platform: "binance" })]);
+// LongBridge history cannot bind to unsupported.
+await saveBindings([trustedBinding({ platform: "unsupported" })]);
 assert.throws(() => normalizeAccountFactsBindings({
   schema_version: "qsl_account_facts_bindings.v1",
-  bindings: [trustedBinding({ platform: "binance" })],
+  bindings: [trustedBinding({ platform: "unsupported" })],
 }), /invalid_account_facts_bindings/);
 await saveBindings([trustedBinding()]);
 
@@ -1822,7 +1822,7 @@ const ftAuth = {Authorization: "Bearer synthetic-firstrade-sync"};
 assert.equal((await post(ftHistory(), schwabAuth, env)).status, 403);
 assert.equal((await post(ftHistory({broker_account_id: "wrong-synthetic"}), ftAuth, env)).status, 409);
 assert.equal((await post(ftHistory(), ftAuth, {...env, FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN: schwabToken})).status, 503);
-for (const field of ["BINANCE_ACCOUNT_FACTS_SYNC_TOKEN", "EXECUTION_EVIDENCE_SYNC_TOKEN", "STRATEGY_SWITCH_SYNC_TOKEN"]) {
+for (const field of ["EXECUTION_EVIDENCE_SYNC_TOKEN", "STRATEGY_SWITCH_SYNC_TOKEN"]) {
   assert.equal((await post(ftHistory(), ftAuth, {...env, [field]: "synthetic-firstrade-sync"})).status, 503);
 }
 const ftStored = await post(ftHistory(), ftAuth, env);

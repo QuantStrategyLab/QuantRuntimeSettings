@@ -70,7 +70,7 @@ Per-repository stability is not an atomic snapshot of the whole batch.
 ## Package tracks
 
 Different consumers may keep different full QPK SHAs when those combinations are already validated; the matrix records actual pins and does not require an org-wide single SHA.
-Strategy packages (`us-equity-strategies`, `hk-equity-strategies`, `crypto-strategies`) each have their own matrix rows; bump them independently when strategy code changes.
+The `us-equity-strategies` package has its own matrix rows. Update them independently when strategy code changes.
 
 ## Bump procedure
 

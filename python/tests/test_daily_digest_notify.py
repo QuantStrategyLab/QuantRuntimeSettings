@@ -68,7 +68,7 @@ class DailyDigestNotifyTests(unittest.TestCase):
     def test_heartbeat_when_ran_but_verified_zero_fills(self):
         runs = (
             daily_digest_notify.DigestRunEntry(
-                "binance", "crypto_equity_combo", cycle_count=3, fill_count=0
+                "firstrade", "synthetic_hourly", cycle_count=3, fill_count=0
             ),
         )
         text = daily_digest_notify.render_daily_digest(
@@ -79,7 +79,7 @@ class DailyDigestNotifyTests(unittest.TestCase):
         self.assertIn("Heartbeat", text)
         self.assertIn("No trades", text)
         self.assertIn("verified zero fills", text.lower())
-        self.assertIn("binance", text)
+        self.assertIn("firstrade", text)
         self.assertEqual(daily_digest_notify.total_fills(runs), 0)
 
     def test_unknown_fill_count_renders_unknown_not_zero(self):
@@ -112,7 +112,7 @@ class DailyDigestNotifyTests(unittest.TestCase):
                 "ibkr", "soxl_soxx_trend_income", fill_count=2, order_count=2
             ),
             daily_digest_notify.DigestRunEntry(
-                "binance", "crypto_equity_combo", fill_count=1, cycle_count=4
+                "firstrade", "synthetic_hourly", fill_count=1, cycle_count=4
             ),
         )
         text = daily_digest_notify.render_daily_digest(
@@ -125,8 +125,8 @@ class DailyDigestNotifyTests(unittest.TestCase):
         )
         self.assertIn("收盘日报", text)
         self.assertIn("ibkr", text)
-        self.assertIn("binance", text)
-        self.assertNotIn("firstrade", text)
+        self.assertIn("firstrade", text)
+        self.assertNotIn("longbridge", text)
         self.assertIn("成交 2", text)
         self.assertNotIn("窗口", text)
         self.assertNotIn("通道", text)
@@ -359,8 +359,8 @@ class DailyDigestNotifyTests(unittest.TestCase):
         rows = daily_digest_notify.filter_runs_for_digest(
             [
                 {
-                    "platform_id": "binance",
-                    "strategy_profile": "crypto_equity_combo",
+                    "platform_id": "firstrade",
+                    "strategy_profile": "synthetic_hourly",
                     "actually_ran": True,
                     "fill_count": 0,
                     "order_count": 0,

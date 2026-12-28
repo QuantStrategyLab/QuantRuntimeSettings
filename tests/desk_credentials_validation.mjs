@@ -108,7 +108,7 @@ assert.ok(!JSON.stringify(payload).includes("not_reserved"));
 // The additive calendar surfaces all seven registered types on the same read.
 assert.equal(payload.credential_calendar.schema_version, "qsl.credential_calendar.v1");
 assert.deepEqual(payload.credential_calendar.records.map(record => record.credential_id).sort(), [
-  "cred_binance_live_dormant", "cred_firstrade_live_main", "cred_ibkr_flex_live_a1",
+  "cred_firstrade_live_main", "cred_ibkr_flex_live_a1",
   "cred_longbridge_live_hk", "cred_longbridge_live_sg", "cred_longbridge_paper_pilot_90d", "cred_schwab_live_main",
 ]);
 // Display facts ride the same record so the UI never re-encodes the registry.

@@ -90,7 +90,7 @@ try {
   assert.deepEqual(selfTestLog.map(row=>row.args),[...refused,['-rf','--',owned]]);
   assert.deepEqual(selfTestLog.map(row=>row.allowed),[...refused.map(()=>false),true]);
   console.log('rm shim: 9 refusals preserved outside fixture; owned cleanup was a logged no-op');
-  for(const mode of frozen) for(const platform of ['ibkr','longbridge','firstrade','binance']) {
+  for(const mode of frozen) for(const platform of ['ibkr','longbridge','firstrade']) {
     const result=run(process.execPath,['--import',preload,transport],
       {DAILY_SETUP_MODE:mode,DAILY_EXECUTION_PLATFORM:platform});
     noIo(result);
@@ -106,9 +106,8 @@ try {
   for(const platform of ['ibkr','longbridge','firstrade','', 'unknown']) {
     noIo(run('bash',['-c',period],{CONFIGURE_MODE:'match-daily-binding',DAILY_COMPARISON_PLATFORM:platform}));
   }
-  // The Binance exemption and unrelated modes still reach their existing
-  // account-options reader, intercepted here before any network request.
-  for(const [mode,platform] of [['match-daily-binding','binance'],['list','ibkr'],
+  // Unrelated modes still reach the existing account-options reader.
+  for(const [mode,platform] of [['list','ibkr'],
     ['match-additional-1','ibkr'],['apply-additional-1','ibkr'],['apply','ibkr']]) {
     const result=run('bash',['-c',period],{CONFIGURE_MODE:mode,DAILY_COMPARISON_PLATFORM:platform,
       GH_TOKEN:'synthetic-token',TARGET_ID:'synthetic-target'});
@@ -118,7 +117,7 @@ try {
     rmSync(marker);
   }
   const calls=readFileSync(rmLog,'utf8').trim().split('\n').map(JSON.parse);
-  assert.equal(calls.length,selfTestLog.length+5,'Every workflow cleanup must be intercepted');
+  assert.equal(calls.length,selfTestLog.length+4,'Every workflow cleanup must be intercepted');
   assert.ok(calls.slice(selfTestLog.length).every(row=>row.allowed));
   assert.equal(readFileSync(sentinel,'utf8'),'keep');
   console.log('Strategy profile consumer freezes: transport/workflow fail-closed and unaffected modes passed; 5 workflow cleanups intercepted');

@@ -1,8 +1,6 @@
 // account_facts methods for RuntimeInstances, extracted from durable_object.js.
 // Executed inside RuntimeInstances.fetch storage.transactionSync(() => this.accountFactsCommand(command)).
 import { ACCOUNT_FACTS_HISTORY_MAX_DAYS, ACCOUNT_FACTS_RETURN_UNAVAILABLE, AccountFactsError, canonicalizeAccountFactsHistory, decideAccountFactsDailyUpsert, decideAccountFactsPut, historyRetentionCutoff, normalizeIbkrPeriodReturn, publicIbkrPeriodReturn } from "../../../account_facts.js";
-import { BINANCE_WALLET_HISTORY_MAX_DAYS, normalizeBinanceWalletHistoryEntry } from "../../../binance_account_facts.js";
-import { binanceDetailCommand } from "../../../binance_detail_archive.js";
 import { putExecutions, readExecutions } from "../../account_facts/executions.js";
 import { dateOnlyExternalFlow, externalFlowReadbackMatches, normalizeExternalFlow, putExternalFlow, readExternalFlow } from "../../account_facts/external_flow.js";
 import { HttpError } from "../../http_error.js";
@@ -14,10 +12,6 @@ export const account_factsMethods = {
   accountFactsCommand(command) {
     if (!command || typeof command.action !== "string") throw new HttpError("unsupported_account_facts_action", 400);
     if (command.action === "account_daily_native_return_research_read") return this.researchNativeDailyReturns(command);
-    if (["binance_detail_put", "binance_detail_read"].includes(command.action)) return binanceDetailCommand(this.sql, command);
-    if (command.action === "binance_wallet_history_put" || command.action === "binance_wallet_history_read") {
-      return this.binanceWalletHistoryCommand(command);
-    }
     if (command.action === "account_period_return_put" || command.action === "account_period_return_read") return this.accountPeriodReturnCommand(command);
     if (["account_executions_put", "account_executions_read"].includes(command.action)) {
       const context = this.accountFactsStorageContext(command);
@@ -44,115 +38,6 @@ export const account_factsMethods = {
     if (command.action === "account_facts_list") return this.listAccountFactsObservations(command);
     if (command.action === "account_facts_history_read") return this.readAccountFactsDailyHistory(command);
     throw new HttpError("unsupported_account_facts_action", 400);
-  },
-
-  binanceWalletHistoryContext(command) {
-    const accountKey = command?.account_key;
-    const sourceBindingId = command?.source_binding_id;
-    if (typeof accountKey !== "string" || !accountKey
-        || typeof sourceBindingId !== "string" || !/^[a-f0-9]{64}$/.test(sourceBindingId)
-        || command.storage_account_key !== `${accountKey}:${sourceBindingId}`
-        || typeof command.target_id !== "string" || !command.target_id
-        || typeof command.account_scope !== "string" || !command.account_scope) {
-      throw new HttpError("invalid_binance_wallet_history_account", 400);
-    }
-    return {
-      account_key: command.storage_account_key,
-      target_id: command.target_id,
-      account_scope: command.account_scope,
-      source_binding_id: sourceBindingId,
-      binding: {
-        target_id: command.target_id,
-        account_scope: command.account_scope,
-        source_binding: { kind: "binance_readonly_scope_revision", id: sourceBindingId },
-      },
-    };
-  },
-
-  binanceWalletHistoryCommand(command) {
-    const context = this.binanceWalletHistoryContext(command);
-    if (command.action === "binance_wallet_history_read") {
-      const rows = this.sql.exec(
-        `SELECT payload_json, target_id, source_binding_id, account_scope FROM account_facts_daily
-         WHERE platform = 'binance' AND account_key = ? ORDER BY observation_date ASC`,
-        context.account_key,
-      ).toArray();
-      const days = [];
-      for (const row of rows) {
-        if (row.target_id !== context.target_id || row.source_binding_id !== context.source_binding_id
-            || row.account_scope !== context.account_scope) {
-          throw new HttpError("binance_wallet_history_identity_mismatch", 409);
-        }
-        let payload;
-        try { payload = JSON.parse(row.payload_json); }
-        catch { throw new HttpError("binance_wallet_history_stored_invalid", 409); }
-        try { days.push(normalizeBinanceWalletHistoryEntry(payload, context.binding)); }
-        catch { throw new HttpError("binance_wallet_history_stored_invalid", 409); }
-      }
-      return { ok: true, days };
-    }
-
-    let history;
-    try { history = normalizeBinanceWalletHistoryEntry(command.history, context.binding); }
-    catch { throw new HttpError("invalid_binance_wallet_history", 400); }
-    const row = this.sql.exec(
-      `SELECT payload_json, target_id, source_binding_id, account_scope FROM account_facts_daily
-       WHERE platform = 'binance' AND account_key = ? AND observation_date = ?`,
-      context.account_key,
-      history.observation_date,
-    ).toArray()[0];
-    let existing = null;
-    if (row) {
-      if (row.target_id !== context.target_id || row.source_binding_id !== context.source_binding_id
-          || row.account_scope !== context.account_scope) {
-        throw new HttpError("binance_wallet_history_identity_mismatch", 409);
-      }
-      try { existing = normalizeBinanceWalletHistoryEntry(JSON.parse(row.payload_json), context.binding); }
-      catch { throw new HttpError("binance_wallet_history_stored_invalid", 409); }
-    }
-    if (existing) {
-      const existingTime = Date.parse(existing.report_observed_finished_at);
-      const incomingTime = Date.parse(history.report_observed_finished_at);
-      if (incomingTime < existingTime) return { ok: true, unchanged: true };
-      if (incomingTime === existingTime) {
-        if (JSON.stringify(existing) !== JSON.stringify(history)) {
-          throw new HttpError("binance_wallet_history_conflict", 409);
-        }
-        return { ok: true, unchanged: true };
-      }
-    }
-    const updatedAt = new Date().toISOString();
-    this.sql.exec(
-      `INSERT INTO account_facts_daily (
-        platform, account_key, observation_date, payload_json, observed_finished_at,
-        target_id, source_binding_id, account_scope, updated_at
-      ) VALUES ('binance', ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(platform, account_key, observation_date) DO UPDATE SET
-        payload_json = excluded.payload_json,
-        observed_finished_at = excluded.observed_finished_at,
-        target_id = excluded.target_id,
-        source_binding_id = excluded.source_binding_id,
-        account_scope = excluded.account_scope,
-        updated_at = excluded.updated_at`,
-      context.account_key,
-      history.observation_date,
-      JSON.stringify(history),
-      history.report_observed_finished_at,
-      context.target_id,
-      context.source_binding_id,
-      context.account_scope,
-      updatedAt,
-    );
-    const latestDate = this.sql.exec(
-      "SELECT MAX(observation_date) AS latest_date FROM account_facts_daily WHERE platform = 'binance' AND account_key = ?",
-      context.account_key,
-    ).toArray()[0]?.latest_date;
-    const cutoff = historyRetentionCutoff(latestDate, BINANCE_WALLET_HISTORY_MAX_DAYS);
-    if (cutoff) {
-      this.sql.exec("DELETE FROM account_facts_daily WHERE platform = 'binance' AND account_key = ? AND observation_date < ?",
-        context.account_key, cutoff);
-    }
-    return { ok: true, unchanged: false };
   },
 
   accountPeriodReturnCommand(command) {

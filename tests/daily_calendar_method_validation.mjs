@@ -57,13 +57,6 @@ test("stock weekend grouping uses only contributing periods", () => {
   assert.deepEqual(cell(result, days[3]), cell(performanceBlocks(input), days[3]), "weekend placeholder unchanged");
 });
 
-test("crypto daily cells retain their own approximation scope", () => {
-  const input = fixture("binance");
-  const result = calculate(input);
-  assertMethod(cell(result, days[2]), "modified_dietz");
-  assert.equal(cell(result, days[2]).approximate, false);
-});
-
 test("unqualified cells and all monthly cells remain structurally unchanged", () => {
   const input = fixture();
   const result = calculate(input);
