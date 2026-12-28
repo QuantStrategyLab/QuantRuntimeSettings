@@ -187,6 +187,25 @@ test("Desk, daily context and review share verified histories and isolate paper"
   assert.ok(!("replay_ok" in review));
 });
 
+test("LIVE holds what the system trades, and a pause keeps the live program's account", async () => {
+  const { env, deps } = example();
+  const { options } = await deps.options();
+  const [own] = options.firstrade;
+  deps.options = async () => ({ options, revision: 3 });
+  const live = async () => (await body(await deskPortfolioResponse(get("/api/desk/portfolio"), env, deps))).portfolios[0];
+  assert.equal((await live()).accounts, 1);
+  own.observation_role = "paused";
+  assert.equal((await live()).accounts, 0, "an account the system leaves alone is no part of the result");
+  options.ibkr = [{ ...own, key: "program", target_name: "program" }];
+  env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY = "program";
+  const config = env.STRATEGY_SWITCH_CONFIG;
+  env.STRATEGY_SWITCH_CONFIG = { get: async () => { throw Error("down"); } };
+  assert.equal((await live()).accounts, null, "an unread program never shrinks the result");
+  const both = await body(await deskPortfolioResponse(get("/api/desk/portfolio"), env, deps));
+  assert.equal(both.portfolios[1].accounts, 1, "PAPER does not depend on the live program");
+  env.STRATEGY_SWITCH_CONFIG = config;
+});
+
 test("PAPER export includes observed positions and fills without guessing execution costs", async () => {
   const { env, deps } = example();
   const command = deps.command;
@@ -263,8 +282,7 @@ test("a missing member never turns into a smaller live portfolio", async () => {
   assert.equal(report.portfolios[1].as_of, dates[5]);
   deps.managementReadback = async () => null;
   const missing = await body(await deskPortfolioResponse(get("/api/desk/portfolio"), env, deps));
-  assert.equal(missing.portfolios[0].accounts, null);
-  assert.deepEqual(missing.portfolios[0].points, []);
+  assert.equal(missing.portfolios[0].accounts, 1, "the traded account does not depend on an optional grouping record");
 });
 
 test("two missed closes keep daily cash timing for the split and the subsequent doubling", () => {

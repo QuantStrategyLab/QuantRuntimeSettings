@@ -6,7 +6,7 @@ import { intradayView, type IntradayView } from "./intraday.ts";
 import { IntradayCard } from "./IntradayCard";
 import { ACCEPTED, send, type Action, type Attempt, type Prompt } from "./pilot-command.ts";
 import {
-  pilotFreshness, stopNeedsOwner, stopState, usePilotStatus,
+  pilotFreshness, pilotNotStarted, stopNeedsOwner, stopState, usePilotStatus,
   type CardProps, type Controls, type Operations, type StatusProps,
 } from "./pilot-status";
 import { agoFrom, approvalSteps, Now, PilotDetails, pilotNotes, pilotSentence, pilotWarnings, sentFrom, Warnings, type Facts, type StopRow } from "./pilot-summary";
@@ -92,7 +92,8 @@ function PilotCard({ service, ops, intradayOps, repository, reload, readOnly = f
   const reconcile = controls?.reconcile_reset_allowed
     && ops?.decisions?.find(row => row.operation === "reset-paper" && row.phase !== "rejected");
   // The independent stop stays in sight while this console cannot prove the state.
-  const urgent = !ops || !summary || state === "not_confirmed";
+  const waitingForStart = !last && pilotNotStarted({ ...status, ops });
+  const urgent = !waitingForStart && (!ops || !summary || state === "not_confirmed");
   const facts: Facts = { service, ops, ...status, available, pending, state, controls };
   const warnings = pilotWarnings(facts);
   const rows: StopRow[] = (ops?.stops ?? []).map((stop, index) => {
@@ -141,7 +142,7 @@ function PilotCard({ service, ops, intradayOps, repository, reload, readOnly = f
         <button type="button" className="mrd-v5pill" disabled={readOnly} onClick={() => stop("pause")}>Pause</button>
         <button type="button" className="mrd-v5pill mrd-v5act-stop" disabled={readOnly} onClick={() => stop("emergency")}>Emergency stop</button>
       </div>
-      {(!ops || !summary) && <div role="alert" className="mrd-pilot-warn">{unavailable}</div>}
+      {!waitingForStart && (!ops || !summary) && <div role="alert" className="mrd-pilot-warn">{unavailable}</div>}
       <Warnings texts={warnings} />
       {last && <div role="status" className="mrd-pilot-status">
         <div>{labels[last.action]}: {last.message ?? "Sending…"} ({sentFrom(status.nowIso, last.started)})</div>
@@ -193,7 +194,7 @@ export type IntradayBrief = { phase: IntradayView["phase"]; shadow: boolean };
 export function PilotCards({ nowIso, session, refreshToken, readOnly = false, masked = false, onStopOpen, onFreshness, onIntraday }: PilotCardsProps) {
   const { read, reload } = usePilotStatus(refreshToken);
   const cards = (["paper", "live"] as const).map(service => ({
-    service, record: read?.services[service], ops: read?.ops?.[service], repository: read?.stop_repository, reload, readOnly, masked, nowIso, session,
+    service, record: read?.services[service], ops: read?.ops?.[service], unreported: read?.unreported?.includes(service), repository: read?.stop_repository, reload, readOnly, masked, nowIso, session,
     ...(service === "paper" && { intradayOps: read?.ops?.intraday }),
   }));
   const { phase, report } = intradayView({ record: read?.services.paper, ops: read?.ops?.intraday, nowIso, session });

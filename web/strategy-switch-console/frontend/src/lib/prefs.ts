@@ -1,5 +1,7 @@
 export type ThemePreference = "light" | "dark" | "system";
 export type UpDownPreference = "green-up" | "red-up";
+/** Whose clock the console shows: the configured zone or the zone of this device. */
+export type TimeSource = "console" | "device";
 export type DefaultRange = "1M" | "3M" | "YTD" | "1Y" | "ALL";
 
 export interface Preferences {
@@ -7,6 +9,7 @@ export interface Preferences {
   upDown: UpDownPreference;
   hideAmounts: boolean;
   defaultRange: DefaultRange;
+  timeSource: TimeSource;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -14,6 +17,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   upDown: "green-up",
   hideAmounts: false,
   defaultRange: "YTD",
+  timeSource: "console",
 };
 
 const KEYS = {
@@ -22,6 +26,7 @@ const KEYS = {
   upDown: "qsl-updown-preference",
   hideAmounts: "qsl-hide-amounts",
   defaultRange: "qsl-default-range",
+  timeSource: "qsl-time-source",
 } as const;
 
 function safeGet(key: string): string | null {
@@ -61,6 +66,7 @@ export function loadPreferences(): Preferences {
     upDown: normalizeUpDown(safeGet(KEYS.upDown)),
     hideAmounts: safeGet(KEYS.hideAmounts) === "1",
     defaultRange: normalizeRange(safeGet(KEYS.defaultRange)),
+    timeSource: safeGet(KEYS.timeSource) === "device" ? "device" : "console",
   };
 }
 
@@ -71,6 +77,7 @@ export function savePreferences(prefs: Preferences): boolean {
     safeSet(KEYS.upDown, prefs.upDown),
     safeSet(KEYS.hideAmounts, prefs.hideAmounts ? "1" : "0"),
     safeSet(KEYS.defaultRange, prefs.defaultRange),
+    safeSet(KEYS.timeSource, prefs.timeSource),
   ];
   const saved = results.every(Boolean);
   return saved;

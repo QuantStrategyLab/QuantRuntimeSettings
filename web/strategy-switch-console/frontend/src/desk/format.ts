@@ -184,7 +184,13 @@ export function isTimeZone(value: unknown): value is string {
   }
 }
 
-/** A stored zone or the documented default; never the device zone. */
+/** The zone of this device, or null when the browser does not name one. */
+export function deviceTimeZone(): string | null {
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return isTimeZone(zone) ? zone : null;
+}
+
+/** A stored zone or the documented default; the device zone only applies when the user chose it. */
 export function resolveTimeZone(value: unknown): string {
   return isTimeZone(value) ? value : DEFAULT_CONSOLE_TIME_ZONE;
 }
@@ -207,6 +213,13 @@ const ZONE_LABEL: Record<string, string> = {
 export function zoneLabel(timeZone: unknown): string {
   const zone = resolveTimeZone(timeZone);
   return ZONE_LABEL[zone] ?? zone;
+}
+
+/** The zone for a choice in the settings: "New York (ET)". */
+export function zoneName(timeZone: unknown): string {
+  const zone = resolveTimeZone(timeZone);
+  const city = zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ");
+  return zone in ZONE_LABEL && ZONE_LABEL[zone] !== city ? `${city} (${ZONE_LABEL[zone]})` : city;
 }
 
 function zonedParts(iso: unknown, timeZone: unknown): { year: string; month: string; monthShort: string; day: string; hour: string; minute: string } | null {

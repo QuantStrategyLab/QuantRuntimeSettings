@@ -308,6 +308,11 @@ legacy.generated_at = "2030-01-08T15:05:00Z";
 Object.assign(legacy.services.paper.monitor, { counter_state: "read_failed", missing_calls: 0, failed_calls: 0, alerts_today: 0 });
 assert.equal((await post(legacy)).status, 200);
 assert.deepEqual((await get(kv)).services.paper.status, legacy.services.paper);
+// Only a record that was never stored counts as never reported.
+const readStatus = async read => (await (await pilotStatusResponseImpl({ async authorize() {}, read, async readOps() { return { ok: false }; } })).json()).unreported;
+assert.deepEqual(await readStatus(async () => null), ["paper", "live"]);
+assert.deepEqual(await readStatus(async () => "broken"), []);
+assert.deepEqual(await readStatus(async () => { throw Error("down"); }), []);
 const denied = await pilotStatusResponseImpl({ authorize() { throw Error("private"); }, read() { reads++; } });
 assert.equal(reads, 0);
 assert.equal(denied.status, 502);

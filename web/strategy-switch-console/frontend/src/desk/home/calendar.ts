@@ -140,7 +140,7 @@ export function credentialItemsFromCalendar(
       && (record.phase === "not_due" || record.phase === "due_30d" || record.phase === "due_14d" || record.phase === "due_7d")
       && halfLifeFloor !== null
       && typeof record.days_remaining === "number"
-      && record.days_remaining > halfLifeFloor
+      && (record.days_remaining > halfLifeFloor || record.requires_action === false)
       ? { mode: "auto" as const, last_success_at: null, last_error: null }
       : undefined;
     const renewal = base?.renewal ?? autoRenewal;
