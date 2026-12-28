@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { bootsLegacyConsole, searchDrawer } from '../web/strategy-switch-console/frontend/src/desk/router.ts';
+import { parseRoute } from '../web/strategy-switch-console/frontend/src/desk/router.ts';
 const source = readFileSync('web/strategy-switch-console/frontend/src/main.tsx', 'utf8')
   .replace(/^import .*;\n/gm, '');
 function boot(hash, search = '') {
@@ -14,7 +14,7 @@ function boot(hash, search = '') {
   return { window, change(next) { window.location.hash = next; listeners.hashchange?.(); },
     counts: () => ({ reloads, deskMounts }) };
 }
-// Sole entry: every URL mounts the single-page Meridian Desk, never the retired legacy console.
+// Sole entry: every URL mounts the one-page Desk; there is no second console to boot.
 const root = boot('');
 await Promise.resolve();
 assert.deepEqual(root.counts(), { reloads: 0, deskMounts: 1 }, 'empty hash mounts Desk');
@@ -28,15 +28,18 @@ for (const [hash, search] of [
   ['', '?page=accounts'], ['', '?page=performance'], ['', '?page=strategies'],
   ['', '?workspace=research'], ['#/desk/accounts', '?page=decisions'],
 ]) {
-  assert.equal(bootsLegacyConsole(search, hash), false, `${search}${hash} never boots legacy`);
   const entry = boot(hash, search);
   await Promise.resolve();
   assert.deepEqual(entry.counts(), { reloads: 0, deskMounts: 1 }, `${search}${hash} mounts Desk`);
 }
-assert.equal(searchDrawer('?page=health').drawer, 'cred');
-assert.equal(searchDrawer('?page=decisions').drawer, 'appr');
-assert.equal(searchDrawer('?page=accounts').drawer, 'acct');
-assert.equal(searchDrawer('?page=strategies').drawer, 'pref');
+// Retired ?page= links open the area that answers them today; an unknown page opens the overview.
+for (const [page, area, focus] of [
+  ['health', 'accounts', 'tokens'], ['decisions', 'overview', 'todo'], ['accounts', 'accounts', null],
+  ['strategies', 'settings', null], ['performance', 'overview', null], ['nope', 'overview', null],
+]) {
+  const route = parseRoute('', `?page=${page}`);
+  assert.deepEqual([route.area, route.focus], [area, focus], `?page=${page}`);
+}
 const html = readFileSync('web/strategy-switch-console/frontend/index.html', 'utf8');
 assert.doesNotMatch(html, /<title>总览/, 'static title is not the old overview');
-console.log('PASS: Desk sole entry, retired legacy ?page= links routed to drawers, static title');
+console.log('PASS: Desk sole entry, retired ?page= links routed to areas, static title');

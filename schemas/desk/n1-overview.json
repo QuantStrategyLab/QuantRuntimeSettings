@@ -389,6 +389,7 @@
                     "type": ["string", "null"],
                     "enum": ["cash", "margin", null]
                   },
+                  "shared_account": {"enum": ["duplicate", "conflict"]},
                   "pilot_stop": {
                     "type": ["object", "null"],
                     "additionalProperties": false,

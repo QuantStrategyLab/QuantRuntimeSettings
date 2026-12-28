@@ -13,6 +13,7 @@ import notification_candidate_adapter as adapter
 from account_daily_digest import render_account_daily, render_portfolio_daily
 from account_daily_facts import collect_account_facts
 from dormant import dormant_lines, is_dormant, is_paper_binding, target_groups
+from portfolio_digest_text import NOTHING_TO_DO, account_lines
 from unified_daily_digest import _units
 
 
@@ -140,7 +141,8 @@ def _render(configuration, payload, expected, outcomes, facts, context, platform
                                     max_units=3850 - reserved,
                                     telegram_ibkr_accounts=configuration.telegram_ibkr_accounts if show_ids else None)
     if not lines:
-        return text
+        idle = portfolio and account_lines(context, payload.business_day) and '⚠️ Attention' not in text
+        return f'{text}\n\n{NOTHING_TO_DO}' if idle and _units(text) < 4000 - reserved else text
     body, separator, attention = text.partition('\n\n⚠️ Attention')
     return '\n'.join([body, *lines]) + separator + attention
 
@@ -152,7 +154,7 @@ def _scoped_context(context, dormant):
         return context
     if 'total_accounts' not in context:
         return context
-    return {key: context[key] for key in ('fx_to_base', 'base_currency', 'risk_tier', 'risk_state', 'attention_items')
+    return {key: context[key] for key in ('fx_to_base', 'base_currency', 'risk_tier', 'risk_state', 'attention_items', 'accounts')
             if key in context}
 
 

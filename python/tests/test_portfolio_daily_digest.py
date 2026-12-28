@@ -199,7 +199,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             ('zh', [
                 '📊 Daily Report · 2026-12-04 (UTC+8)',
                 '',
-                '🛡️ Risk tier: Balanced (Exposure 65% · Normal)',
+                '🛡️ Configured risk tier: Balanced (Exposure 65% · Normal)',
                 '💰 Equity: USD 50,180.00',
                 '📈 Return: 1D +0.48% · 30D +3.18% · Drawdown -1.20%',
                 '🔁 Trading: No trades',
@@ -207,7 +207,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             ('en', [
                 '📊 Daily Report · 2026-12-04 (UTC+8)',
                 '',
-                '🛡️ Risk tier: Balanced (Exposure 65% · Normal)',
+                '🛡️ Configured risk tier: Balanced (Exposure 65% · Normal)',
                 '💰 Equity: USD 50,180.00',
                 '📈 Return: 1D +0.48% · 30D +3.18% · Drawdown -1.20%',
                 '🔁 Trading: No trades',
@@ -263,7 +263,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
             ],
         )
         zh_text = digest.render_portfolio_daily(zh_payload, expected, outcomes, facts=facts, portfolio_context=ctx)
-        self.assertIn('Risk tier: Conservative (Exposure 35% · De-risking)', zh_text)
+        self.assertIn('Configured risk tier: Conservative (Exposure 35% · De-risking)', zh_text)
         self.assertIn('Equity: USD 50,180.00 (1/2 covered)', zh_text)
         self.assertIn('Trading: Trades recorded (2 fills)', zh_text)
         self.assertIn('⚠️ Attention', zh_text)
@@ -274,7 +274,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
 
         en_payload = SimpleNamespace(business_day='2026-12-04', locale='en', runs=zh_payload.runs)
         en_text = digest.render_portfolio_daily(en_payload, expected, outcomes, facts=facts, portfolio_context=ctx)
-        self.assertIn('Risk tier: Conservative (Exposure 35% · De-risking)', en_text)
+        self.assertIn('Configured risk tier: Conservative (Exposure 35% · De-risking)', en_text)
         self.assertIn('Equity: USD 50,180.00 (1/2 covered)', en_text)
         self.assertIn('Trading: Trades recorded (2 fills)', en_text)
         self.assertIn('⚠️ Attention', en_text)
@@ -293,7 +293,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         }
         payload = SimpleNamespace(business_day='2026-12-04', locale='zh', runs=[])
         no_fx = digest.render_portfolio_daily(payload, expected, outcomes, facts=facts, portfolio_context={})
-        self.assertIn('Risk tier: Inactive', no_fx)
+        self.assertIn('Risk tier: Unavailable', no_fx)
         self.assertIn('Equity: Unavailable', no_fx)
         self.assertIn('Return: 1D N/A · 30D N/A', no_fx)
         self.assertIn('Trading: No trades', no_fx)
@@ -345,7 +345,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         text, coverage = app._report(cfg, [], ['snapshot_only'], '2026-12-04', None)
         self.assertEqual(coverage, 'complete')
         self.assertIn('Daily Report · 2026-12-04 (UTC+8)', text)
-        self.assertIn('Risk tier: Balanced (Exposure 65% · Normal)', text)
+        self.assertIn('Configured risk tier: Balanced (Exposure 65% · Normal)', text)
         self.assertIn('Equity: USD 50,000.00', text)
         self.assertIn('Return: 1D 0.00% · 30D +2.50%', text)
         self.assertIn('Trading: No trades', text)
@@ -460,13 +460,13 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         }).encode()
         cases = (
             ('zh', [
-                'Risk tier: Balanced (Exposure 65% · Normal)',
+                'Configured risk tier: Balanced (Exposure 65% · Normal)',
                 'Equity: ≈ USD 200.00',
                 'Return: 1D +0.48% · 30D +3.18% · Drawdown -1.20%',
                 '• 1 credential expires in 10 days',
             ], 'Conservative'),
             ('en', [
-                'Risk tier: Balanced (Exposure 65% · Normal)',
+                'Configured risk tier: Balanced (Exposure 65% · Normal)',
                 'Equity: ≈ USD 200.00',
                 'Return: 1D +0.48% · 30D +3.18% · Drawdown -1.20%',
                 '• 1 credential expires in 10 days',
@@ -546,7 +546,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
                     [entry for entry in record['source_evidence'] if entry['source'] == 'portfolio_context'],
                     [{'source': 'portfolio_context', 'status': expected_status}])
                 text, = self.sent
-                self.assertIn('Risk tier: Inactive', text)
+                self.assertIn('Risk tier: Unavailable', text)
                 self.assertIn('Equity: Unavailable', text)
                 self.assertNotIn('Conservative', text)
                 self.assertNotIn('999,999', text)
@@ -566,7 +566,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertEqual(
             [entry for entry in record['source_evidence'] if entry['source'] == 'portfolio_context'],
             [{'source': 'portfolio_context', 'status': 'read_failed'}])
-        self.assertIn('Risk tier: Inactive', self.sent[0])
+        self.assertIn('Risk tier: Unavailable', self.sent[0])
 
     def test_static_portfolio_context_remains_when_endpoint_is_empty(self):
         self.store = MemoryStore()
@@ -576,7 +576,7 @@ class PortfolioDailyDigestTests(unittest.TestCase):
         self.assertEqual((status, result['delivery']), (200, 'accepted'))
         self.assertEqual(opener.calls, [])
         text, = self.sent
-        self.assertIn('Risk tier: Conservative (Exposure 10% · Halted)', text)
+        self.assertIn('Configured risk tier: Conservative (Exposure 10% · Halted)', text)
         self.assertIn('Equity: USD 999,999.00', text)
         self.assertIn('Return: 1D -9.99% · 30D -99.00%', text)
         record = self.store.records[f'synthetic/{REPORT_DATE}.json']

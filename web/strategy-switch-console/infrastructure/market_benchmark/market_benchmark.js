@@ -59,7 +59,17 @@ export function normalizeMarketBenchmarkClose(raw) {
   return fraction === undefined ? normalizedInteger : `${normalizedInteger}.${fraction}`;
 }
 
-export function normalizeMarketBenchmarkPoint(raw) {
+// Independent statement inputs. Never mix these with the legacy price-return curves.
+export const REPORT_FUNDS = Object.freeze("QQQ SHY SPY QLD SCHD GLD IEF XLK DBMF TQQQ SQQQ".split(" "));
+export const REPORT_SERIES = new RegExp(`^(raw|split|dividend|volume)\\.(${REPORT_FUNDS.join("|")})$`);
+
+function pointClose(field, close) {
+  const allowZero = field === "dividend" || field === "volume";
+  return allowZero && typeof close === "string" && /^0(?:\.0{1,30})?$/.test(close)
+    ? "0" : normalizeMarketBenchmarkClose(close);
+}
+
+export function normalizeMarketBenchmarkPoint(raw, { report = false } = {}) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new MarketBenchmarkError("invalid_market_benchmark_point");
   }
@@ -67,14 +77,14 @@ export function normalizeMarketBenchmarkPoint(raw) {
   const observationDate = raw.observationDate ?? raw.observation_date;
   const close = raw.close;
   const source = raw.source;
-  if (!isMarketBenchmarkSeriesId(seriesId)) {
+  const field = report && typeof seriesId === "string" && REPORT_SERIES.exec(seriesId)?.[1];
+  if (!field && !isMarketBenchmarkSeriesId(seriesId)) {
     throw new MarketBenchmarkError("invalid_market_benchmark_series");
   }
   if (!isMarketBenchmarkDate(observationDate)) {
     throw new MarketBenchmarkError("invalid_market_benchmark_date");
   }
-  const normalizedClose = normalizeMarketBenchmarkClose(close);
-  if (source !== undefined && source !== null) {
+  if (source != null) {
     if (typeof source !== "string" || !SOURCE_RE.test(source)) {
       throw new MarketBenchmarkError("invalid_market_benchmark_source");
     }
@@ -82,7 +92,7 @@ export function normalizeMarketBenchmarkPoint(raw) {
   return {
     seriesId,
     observationDate,
-    close: normalizedClose,
+    close: pointClose(field, close),
     ...(typeof source === "string" ? { source } : {}),
   };
 }
@@ -103,7 +113,7 @@ export function normalizeMarketBenchmarkSyncPayload(raw) {
   }
   const byKey = new Map();
   for (const item of raw.points) {
-    const point = normalizeMarketBenchmarkPoint(item);
+    const point = normalizeMarketBenchmarkPoint(item, { report: true });
     const key = `${point.seriesId}\0${point.observationDate}`;
     const prior = byKey.get(key);
     if (prior && prior.close !== point.close) {
@@ -161,8 +171,8 @@ export const MARKET_BENCHMARK_YAHOO_SYMBOLS = Object.freeze({
  * Parse a Yahoo v8 finance chart payload into { observationDate, close } using
  * America/New_York session calendar dates (exchange trading day).
  */
-export function parseYahooChartDailyCloses(payload, { seriesId } = {}) {
-  if (!isMarketBenchmarkSeriesId(seriesId)) {
+export function parseYahooChartDailyCloses(payload, { seriesId, report = false } = {}) {
+  if (report ? !REPORT_FUNDS.includes(seriesId) : !isMarketBenchmarkSeriesId(seriesId)) {
     throw new MarketBenchmarkError("invalid_market_benchmark_series");
   }
   const result = payload?.chart?.result?.[0];
@@ -181,8 +191,7 @@ export function parseYahooChartDailyCloses(payload, { seriesId } = {}) {
   for (let index = 0; index < timestamps.length; index += 1) {
     const ts = timestamps[index];
     const closeNum = closes[index];
-    if (!Number.isFinite(ts) || closeNum === null || closeNum === undefined) continue;
-    if (typeof closeNum !== "number" || !Number.isFinite(closeNum) || closeNum <= 0) continue;
+    if (!Number.isFinite(ts) || !Number.isFinite(closeNum) || closeNum <= 0) continue;
     const instant = new Date(ts * 1000);
     if (!Number.isFinite(instant.getTime())) continue;
     const observationDate = formatter.format(instant);
@@ -191,11 +200,11 @@ export function parseYahooChartDailyCloses(payload, { seriesId } = {}) {
     const close = String(closeNum);
     try {
       points.push(normalizeMarketBenchmarkPoint({
-        seriesId,
+        seriesId: report ? "raw." + seriesId : seriesId,
         observationDate,
         close,
         source: "yahoo_chart_v8",
-      }));
+      }, { report }));
     } catch {
       // Skip malformed closes rather than inventing values.
     }
@@ -213,4 +222,30 @@ export function benchmarkSymbolsForSet(name = "overview") {
   if (name === "overview") return MARKET_BENCHMARK_YAHOO_SYMBOLS;
   if (name === "performance") return PERFORMANCE_BENCHMARK_SYMBOLS;
   throw new MarketBenchmarkError("invalid_market_benchmark_series_set");
+}
+
+// Owner-approved tolerance: same-source closes within 0.01% are treated as
+// consistent. The stored value is kept; the candidate is never posted.
+export const PRIMARY_SOURCE = "yahoo_chart_v8";
+export const RELATIVE_TOLERANCE = "0.0001";
+
+function decimalParts(value) {
+  const text = String(value);
+  if (!/^\d+(?:\.\d+)?$/.test(text)) throw new Error("benchmark_close_not_decimal");
+  const [i, f = ""] = text.split(".");
+  return { digits: BigInt(i + f), scale: f.length };
+}
+
+/** Exact decimal check: |candidate - stored| <= tolerance * stored (inclusive). */
+export function withinRelativeTolerance(stored, candidate, tolerance = RELATIVE_TOLERANCE) {
+  const s = decimalParts(stored);
+  const c = decimalParts(candidate);
+  const t = decimalParts(tolerance);
+  if (s.digits <= 0n) return false;
+  const scale = Math.max(s.scale, c.scale);
+  const sv = s.digits * 10n ** BigInt(scale - s.scale);
+  const cv = c.digits * 10n ** BigInt(scale - c.scale);
+  const diff = cv > sv ? cv - sv : sv - cv;
+  // diff / sv <= t.digits / 10^t.scale  <=>  diff * 10^t.scale <= t.digits * sv
+  return diff * 10n ** BigInt(t.scale) <= t.digits * sv;
 }

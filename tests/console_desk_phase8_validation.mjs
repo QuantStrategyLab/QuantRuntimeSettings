@@ -1,6 +1,6 @@
 // Desk (Meridian) phase 8: the alerts and logs pages, checked against the §3.17–§3.19
-// schemas, their guards, the pure models behind the filters, and the source text of the
-// two page components. Synthetic fixtures only; nothing here reads a real account.
+// schemas, their guards, the pure models behind the filters, and the activity area that
+// shows runs and notifications. Synthetic fixtures only; nothing here reads a real account.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -9,6 +9,7 @@ import { levelCounts, runSummary, tapeStateKey } from "../web/strategy-switch-co
 import {
   isAlertDelivery, isAlerts, isLogs,
 } from "../web/strategy-switch-console/frontend/src/desk/api/guards.ts";
+import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 import { DESK_SOURCES } from "../web/strategy-switch-console/frontend/src/desk/api/endpoints.ts";
 import { ok as alertsOk, degraded as alertsDegraded } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/alerts.ts";
 import { ok as deliveryOk, degraded as deliveryDegraded } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/alertDelivery.ts";
@@ -90,20 +91,20 @@ assert.equal(DESK_SOURCES.alerts, "not_connected");
 assert.equal(DESK_SOURCES.alertDelivery, "live");
 assert.equal(DESK_SOURCES.logs, "not_connected");
 
-// 7. The desk is one page: alerts and logs are drawers, and there is no page stub.
+// 7. The desk is one page: runs and notifications are one of its areas, and there is no page stub.
 const app = source("DeskApp.tsx");
-assert.doesNotMatch(app, /AlertsPage/, "alerts are a drawer, not a page");
-assert.doesNotMatch(app, /LogsPage/, "logs feed the run drawer, not a page");
+assert.doesNotMatch(app, /AlertsPage/, "alerts are not a page of their own");
+assert.doesNotMatch(app, /LogsPage/, "logs are not a page of their own");
 assert.doesNotMatch(app, /PageStub/, "there is no page stub any more");
 
 
-// 8. Rendering rules on the drawers that replaced the pages: log text is text, nothing writes,
-// unknown counts never print as zero, and the run drawer keeps the next-run clock in the console zone.
-const drawers = source("home/Drawers.tsx");
-assert.doesNotMatch(drawers, /dangerouslySetInnerHTML/, "log text is never injected as HTML");
-assert.match(drawers, /\{item\.text\}/, "the activity text is rendered as text");
-assert.doesNotMatch(drawers, /postJson|fetch\(|XMLHttpRequest/, "the drawers never write");
-assert.doesNotMatch(drawers, /\?\? 0/, "no zero default for an unknown count");
+// 8. Rendering rules of the activity area: text is text, nothing writes, unknown counts never print as
+// zero, and it keeps the next-run clock in the console zone.
+const activity = source("home/Activity.tsx");
+assert.doesNotMatch(activity, /dangerouslySetInnerHTML/, "text is never injected as HTML");
+assert.match(activity, /\{item\.text\}/, "the activity text is rendered as text");
+assert.doesNotMatch(activity, /postJson|fetch\(|XMLHttpRequest/, "the activity area never writes");
+assert.doesNotMatch(activity, /\?\? 0/, "no zero default for an unknown count");
 {
   const { createRequire } = await import("node:module");
   const { join } = await import("node:path");
@@ -112,20 +113,20 @@ assert.doesNotMatch(drawers, /\?\? 0/, "no zero default for an unknown count");
   const h = require("react").createElement;
   const render = element => require("react-dom/server").renderToStaticMarkup(element);
   const compiled = require("esbuild").buildSync({
-    stdin: { resolveDir: join(frontend, "src"), loader: "tsx", contents: `export { RunDrawer } from "./desk/home/Drawers";` },
+    stdin: { resolveDir: join(frontend, "src"), loader: "tsx", contents: `export { Activity } from "./desk/home/Activity";` },
     bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent", loader: { ".css": "empty" },
     external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"], write: false,
   }).outputFiles[0].text;
   const mod = { exports: {} };
   new Function("require", "module", "exports", compiled)(require, mod, mod.exports);
-  const { RunDrawer } = mod.exports;
+  const { Activity } = mod.exports;
   const ribbonGolden = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-ribbon.ok.json", import.meta.url), "utf8"));
   const cover = (state, included, total, reasons = []) => ({ state, included, total, reasons });
   const read = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ status, value: { target_id: "firstrade/target1", kind: "scheduled_run", due_at },
     observed_at: "2030-01-08T14:30:00Z", coverage: status === "partial" ? cover("partial", 1, 2, ["coverage_incomplete"]) : cover("complete", 2, 2), ...extra });
-  const view = (next_run, timeZone, extra = {}) => render(h(RunDrawer, {
-    open: true, ribbon: { ...structuredClone(ribbonGolden), next_run }, totals: null, accounts: [], alerts: null, logs: null,
-    nowIso: "2030-01-08T14:30:00Z", timeZone, onClose() {}, ...extra,
+  const view = (next_run, timeZone, extra = {}) => render(h(Activity, {
+    t: deskTranslate, ribbon: { ...structuredClone(ribbonGolden), next_run }, totals: null, book: [], delivery: null, sample: false,
+    nowIso: "2030-01-08T14:30:00Z", timeZone, ...extra,
   }));
   {
     const unknown = "Unknown";
@@ -152,26 +153,19 @@ assert.doesNotMatch(drawers, /\?\? 0/, "no zero default for an unknown count");
         assert.equal(field, unknown, `the next-run field of a ${status} run at or after due reads as unknown`);
       }
     }
-    // The activity feed merges the full lists first, then keeps the six newest: five newer logs beat older alerts.
+    // The list merges runs and the last notification first, then keeps the ten newest by parsed instant:
+    // 12.500Z is later than 12Z, so it is not cut by a string compare.
     {
-      const logs = { items: [1, 2, 3, 4, 5].map(n => ({ id: `l${n}`, at: `2030-01-08T1${n}:00:00Z`, level: "info", source: "x", run_id: "r", message: `log-line-${n}` })) };
-      const alerts = { items: [["a1", "09:00"], ["a2", "08:00"], ["a3", "07:00"]].map(([id, hm]) => ({ id, last_seen_at: `2030-01-08T${hm}:00Z`, title: `alert-${id}`, severity: "warning" })) };
-      const feed = view(read("known"), "UTC", { logs, alerts });
-      for (const n of [1, 2, 3, 4, 5]) assert.ok(feed.includes(`log-line-${n}`), `newer log ${n} is listed`);
-      assert.ok(feed.includes("alert-a1"), `the newest alert fills the sixth slot`);
-      assert.equal(feed.includes("alert-a2") || feed.includes("alert-a3"), false, `older alerts beyond six are cut after sorting`);
-      assert.equal((feed.match(/<li>/g) ?? []).length, 6, `six rows`);
-    }
-    // Same-second ordering uses the parsed instant: 12.500Z is later than 12Z, so it is not cut by a string compare.
-    {
-      const logs = { items: [
-        ...[1, 2, 3, 4, 5].map(n => ({ id: `n${n}`, at: `2030-01-08T14:32:0${n}Z`, level: "info", source: "x", run_id: "r", message: `newer-log-${n}` })),
-        { id: "fine", at: "2030-01-08T14:31:12.500Z", level: "info", source: "x", run_id: "r", message: "fractional-log" },
-      ] };
-      const alerts = { items: [{ id: "whole", last_seen_at: "2030-01-08T14:31:12Z", title: "whole-second-alert", severity: "warning" }] };
-      const feed = view(read("known"), "UTC", { logs, alerts });
-      assert.ok(feed.includes("fractional-log"), `the later fractional-second log is kept`);
-      assert.equal(feed.includes("whole-second-alert"), false, `the earlier whole-second alert is the one cut`);
+      const entry = (id, at) => ({ id, at, target_id: `x/${id}`, label: `run-${id}`, kind: "runtime_run", outcome: "no_op", outcome_detail: null, state: "done", source_business_date: "2030-01-08", source_timezone: "UTC" });
+      const ribbon = { ...structuredClone(ribbonGolden), next_run: read("known"), tape: { status: "known", observed_at: "2030-01-08T14:40:00Z", coverage: cover("complete", 1, 1),
+        value: [entry("whole", "2030-01-08T14:31:12Z"), entry("fine", "2030-01-08T14:31:12.500Z"), ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => entry(`n${n}`, `2030-01-08T14:32:0${n}Z`))] } };
+      const delivery = { channel: { name: "Demo" }, last_delivery: { at: "2030-01-08T14:35:00Z", outcome: "ok", recipients: 1 }, digest: null };
+      const feed = view(read("known"), "UTC", { ribbon, delivery });
+      const rows = feed.match(/<li>.*?<\/li>/g);
+      assert.equal(rows.length, 10);
+      assert.ok(rows[0].includes("Demo: notification sent"), "newest first");
+      assert.ok(rows[9].includes("run-fine"), "the later fractional-second run is kept");
+      assert.equal(feed.includes("run-whole"), false, "the earlier whole-second run is the one cut");
     }
     // Across midnight the date is part of the label (zone-local date).
     const dated = view(read("known", "2030-01-09T03:30:00Z"), "America/New_York");
@@ -179,6 +173,7 @@ assert.doesNotMatch(drawers, /\?\? 0/, "no zero default for an unknown count");
     // An unknown drift count is unknown, never "none".
     const totals = { config_drift: { status: "known", value: { count: null, target_ids: null }, observed_at: "2030-01-08T14:30:00Z", coverage: cover("complete", 1, 1) }, runs_today: { status: "unknown" } };
     assert.equal(view(read("known"), "UTC", { totals }).includes("None<"), false, `unknown drift count is not "none"`);
+    assert.ok(view(read("known"), "UTC", { totals: { ...totals, config_drift: { ...totals.config_drift, value: { count: 0, target_ids: [] } } } }).includes("None<"), "a read zero is none");
   }
 }
 

@@ -385,8 +385,19 @@ export async function readFactsModel(env, deps, config, now, scope = null) {
         quietPausedIds = new Set(quietPaused.map(target => target.id));
       }
     }
+    // One physical account may stand behind several targets, across all partitions.
+    const sharedAccounts = new Map();
+    if (scope) {
+      const inventory = build(config.value.options);
+      for (const target of [...scope.active, ...scope.dormant]) {
+        const status = factsRowFor(inventory, target)?.aggregation_status;
+        if (status === "duplicate" || status === "conflict") sharedAccounts.set(target.id, status);
+      }
+    }
     return {
       bindings,
+      sharedAccounts,
+      fullActiveModel,
       model,
       ...(pausedModel ? { pausedModel, quietPausedIds } : {}),
       ...(scope?.dormant.length ? { dormantModel: build(scope.dormantOptions) } : {}),

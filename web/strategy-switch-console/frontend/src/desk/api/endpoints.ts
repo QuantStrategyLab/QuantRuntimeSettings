@@ -18,9 +18,9 @@ import {
   accountsFromMock, isN1Accounts, isN1Overview, isN1Performance, isN1Ribbon, isN1SwitchStrategies, overviewFromMock,
   performanceFromMock, ribbonFromMock, switchStrategiesFromMock,
 } from "./n1.ts";
-import { PERF_BENCH_API } from "../performance/benchmarks.ts";
+import { isPortfolio } from "./portfolio.ts";
+import type { PortfolioReport } from "../contract/portfolio";
 import { loadMock, type MockEndpoint, type MockScenario } from "./mock.ts";
-import type { DeskPage } from "../router.ts";
 
 export type DeskSource = "live" | "mock" | "not_connected";
 
@@ -34,11 +34,12 @@ export const DESK_SOURCES: Record<MockEndpoint, DeskSource> = {
   session: "live",
   ribbon: "live",
   overview: "live",
+  // GET /api/desk/portfolio: result, comparison and loss state of the LIVE and PAPER portfolios.
+  portfolio: "live",
   accounts: "live",
   credentials: "live",
   switchTargets: "live",
   switchStrategies: "live",
-  // The benchmark curves follow this source (see benchmarks()).
   performance: "live",
   // Phase 8 pages (API-CONTRACT.md §3.17–§3.19). Alerts and logs have no backend route yet (not connected).
   alerts: "not_connected",
@@ -51,8 +52,8 @@ export const DESK_SOURCES: Record<MockEndpoint, DeskSource> = {
     this map, not just the two global reads: a page with one live endpoint must
     still name the fixtures it shows. Keep in sync with the pages' api.* calls. */
 export const DESK_PAGE_ENDPOINTS: Record<string, readonly MockEndpoint[]> = {
-  // Home renders live overview, accounts, credentials, performance, ribbon and alertDelivery.
-  home: ["overview", "accounts", "credentials", "performance", "ribbon", "alertDelivery"],
+  // Home renders live overview, portfolio, accounts, credentials, ribbon and alertDelivery.
+  home: ["overview", "portfolio", "accounts", "credentials", "ribbon", "alertDelivery"],
   overview: ["overview", "ribbon"],
   accounts: ["accounts", "credentials"],
   switch: ["switchTargets", "switchStrategies"],
@@ -70,7 +71,7 @@ export type FixtureExposure = "none" | "all" | "partial";
 /** Whether the current page (including the shell around it) shows fixtures, and
     whether any of its data is live. `?mock=` forces every endpoint to a fixture,
     so that is always "all". */
-export function fixtureExposure(page: DeskPage, forcedScenario: MockScenario | null): FixtureExposure {
+export function fixtureExposure(page: keyof typeof DESK_PAGE_ENDPOINTS, forcedScenario: MockScenario | null): FixtureExposure {
   if (forcedScenario) return "all";
   const endpoints = [...new Set([...(DESK_PAGE_ENDPOINTS[page] ?? []), ...DESK_SHELL_ENDPOINTS])];
   const fixtures = endpoints.filter(endpoint => DESK_SOURCES[endpoint] === "mock");
@@ -116,6 +117,7 @@ export interface DeskApi {
   session(): Promise<DeskResult<DeskSession>>;
   ribbon(date?: string): Promise<DeskResult<N1Ribbon>>;
   overview(): Promise<DeskResult<N1Overview>>;
+  portfolio(): Promise<DeskResult<PortfolioReport>>;
   accounts(): Promise<DeskResult<N1Accounts>>;
   credentials(): Promise<DeskResult<Credentials>>;
   switchTargets(): Promise<DeskResult<SwitchTargets>>;
@@ -124,8 +126,6 @@ export interface DeskApi {
   alerts(): Promise<DeskResult<Alerts>>;
   alertDelivery(): Promise<DeskResult<AlertDelivery>>;
   logs(cursor?: string): Promise<DeskResult<Logs>>;
-  /** Raw `qsl.performance_benchmarks.v1` body for the strategy window; the caller validates it. */
-  benchmarks(window: { start: string; end: string }, source: DeskSource, scenario: MockScenario | null, options?: { align?: "exact" | "nearest" }): Promise<unknown>;
   /** Same-origin `/api/overview-fx` reference USD multipliers; fails closed to an empty map. */
   overviewFx?(): Promise<Readonly<Record<string, string>>>;
 }
@@ -166,6 +166,7 @@ export function createDeskApi(options: DeskApiOptions): DeskApi {
     ribbon: date => readN1("ribbon", `/api/desk/ribbon${date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? `?date=${date}` : ""}`,
       isRibbon, ribbonFromMock, isN1Ribbon),
     overview: () => readN1("overview", "/api/desk/overview", isOverview, overviewFromMock, isN1Overview),
+    portfolio: () => read("portfolio", "/api/desk/portfolio", isPortfolio),
     accounts: () => readN1("accounts", "/api/desk/accounts", isAccounts, accountsFromMock, isN1Accounts),
     credentials: async () => {
       const result = await read("credentials", "/api/desk/credentials", isCredentials);
@@ -200,15 +201,6 @@ export function createDeskApi(options: DeskApiOptions): DeskApi {
       `/api/desk/logs${cursor && /^[A-Za-z0-9_-]{1,64}$/.test(cursor) ? `?cursor=${cursor}` : ""}`,
       isLogs,
     ),
-    async benchmarks(window, source, scenario, benchOptions) {
-      if (source === "mock") {
-        if (scenario === "fail") throw new Error("benchmarks_mock_failure");
-        const fixtures = await import("./fixtures/performance.ts");
-        return fixtures.benchmarkResponse(window.start, window.end, scenario === "degraded" ? "degraded" : "ok");
-      }
-      const suffix = benchOptions?.align === "nearest" ? "&align=nearest" : "";
-      return fetchJson(`${PERF_BENCH_API}?start=${window.start}&end=${window.end}${suffix}`);
-    },
     async overviewFx() {
       const scenario = options.forcedScenario ?? (sources.overview === "mock" ? "ok" : null);
       if (scenario === "fail") return Object.freeze({});

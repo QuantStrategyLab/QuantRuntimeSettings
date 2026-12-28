@@ -109,9 +109,9 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
   return (
     <section>
       <div className="mrd-v5setting">
-        <span>Cash flow (adjusts curve)</span>
+        <span>Money moved in or out</span>
         <button type="button" className="mrd-v5pill" onClick={() => setCfOpen(v => !v)}>
-          {cfOpen ? "Close" : "Record flow"}
+          {cfOpen ? "Close" : "Record it"}
         </button>
       </div>
       {flowsState === "ready" && flows.length > 0 ? (

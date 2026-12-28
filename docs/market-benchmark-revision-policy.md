@@ -23,8 +23,8 @@ last New York date; parsed bars are clipped again to the exact New York date
 window. The existing completed-session filter remains in effect. Logs count
 open-session and outside-window exclusions separately.
 
-A historical window is limited to 64 candidate points across all four series.
-No automatic batching is introduced. Zero historical points fail explicitly;
+The legacy price curves accept up to 64 historical candidates per set.
+Each set uses one request. Zero historical points fail explicitly;
 they do not use scheduled pre-close soft success. Normal cron requests still
 use `range=10d` and retain their existing empty-result behavior. Ordinary large
 range dry runs and approved revision planning retain their existing candidate
@@ -38,6 +38,22 @@ The synthetic producer and real local SQLite regressions are included in
 `tests/market_benchmark_validation.mjs`. They prove earlier dates, dynamic/empty
 inception, New York window boundaries, size and empty-result failures, and
 conflict rollback. Local validation does not establish a production backfill.
+
+## Portfolio report inputs
+
+The scheduled `performance` run also publishes separate `raw.*`, `split.*`
+and `dividend.*` observations for each report fund. It replays the fetched
+range in date order, with up to 21 complete fund observations (63 points)
+per request. A failed fetch or batch sets a failing exit status while
+independent work continues. Dry runs send no writes.
+
+Raw prices reverse every subsequent split in the response. Dividends are
+gross amounts per old share on the ex-date. Only completed XNYS sessions
+with valid bars qualify for explicit no-action entries. The receiver applies
+the same frozen close and same-source tolerance rules to raw prices. For a
+changed split or dividend it retains the stored value, includes the series
+and date in the sync acknowledgement's optional `differences` list and
+continues appending new days. These keys stay off the public price curves.
 
 ## Background
 QRS#646 diagnostics (run 38566351201): 12 candidate keys, 0 internal duplicates or

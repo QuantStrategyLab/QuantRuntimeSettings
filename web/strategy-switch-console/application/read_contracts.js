@@ -56,6 +56,8 @@ export const PUBLIC_ROUTES = Object.freeze([
   { id: "/api/desk/ribbon", match: 'url.pathname === "/api/desk/ribbon"', handler: "deskRibbonResponse", effects: { GET: "observation" }, scope: N1 },
   { id: "/api/desk/overview", match: 'url.pathname === "/api/desk/overview"', handler: "deskOverviewResponse", effects: { GET: "observation" }, scope: N1 },
   { id: "/api/desk/accounts", match: 'url.pathname === "/api/desk/accounts"', handler: "deskAccountsResponse", effects: { GET: "observation" }, scope: N1 },
+  { id: "/api/desk/portfolio", match: 'url.pathname === "/api/desk/portfolio"', handler: "deskPortfolioResponse", effects: { GET: "observation" }, scope: N1 },
+  { id: "/api/internal/quarterly-review", match: 'url.pathname === "/api/internal/quarterly-review" && request.method === "GET"', handler: "quarterlyResponse", effects: { GET: "observation" }, scope: N1 },
   { id: "/api/desk/performance", match: 'url.pathname === "/api/desk/performance"', handler: "deskPerformanceResponse", effects: { GET: "observation" }, scope: N1 },
   { id: "/api/desk/switch/targets/:id/strategies", match: '/^\\/api\\/desk\\/switch\\/targets\\/[^/]+\\/strategies$/.test(url.pathname)', handler: "deskSwitchStrategiesResponse", effects: { GET: "observation" }, scope: N1 },
   { id: "/api/desk/readbacks", match: 'url.pathname.startsWith("/api/desk/targets/") || url.pathname === "/api/desk/readbacks" || url.pathname.startsWith("/api/desk/readbacks/")', handler: "deskReadbackResponse", effects: { GET: "B0", POST: "command" }, scope: "undeclared" },

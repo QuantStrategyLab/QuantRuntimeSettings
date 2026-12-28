@@ -1,7 +1,7 @@
 /** Desk copy for data-status banners and server-contract errors (English only). */
 export const enStatus = {
-  "status.pilot_unknown": "Pilot unknown",
-  "read.reason.kv_daily_limit": "Daily KV read limit reached. Some data is unavailable.",
+  "status.pilot_unknown": "Trading unconfirmed",
+  "read.reason.kv_daily_limit": "The daily limit for reading data is used up. Some data is missing until tomorrow.",
   "mock.banner": "These figures are made-up sample data ({scenario} scenario), not your accounts. Do not act on them.",
   "mock.banner_partial": "Parts of this page are sample data, not your accounts. Marked blocks are not real.",
   "mock.banner_exit": "Show live data",

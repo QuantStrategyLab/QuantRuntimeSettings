@@ -3,7 +3,7 @@ import type { DeskTranslate } from "../i18n/index.ts";
 
 export type AuthKind = "unauthorized" | "forbidden" | "contract" | "error";
 
-const page: CSSProperties = { maxWidth: 560, padding: "40px 0", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 12 };
+const page: CSSProperties = { maxWidth: 560, padding: "36px 24px", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 12 };
 const note: CSSProperties = { margin: 0, color: "var(--mrd-ink-3)", fontSize: 12.5 };
 
 /**

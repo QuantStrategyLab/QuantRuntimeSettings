@@ -45,39 +45,3 @@ export const degraded = {
   ...ok,
   risk: { ...ok.risk, return_ratio: unknown, max_drawdown_ratio: unknown },
 } satisfies Performance;
-
-const drift: Record<string, [number, number, number]> = { SPY: [100, 118.2, 0.9], QQQ: [100, 126.5, 1.4], IWM: [100, 109.3, 1.7], DIA: [100, 112.8, 0.8] };
-const NAMES: Record<string, [string, string]> = {
-  SPY: ["sp500", "S&P 500"], QQQ: ["nasdaq100", "Nasdaq-100"],
-  IWM: ["russell2000", "Russell 2000"], DIA: ["djia", "Dow Jones"],
-};
-
-/**
- * Mock `qsl.performance_benchmarks.v1` body for the requested window. Like the merged API it serves
- * only SPY/QQQ/IWM/DIA (never the optional SOXX/URTH/EEM). The degraded scenario makes IWM start late
- * and DIA unavailable so the partial and unavailable states can be reviewed.
- */
-export function benchmarkResponse(start: string, end: string, scenario: "ok" | "degraded" = "ok"): unknown {
-  const series = Object.entries(drift).map(([symbol, [from, to, wobble]], index) => {
-    const [id, label_en] = NAMES[symbol];
-    const dates = PERF_DATES.filter(date => date >= start && date <= end);
-    const levels = navPath(from, to, PERF_DATES.length, wobble, index + 1);
-    const base = { id, symbol, label_en, label_zh: label_en };
-    if (scenario === "degraded" && symbol === "DIA") {
-      return { ...base, status: "unavailable", unavailable_reason: "benchmark_history_missing", base_date: null, last_date: null, points: [] };
-    }
-    const first = scenario === "degraded" && symbol === "IWM" ? Math.min(12, dates.length - 1) : 0;
-    const used = dates.slice(first);
-    const baseLevel = Number(levels[PERF_DATES.indexOf(used[0])]);
-    const status = first ? "partial" : "available";
-    return {
-      ...base, status, unavailable_reason: first ? "window_anchor_missing" : null, base_date: used[0], last_date: used[used.length - 1],
-      points: used.map(date => ({ date, cumulative_return_ratio: Number((Number(levels[PERF_DATES.indexOf(date)]) / baseLevel - 1).toFixed(5)) })),
-    };
-  });
-  return {
-    ok: true, schema_version: "qsl.performance_benchmarks.v1", status: "available", window: { start, end },
-    return_basis: "etf_close_price_return", currency: "USD", timezone: "America/New_York",
-    calendar_coverage: "not_verified", missing_date_policy: "omit_without_fill", series,
-  };
-}

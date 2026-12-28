@@ -1,6 +1,6 @@
 import { accountName as configuredAccountName } from "../../lib/displayNames";
-/** Pure helpers for the single-page desk: names, ranges, curve slicing and tier mapping. */
-import type { N1BookRow, N1EquitySeries, N1Overview } from "../contract/n1";
+/** Pure helpers shared by the areas: account names, roles, login tokens and saved settings. */
+import type { N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import { displayName } from "../../../../display_names.js";
 import {
@@ -8,7 +8,6 @@ import {
   isPlatformPaperAccountId,
   platformLabel as canonicalPlatformLabel,
 } from "../../../../platform_adapters.js";
-import { bookGroup } from "../overview/BookGrid.tsx";
 
 export type RiskTierId = "CAPITAL_PRESERVATION" | "BALANCED_COMPOUNDING" | "GROWTH_COMPOUNDING";
 
@@ -16,11 +15,12 @@ export const RISK_TIERS: readonly {
   id: RiskTierId;
   en: string;
   budget: string;
-  descEn: string;
+  /** Shown as a research level: the current strategy does not use it. */
+  research?: boolean;
 }[] = [
-  { id: "CAPITAL_PRESERVATION", en: "Conservative", budget: "15%", descEn: "Mostly short Treasuries" },
-  { id: "BALANCED_COMPOUNDING", en: "Balanced", budget: "30%", descEn: "The default" },
-  { id: "GROWTH_COMPOUNDING", en: "Growth", budget: "50%", descEn: "Fully invested" },
+  { id: "CAPITAL_PRESERVATION", en: "Conservative", budget: "15%" },
+  { id: "BALANCED_COMPOUNDING", en: "Balanced", budget: "30%" },
+  { id: "GROWTH_COMPOUNDING", en: "Growth", budget: "50%", research: true },
 ];
 
 export function tierById(id: string | null | undefined) {
@@ -111,6 +111,20 @@ export function strategyDisplayName(profile: string | null | undefined, fallback
   return mapped && mapped !== key ? mapped : fallback;
 }
 
+export type BookGroup = "trading" | "observe";
+
+/** Explicit N1 evidence of observe-only or paused. Unknown values are never guessed into this group. */
+export function bookGroup(row: N1BookRow): BookGroup {
+  if (row.observation_role === "paused" || row.observation_role === "snapshot_only" || row.observation_role === "archived") return "observe";
+  if (row.runtime_enabled === false) return "observe";
+  const scheduler = String(row.scheduler_state ?? "").toLowerCase();
+  if (scheduler === "paused" || scheduler === "not_applicable" || scheduler === "missing") return "observe";
+  const extra = row as N1BookRow & { management_state?: string | null; observation_state?: string | null };
+  const state = String(extra.management_state ?? extra.observation_state ?? "").toLowerCase();
+  if (state === "snapshot_only" || state === "observe_only" || state === "paused" || state === "display_only") return "observe";
+  return "trading";
+}
+
 export function isTrading(row: N1BookRow): boolean {
   return bookGroup(row) === "trading";
 }
@@ -133,68 +147,11 @@ export function accountRunStateLabel(row: N1BookRow): string {
   const stop = row.pilot_stop;
   if (stop === null) return "Stop unconfirmed";
   if (stop) {
-    const status = `Durable stop ${stop.halted ? "active" : "cleared"} · revision ${stop.stop_revision}`;
+    const status = `A stop is ${stop.halted ? "on" : "no longer on"} (revision ${stop.stop_revision})`;
     return switchRole(row) ? status : `Stop unconfirmed · ${status}`;
   }
   if (isTrading(row)) return "Live";
   return isAccountPaused(row) ? "Paused" : "Snapshot only";
-}
-
-export type RangeId = "1W" | "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
-
-export const RANGES: readonly { id: RangeId; en: string }[] = [
-  { id: "1W", en: "1W" },
-  { id: "1M", en: "1M" },
-  { id: "3M", en: "3M" },
-  { id: "6M", en: "6M" },
-  { id: "1Y", en: "1Y" },
-  { id: "3Y", en: "3Y" },
-  { id: "5Y", en: "5Y" },
-  { id: "10Y", en: "10Y" },
-  { id: "ALL", en: "All" },
-];
-
-/** The performance read supports every range the client shows; 1W uses 1M then clips; 3Y/5Y/10Y use ALL then clip. */
-export function requestRange(range: RangeId): "1M" | "3M" | "6M" | "YTD" | "1Y" | "ALL" {
-  if (range === "1W") return "1M";
-  if (range === "3Y" || range === "5Y" || range === "10Y") return "ALL";
-  return range;
-}
-
-/** Calendar offset from the last observation; null keeps every point. */
-export function rangeStart(range: RangeId, end: string): string | null {
-  const endDate = new Date(`${end}T00:00:00Z`);
-  if (!Number.isFinite(endDate.getTime())) return null;
-  if (range === "ALL") return null;
-  if (range === "1W") endDate.setUTCDate(endDate.getUTCDate() - 7);
-  else if (range === "1Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 1);
-  else if (range === "3Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 3);
-  else if (range === "5Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 5);
-  else if (range === "10Y") endDate.setUTCFullYear(endDate.getUTCFullYear() - 10);
-  else if (range === "1M") endDate.setUTCMonth(endDate.getUTCMonth() - 1);
-  else if (range === "3M") endDate.setUTCMonth(endDate.getUTCMonth() - 3);
-  else if (range === "6M") endDate.setUTCMonth(endDate.getUTCMonth() - 6);
-  return endDate.toISOString().slice(0, 10);
-}
-
-/** Observed peak-to-latest drawdown percentage (>= 0) from an indexed curve, or null when unavailable. */
-export function observedDrawdownPercent(indexedValues: readonly (string | number)[] | null | undefined): number | null {
-  if (!indexedValues || indexedValues.length < 2) return null;
-  let peak = 0;
-  let latest = NaN;
-  for (const raw of indexedValues) {
-    const val = Number(raw);
-    if (!Number.isFinite(val) || val <= 0) continue;
-    if (val > peak) peak = val;
-    latest = val;
-  }
-  if (peak <= 0 || !Number.isFinite(latest)) return null;
-  return Math.max(0, ((peak - latest) / peak) * 100);
-}
-
-/** Shared reference-FX tooltip copy for accounts converted into USD. */
-export function fxConversionTitle(nativeText: string): string {
-  return `Converted to USD at reference FX · Native ${nativeText}`;
 }
 
 function isPaperAccountIdentity(row: N1BookRow): boolean {
@@ -213,95 +170,7 @@ export function accountRoleBadge(row: N1BookRow): { kind: AccountRoleKind; label
   return { kind: "observe", label: "Observe-only" };
 }
 
-export type AccountDisplayBadgeKind = "paper" | "cash" | "margin";
-
-/**
- * Concise row badge for AccountsList / AccountDrawer:
- * - Highlights paper accounts (`Paper account`), and otherwise displays only
- *   broker API-verified cash/margin account types (`Cash` / `Margin`) when reported.
- */
-export function accountDisplayBadge(row: N1BookRow): { kind: AccountDisplayBadgeKind; label: string } | null {
-  if (isPaperAccountIdentity(row)) return { kind: "paper", label: "Paper" };
-  if (row.broker_account_type === "cash") return { kind: "cash", label: "Cash" };
-  if (row.broker_account_type === "margin") return { kind: "margin", label: "Margin" };
-  return null;
-}
-
-/**
- * Exclude retired unobserved live rows from the displayed Hero account denominator
- * without altering the underlying BFF totals contract. Relies on the BFF N1 overview
- * contract where rawBook contains the full cohort counted by coverage.total /
- * observed_live.eligible, so guarding against > activeBookCount / > activeLiveCount
- * prevents double-subtraction if the backend later excludes retired rows itself.
- */
-export function adjustTotalsForRetiredUnobserved(
-  totals: N1Overview["totals"],
-  rawBook: readonly N1BookRow[],
-  isRetired: (platform: string) => boolean,
-): N1Overview["totals"] {
-  const retiredUnobservedLive = rawBook.filter(
-    row => isRetired(row.platform) && !isPaperAccountIdentity(row) && row.nav.status === "unknown",
-  ).length;
-  if (retiredUnobservedLive <= 0) return totals;
-  const activeBookCount = rawBook.length - retiredUnobservedLive;
-  const liveBookCount = rawBook.filter(row => !isPaperAccountIdentity(row)).length;
-  const activeLiveCount = liveBookCount - retiredUnobservedLive;
-  const obs = totals.observed_live;
-  return {
-    ...totals,
-    coverage: {
-      ...totals.coverage,
-      total: totals.coverage.total !== null && totals.coverage.total > activeBookCount
-        ? Math.max(totals.coverage.included, totals.coverage.total - retiredUnobservedLive)
-        : totals.coverage.total,
-    },
-    ...(obs ? {
-      observed_live: {
-        ...obs,
-        eligible: obs.eligible > activeLiveCount
-          ? Math.max(obs.included, obs.eligible - retiredUnobservedLive)
-          : obs.eligible,
-      },
-    } : {}),
-  };
-}
-
-export interface CurveWindow {
-  dates: string[];
-  values: number[];
-  /** True when the stored history starts after the requested window. */
-  clippedByHistory: boolean;
-  historyStart: string;
-}
-
-/** Slice an indexed curve to the window; never extrapolate before the first observation. */
-export function windowCurve(series: Pick<N1EquitySeries, "dates" | "portfolio_indexed">, range: RangeId): CurveWindow | null {
-  const dates = series.dates ?? [];
-  const values = (series.portfolio_indexed ?? []).map(Number);
-  if (dates.length < 2 || dates.length !== values.length) return null;
-  const historyStart = dates[0];
-  const end = dates[dates.length - 1];
-  const start = rangeStart(range, end) ?? historyStart;
-  const firstIndex = Math.max(0, dates.findIndex(date => date >= start));
-  const clippedByHistory = dates[firstIndex] > start;
-  const base = values[firstIndex];
-  if (!Number.isFinite(base) || base === 0) return null;
-  return {
-    dates: dates.slice(firstIndex),
-    values: values.slice(firstIndex).map(value => (value / base) * 100),
-    clippedByHistory,
-    historyStart,
-  };
-}
-
-/** "May 2026" from the first observation. */
-export function historyStartText(iso: string): string {
-  const date = new Date(`${iso}T00:00:00Z`);
-  if (!Number.isFinite(date.getTime())) return iso;
-  return `${date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} ${date.getUTCFullYear()}`;
-}
-
-/** Credentials the home card lists: only those that need attention now. */
+/** Credentials that raise a to-do: only those that need attention now. */
 export function attentionCredentials(items: readonly CredentialItem[], generatedAt: string): CredentialItem[] {
   return items.filter(item => {
     if (!item.requires_action) return false;
@@ -356,11 +225,6 @@ export function sampleLabel(): string {
   return "Sample data";
 }
 
-/** Shown wherever the credentials read failed or is not back yet: unknown is never "none" or zero. */
-export function credentialsUnknownLabel(): string {
-  return "Credential status unknown";
-}
-
 export type KnownSetting<T> = { status: "known"; value: T } | { status: "unknown" };
 
 export interface AccountAdvancedSettings {
@@ -403,9 +267,4 @@ export function readRiskSettings(results: ReadonlyArray<readonly [string, Record
     }
   }
   return { saved, revision, allowed, identity, settings };
-}
-
-/** Approvals still pending on this page: unknown stays null, hidden-for-now items are not counted. */
-export function pendingApprovals(needs: ReadonlyArray<{ id: string }> | null | undefined, hidden: ReadonlySet<string>): number | null {
-  return needs === null || needs === undefined ? null : needs.filter(item => !hidden.has(item.id)).length;
 }

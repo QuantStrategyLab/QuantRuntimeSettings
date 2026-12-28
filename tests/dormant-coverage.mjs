@@ -29,6 +29,30 @@ async function context(env, deps) {
   return (await response.json()).portfolio_context;
 }
 
+/** One broker account behind an active, a paused and a parked target is reported once. */
+async function validateSharedAccounts({ account, world, conforms }) {
+  const read = async (accounts, runtimeTargets) => {
+    const { deps, env } = world({ accounts, credential: "not_due" });
+    Object.assign(env, { STRATEGY_SWITCH_CONFIG: {}, STRATEGY_SWITCH_RUNTIME_INSTANCES: {} });
+    deps.runtimeTargets = runtimeTargets;
+    const response = await deskOverviewResponse(new Request("https://example.invalid/api/desk/overview"), env, deps);
+    const data = await response.json();
+    conforms("overview", data);
+    return { shared: data.book.value.map(row => row.shared_account), dormant: data.dormant ?? [] };
+  };
+  const identity = "fake-native-shared";
+  const older = account(1, { identity, amount: "900", staleHours: 240 });
+  older.option.observation_role = "paused";
+  const parked = account(2, { identity, amount: "800", staleHours: 480 });
+  const seen = await read([account(0, { identity }), older, parked, account(3)],
+    { "firstrade.fake-0": {}, "firstrade.fake-1": {}, "firstrade.fake-2": { desired_state: "dormant" }, "firstrade.fake-3": {} });
+  assert.deepEqual(seen.shared, [undefined, "duplicate", undefined], "the newest row of a shared account counts");
+  assert.deepEqual(seen.dormant.flatMap(group => group.last_nav), [], "a parked target adds no second balance");
+  const disputed = await read([account(0, { identity }), account(1, { identity, amount: "900" })],
+    { "firstrade.fake-0": {}, "firstrade.fake-1": {} });
+  assert.deepEqual(disputed.shared, ["conflict", "conflict"], "different values at one time are not summed");
+}
+
 export async function validateDormantCoverage({ account, world, conforms, golden }) {
   const accounts = [account(0), account(1, { amount: "7000", staleHours: 240 }), account(2), account(3)];
   accounts[1].option.runtime_status_target_id = "firstrade.primary";
@@ -61,6 +85,7 @@ export async function validateDormantCoverage({ account, world, conforms, golden
   assert.equal(calls.filter(call => call === "account_facts_list").length, 1);
   assert.equal(calls.filter(call => call === "account_facts_history_read").length, 1);
   golden("overview", "dormant", full);
+  await validateSharedAccounts({ account, world, conforms });
 
   deps.runtimeLifecycle = async () => lifecycle(deps.now());
   const drift = await overview();
@@ -73,6 +98,10 @@ export async function validateDormantCoverage({ account, world, conforms, golden
   assert.equal(digest.covered_accounts, 1);
   assert.equal(digest.total_accounts, 1);
   assert.equal(digest.stale_accounts, undefined);
+  // Every account is listed, parked ones included, without keys or labels.
+  assert.deepEqual(digest.accounts.map(row => [row.kind, row.amount ?? null, row.base_amount ?? null]),
+    [["live", 1000, 1000], ["idle", 7000, 7000], ["idle", null, null], ["idle", 1000, 1000]]);
+  assert.ok(digest.accounts.every(row => Object.keys(row).every(key => ["platform", "kind", "currency", "amount", "date", "base_amount"].includes(key))));
   assert.equal(digest.dormant[0].drift_count, 1);
   assert.deepEqual(digest.dormant[0].last_nav, full.dormant[0].last_nav);
   assert.doesNotMatch(JSON.stringify(digest), /fake-|target1|primary/);

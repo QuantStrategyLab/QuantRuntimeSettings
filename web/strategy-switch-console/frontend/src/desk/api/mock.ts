@@ -34,6 +34,7 @@ const FIXTURES = {
   session: () => import("./fixtures/session.ts"),
   ribbon: () => import("./fixtures/ribbon.ts"),
   overview: () => import("./fixtures/overview.ts"),
+  portfolio: () => import("./fixtures/portfolio.ts"),
   accounts: () => import("./fixtures/accounts.ts"),
   credentials: () => import("./fixtures/credentials.ts"),
   switchTargets: () => import("./fixtures/switchTargets.ts"),
