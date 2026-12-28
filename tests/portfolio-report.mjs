@@ -181,6 +181,7 @@ function example() {
     return { ok: true, days, externalFlow: statement([0, 20]) };
   };
   const closes = [2000, 2100, 2650, 2650, 2385].map((value, i) => close(i, value, i > 1 ? 500 : 0, i > 2 ? ["QQQ"] : []));
+  closes[4].shares = { QQQ: 2 };
   const kv = { live: () => pilot, paper: () => null, closes: () => closes };
   Object.assign(env, { STRATEGY_SWITCH_RUNTIME_INSTANCES: {}, PORTFOLIO_LIVE_BUDGET: "0.30", STRATEGY_SWITCH_CONFIG: {
     get: async key => JSON.stringify(kv[key.startsWith("pilot_closes:") ? "closes" : key.split(":").at(-1)]()) } });
@@ -201,6 +202,8 @@ test("Desk, daily context and review share verified histories and isolate paper"
   assert.equal(paper.as_of, dates[4]);
   assert.equal(paper.current, true, "the last close is official only after the next session has opened");
   assert.equal(paper.pilot.level, "unavailable");
+  const qqq = 2 * Number(prices.find(p => p.series_id === "raw.QQQ" && p.observation_date === dates[4]).close);
+  assert.deepEqual(paper.holdings.groups.map(g => [g.id, g.value]), [["growth", qqq], ["cash", 2385 - qqq]]);
   assert.equal(live.pilot.level, "one third");
   assert.equal(live.pilot.book, "simplified");
   const snapshot = await readColdSafePortfolioSnapshot(env, deps, { day: dates[5] });
@@ -287,6 +290,7 @@ test("closes arrive with the status, stay out of it, and restart with a new run"
     return JSON.parse(kv["pilot_closes:v1:paper"] ?? "null");
   };
   assert.equal(await send("01", { ...close(0, 2000), account: "private" }), null, "a bad close never costs the status");
+  assert.equal(await send("01", { ...close(0, 2000, 0, ["QQQ"]), shares: { QLD: 1 } }), null, "share counts must match the holdings");
   assert.equal((await send("02", close(0, 2000))).length, 1);
   assert.equal((await send("03", close(0, 2000))).length, 1);
   assert.deepEqual((await send("04", close(1, 2100, 0, ["QQQ"]))).map(day => day.value), [2000, 2100]);

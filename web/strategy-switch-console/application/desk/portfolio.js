@@ -119,15 +119,22 @@ async function liveMembers(env, deps, { active, registry, facts, end }, review) 
   return { count: targets?.length ?? null, holdings, members: await readCohortHistories(env, deps, { config, facts, report: true, review }) };
 }
 
+/** The program reports share counts, the stored closes of that day give the values. */
+function programHoldings(member, market, groups) {
+  const last = member?.positions.at(-1);
+  if (!last?.shares) return null;
+  const close = market.get(last.observation_date)?.close;
+  const positions = Object.entries(last.shares).map(([symbol, quantity]) =>
+    ({ symbol, quantity, currency: "USD", market_value: close?.[symbol] ? close[symbol] * quantity : null }));
+  return holdingsOf({ positions, date: last.observation_date, currency: "USD", total: member.series[0].points.at(-1).value }, groups);
+}
+
 /** PAPER is the practice run of the trading program, not a sum over practice accounts with unrelated balances. */
-async function paperMembers(env, { end, now }) {
+async function paperMembers(env, { end, now, market }) {
   const read = await readOnce(() => programMembers(env.STRATEGY_SWITCH_CONFIG, "paper"));
   const members = read.ok ? read.value : [];
   const booked = members[0]?.series[0].points.some(point => point.date === end);
-  const last = members[0]?.positions.at(-1);
-  const holdings = last && holdingsOf({ positions: last.positions, date: last.observation_date, currency: "USD",
-    total: members[0].series[0].points.at(-1).value }, holdingGroups(env));
-  return { count: read.ok ? members.length : null, holdings: holdings ?? null, members, end: end && !booked ? officialEnd(end, now) : end };
+  return { count: read.ok ? members.length : null, holdings: programHoldings(members[0], market, holdingGroups(env)), members, end: end && !booked ? officialEnd(end, now) : end };
 }
 
 async function sourceReport(env, deps, inputs, source, review) {
