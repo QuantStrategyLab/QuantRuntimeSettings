@@ -5,15 +5,20 @@ import { canonicalResearchTaskJson } from "../research_task/helpers.js";
 import { PILOT_STATUS_MAX_BYTES, PILOT_STATUS_PREFIX } from "./constants.js";
 import { pilotStatusRecords, storedPilotStatus } from "./helpers.js";
 
-export async function syncPilotStatusResponseImpl(request, env, { json, readBoundedJson, configStore }) {
-  const token = env.PILOT_STATUS_SYNC_TOKEN;
+export function pilotAuthError(request, env, name, json) {
+  const token = env[name];
   if (typeof token !== "string" || !token.trim() || Object.entries(env).some(([key, value]) =>
-    key !== "PILOT_STATUS_SYNC_TOKEN" && (key.endsWith("_TOKEN") || key === "SESSION_SECRET") && value === token)) {
+    key !== name && (key.endsWith("_TOKEN") || key === "SESSION_SECRET") && value === token)) {
     return json({ ok: false, error: "pilot_status_auth_unavailable" }, 503);
   }
   if (request.headers.get("Authorization")?.match(/^Bearer\s+(.+)$/i)?.[1] !== token) {
     return json({ ok: false, error: "pilot_status_auth_invalid" }, 401);
   }
+}
+
+export async function syncPilotStatusResponseImpl(request, env, { json, readBoundedJson, configStore }) {
+  const denied = pilotAuthError(request, env, "PILOT_STATUS_SYNC_TOKEN", json);
+  if (denied) return denied;
   const store = configStore(env);
   if (!store) return json({ ok: false, error: "pilot_status_store_unavailable" }, 503);
   const records = pilotStatusRecords(await readBoundedJson(request, PILOT_STATUS_MAX_BYTES));

@@ -2,8 +2,8 @@ import { readSession } from "../../auth/session.js";
 import { fetchWithTimeout } from "../../auth/fetch.js";
 import { PILOT_STATUS_PREFIX } from "../../pilot_status/constants.js";
 import { storedPilotStatus } from "../../pilot_status/helpers.js";
-import { pilotOpsResponse } from "../../pilot_ops/http.js";
-import { runtimeInstanceCommand } from "../../runtime_instances/command.js";
+import { pilotOpsResponse, pilotRuntimeResponse } from "../../pilot_ops/http.js";
+import { runtimeInstanceCommand, runtimeInstanceDeskRead } from "../../runtime_instances/command.js";
 import { DEFAULT_REPOSITORY } from "./constants.js";
 import { json, readBoundedJson, requireSameOrigin } from "./http_utils.js";
 
@@ -38,4 +38,8 @@ export function pilotRegisterCaptureResponse(request, env) {
 export function pilotCommandResponse(request, env) {
   const operation = new URL(request.url).pathname.split("/").at(-1);
   return pilotOpsResponse(request, env, operation === "resume-paper" ? "open-resume" : operation, deps);
+}
+
+export function pilotRuntimeControlResponse(request, env) {
+  return pilotRuntimeResponse(request, env, { ...deps, read: runtimeInstanceDeskRead });
 }

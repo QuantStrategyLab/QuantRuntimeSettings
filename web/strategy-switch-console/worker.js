@@ -260,8 +260,7 @@ const {
   deskTargetReadback,
   dispatchAccountDiagnosis,
   dispatchRuntimeStop, dispatchSwitch, effectiveAccountSettings, emptyAdaptiveSelectionPayload,
-  pilotStatusResponse, syncPilotStatusResponse,
-  pilotCommandResponse,
+  pilotStatusResponse, syncPilotStatusResponse, pilotCommandResponse, pilotRuntimeControlResponse,
   emptyControlPlanePayload,
   emptyExecutionEvidencePayload,
   emptyM0ResearchDashboardPayload,
@@ -539,6 +538,7 @@ export default {
         if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
         return await claimAccountSettingsProfileApplicationFromGitHub(request, env);
       }
+      if (url.pathname === "/api/internal/pilot/runtime-control" && ["GET", "POST"].includes(request.method)) return await pilotRuntimeControlResponse(request, env);
       if (url.pathname === "/api/internal/sync-pilot-status" && request.method === "POST") return await syncPilotStatusResponse(request, env);
       if (url.pathname === "/api/internal/sync-account-default" && request.method === "POST") {
         return await syncAccountDefaultResponse(request, env);

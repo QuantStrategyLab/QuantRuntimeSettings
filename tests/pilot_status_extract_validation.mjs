@@ -176,14 +176,27 @@ assert.equal((await post(withLiveControls)).status, 400);
 const livePhone = structuredClone(phone);
 const liveStatus = livePhone.services.live;
 liveStatus.stops = structuredClone(phone.services.paper.stops);
-assert.equal(helpers.pilotStatusRecords(livePhone), null);
+assert.ok(helpers.pilotStatusRecords(livePhone));
 Object.assign(liveStatus.stops[0], { permit_generation: null, permit_disabled: null });
-assert.equal(helpers.pilotStatusRecords(livePhone), null);
+assert.ok(helpers.pilotStatusRecords(livePhone));
 liveStatus.stops[0].check = null;
 liveStatus.current = { ...phone.services.paper.current, permit: null };
 assert.ok(helpers.pilotStatusRecords(livePhone));
 liveStatus.current.permit = "enabled";
-assert.equal(helpers.pilotStatusRecords(livePhone), null);
+assert.ok(helpers.pilotStatusRecords(livePhone));
+delete liveStatus.snapshot.fields.halted;
+liveStatus.snapshot.fields.permit_enabled = false;
+const joint = liveStatus.stops[0] = structuredClone(phone.services.paper.stops[0]);
+Object.assign(joint, { runtime_revision: 8, settle_until: confirmedAt });
+for (const result of ["stop_sent", "draining", "stopped", "not_confirmed", "stop_unconfirmed"]) {
+  joint.result = liveStatus.stop.last_result = result;
+  assert.ok(helpers.pilotStatusRecords(livePhone));
+}
+for (const invalid of [{ runtime_revision: 0 }, { runtime_revision: "8" }, { settle_until: "bad" }, { kind: "resume" }]) {
+  const copy = structuredClone(livePhone);
+  Object.assign(copy.services.live.stops[0], invalid);
+  assert.equal(helpers.pilotStatusRecords(copy), null);
+}
 const evidence = phone.services.paper.stops[0].check;
 assert.equal(pilotZeroConfirmed(evidence, checkId, confirmedAt), true);
 assert.equal(pilotZeroConfirmed(evidence, stopId, confirmedAt), false);
@@ -235,6 +248,43 @@ merged.services.paper.stops[0].result = "stop_unconfirmed";
 merged.services.paper.controls.zero_check_pending = true;
 assert.deepEqual(await (await post(merged)).json(), { ok: true, updated: 2 });
 assert.equal((await get(kv)).services.paper.status.stops[0].result, "stop_unconfirmed");
+
+// A rolling upgrade can leave an older LIVE record beside a new PAPER record.
+const unavailable = { missing_calls: null, failed_calls: null, alerts_today: null };
+const partial = structuredClone(phone.services.paper);
+Object.assign(partial.monitor, unavailable, { counter_state: "read_failed" });
+const update = { ...phone, generated_at: "2030-01-08T15:03:00Z", services: { paper: partial } };
+assert.equal((await post(update)).status, 200);
+assert.deepEqual(await (await post(update)).json(), { ok: true, updated: 0 });
+const mixed = await get(kv);
+assert.equal(mixed.complete, true);
+assert.deepEqual(mixed.services.paper.status.monitor, partial.monitor);
+assert.deepEqual(mixed.services.live.status, merged.services.live);
+assert.equal((await post(merged)).status, 409);
+assert.deepEqual((await get(kv)).services.paper.status.monitor, partial.monitor);
+
+partial.decisions_complete = false;
+partial.run.awaiting = partial.controls.awaiting = null;
+partial.monitor.counter_state = "not_checked";
+update.generated_at = "2030-01-08T15:04:00Z";
+assert.equal((await post(update)).status, 200);
+assert.deepEqual((await get(kv)).services.paper.status, partial);
+for (const mutate of [
+  p => p.monitor.counter_state = "checked", p => delete p.monitor.counter_state,
+  p => p.monitor.failed_calls = 0, p => delete p.monitor.missing_calls,
+  p => p.decisions_complete = null, p => p.run.awaiting = "resume",
+  p => p.controls.awaiting = "resume", p => p.controls.resume_allowed = true,
+]) {
+  const copy = structuredClone(update);
+  mutate(copy.services.paper);
+  assert.equal((await post(copy)).status, 400, String(mutate));
+}
+// A producer rollback still updates the record with the old integer placeholders.
+const legacy = structuredClone(sample);
+legacy.generated_at = "2030-01-08T15:05:00Z";
+Object.assign(legacy.services.paper.monitor, { counter_state: "read_failed", missing_calls: 0, failed_calls: 0, alerts_today: 0 });
+assert.equal((await post(legacy)).status, 200);
+assert.deepEqual((await get(kv)).services.paper.status, legacy.services.paper);
 const denied = await pilotStatusResponseImpl({ authorize() { throw Error("private"); }, read() { reads++; } });
 assert.equal(reads, 0);
 assert.equal(denied.status, 502);

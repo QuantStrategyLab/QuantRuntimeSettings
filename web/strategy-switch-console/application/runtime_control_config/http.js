@@ -337,39 +337,27 @@ const OBSERVATION_ROLE_KEY_PREFIX = "account_observation_role:";
 async function savePilotRole(env, deps, entry, body, role, login) {
   const target_id = `ibkr/${entry.target_name}`;
   const identity = { platform: "ibkr", key: entry.key, target_id };
-  const resume = role === "active";
   const failure = (error, status = 503) => json({ ok: false, error, role_written: false }, status, PRIVATE_NO_STORE);
-  if (resume && body.action !== "resume") {
-    // Selecting active alone can only challenge the administrator to confirm a specific stop.
-    try {
-      const { stop } = await deps.readPilotControl(env, { ...identity, action: "runtime_control_pilot_read" });
-      if (!stop?.halted) return failure("pilot_not_halted", 409);
-      return json({ ok: false, error: "pilot_resume_required", stop_revision: stop.stop_revision }, 409, PRIVATE_NO_STORE);
-    } catch {
-      return failure("pilot_stop_unconfirmed");
-    }
-  }
-  if (body.action !== undefined && (!resume || body.action !== "resume")) return failure("pilot_request_invalid", 400);
+  if (role === "active" || body.action === "resume") return failure("pilot_resume_unavailable", 403);
+  if (body.action !== undefined) return failure("pilot_request_invalid", 400);
   const command = {
     ...identity, actor: login, requested_at: new Date(deps.now?.() ?? Date.now()).toISOString(),
-    action: resume ? "runtime_control_pilot_resume" : "runtime_control_pilot_stop",
+    action: "runtime_control_pilot_stop",
     request_id: body.request_id === undefined ? crypto.randomUUID() : body.request_id, reason: role,
-    ...(resume ? { expected_stop_revision: body.expected_stop_revision,
-      reconciled: body.reconciled, incident_closed: body.incident_closed } : {}),
   };
   let result;
   try {
     result = await deps.writePilotControl(env, command);
   } catch (error) {
-    if (["pilot_revision_conflict", "pilot_request_conflict", "pilot_resume_confirmation_required",
+    if (["pilot_revision_conflict", "pilot_request_conflict",
       "pilot_request_invalid", "pilot_identity_conflict"].includes(error?.message)) return failure(error.message, error.status);
-    return failure(resume ? "pilot_resume_unconfirmed" : "pilot_stop_unconfirmed");
+    return failure("pilot_stop_unconfirmed");
   }
   const record = result?.record;
   if (result?.ok !== true || record?.target_id !== target_id || record.canonical_account_key !== entry.key
-      || record.request_id !== command.request_id || record.halted !== !resume
+      || record.request_id !== command.request_id || record.halted !== true
       || !Number.isSafeInteger(record.stop_revision) || record.stop_revision < 1) {
-    return failure(resume ? "pilot_resume_unconfirmed" : "pilot_stop_unconfirmed");
+    return failure("pilot_stop_unconfirmed");
   }
   const receipt = { target_id, request_id: record.request_id, stop_revision: record.stop_revision,
     halted: record.halted, updated_at: record.updated_at, observation_role: role };

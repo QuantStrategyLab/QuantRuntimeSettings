@@ -24,9 +24,10 @@ function latestPilotStop(sql, platform, key) {
 // This path has only SELECT capability. Never import legacy risk bindings on a permit read.
 export function readPilotControl(sql, state, command) {
   if (!state.initialized) throw new HttpError("pilot_control_unavailable", 503);
-  const { platform, key, target_id } = command;
+  const { platform, key } = command;
   const matches = state.instances.filter(item => item.kind === "existing" && item.platform === platform && item.key === key);
   const item = matches[0];
+  const target_id = command.joint ? `ibkr/${item?.config.target_name}` : command.target_id;
   if (platform !== "ibkr" || matches.length !== 1 || item.config.key !== key
       || target_id !== `${platform}/${item.config.target_name}`) throw new HttpError("pilot_identity_conflict", 409);
   if (!sql.exec("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'runtime_pilot_stop'").toArray().length) {
@@ -39,6 +40,14 @@ export function readPilotControl(sql, state, command) {
       || !accountSettingsIdentityIsComplete(identity)) throw new HttpError("pilot_identity_conflict", 409);
   const stop = { stop_revision: record.stop_revision, halted: record.halted, reason: record.reason,
     updated_at: record.updated_at, request_id: record.request_id };
+  if (command.joint) {
+    if (identity.broker_environment !== "live" || !HK_STOP_REQUEST_ID.test(record.request_id)
+        || (record.stop_request_id != null && (!HK_STOP_REQUEST_ID.test(record.stop_request_id)
+          || !["pause", "emergency"].includes(record.kind) || !record.halted))) throw new HttpError("pilot_stop_invalid", 503);
+    return { ok: true, service: "live", kind: record.kind ?? (record.halted ? "pause" : "resume"),
+      request_id: record.stop_request_id ?? record.request_id, runtime_request_id: record.request_id,
+      enabled: !record.halted, stop_revision: record.stop_revision };
+  }
   if (record.halted || command.stop_only === true) return { ok: true, stop };
   const risk = sql.exec("SELECT revision, bindings_json FROM risk_profile_authority WHERE id = 1").toArray()[0];
   const bindings = risk && JSON.parse(risk.bindings_json).filter(binding =>
@@ -88,7 +97,9 @@ export const runtime_controlMethods = {
   },
 
   writePilotControl(command, identity) {
-    const { action, platform, key, target_id, request_id, actor, requested_at, expected_stop_revision } = command;
+    const { action, platform, key, actor, requested_at, expected_stop_revision, stop_request_id, kind } = command;
+    const target_id = command.joint ? `ibkr/${identity.target_name}` : command.target_id;
+    let { request_id } = command;
     const resume = action === "runtime_control_pilot_resume";
     const reason = resume ? "resume" : command.reason;
     if (platform !== "ibkr" || target_id !== `${platform}/${identity.target_name}`
@@ -97,10 +108,11 @@ export const runtime_controlMethods = {
         || !Number.isFinite(Date.parse(requested_at)) || (!resume && !["paused", "snapshot_only"].includes(reason))) {
       throw new HttpError("pilot_request_invalid", 400);
     }
-    if (resume && (command.reconciled !== true || command.incident_closed !== true
-        || !Number.isSafeInteger(expected_stop_revision) || expected_stop_revision < 1)) {
-      throw new HttpError("pilot_resume_confirmation_required", 409);
-    }
+    const cas = resume || expected_stop_revision !== undefined;
+    if (cas && (actor !== "qio" || !command.joint || !Number.isSafeInteger(expected_stop_revision)
+        || expected_stop_revision < 1)) throw new HttpError("pilot_revision_conflict", 409);
+    if (stop_request_id && (!HK_STOP_REQUEST_ID.test(stop_request_id) || !["pause", "emergency"].includes(kind)
+        || stop_request_id === request_id || cas)) throw new HttpError("pilot_request_invalid", 400);
     // Provision on a stop command only. Cold reads must never initialize pilot storage.
     if (!resume) this.sql.exec(`CREATE TABLE IF NOT EXISTS runtime_pilot_stop (
       platform TEXT NOT NULL, canonical_account_key TEXT NOT NULL, target_id TEXT NOT NULL,
@@ -109,26 +121,39 @@ export const runtime_controlMethods = {
       requested_at TEXT NOT NULL, updated_at TEXT NOT NULL,
       PRIMARY KEY (platform, canonical_account_key, stop_revision)
     )`);
+    if (resume && !this.sql.exec("SELECT 1 FROM sqlite_schema WHERE name = 'runtime_pilot_stop'").toArray().length) {
+      throw new HttpError("pilot_revision_conflict", 409);
+    }
     const current = latestPilotStop(this.sql, platform, key);
     const identityJson = canonicalResearchTaskJson(identity);
-    const seen = this.sql.exec("SELECT stop_revision FROM runtime_pilot_stop WHERE request_id = ?", request_id).toArray()[0];
+    if (cas && (current?.stop_revision !== expected_stop_revision || current.identity_json !== identityJson
+        || (resume && !current.halted))) throw new HttpError("pilot_revision_conflict", 409);
+    if (!this.sql.exec("PRAGMA table_info(runtime_pilot_stop)").toArray().some(column => column.name === "kind")) {
+      this.sql.exec("ALTER TABLE runtime_pilot_stop ADD COLUMN kind TEXT");
+      this.sql.exec("ALTER TABLE runtime_pilot_stop ADD COLUMN stop_request_id TEXT");
+      this.sql.exec("CREATE UNIQUE INDEX pilot_stop_link ON runtime_pilot_stop(stop_request_id)");
+    }
+    if (stop_request_id) {
+      const prior = this.sql.exec("SELECT request_id FROM runtime_pilot_stop WHERE stop_request_id = ?", stop_request_id).toArray()[0];
+      if (prior) request_id = prior.request_id;
+    }
+    const seen = this.sql.exec("SELECT 1 FROM runtime_pilot_stop WHERE request_id = ?", request_id).toArray()[0];
     if (seen) {
       if (current?.request_id !== request_id || current.reason !== reason || current.actor !== actor
-          || current.identity_json !== identityJson || (resume && expected_stop_revision !== current.stop_revision - 1)) {
+          || current.identity_json !== identityJson || cas || current.stop_request_id !== (stop_request_id ?? null)
+          || current.kind !== (kind ?? null)) {
         throw new HttpError("pilot_request_conflict", 409);
       }
       return { ok: true, replayed: true, record: current };
     }
-    if (resume && (!current?.halted || current.stop_revision !== expected_stop_revision
-        || current.identity_json !== identityJson)) throw new HttpError("pilot_revision_conflict", 409);
     const revision = (current?.stop_revision ?? 0) + 1;
     if (!Number.isSafeInteger(revision)) throw new HttpError("pilot_stop_invalid", 503);
     // Each committed transition is also its audit record and replay key.
     this.sql.exec(`INSERT INTO runtime_pilot_stop
       (platform, canonical_account_key, target_id, identity_json, stop_revision, halted, reason,
-       request_id, actor, requested_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       request_id, actor, requested_at, updated_at, stop_request_id, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       platform, key, target_id, identityJson, revision, resume ? 0 : 1, reason,
-      request_id, actor, requested_at, new Date().toISOString());
+      request_id, actor, requested_at, new Date().toISOString(), stop_request_id ?? null, kind ?? null);
     return { ok: true, replayed: false, record: latestPilotStop(this.sql, platform, key) };
   },
 
@@ -143,6 +168,10 @@ export const runtime_controlMethods = {
     const identity = found.identity;
     if (!runtimeControlIdentityIsComplete(identity)) throw new HttpError("runtime_control_identity_incomplete", 409);
     if (command.action === "runtime_control_pilot_stop" || command.action === "runtime_control_pilot_resume") {
+      if (found.item.config.key !== key || found.state.instances.filter(item =>
+        item.kind === "existing" && item.platform === platform && item.key === key).length !== 1) {
+        throw new HttpError("pilot_identity_conflict", 409);
+      }
       return this.writePilotControl(command, identity);
     }
     const targetId = `${platform}/${identity.target_name}`;

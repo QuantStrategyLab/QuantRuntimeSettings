@@ -1,6 +1,6 @@
 // The pilot conclusion and next step stay visible. Routine evidence folds; an unknown or a problem never does.
 import { formatAge, formatAgo } from "../format";
-import { explainReason } from "./pilot-reasons";
+import { explainReason, monitorQuiet, monitorText } from "./pilot-reasons";
 import { display, pilotFreshness, type Controls, type Delivery, type PilotRecord, type StatusProps } from "./pilot-status";
 
 type Status = PilotRecord["status"];
@@ -101,7 +101,7 @@ function CurrentState({ record, controls, available, pending, paper, ago }: {
     {!pending && <strong>Current state unknown</strong>}
     <div>{paper && "Permit unknown · "}Jobs unknown · Last evidence {ago(record.status.controls?.as_of ?? record.generated_at)}</div>
   </div>;
-  if (!controls) return <div>Scheduler paused · {display(current?.jobs_paused)} · {ago(current?.jobs_at)}</div>;
+  if (!controls) return <div>{current?.permit && `Permit ${current.permit.replaceAll("_", " ")} · `}Scheduler paused · {display(current?.jobs_paused)} · {ago(current?.jobs_at)}</div>;
   return <div className={["may_be_enabled", "unknown"].includes(controls.permit) ? "mrd-pilot-warn" : undefined}>
     <strong>Permit {controls.permit.replaceAll("_", " ")} · Jobs {controls.jobs}</strong>
     {controls.awaiting && <div>Awaiting {controls.awaiting}</div>}
@@ -109,17 +109,21 @@ function CurrentState({ record, controls, available, pending, paper, ago }: {
 }
 
 function Monitor({ monitor, ago }: { monitor: Status["monitor"]; ago: Ago }) {
-  return <div>Monitor {ago(monitor.last_run_at)} · {monitor.counter_state === "checked"
-    ? `Missing calls ${monitor.missing_calls} · Failed calls ${monitor.failed_calls} · Alerts today ${monitor.alerts_today}`
-    : monitor.counter_state === "read_failed" ? "Counters read failed" : "Counters not checked"}</div>;
+  return <div>Monitor {ago(monitor.last_run_at)} · {monitorText(monitor)}</div>;
 }
 
-const monitorQuiet = (monitor: Status["monitor"]) => monitor.counter_state === "checked"
-  && !monitor.missing_calls && !monitor.failed_calls && !monitor.alerts_today;
+function DecisionSummary({ status: { decisions, decisions_complete }, ago }: { status: Status; ago: Ago }) {
+  if (!decisions.length && decisions_complete !== false) return <div>Decision history unavailable or empty</div>;
+  return <>
+    {decisions_complete === false && <div className="mrd-pilot-warn">Next step · Unknown · Decision history is incomplete.</div>}
+    {decisions.map((item, index) => (index === 0 || item.result === "unknown")
+      && <DecisionRow key={index} item={item} when={ago(item.at)} />)}
+  </>;
+}
 
 /** Facts that are wrong or unknown now. Healthy ones appear only in the evidence. */
 function Attention({ record, historical, paper, ago }: { record: PilotRecord; historical: boolean; paper: boolean; ago: Ago }) {
-  const { snapshot, run, monitor, decisions, stop, calls } = record.status;
+  const { snapshot, run, monitor, stop, calls } = record.status;
   const delivery = monitor.delivery ?? record.heartbeat?.delivery;
   const flagged = historical ? [] : snapshotRows(snapshot).filter(row => row.attention);
   return <>
@@ -128,13 +132,11 @@ function Attention({ record, historical, paper, ago }: { record: PilotRecord; hi
     {monitor.delivery && record.heartbeat?.delivery && deliveryProblem(record.heartbeat.delivery) && <Heartbeat value={record.heartbeat} />}
     {!monitorQuiet(monitor) && <Monitor monitor={monitor} ago={ago} />}
     {!run.registered && <div>Registration at sync · {display(run.registered)}</div>}
-    {stop.last_result === "stop_unconfirmed" && <div className="mrd-pilot-warn">Last {stop.last_kind ?? "stop"} · stop unconfirmed · {ago(stop.at)}</div>}
+    {["stop_unconfirmed", "not_confirmed"].includes(stop.last_result ?? "") && !record.status.stops?.length && <div className="mrd-pilot-warn">Last {stop.last_kind ?? "stop"} · stop unconfirmed · {ago(stop.at)}</div>}
     {calls?.length ? visibleCalls(calls).map(({ call, count }) =>
       <CallRow key={call.at + call.outcome} call={call} count={count} when={`Call ${ago(call.at)}`} />)
       : <div>Call history unavailable or empty. Verify orders independently.</div>}
-    {paper && (decisions.length === 0 ? <div>Decision history unavailable or empty</div>
-      : decisions.map((item, index) => (index === 0 || item.result === "unknown")
-        && <DecisionRow key={index} item={item} when={ago(item.at)} />))}
+    {paper && <DecisionSummary status={record.status} ago={ago} />}
   </>;
 }
 
@@ -150,7 +152,7 @@ function Evidence({ record, historical, paper, ago }: { record: PilotRecord; his
     {monitorQuiet(monitor) && <Monitor monitor={monitor} ago={ago} />}
     {run.registered && <div>Registration at sync · yes</div>}
     <div>Approval valid until · {display(approval.valid_until)}</div>
-    <div>Stop history · {display(stop.last_kind)} · {stop.last_result?.replaceAll("_", " ") ?? "unknown"} · {display(stop.at)}</div>
+    <div>Stop history · {display(stop.last_kind)} · {display(stop.at)}</div>
     {!!calls?.length && <><strong>Recent calls ({calls.length})</strong>
       {calls.map((call, index) => <CallRow key={index} call={call} when={call.at} />)}</>}
     {paper && decisions.length > 0 && <><strong>Recent decisions ({decisions.length})</strong>
@@ -160,13 +162,13 @@ function Evidence({ record, historical, paper, ago }: { record: PilotRecord; his
   </details>;
 }
 
-export function PilotStatus(props: StatusProps & { available: boolean; pending: boolean }) {
+export function PilotStatus(props: StatusProps & { service: string; available: boolean; pending: boolean }) {
   const { record, nowIso, session, available, pending } = props;
   if (!record) return <p className="mrd-v5note">{record === undefined ? "Loading pilot status…" : "Pilot status unknown"}</p>;
   const { snapshot, current, decisions, approval: { days_left: days } } = record.status;
   const ago = agoFrom(nowIso);
   const freshness = pilotFreshness(props);
-  const paper = Object.hasOwn(snapshot.fields, "permit_enabled");
+  const paper = props.service === "paper";
   const controls = available ? record.status.controls : undefined;
   const shared = { record, paper, ago, historical: !available || !current || current.snapshot_historical };
   const resetComplete = controls?.awaiting === "registration"

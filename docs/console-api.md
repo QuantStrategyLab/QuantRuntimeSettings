@@ -456,6 +456,7 @@ are returned.
 
 Reasons include `available`, `admin_required`, `dispatch_unavailable`,
 `stop_pending_or_identity_unavailable`, `existing_recovery_not_available`,
+`pilot_resume_unavailable` (the pilot resumes only through an approved QIO decision),
 `runtime_instances_not_bound`, `account_settings_identity_conflict`,
 `profile_draft_required`, `profile_only_required`, `profile_not_selectable`,
 `runtime_readback_unavailable`, `runtime_target_not_disabled`,

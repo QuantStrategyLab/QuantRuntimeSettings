@@ -95,6 +95,7 @@ for (const [role, stop, selected, label] of [
   assert.ok(html.split(label).length >= 3, `Account list and switch both show ${label}`);
   if (!selected) assert.match(html, /Stop unconfirmed.*emergency stop procedure/);
   const row = findElement(globalThis.__captured.settingsTree, el => el.props?.["data-switch-target"] === target);
+  assert.equal(findElement(row, el => el.type === "button" && el.props.children === "Trade"), null);
   const button = findElement(row, el => el.type === "button" && el.props.children === "Paused");
   assert.equal(button.props["aria-pressed"], selected);
   assert.equal(button.props.disabled, false);
@@ -107,7 +108,7 @@ for (const [role, stop, selected, label] of [
   assert.equal(posts[0].body.observation_role, "paused");
 }
 
-// Only explicit confirmation can send the challenged stop revision back.
+// Even an older Worker challenge cannot offer a pilot resume.
 {
   const posts = [];
   const post = async (_, body) => {
@@ -124,14 +125,8 @@ for (const [role, stop, selected, label] of [
   await settings().onToggleSwitch(target, "active");
   await ui.render();
   assert.equal(posts.length, 1);
-  const dialog = globalThis.__captured.resume;
-  assert.equal(dialog.open, true);
-  assert.match(dialog.body, /revision 5/);
-  dialog.onConfirm();
-  await ui.render();
-  assert.equal(posts[1].action, "resume");
-  assert.equal(posts[1].expected_stop_revision, 5);
-  assert.equal(posts[1].reconciled && posts[1].incident_closed, true);
+  assert.equal(globalThis.__captured.resume, undefined);
+  assert.match(settings().switchError, /pilot decision workflow/);
   await settings().onToggleSwitch(target, "paused");
   await ui.render();
   assert.match(settings().switchError, /Stop unconfirmed.*emergency stop/);

@@ -7,6 +7,7 @@ import {
 import { formatZonedDay, formatZonedHm, formatZonedTime } from "../web/strategy-switch-console/frontend/src/desk/format.ts";
 import { en } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
 import { deskTranslate, readReasonKey } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
+import { monitorQuiet, monitorText } from "../web/strategy-switch-console/frontend/src/desk/home/pilot-reasons.ts";
 
 // Money: exact decimal strings, grouped, no float drift, missing input is null (never "$0.00").
 assert.equal(formatMoney("1189800", "USD"), "$1,189,800.00");
@@ -86,6 +87,17 @@ for (const key of Object.keys(en)) {
 {
   assert.notEqual(en["runtime.unknown"], en["runtime.stopped"]);
   assert.doesNotMatch(en["read.unknown"], /0|stopped/i);
+  const counts = (counter_state, value) => ({ counter_state, missing_calls: value, failed_calls: value, alerts_today: value });
+  for (const [state, reason] of [["read_failed", "The monitor could not read the call counts."],
+    ["not_checked", "No call check was due."], [undefined, "The monitor did not report whether it checked calls."]]) {
+    for (const value of [null, 0, 2]) {
+      assert.equal(monitorQuiet(counts(state, value)), false);
+      assert.equal(monitorText(counts(state, value)), `Unknown · ${reason}`);
+    }
+  }
+  assert.equal(monitorQuiet(counts("checked", null)), false);
+  assert.equal(monitorQuiet(counts("checked", 0)), true);
+  assert.equal(monitorText(counts("checked", 0)), "Missing calls 0 · Failed calls 0 · Alerts today 0");
 }
 // Zoned absolute times use a short month name.
 {
