@@ -6,6 +6,8 @@ export const DESK_READ_DO_PATH = "/internal/desk-read";
 const CACHE_WRITE_KEY = "console-current-strategies-write-v1";
 const CACHE_BUMP_MS = 3_600_000;
 const STATE_KEY = "console-kv-directory-v1";
+const SEEN_KEY = "console-kv-directory-seen-v1";
+const ABSENT_MS = 20 * 3_600_000;
 export const MANIFEST_KEY = "console_kv_directory:v1";
 const SCHEMA = "qsl_console_kv_directory.v1";
 const PREFIXES = ["control_plane_source:", "adaptive_selection_source:",
@@ -81,13 +83,26 @@ function mirrorVisible(state) {
     error: state.error, last_error: state.last_error };
 }
 
-// Keys only ever grow and stay sorted, so an equal length means an equal list.
 function mirrorStateChanged(before, state) {
-  return before.keys.length !== state.keys.length
+  return before.keys.join() !== state.keys.join()
     || before.complete !== state.complete
     || before.scanned_at !== state.scanned_at
     || before.error !== state.error
     || JSON.stringify(before.last_error) !== JSON.stringify(state.last_error);
+}
+
+/** Drops a name whose record is gone: two complete scans, most of a day apart, did not list it. */
+function dropAbsent(state, seen, now) {
+  const before = state.absent ?? {};
+  const absent = {};
+  state.keys = state.keys.filter(key => {
+    if (seen.has(key)) return true;
+    const since = before[key] ?? now;
+    if (now - since >= ABSENT_MS) return false;
+    absent[key] = since;
+    return true;
+  });
+  state.absent = absent;
 }
 
 function manifestRead(state, prefix, limit) {
@@ -149,6 +164,10 @@ export class KvDirectory {
     };
     if (command.action === "put") {
       if (!indexedKey(command.key) || typeof command.value !== "string") throw Error("kv_directory_invalid_write");
+      if (state.absent?.[command.key]) {
+        delete state.absent[command.key];
+        await this.storage.put(STATE_KEY, state);
+      }
       // Register before writing the record. A failed response can be retried
       // without leaving a successfully written record undiscoverable.
       if (!state.keys.includes(command.key)) {
@@ -170,7 +189,7 @@ export class KvDirectory {
     if (command.action === "maintain") {
       const interval = bounded(this.env.KV_DIRECTORY_RECONCILE_SECONDS, 86400, 3600, 86400) * 1000;
       // A re-scan of a complete directory pages behind the existing snapshot:
-      // keys are union-only, so serving the last completed list is never less
+      // a name only leaves after two complete scans, so serving the last completed list is never less
       // safe than failing the read while the pages run.
       if (state.complete && !state.cursor && ((!command.refresh && this.now() < state.scanned_at + interval)
         || this.now() < state.scanned_at + 60000))
@@ -196,10 +215,13 @@ export class KvDirectory {
         if (!Array.isArray(listing?.keys) || typeof listing.list_complete !== "boolean"
           || (!listing.list_complete && !listing.cursor)) throw Error("invalid_listing");
         const keys = new Set(state.keys);
-        for (const entry of listing.keys) if (indexedKey(entry.name)) keys.add(entry.name);
+        const seen = new Set(state.cursor ? await this.storage.get(SEEN_KEY) ?? state.keys : []);
+        for (const entry of listing.keys) if (indexedKey(entry.name)) { keys.add(entry.name); seen.add(entry.name); }
         const maximum = bounded(this.env.KV_DIRECTORY_MAX_KEYS, 10000, 100, 100000);
         if (keys.size > maximum || new TextEncoder().encode(JSON.stringify([...keys])).byteLength + 1024 > 120000) throw Error("directory_too_large");
         state.keys = [...keys].sort();
+        if (listing.list_complete) dropAbsent(state, seen, this.now());
+        else await this.storage.put(SEEN_KEY, [...seen]);
         state.complete = listing.list_complete || completeBeforeScan;
         if (listing.list_complete) state.scanned_at = this.now();
         state.cursor = listing.list_complete ? null : listing.cursor;

@@ -5,6 +5,7 @@ import { programMembers } from "../pilot_status/closes.js";
 import { PILOT_STATUS_PREFIX } from "../pilot_status/constants.js";
 import { storedPilotStatus } from "../pilot_status/helpers.js";
 import { portfolioReadDenied } from "../digest_portfolio_context/http.js";
+import { accountHoldings, holdingGroups, holdingsOf, sumHoldings } from "./holdings.js";
 import { factsRowFor, readConfig, readFactsModel } from "./accounts.js";
 import { isPaperTarget, isPausedTarget, optionsForTargets, portfolioScope } from "./dormant.js";
 import { DeskError, deskJson } from "./http.js";
@@ -114,7 +115,8 @@ async function liveMembers(env, deps, { active, registry, facts, end }, review) 
   // An unread program may be a missing member, so the whole membership stays unknown.
   const targets = facts.ok && end && program.ok ? cohort(active, facts, { registry, program: program.value }) : null;
   const config = { value: { options: optionsForTargets(targets ?? []) } };
-  return { count: targets?.length ?? null, members: await readCohortHistories(env, deps, { config, facts, report: true, review }) };
+  const holdings = sumHoldings((targets ?? []).map(target => accountHoldings(factsRowFor(facts.model, target), holdingGroups(env))));
+  return { count: targets?.length ?? null, holdings, members: await readCohortHistories(env, deps, { config, facts, report: true, review }) };
 }
 
 /** PAPER is the practice run of the trading program, not a sum over practice accounts with unrelated balances. */
@@ -122,18 +124,21 @@ async function paperMembers(env, { end, now }) {
   const read = await readOnce(() => programMembers(env.STRATEGY_SWITCH_CONFIG, "paper"));
   const members = read.ok ? read.value : [];
   const booked = members[0]?.series[0].points.some(point => point.date === end);
-  return { count: read.ok ? members.length : null, members, end: end && !booked ? officialEnd(end, now) : end };
+  const last = members[0]?.positions.at(-1);
+  const holdings = last && holdingsOf({ positions: last.positions, date: last.observation_date, currency: "USD",
+    total: members[0].series[0].points.at(-1).value }, holdingGroups(env));
+  return { count: read.ok ? members.length : null, holdings: holdings ?? null, members, end: end && !booked ? officialEnd(end, now) : end };
 }
 
 async function sourceReport(env, deps, inputs, source, review) {
   const { now, market } = inputs;
-  const { count, members, end = inputs.end } = source === "PAPER"
+  const { count, members, holdings, end = inputs.end } = source === "PAPER"
     ? await paperMembers(env, inputs) : await liveMembers(env, deps, inputs, review);
   const params = options(env, source, now, end);
   const { days, ...series } = portfolioSeries(members, market, params);
   if (review) return quarterly(source, params.budget, days, members);
   const pilot = await pilotState(env, source, end, now);
-  return { source, budget: params.budget, accounts: count, ...series, pilot };
+  return { source, budget: params.budget, accounts: count, holdings, ...series, pilot };
 }
 
 async function reports(env, deps, { scope, facts, now, day, review, sources }) {

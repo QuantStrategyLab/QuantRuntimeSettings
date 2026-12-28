@@ -346,7 +346,7 @@ PAPER is the practice run of the trading program. It never sums practice
 accounts, whose balances have nothing to do with the program. Pilot status v1
 optionally carries `services.paper.close` with `date`, `start` (first session
 of the run), `value`, `flow` (all external cash since the start) and `held`
-symbols. The Worker keeps these official closes per service, apart from the
+symbols. An optional `positions` object gives the USD value per symbol. The Worker keeps these official closes per service, apart from the
 status record, and a later `start` begins a new history. An invalid close is
 dropped without losing the status. The broker statement for a close arrives
 after the next session has opened, so PAPER counts as current until 90 minutes
@@ -366,6 +366,14 @@ close and `null` when the history cannot be read.
   own sessions even when the portfolio has no valuation. `earned` is the
   USD gain net of flows. `peak` tracks the index and `drawdown` is the
   positive fractional loss from that peak.
+- Every point also carries `dia` and `iwm` beside `spy`. These are plain
+  comparisons: a missing DIA or IWM price never restarts the report.
+- `holdings` splits the latest value of a portfolio, and of each account in
+  `GET /api/desk/overview`, into named groups. `PORTFOLIO_HOLDING_GROUPS`
+  replaces the default groups with a JSON list of `id`, `label`, `tone` and
+  `symbols`. Symbols outside every group appear as "Other", the rest of the
+  value as "Cash". One unknown position value or currency makes the whole
+  split null. For PAPER it needs `positions` in the official close.
 - Unknown flow coverage leaves returns null. Each read retries the link.
   Once ten further XNYS sessions have closed, an unresolved interval starts
   a new line at the first verified close after it. `restarts` counts these

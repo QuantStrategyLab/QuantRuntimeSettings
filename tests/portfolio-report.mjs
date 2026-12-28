@@ -11,6 +11,7 @@ import { account, assertNoPrivate, body, get, world } from "./desk-n1-fixtures.m
 import { normalizeExternalFlow } from "../web/strategy-switch-console/application/account_facts/external_flow.js";
 import { deskPortfolioResponse, drawdownLevel, quarterlyResponse } from "../web/strategy-switch-console/application/desk/portfolio.js";
 import { syncPilotStatusResponseImpl } from "../web/strategy-switch-console/application/pilot_status/http.js";
+import { accountHoldings, holdingGroups, holdingsOf, sumHoldings } from "../web/strategy-switch-console/application/desk/holdings.js";
 import { marketDays, portfolioSeries } from "../web/strategy-switch-console/application/desk/portfolio-series.js";
 import { readColdSafePortfolioSnapshot } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
 import { normalizeMarketBenchmarkSyncPayload, publicMarketBenchmarkReadModel } from "../web/strategy-switch-console/infrastructure/market_benchmark/market_benchmark.js";
@@ -68,6 +69,35 @@ test("manual example: two accounts, split, dividend, cash in and out, month rese
   assert.equal(days[3].month_end, true);
   near(points[4].mix.value, march * 0.825);
   near(run([a, b], 0.15).points[1].mix.value, 121.5);
+});
+
+test("DIA and IWM include dividends and never restart or hide the report", () => {
+  const extra = [...prices, ...price("DIA", dates.map(() => 50)),
+    { series_id: "dividend.IWM", observation_date: dates[0], close: "0" }];
+  const { points, restarts } = portfolioSeries([member([100, 100, 100, 100, 100, 100])], marketDays(extra), { now, end: dates[5], budget: 0.3 });
+  assert.equal(points.length, 6);
+  assert.equal(restarts, 0);
+  assert.equal(points[5].dia.index, 1);
+  assert.equal(points[5].iwm, null);
+  assert.ok(points[5].spy.index > 1);
+});
+
+test("the money split adds up, follows its configuration and is unknown rather than partial", () => {
+  const groups = holdingGroups({});
+  const held = (symbol, market_value, currency = "USD") => ({ symbol, quantity: "1", market_value, currency });
+  const split = positions => holdingsOf({ positions, total: 100, date: dates[0], currency: "USD" }, groups);
+  assert.deepEqual(split([held("QLD", "40"), held("GLD", "20"), held("DBMF", "10"), held("ABC", "5")]).groups.map(g => [g.id, g.value]),
+    [["growth", 60], ["trend", 10], ["other", 5], ["cash", 25]]);
+  assert.deepEqual(split([]).groups.map(g => [g.id, g.value]), [["cash", 100]]);
+  for (const bad of [null, [held("QLD", null)], [held("QLD", "40", "HKD")], [held("QLD", "140")]]) assert.equal(split(bad), null);
+  const row = { balances: [{ net_assets: "100", currency: "USD" }], observation_date: dates[0], positions: [], positions_complete: true };
+  assert.equal(accountHoldings({ ...row, positions_complete: false }, groups), null);
+  const one = accountHoldings(row, groups);
+  assert.equal(sumHoldings([one, one]).groups[0].value, 200);
+  assert.equal(sumHoldings([one, null]), null);
+  const own = JSON.stringify([{ id: "x", label: "Mine", tone: "a", symbols: ["ABC"] }]);
+  assert.equal(holdingGroups({ PORTFOLIO_HOLDING_GROUPS: own })[0].label, "Mine");
+  assert.equal(holdingGroups({ PORTFOLIO_HOLDING_GROUPS: "{" }), groups);
 });
 
 test("no pairing, no stale fills, no guessed cash, no rebasing after gaps", () => {
