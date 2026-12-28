@@ -163,7 +163,7 @@ assert.deepEqual(allSupportNames.filter(name => Object.values(modules).some(modu
 // Check the new pilot exports explicitly and pin the remaining non-pilot exports.
 const pilotExports = [
   "PILOT_RELAY_WORKFLOW", "PILOT_REQUEST_MAX_BYTES", "PILOT_SERVICES", "PILOT_STATUS_MAX_BYTES",
-  "PILOT_STATUS_PREFIX", "PILOT_STATUS_SCHEMA", "PILOT_STOP_KINDS",
+  "PILOT_STATUS_PREFIX", "PILOT_STATUS_SCHEMA", "PILOT_STOP_KINDS", "PILOT_STOP_SERVICES",
   "pilotCommandResponse", "pilotRegisterCaptureResponse", "pilotRelayInputs", "pilotRequest", "pilotResetPaperResponse",
   "pilotResumePaperResponse", "pilotRuntimeControlResponse", "pilotStatusRecords", "pilotStatusResponse", "pilotStopResponse",
   "storedPilotStatus", "syncPilotStatusResponse", "validPilotOutcome",

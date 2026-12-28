@@ -28,7 +28,7 @@ async function pilotState(env, source, date, now) {
   if (!row || row.date !== date || !pilotObservation(record, null, new Date(now).toISOString()).available) {
     return { level: "unavailable", book: "unavailable", manual_trades: null };
   }
-  return { level: drawdownLevel(row), book: row.book, manual_trades: row.manual_trades };
+  return { level: drawdownLevel(row), book: row.book ?? "unavailable", manual_trades: row.manual_trades };
 }
 
 function cohort(active, facts, source) {

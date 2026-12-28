@@ -75,10 +75,13 @@ previous stop for new decisions. Each new resume, reset, reconciliation or
 zero check is gated again in the receipt transaction before dispatch.
 Stop dispatch does not read the summary.
 
-- `/api/desk/pilot/stop` takes `service` (`paper` or `live`), `kind` (`pause`
-  or `emergency`) and an optional `request_id`.
+- `/api/desk/pilot/stop` takes `service` (`paper`, `live` or `intraday`), `kind`
+  (`pause` or `emergency`) and an optional `request_id`. `intraday` accepts
+  only `pause`.
 - `/api/desk/pilot/resume-paper` takes the latest QIO PAPER pause's
-  `request_id` as `stop_request_id` and an optional `decision_id`.
+  `request_id` as `stop_request_id` and an optional `decision_id`. For the
+  intraday sleeve, add `service` with the value `intraday` and the ID of its
+  latest pause.
 - `/api/desk/pilot/reset-paper` takes the latest QIO PAPER stop's
   `request_id` as `stop_request_id`, a boolean `cancel_all` and an optional
   `decision_id`. An emergency requires `true`.
@@ -162,6 +165,14 @@ can only suppress actions until a fresh observation arrives. The original
 emergency receipt and server confirmation identify a recheck. A reset
 receipt identifies a reconciliation even if the relay phase is still
 reserved or accepted. Neither a missing row nor a reset proves zero.
+
+PAPER may carry `intraday`, the summary of the intraday sleeve or null when
+it cannot be read. It holds `mode`, `state`, `paused`, `stop_request_id`,
+`sampled_at`, `generated_at`, `position_value`, `today`, `since_start`,
+`last_problem` from a fixed list and `last_trade`. These amounts belong to
+the sleeve alone. Its timestamps carry a UTC offset and stand still outside
+the session. Malformed sleeve evidence is stored as null and never rejects
+the core status. A sleeve pause or resume does not change the core state.
 
 `monitor.delivery` and the optional heartbeat's `delivery` carry pending
 and failed counts, nullable `oldest_pending_seconds` and the count

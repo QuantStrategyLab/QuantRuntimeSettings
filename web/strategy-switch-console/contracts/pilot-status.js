@@ -209,7 +209,33 @@ function portfolioValid(row) {
     && Number.isFinite(row.drawdown) && row.drawdown >= 0 && row.drawdown <= 1
     && Number.isFinite(row.dd_eff_current) && row.dd_eff_current > 0 && row.dd_eff_current <= 1
     && ["first", "full", "second", "ended"].includes(row.stage)
-    && ["full", "simplified"].includes(row.book) && nullable(count)(row.manual_trades);
+    && [null, "full", "simplified"].includes(row.book) && nullable(count)(row.manual_trades);
+}
+
+// The intraday sleeve reports exchange-local offsets and stays quiet outside its session.
+const instant = value => typeof value === "string" && Number.isFinite(Date.parse(value))
+  && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(value);
+const intradayProblems = [
+  "One or both jobs missed startup", "Job progress stopped", "Complete broker read overdue",
+  "Order attempt unresolved", "Review required", "Broker requests throttled",
+  "Position still open after close", "Flat receipts missing", "Broker token expires within seven days",
+  "Entry permit expires within seven days", "Monitoring evidence unavailable",
+];
+
+function tradeValid(row) {
+  return exact(row, ["at", "symbol", "side", "quantity", "price"]) && instant(row.at)
+    && typeof row.symbol === "string" && /^[A-Z][A-Z0-9.]{0,14}$/.test(row.symbol)
+    && ["buy", "sell"].includes(row.side)
+    && [row.quantity, row.price].every(value => Number.isFinite(value) && value > 0);
+}
+
+export function validIntraday(row) {
+  return exact(row, ["mode", "state", "paused", "stop_request_id", "sampled_at", "generated_at",
+    "position_value", "today", "since_start", "last_problem", "last_trade"])
+    && ["shadow", "paper", "live"].includes(row.mode) && code(row.state) && flag(row.paused)
+    && nullable(uuid)(row.stop_request_id) && nullable(instant)(row.sampled_at) && instant(row.generated_at)
+    && [row.position_value, row.today, row.since_start].every(nullable(Number.isFinite))
+    && nullable(value => intradayProblems.includes(value))(row.last_problem) && nullable(tradeValid)(row.last_trade);
 }
 
 export function validPilotRecord(service, record) {
@@ -218,6 +244,7 @@ export function validPilotRecord(service, record) {
         controls: value => service === "paper" && controlsValid(value),
         decisions_complete: value => service === "paper" && typeof value === "boolean",
         stops: stopsValid, current: currentValid, calls: callsValid, portfolio: portfolioValid,
+        intraday: value => service === "paper" && nullable(validIntraday)(value),
       })) return false;
   const { snapshot, approval, monitor, decisions, stop } = record.status;
   return snapshotValid(service, snapshot)
