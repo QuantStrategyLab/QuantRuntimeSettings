@@ -101,6 +101,8 @@ try {
   assert.ok(await readyPage.page.getByRole("link", { name: "Review", exact: true }).count() > 0, "decisions are offered as Review");
   await readyPage.page.keyboard.press("Escape");
   await readyPage.page.locator("dialog[open]").waitFor({ state: "detached", timeout: 15_000 });
+  // The drawer reports its closing a moment after it is gone; leave the page only once the address has followed.
+  await readyPage.page.waitForURL(url => !url.hash.includes("focus="), { timeout: 15_000 });
   // Sign out sits under Settings: visible, large enough to click and with a focus ring.
   await readyPage.page.locator('.mrd-areas a[data-area="settings"]').press("Enter");
   for (const [name, role] of [["Sign out", "button"]]) {
