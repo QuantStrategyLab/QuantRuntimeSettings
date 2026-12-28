@@ -281,11 +281,9 @@ for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://por
   const seen = html => html.split("<details class=\"mrd-fold\">")[0];
   assert.equal(seen(todo(many)).match(/<li /g).length, 3);
   assert.match(plain(todo(many)), /Show 2 more/);
-  const urgent = many.map((item, i) => i === 4 ? { ...item, severity: "critical" } : item);
-  assert.match(seen(todo(urgent)), /^<section[^>]*><ul><li [^>]*>.*?Urgent/s, "an urgent item leads");
+  assert.match(seen(todo(many.map((item, i) => i === 4 ? { ...item, severity: "critical" } : item))), /^<section[^>]*><ul><li [^>]*>.*?Urgent/s, "an urgent item leads");
   assert.match(seen(todo([...many, decision], { decision: "decision-42" })), /data-selected-decision="true"/, "a linked item is on screen");
-  assert.match(plain(todo([drift], { dueTokens: 2 })), /2 broker logins need renewal/);
-  assert.match(todo([drift], { dueTokens: 2 }), /data-count="2"/);
+  assert.match(todo([drift], { dueTokens: 2 }), /data-count="2"[\s\S]*2 broker logins need renewal/);
   assert.equal(plain(todo([])).trim(), "", "nothing to do draws nothing");
   const count = (needs, extra = {}) => todoCount({ needs, hidden: new Set(["b"]), dueTokens: 0, ...extra });
   assert.equal(count(known([{ id: "a" }, { id: "b" }])), 1, "a hidden item lowers the count");
