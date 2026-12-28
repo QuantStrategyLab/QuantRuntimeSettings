@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
- * Fetch public Yahoo daily closes for the four overview legend series and POST
- * them to the console market-benchmark sync endpoint.
+ * Post public Yahoo daily closes and report corporate actions to the console.
  *
  * Keep real completed New York dates and positive closes. Historical requests
  * append to the same frozen store; existing closes are never silently replaced.
@@ -9,11 +8,11 @@
  * Env:
  *   MARKET_BENCHMARK_SYNC_URL  required HTTPS sync endpoint
  *   MARKET_BENCHMARK_SYNC_TOKEN  required bearer
- *   MARKET_BENCHMARK_SERIES_SET  overview (default) or performance (SPY/QQQ/IWM/DIA)
+ *   MARKET_BENCHMARK_SERIES_SET  overview (default) or performance (ETFs and report funds)
  *   MARKET_BENCHMARK_RANGE     Yahoo range query, default 10d
  *   MARKET_BENCHMARK_FROM_DATE / MARKET_BENCHMARK_THROUGH_DATE  optional paired
  *     inclusive New York dates; both must be completed days, at most 64 points
- *     across all series, mutually exclusive with apply-revision.
+ *     across legacy series, mutually exclusive with apply-revision.
  *   MARKET_BENCHMARK_DRY_RUN   when "true", compare conflict counts without POST
  *   MARKET_BENCHMARK_APPLY_REVISION  when "true", POST an owner-approved revision
  *     (requires MARKET_BENCHMARK_REVISION_TOKEN + MARKET_BENCHMARK_REVISION_PAYLOAD_JSON).
@@ -25,9 +24,12 @@
  *     only the apply plan is logged (hashes/counts); the revision token is not needed.
  */
 
+import { resolveSession } from "../web/strategy-switch-console/application/market_sessions/xnys_calendar.js";
 import { pathToFileURL } from "node:url";
 import {
   MARKET_BENCHMARK_SCHEMA,
+  REPORT_FUNDS,
+  REPORT_SERIES,
   MARKET_BENCHMARK_YAHOO_SYMBOLS,
   benchmarkSymbolsForSet,
   MARKET_BENCHMARK_MAX_POINTS,
@@ -70,8 +72,11 @@ function yahooUrl(symbol, window) {
   return `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?interval=1d&range=${encodeURIComponent(RANGE)}`;
 }
 
-async function fetchSeries(seriesId, symbol, window) {
-  const response = await fetch(yahooUrl(symbol, window), {
+async function fetchSeries(seriesId, symbol, window, report = false) {
+  // Even a historical slice needs the subsequent split events up to today.
+  const range = report && window ? { ...window, through: newYorkDate() } : window;
+  const url = yahooUrl(symbol, range) + (report ? "&events=div%2Csplits" : "");
+  const response = await fetch(url, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -82,9 +87,7 @@ async function fetchSeries(seriesId, symbol, window) {
     throw new Error(`yahoo_http_${response.status}:${seriesId}`);
   }
   const payload = await response.json();
-  return parseYahooChartDailyCloses(payload, {
-    seriesId,
-  });
+  return report ? reportPoints(payload, symbol, window) : parseYahooChartDailyCloses(payload, { seriesId });
 }
 
 /** Calendar date (YYYY-MM-DD) in America/New_York for the given instant. */
@@ -94,6 +97,68 @@ export function newYorkDate(now = new Date()) {
   }).formatToParts(now);
   const get = (type) => parts.find((part) => part.type === type).value;
   return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+function actions(events = {}) {
+  const days = new Map();
+  for (const type of ["splits", "dividends"]) {
+    for (const event of Object.values(events[type] ?? {})) {
+      if (!Number.isFinite(event.date)) throw new Error("market_benchmark_upstream_invalid");
+      const date = newYorkDate(new Date(event.date * 1000));
+      const row = days.get(date) ?? { split: 1, dividend: 0 };
+      if (type === "splits") row.split *= event.numerator / event.denominator;
+      else if (Number.isFinite(event.amount) && event.amount >= 0) row.dividend += event.amount;
+      else throw new Error("market_benchmark_upstream_invalid");
+      if (!(row.split > 0 && Number.isFinite(row.split))) {
+        throw new Error("market_benchmark_upstream_invalid");
+      }
+      days.set(date, row);
+    }
+  }
+  return days;
+}
+
+export function reportPoints(payload, symbol, window = null, now = Date.now()) {
+  const bars = parseYahooChartDailyCloses(payload, { seriesId: symbol, report: true });
+  const events = actions(payload.chart.result[0].events);
+  return bars.flatMap(({ observationDate: date, close }) => {
+    const session = resolveSession("XNYS", date);
+    if (!session.is_trading_day || session.blocks_eligibility || Date.parse(session.close_utc) > now) return [];
+    if (window && (date < window.from || date > window.through)) return [];
+    let later = 1;
+    for (const [ex, row] of events) if (ex > date) later *= row.split;
+    const { split, dividend } = events.get(date) ?? { split: 1, dividend: 0 };
+    const values = { raw: Number(close) * later, split, dividend: dividend * later * split };
+    return Object.entries(values).map(([field, value]) => normalizeMarketBenchmarkPoint({
+      seriesId: field + "." + symbol, observationDate: date, close: String(value), source: PRIMARY_SOURCE,
+    }, { report: true }));
+  });
+}
+
+async function syncReport(window) {
+  const points = [];
+  for (const symbol of REPORT_FUNDS) {
+    try {
+      const rows = await fetchSeries(symbol, symbol, window, true);
+      if (!rows.length) throw new Error("benchmark_history_no_points");
+      points.push(...rows);
+    } catch {
+      console.error("report_fetch_failed", symbol);
+      process.exitCode = 1;
+    }
+  }
+  // Stable sort keeps each three-point fund observation in one request.
+  points.sort((a, b) => a.observationDate.localeCompare(b.observationDate));
+  console.log(`report_points=${points.length}`);
+  if (DRY_RUN) return;
+  const size = MARKET_BENCHMARK_MAX_POINTS - MARKET_BENCHMARK_MAX_POINTS % 3;
+  for (let i = 0; i < points.length; i += size) {
+    try { await postPoints(points.slice(i, i + size)); }
+    catch {
+      console.error("report_batch_failed", i);
+      process.exitCode = 1;
+    }
+  }
 }
 
 export function benchmarkHistoryWindow(from, through, now = new Date()) {
@@ -217,14 +282,18 @@ async function fetchCandidatePoints(window = null) {
   return points;
 }
 
-async function readStoredPoints() {
+function readUrl() {
   const url = new URL(SYNC_URL);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash
       || url.pathname !== "/api/market-benchmark/sync") {
     throw new Error("benchmark_read_url_invalid");
   }
   url.pathname = "/api/market-benchmark";
-  const response = await fetch(url, {
+  return url;
+}
+
+async function readStoredPoints() {
+  const response = await fetch(readUrl(), {
     method: "GET", headers: { Accept: "application/json" },
     redirect: "manual", signal: AbortSignal.timeout(15_000),
   });
@@ -361,26 +430,23 @@ async function applyApprovedRevision() {
     console.error("MARKET_BENCHMARK_SYNC_TOKEN is required unless MARKET_BENCHMARK_DRY_RUN=true");
     process.exit(2);
   }
+  readUrl();
+  try { await syncCloses(window); }
+  finally { if (seriesSet === "performance") await syncReport(window); }
+}
+
+async function syncCloses(window) {
   const points = await fetchCandidatePoints(window);
-  const body = {
-    schema_version: MARKET_BENCHMARK_SCHEMA,
-    points: points.map((point) => ({
-      seriesId: point.seriesId,
-      observationDate: point.observationDate,
-      close: point.close,
-      source: point.source || "yahoo_chart_v8",
-    })),
-  };
-  console.log(`payload_points=${body.points.length}`);
-  if (body.points.length === 0) {
+  console.log(`payload_points=${points.length}`);
+  if (points.length === 0) {
     if (window) throw new Error("benchmark_history_no_points");
     console.log("no_closed_points_yet");
     // Preserve ordinary scheduled runs that have no completed-session bars yet.
-    process.exit(0);
+    return;
   }
   const storedPoints = await readStoredPoints();
   const plan = planBenchmarkRevision(
-    body.points.map((point) => normalizeMarketBenchmarkPoint(point)),
+    points,
     storedPoints.map((point) => normalizeMarketBenchmarkPoint(point)),
     {
       relativeTolerance: RELATIVE_TOLERANCE,
@@ -396,25 +462,26 @@ async function applyApprovedRevision() {
     overwrites: plan.overwrites, deletes: plan.deletes, block_reason: plan.block_reason,
   };
   if (DRY_RUN) {
-    console.log(JSON.stringify(diagnoseBenchmarkPoints(body.points, storedPoints)));
+    console.log(JSON.stringify(diagnoseBenchmarkPoints(points, storedPoints)));
     // Proposal entries carry SHA-256 digests only, never closes.
     console.log(JSON.stringify({ revision_plan: planSummary, revision_proposal: plan.revision_proposal }));
-    process.exit(0);
+    return;
   }
   console.log(JSON.stringify({ revision_plan: planSummary }));
   if (!plan.post_allowed) {
     console.error("frozen_history_conflict");
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
   if (plan.post_candidates.length === 0) {
     console.log("nothing_to_post");
-    process.exit(0);
+    return;
   }
   if (plan.post_candidates.length > MARKET_BENCHMARK_MAX_POINTS) throw new Error("market_benchmark_points_limit");
-  body.points = plan.post_candidates.map((point) => ({
-    seriesId: point.seriesId, observationDate: point.observationDate,
-    close: point.close, source: point.source || "yahoo_chart_v8",
-  }));
+  await postPoints(plan.post_candidates);
+}
+
+async function postPoints(points) {
   const response = await fetch(SYNC_URL, {
     method: "POST",
     headers: {
@@ -422,17 +489,17 @@ async function applyApprovedRevision() {
       "Content-Type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ schema_version: MARKET_BENCHMARK_SCHEMA, points }),
     redirect: "manual",
   });
-  const text = await response.text();
   console.log(`sync_status=${response.status}`);
-  console.log(text.slice(0, 500));
-  if (response.status !== 200) process.exit(1);
-  let parsed;
-  try { parsed = JSON.parse(text); } catch { process.exit(1); }
-  if (parsed?.ok !== true || parsed?.stored !== true) process.exit(1);
-  process.exit(0);
+  const parsed = await response.json();
+  if (response.status !== 200 || parsed?.ok !== true || parsed.stored !== true) throw new Error("benchmark_sync_failed");
+  for (const { seriesId, observationDate } of parsed.differences ?? []) {
+    if (REPORT_SERIES.test(seriesId) && isMarketBenchmarkDate(observationDate)) {
+      console.warn("report_action_kept", seriesId, observationDate);
+    }
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

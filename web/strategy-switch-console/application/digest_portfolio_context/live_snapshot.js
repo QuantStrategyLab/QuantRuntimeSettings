@@ -3,6 +3,7 @@ import { factsRowFor, readConfig, readFactsModel } from "../desk/accounts.js";
 import { cashFlowInInterval, readCohortHistories } from "../desk/performance.js";
 import { dormantSummary, isDormantTarget, isPaperTarget, isQuietPausedTarget, optionsForTargets, pausedDigestGroups, portfolioScope } from "../desk/dormant.js";
 import { configuredAccounts } from "../desk/ribbon.js";
+import { digestReport } from "../desk/portfolio.js";
 import { readOnce } from "../desk/n1.js";
 import { buildPortfolioCurve } from "./portfolio_curve.js";
 
@@ -291,7 +292,7 @@ async function dormantContext(env, deps, config, targets, model, now) {
  * Cold-safe portfolio snapshot reader over KV + `DESK_READ_DO_PATH` (`SELECT` only).
  * Returns `undefined` when config or runtime storage is unbound so unit tests stay isolated.
  */
-export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase } = {}) {
+export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase, day } = {}) {
   if (!env?.STRATEGY_SWITCH_CONFIG || !env?.STRATEGY_SWITCH_RUNTIME_INSTANCES) {
     return undefined;
   }
@@ -315,7 +316,12 @@ export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase } = {}
   const dormant = combinedDormant.length ? { dormant: combinedDormant } : {};
   if (!facts.ok) {
     console.warn("digest_portfolio_context_snapshot_read_failed", "facts_unreadable");
+    if (day) return { ...dormant, report: {} };
     return dormant.dormant ? dormant : undefined;
+  }
+  if (day) {
+    const report = await digestReport(env, deps, { scope, facts, now, day });
+    return { ...dormant, report };
   }
   const members = await readCohortHistories(env, deps, { config: monitoredConfig, facts });
   const flows = typeof deps.cashFlows === "function"

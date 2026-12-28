@@ -7,17 +7,6 @@ export const DIGEST_PORTFOLIO_CONTEXT_SCHEMA = "qsl.digest_portfolio_context.v1"
 
 const READ_TOKEN = "DIGEST_PORTFOLIO_CONTEXT_READ_TOKEN";
 const READ_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,256}$/;
-const OTHER_TOKEN_NAMES = [
-  "ACCOUNT_FACTS_SYNC_TOKEN",
-  "IBKR_ACCOUNT_FACTS_SYNC_TOKEN",
-  "SCHWAB_ACCOUNT_FACTS_SYNC_TOKEN",
-  "FIRSTRADE_ACCOUNT_FACTS_SYNC_TOKEN",
-  "RECONCILIATION_RECOVERY_SYNC_TOKEN",
-  "RECONCILIATION_RECOVERY_CONTROLLER_TOKEN",
-  "STRATEGY_SWITCH_SYNC_TOKEN",
-  "SESSION_SECRET",
-  "RUNTIME_SETTINGS_DISPATCH_TOKEN",
-];
 const RISK_TIERS = new Set([
   "capital_preservation", "conservative", "balanced_compounding",
   "balanced", "growth_compounding", "growth",
@@ -210,19 +199,24 @@ async function readOptional(read, env, day) {
 
 const PRIVATE_NO_STORE = Object.freeze({ "Cache-Control": "private, no-store" });
 
+export function portfolioReadDenied(request, env, name, prefix) {
+  const token = env?.[name];
+  if (typeof token !== "string" || !READ_TOKEN_PATTERN.test(token)
+      || Object.entries(env).some(([key, value]) => key !== name && (key.endsWith("_TOKEN") || key === "SESSION_SECRET") && value === token)) {
+    return json({ ok: false, error: `${prefix}_unavailable` }, 503, PRIVATE_NO_STORE);
+  }
+  if (!timingSafeEqualStrings(request.headers.get("Authorization"), `Bearer ${token}`)) {
+    return json({ ok: false, error: `${prefix}_unauthorized` }, 401, PRIVATE_NO_STORE);
+  }
+}
+
 export async function digestPortfolioContextResponse(request, env, url, deps = {}) {
   if (request.method !== "GET") {
     return json({ ok: false, error: "method_not_allowed" }, 405, PRIVATE_NO_STORE);
   }
 
-  const token = env?.[READ_TOKEN];
-  if (typeof token !== "string" || !READ_TOKEN_PATTERN.test(token)
-      || OTHER_TOKEN_NAMES.some((name) => env?.[name] === token)) {
-    return json({ ok: false, error: "digest_portfolio_context_unavailable" }, 503, PRIVATE_NO_STORE);
-  }
-  if (!timingSafeEqualStrings(request.headers.get("Authorization"), `Bearer ${token}`)) {
-    return json({ ok: false, error: "digest_portfolio_context_unauthorized" }, 401, PRIVATE_NO_STORE);
-  }
+  const denied = portfolioReadDenied(request, env, READ_TOKEN, "digest_portfolio_context");
+  if (denied) return denied;
 
   const day = url.searchParams.get("business_day");
   const injectedNow = typeof deps.now === "function" ? deps.now() : undefined;
@@ -287,6 +281,7 @@ async function readContext(deps, env, day) {
   const portfolio_context = buildPortfolioContext({
     risk, performance, fx, equity, balances, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay: day,
   });
+  if (snapshot?.report) portfolio_context.report = snapshot.report;
   if (Array.isArray(dormant)) portfolio_context.dormant = dormant.flatMap(dormantGroup);
   return { portfolio_context, fxMap };
 }

@@ -525,11 +525,11 @@ export function RunDrawer({ open, ribbon, totals, accounts, alerts, logs, alertD
 export interface AdvancedRow { id: string; en: string; valueEn: string; tipEn: string }
 
 export const ADVANCED_ROWS: readonly AdvancedRow[] = [
-  { id: "cash", en: "Cash reserve", valueEn: "5%", tipEn: "This share always stays in cash." },
-  { id: "switch", en: "Trading switches", valueEn: "All off", tipEn: "Live, paper, Kelly sizing and stop-loss. While off, nothing is traded." },
+  { id: "cash", en: "Cash reserve", valueEn: "Unavailable", tipEn: "Cash settings vary by account." },
+  { id: "switch", en: "Trading switches", valueEn: "Unavailable", tipEn: "Check each account’s saved switch settings." },
 ];
 
-export const ADVANCED_CAUTION_EN = "These settings directly affect trade execution. In most cases, adjusting the risk level is sufficient. Changes take effect at the next run and can be withdrawn under Approvals before then.";
+export const ADVANCED_CAUTION_EN = "Saved settings alone cannot authorize a trade. Signed limits apply separately.";
 export const NOT_CONNECTED_EN = "Not connected";
 export const READ_ONLY_TIP_EN = "Available once connected";
 
@@ -891,8 +891,8 @@ export function RiskChangeDrawer({ open, targetName, from, to, busy, error, bloc
   const toTier = tierById(to);
   return (
     <>
-      <Drawer open={open} title={toTier ? `Switch to ${toTier.en}` : "Risk level"}
-        subtitle={`${targetName} · Takes effect at the next run`} onClose={onClose}
+      <Drawer open={open} title={toTier ? `Save ${toTier.en} preference` : "Risk level"}
+        subtitle={`${targetName} · Account preference`} onClose={onClose}
         footer={<><button type="button" className="mrd-v5pill" onClick={onClose}>Cancel</button><button type="button" className="mrd-v5pill mrd-v5solid" disabled={!checked || busy || blockedReason !== null} onClick={() => setConfirm(true)}>Next</button></>}>
         <p className="mrd-v5steps"><span className="mrd-v5step-on"><i>1</i>Review</span><span><i>2</i>Confirm</span></p>
         <table className="mrd-v5diff"><thead><tr><th /><th>Now</th><th>After</th></tr></thead>
@@ -900,13 +900,13 @@ export function RiskChangeDrawer({ open, targetName, from, to, busy, error, bloc
             <tr><td>Risk level</td><td className="mrd-v5was">{fromTier ? fromTier.en : "—"}</td><td className="mrd-v5now">{toTier ? toTier.en : "—"}</td></tr>
             <tr><td>Drawdown budget</td><td className="mrd-v5was">{fromTier?.budget ?? "—"}</td><td className="mrd-v5now">{toTier?.budget ?? "—"}</td></tr>
           </tbody></table>
-        <label className="mrd-v5check"><input type="checkbox" checked={checked} disabled={blockedReason !== null} onChange={event => setChecked(event.target.checked)} /><span>I understand this applies at the next run and weights are recalculated for the new level.</span></label>
+        <label className="mrd-v5check"><input type="checkbox" checked={checked} disabled={blockedReason !== null} onChange={event => setChecked(event.target.checked)} /><span>I understand this saves a preference. The signed trading tier stays in effect.</span></label>
         {blockedReason ? <p className="mrd-v5note" role="status" data-blocked="true">{blockedReason}</p> : null}
         {error ? <p className="mrd-v5blk" role="alert">{error}</p> : null}
         {busy ? <p className="mrd-v5note" role="status">Saving…</p> : null}
       </Drawer>
-      <ConfirmDialog open={confirm} title={toTier ? `Switch to ${toTier.en}?` : ""}
-        body={`This is the final step. ${targetName} moves to ${toTier?.en ?? "the new level"} (drawdown budget ${toTier?.budget ?? "—"}) at the next run: weights are recalculated and trades may follow. Nothing is traded now, and you can withdraw the change under Approvals before then.`}
+      <ConfirmDialog open={confirm} title={toTier ? `Save ${toTier.en} preference?` : ""}
+        body={`Save ${toTier?.en ?? "the new level"} (${toTier?.budget ?? "—"} comparison budget) for ${targetName}? This does not change trading weights or place orders.`}
         confirmLabel="Confirm change" confirmClass="mrd-v5act-tier" cancelLabel="Back"
         onConfirm={() => { setConfirm(false); onConfirm(); }} onCancel={() => setConfirm(false)} confirmDisabled={!checked || busy || blockedReason !== null} />
     </>

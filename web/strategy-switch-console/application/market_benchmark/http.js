@@ -235,6 +235,7 @@ export async function syncMarketBenchmarkResponse(request, env) {
       inception_date: result.inception_date ?? null,
       written: result.written || 0,
       unchanged: result.unchanged || 0,
+      ...(result.differences?.length ? { differences: result.differences } : {}),
       points: result.points || 0,
     });
   } catch (error) {

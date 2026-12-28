@@ -52,14 +52,14 @@ export function RiskCard({ book, selected, tiers, gateOpen, blockedReason = null
       ? `Observed drawdown ${observedDrawdownPct.toFixed(2)}%`
       : "Used unknown";
   const meterTitle = used === null && observedDrawdownPct !== null
-    ? "Peak-to-latest observed NAV drawdown (unadjusted for cash flows; reference only); full drawdown budget requires 1-year TWR"
-    : undefined;
+    ? "Peak-to-latest decline on the displayed curve, compared with the saved preference."
+    : "Share of the one-year time-weighted drawdown limit used.";
   const basisText = used !== null || observedDrawdownPct !== null ? drawdownBasisText(used !== null, drawdownBasis) : null;
   const disabled = !gateOpen || blockedReason !== null || book.length === 0;
   return (
     <section className="mrd-v5card mrd-v5risk" aria-labelledby="mrd-home-risk" data-stale={asOf && asOf.status !== "ready" ? "true" : undefined}>
       <h2 id="mrd-home-risk" className="mrd-v5risk-title">Risk level</h2>
-      <p className="mrd-v5risk-desc">Pick one level; the system works out weights and rebalancing from it.</p>
+      <p className="mrd-v5risk-desc">Save an account preference. LIVE trading follows a separately signed tier.</p>
       {mixed ? <p className="mrd-v5note" role="status">Accounts differ; select one account above.</p> : null}
       <div className="mrd-v5tiers" role="radiogroup" aria-label="Risk level">
         {RISK_TIERS.map(tier => {

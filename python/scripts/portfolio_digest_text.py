@@ -128,3 +128,67 @@ def portfolio_return_line(portfolio_context, business_day=None):
     if dd != unknown:
         parts.append(f'Drawdown {dd}')
     return return_icon(ctx) + ' Return: ' + ' · '.join(parts)
+
+
+def _bookings(report):
+    items = []
+    for key in ('deposit', 'withdrawal'):
+        amount = report.get(key)
+        if _is_number(amount) and amount > 0:
+            items.append(f'{key} ${amount:,.2f}')
+    count = report.get('manual_trades')
+    if type(count) is int and count > 0:
+        items.append(f'{count} manual trade' + ('s' if count != 1 else ''))
+    return ['Booked ' + ' · '.join(items)] if items else []
+
+
+def _net_line(report):
+    index = report.get('index')
+    mix = report.get('mix')
+    start = report.get('start')
+    weight = report.get('weight')
+    earned = report.get('earned')
+    label = f'Since {start}' if _short_date(start) else 'Since start'
+    net = portfolio_pct((index - 1) * 100, 'Unavailable') if _is_number(index) else 'Unavailable'
+    if _is_number(earned):
+        net += f' (${earned:,.2f})'
+    comparison = 'mix unavailable'
+    if weight in (0.35, 0.15) and _is_number(mix):
+        comparison = f'{weight:.0%} QQQ / {1-weight:.0%} SHY {portfolio_pct((mix - 1) * 100, "Unavailable")}'
+    return f'{label} net {net} vs {comparison}'
+
+
+def _weekly_mark(report):
+    mark = report.get('weekly')
+    if not isinstance(mark, Mapping) or mark.get('date') != report.get('session'):
+        return []
+    dollars, pp = mark.get('dollars'), mark.get('pp')
+    if not _is_number(dollars) or not _is_number(pp):
+        return []
+    verdict = 'ahead' if pp >= 0 else 'behind'
+    return [f'Weekly check · {verdict} vs mix since start · USD {dollars:+,.2f} · {pp:+.2f} pp']
+
+
+def portfolio_headlines(context, business_day):
+    report = context.get('report') if isinstance(context, Mapping) else None
+    if not isinstance(report, Mapping):
+        return []
+    date = report.get('as_of')
+    value = report.get('value')
+    total = 'LIVE total unavailable'
+    if _short_date(date) and _is_number(value):
+        prefix = 'LIVE' if date == report.get('session') else 'LIVE delayed'
+        total = f'{prefix} ${value:,.2f} USD · {date}'
+    dd = report.get('drawdown')
+    distance = portfolio_pct(100 * dd, 'Unavailable', signed=False) if _is_number(dd) else 'Unavailable'
+    level = report.get('level')
+    if level not in ('normal', 'one third', 'two thirds', 'full', 'second stage (15% tier)', 'ended'):
+        level = 'Unavailable'
+    book = report.get('book')
+    if book not in ('full', 'simplified'):
+        book = 'Unavailable'
+    lines = [total, _net_line(report), f'Below peak {distance} · Pilot {level} · Book {book}']
+    if report.get('session') == business_day:
+        lines.extend(_bookings(report))
+        lines.extend(_weekly_mark(report))
+    return lines

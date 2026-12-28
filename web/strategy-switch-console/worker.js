@@ -8,6 +8,7 @@ import { deskSwitchTargetsResponse } from "./application/desk/switch_targets.js"
 import { deskAccountsResponse } from "./application/desk/accounts.js";
 import { telegramWebhookResponse } from "./application/telegram_bot/http.js";
 import { deskOverviewResponse } from "./application/desk/overview.js";
+import { deskPortfolioResponse, quarterlyResponse } from "./application/desk/portfolio.js";
 import { deskPerformanceResponse } from "./application/desk/performance.js";
 import { digestPortfolioContextResponse } from "./application/digest_portfolio_context/http.js";
 import { listAccountCashFlowsResponse, runtimeControlConfigResponse, saveAccountCashFlowResponse, saveAccountObservationRoleResponse } from "./application/runtime_control_config/http.js";
@@ -462,6 +463,8 @@ export default {
       if (url.pathname === "/api/desk/ribbon") return await deskRibbonResponse(request, env, deskN1Deps());
       if (url.pathname === "/api/desk/overview") return await deskOverviewResponse(request, env, deskN1Deps());
       if (url.pathname === "/api/desk/accounts") return await deskAccountsResponse(request, env, deskN1Deps());
+      if (url.pathname === "/api/desk/portfolio") return await deskPortfolioResponse(request, env, deskN1Deps());
+      if (url.pathname === "/api/internal/quarterly-review" && request.method === "GET") return await quarterlyResponse(request, env, deskN1Deps());
       if (url.pathname === "/api/desk/performance") return await deskPerformanceResponse(request, env, deskN1Deps());
       if (/^\/api\/desk\/switch\/targets\/[^/]+\/strategies$/.test(url.pathname)) {
         return await deskSwitchStrategiesResponse(request, env, deskN1Deps());
@@ -587,9 +590,7 @@ export default {
       if (url.pathname === "/api/reconciliation-recovery-confirmations" && request.method === "POST") {
         return await recordReconciliationRecoveryConfirmationResponse(request, env);
       }
-      if (url.pathname === "/api/internal/digest-portfolio-context" && request.method === "GET") {
-        return await digestPortfolioContextResponse(request, env, url, digestPortfolioContextDeps());
-      }
+      if (url.pathname === "/api/internal/digest-portfolio-context" && request.method === "GET") return await digestPortfolioContextResponse(request, env, url, digestPortfolioContextDeps());
       if (url.pathname === "/api/internal/runtime-control-config" && request.method === "GET") {
         return await runtimeControlConfigResponse(request, env, url, runtimeControlConfigDeps());
       }
@@ -736,9 +737,7 @@ function deskN1Deps(botSession) {
   return bindDeskReads(buildDeskN1Deps(botSession));
 }
 // Reviewed forward targets stay local by contract; the builders live in worker_deps.js.
-function digestPortfolioContextDeps() {
-  return buildDigestPortfolioContextDeps(deskN1Deps);
-}
+function digestPortfolioContextDeps() { return buildDigestPortfolioContextDeps(deskN1Deps); }
 
 function runtimeControlConfigDeps() {
   return buildRuntimeControlConfigDeps();

@@ -18,9 +18,9 @@ export const RISK_TIERS: readonly {
   budget: string;
   descEn: string;
 }[] = [
-  { id: "CAPITAL_PRESERVATION", en: "Conservative", budget: "15%", descEn: "Mostly short Treasuries" },
-  { id: "BALANCED_COMPOUNDING", en: "Balanced", budget: "30%", descEn: "The default" },
-  { id: "GROWTH_COMPOUNDING", en: "Growth", budget: "50%", descEn: "Fully invested" },
+  { id: "CAPITAL_PRESERVATION", en: "Conservative", budget: "15%", descEn: "15% comparison tier" },
+  { id: "BALANCED_COMPOUNDING", en: "Balanced", budget: "30%", descEn: "30% comparison tier" },
+  { id: "GROWTH_COMPOUNDING", en: "Growth", budget: "50%", descEn: "Research only for the frozen core" },
 ];
 
 export function tierById(id: string | null | undefined) {
