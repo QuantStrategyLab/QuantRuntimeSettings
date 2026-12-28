@@ -1,6 +1,7 @@
 import { ACCOUNT_FACTS_HISTORY_MAX_DAYS } from "../../account_facts.js";
 import { pilotObservation } from "../../contracts/pilot-status.js";
-import { resolvePriorCloseSession } from "../market_sessions/xnys_calendar.js";
+import { resolveNextTradingDate, resolvePreviousTradingDate, resolvePriorCloseSession, resolveSession } from "../market_sessions/xnys_calendar.js";
+import { programMembers } from "../pilot_status/closes.js";
 import { PILOT_STATUS_PREFIX } from "../pilot_status/constants.js";
 import { storedPilotStatus } from "../pilot_status/helpers.js";
 import { portfolioReadDenied } from "../digest_portfolio_context/http.js";
@@ -20,15 +21,24 @@ export function drawdownLevel({ stage, drawdown, dd_eff_current: budget }) {
   return "normal";
 }
 
+const STATEMENT_DELAY_MS = 90 * 60_000;
+
+/** A program books a close from the official statement, shortly after the next session has opened. */
+function officialEnd(end, now) {
+  const next = resolveNextTradingDate(end);
+  const open = next && Date.parse(resolveSession("XNYS", next).open_utc);
+  return now < open + STATEMENT_DELAY_MS ? resolvePreviousTradingDate(end) : end;
+}
+
 async function pilotState(env, source, date, now) {
   const service = source.toLowerCase();
   const read = await readOnce(() => env.STRATEGY_SWITCH_CONFIG.get(PILOT_STATUS_PREFIX + service));
   const record = storedPilotStatus(service, read.value);
   const row = record?.status.portfolio;
-  if (!row || row.date !== date || !pilotObservation(record, null, new Date(now).toISOString()).available) {
+  if (!row || !date || row.date > date || row.date < officialEnd(date, now) || !pilotObservation(record, null, new Date(now).toISOString()).available) {
     return { level: "unavailable", book: "unavailable", manual_trades: null };
   }
-  return { level: drawdownLevel(row), book: row.book ?? "unavailable", manual_trades: row.manual_trades };
+  return { level: drawdownLevel(row), book: row.book ?? "unavailable", manual_trades: row.date === date ? row.manual_trades : null };
 }
 
 /** The account of the live trading program, once that program has reported. */
@@ -39,16 +49,15 @@ async function liveProgram(env, active) {
   return read?.value ? target : null;
 }
 
-function cohort(active, facts, source, { registry, program } = {}) {
+function cohort(active, facts, { registry, program }) {
   const targets = [];
   for (const target of active) {
     const row = factsRowFor(facts.model, target);
     if (target.config.enabled === false || row?.aggregation_status === "duplicate") continue;
     if (["disabled", "not_under_management"].includes(row?.management_disposition)) continue;
-    const paper = isPaperTarget(target, row) || row?.management_disposition === "paper";
-    if (paper !== (source === "PAPER")) continue;
+    if (isPaperTarget(target, row) || row?.management_disposition === "paper") continue;
     // LIVE holds what the system trades. A pause of the live program keeps its account and its history.
-    if (!paper && isPausedTarget(target, registry) && target !== program) continue;
+    if (isPausedTarget(target, registry) && target !== program) continue;
     if (!row || row.aggregation_status !== "included") return null;
     targets.push(target);
   }
@@ -100,18 +109,31 @@ function options(env, source, now, end) {
     start: !start || validDate(start) ? start : "invalid" };
 }
 
-async function sourceReport(env, deps, inputs, source, review) {
-  const { active, registry, facts, now, end, market } = inputs;
-  const program = await readOnce(() => source === "LIVE" ? liveProgram(env, active) : null);
+async function liveMembers(env, deps, { active, registry, facts, end }, review) {
+  const program = await readOnce(() => liveProgram(env, active));
   // An unread program may be a missing member, so the whole membership stays unknown.
-  const targets = facts.ok && end && program.ok ? cohort(active, facts, source, { registry, program: program.value }) : null;
+  const targets = facts.ok && end && program.ok ? cohort(active, facts, { registry, program: program.value }) : null;
   const config = { value: { options: optionsForTargets(targets ?? []) } };
-  const members = await readCohortHistories(env, deps, { config, facts, report: true, review });
+  return { count: targets?.length ?? null, members: await readCohortHistories(env, deps, { config, facts, report: true, review }) };
+}
+
+/** PAPER is the practice run of the trading program, not a sum over practice accounts with unrelated balances. */
+async function paperMembers(env, { end, now }) {
+  const read = await readOnce(() => programMembers(env.STRATEGY_SWITCH_CONFIG, "paper"));
+  const members = read.ok ? read.value : [];
+  const booked = members[0]?.series[0].points.some(point => point.date === end);
+  return { count: read.ok ? members.length : null, members, end: end && !booked ? officialEnd(end, now) : end };
+}
+
+async function sourceReport(env, deps, inputs, source, review) {
+  const { now, market } = inputs;
+  const { count, members, end = inputs.end } = source === "PAPER"
+    ? await paperMembers(env, inputs) : await liveMembers(env, deps, inputs, review);
   const params = options(env, source, now, end);
   const { days, ...series } = portfolioSeries(members, market, params);
   if (review) return quarterly(source, params.budget, days, members);
   const pilot = await pilotState(env, source, end, now);
-  return { source, budget: params.budget, accounts: targets?.length ?? null, ...series, pilot };
+  return { source, budget: params.budget, accounts: count, ...series, pilot };
 }
 
 async function reports(env, deps, { scope, facts, now, day, review, sources }) {

@@ -10,6 +10,7 @@ import { resolveNextTradingDate } from "../web/strategy-switch-console/applicati
 import { account, assertNoPrivate, body, get, world } from "./desk-n1-fixtures.mjs";
 import { normalizeExternalFlow } from "../web/strategy-switch-console/application/account_facts/external_flow.js";
 import { deskPortfolioResponse, drawdownLevel, quarterlyResponse } from "../web/strategy-switch-console/application/desk/portfolio.js";
+import { syncPilotStatusResponseImpl } from "../web/strategy-switch-console/application/pilot_status/http.js";
 import { marketDays, portfolioSeries } from "../web/strategy-switch-console/application/desk/portfolio-series.js";
 import { readColdSafePortfolioSnapshot } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
 import { normalizeMarketBenchmarkSyncPayload, publicMarketBenchmarkReadModel } from "../web/strategy-switch-console/infrastructure/market_benchmark/market_benchmark.js";
@@ -38,6 +39,7 @@ function member(values, flows = []) {
   return { windows: statement(flows).windows, series: [{ currency: "USD", points: values.flatMap((value, i) =>
     value === null ? [] : [{ date: dates[i], value, observed_at: dates[i] + "T21:00:00Z" }]) }] };
 }
+const close = (i, value, flow = 0, held = [], start = dates[1]) => ({ date: dates[i], start, value, flow, held });
 const run = (members, budget = 0.3, end = dates[5]) => portfolioSeries(members, marketDays(prices), { now, end, budget });
 
 test("manual example: two accounts, split, dividend, cash in and out, month reset and missing close", () => {
@@ -148,19 +150,26 @@ function example() {
       payload: a.snapshot(date, a === accounts[1] ? "500" : String(i ? 130 : 100), date + "T21:00:00Z") }));
     return { ok: true, days, externalFlow: statement([0, 20]) };
   };
-  Object.assign(env, { STRATEGY_SWITCH_RUNTIME_INSTANCES: {}, PORTFOLIO_LIVE_BUDGET: "0.30",
-    STRATEGY_SWITCH_CONFIG: { get: async key => key.endsWith(":live") ? JSON.stringify(pilot) : null } });
-  return { env, deps, calls, pilot };
+  const closes = [2000, 2100, 2650, 2650, 2385].map((value, i) => close(i, value, i > 1 ? 500 : 0, i > 2 ? ["QQQ"] : []));
+  const kv = { live: () => pilot, paper: () => null, closes: () => closes };
+  Object.assign(env, { STRATEGY_SWITCH_RUNTIME_INSTANCES: {}, PORTFOLIO_LIVE_BUDGET: "0.30", STRATEGY_SWITCH_CONFIG: {
+    get: async key => JSON.stringify(kv[key.startsWith("pilot_closes:") ? "closes" : key.split(":").at(-1)]()) } });
+  return { env, deps, calls, pilot, kv };
 }
 
 test("Desk, daily context and review share verified histories and isolate paper", async () => {
   const { env, deps, calls, pilot } = example();
   const report = await body(await deskPortfolioResponse(get("/api/desk/portfolio"), env, deps));
   assertNoPrivate(report);
-  assert.deepEqual(calls, ["options", "account_facts_list", "fake-0", "fake-1"]);
+  assert.deepEqual(calls, ["options", "account_facts_list", "fake-0"], "practice accounts are no part of the PAPER result");
   const [live, paper] = report.portfolios;
   assert.equal(live.points.at(-1).value, 130);
-  assert.equal(paper.points.at(-1).value, 500);
+  assert.equal(paper.accounts, 1);
+  assert.deepEqual(paper.points.map(p => p.flow), [0, 0, 500, 0, 0]);
+  near(paper.points[2].index, 1.05 * 2150 / 2100);
+  near(paper.points.at(-1).earned, -115);
+  assert.equal(paper.as_of, dates[4]);
+  assert.equal(paper.current, true, "the last close is official only after the next session has opened");
   assert.equal(paper.pilot.level, "unavailable");
   assert.equal(live.pilot.level, "one third");
   assert.equal(live.pilot.book, "simplified");
@@ -199,31 +208,65 @@ test("LIVE holds what the system trades, and a pause keeps the live program's ac
   options.ibkr = [{ ...own, key: "program", target_name: "program" }];
   env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY = "program";
   const config = env.STRATEGY_SWITCH_CONFIG;
-  env.STRATEGY_SWITCH_CONFIG = { get: async () => { throw Error("down"); } };
+  env.STRATEGY_SWITCH_CONFIG = { get: async key => { if (key.endsWith(":live")) throw Error("down"); return config.get(key); } };
   assert.equal((await live()).accounts, null, "an unread program never shrinks the result");
   const both = await body(await deskPortfolioResponse(get("/api/desk/portfolio"), env, deps));
   assert.equal(both.portfolios[1].accounts, 1, "PAPER does not depend on the live program");
   env.STRATEGY_SWITCH_CONFIG = config;
 });
 
-test("PAPER export includes observed positions and fills without guessing execution costs", async () => {
-  const { env, deps } = example();
-  const command = deps.command;
-  deps.command = async (...args) => {
-    const result = await command(...args);
-    assert.equal(args[1].review, true);
-    assert.equal(args[1].account_key, "fake-1");
-    Object.assign(result.days[3].payload, {
-      broker_reported_positions_complete: true, broker_reported_positions_scope: "broker_reported",
-      broker_reported_positions: [{ symbol: "QQQ", quantity: "2", market_value: "220", currency: "USD" }],
-    });
-    result.executions = {
-      reports: [{ period_status: "observed_report", period: { from: dates[3], to: dates[3] } }],
-      records: [{ trade_date: dates[3], currency: "USD", price: "108", side: "SELL", quantity: "-1",
-        commission_currency: "USD", commission: "-0.25" }],
-    };
-    return result;
+test("PAPER is late only once the statement is overdue, and tells empty from unreadable", async () => {
+  const { env, deps, kv } = example();
+  const paper = async at => {
+    deps.now = () => Date.parse(at);
+    return (await body(await deskPortfolioResponse(get("/api/desk/portfolio"), env, deps))).portfolios[1];
   };
+  // 2026-04-03 is a holiday, so the next session opens on 04-06 at 13:30 UTC.
+  assert.equal((await paper("2026-04-06T14:59:00Z")).current, true);
+  assert.equal((await paper("2026-04-06T15:01:00Z")).current, false);
+  kv.closes = () => undefined;
+  assert.deepEqual([(await paper("2026-04-02T22:00:00Z")).accounts, (await paper("2026-04-02T22:00:00Z")).points], [0, []]);
+  kv.closes = () => [{ date: "bad" }];
+  assert.equal((await paper("2026-04-02T22:00:00Z")).accounts, null);
+});
+
+test("loss state follows the last official close until the next one is due", async () => {
+  const { env, deps, pilot } = example();
+  const live = async at => {
+    deps.now = () => Date.parse(at);
+    pilot.generated_at = new Date(deps.now()).toISOString();
+    return (await body(await deskPortfolioResponse(get("/api/desk/portfolio"), env, deps))).portfolios[0].pilot;
+  };
+  pilot.status.portfolio.date = dates[4];
+  assert.deepEqual(await live("2026-04-02T22:00:00Z"), { level: "one third", book: "simplified", manual_trades: null });
+  assert.equal((await live("2026-04-06T15:01:00Z")).level, "unavailable");
+});
+
+test("closes arrive with the status, stay out of it, and restart with a new run", async () => {
+  const kv = {}, store = { get: async key => kv[key] ?? null, put: async (key, value) => { kv[key] = value; } };
+  const env = { PILOT_STATUS_SYNC_TOKEN: "synthetic-pilot" };
+  const summary = JSON.parse(readFileSync(new URL("./fixtures/pilot-status.json", import.meta.url)));
+  const send = async (minute, row) => {
+    const payload = structuredClone(summary);
+    payload.generated_at = `2026-04-02T21:${minute}:00Z`;
+    payload.services.paper.close = row;
+    const response = await syncPilotStatusResponseImpl(new Request("https://desk.invalid", { method: "POST",
+      headers: { Authorization: "Bearer synthetic-pilot" }, body: JSON.stringify(payload) }), env, {
+      json: (value, status = 200) => ({ ...value, status }), readBoundedJson: request => request.json(), configStore: () => store });
+    assert.equal(response.ok, true, JSON.stringify(response));
+    return JSON.parse(kv["pilot_closes:v1:paper"] ?? "null");
+  };
+  assert.equal(await send("01", { ...close(0, 2000), account: "private" }), null, "a bad close never costs the status");
+  assert.equal((await send("02", close(0, 2000))).length, 1);
+  assert.equal((await send("03", close(0, 2000))).length, 1);
+  assert.deepEqual((await send("04", close(1, 2100, 0, ["QQQ"]))).map(day => day.value), [2000, 2100]);
+  assert.doesNotMatch(kv["pilot_status:v1:paper"], /"close"|2100/);
+  assert.deepEqual(await send("05", close(3, 2000, 0, [], dates[4])), [close(3, 2000, 0, [], dates[4])]);
+  assert.equal((await send("06", close(2, 9)))[0].value, 2000, "an older run never returns");
+});
+
+test("PAPER export takes held symbols from the program and leaves fills out", async () => {
+  const { env, deps } = example();
   env.QUARTERLY_REVIEW_READ_TOKEN = "synthetic_quarterly_read_token_for_tests";
   env.PORTFOLIO_PAPER_BUDGET = "0.15";
   const req = get("/api/internal/quarterly-review?source=PAPER", {
@@ -233,9 +276,9 @@ test("PAPER export includes observed positions and fills without guessing execut
   assertNoPrivate(review);
   assert.equal(review.source, "PAPER");
   assert.equal(review.budget, 0.15);
-  assert.equal(review.days[0].value, 500);
+  assert.equal(review.days[0].value, 2650);
   assert.deepEqual(review.days[0].held, ["QQQ"]);
-  assert.deepEqual(review.days[0].fills, [{ side: "SELL", qty: 1, price: 108, commission: 0.25 }]);
+  assert.ok(!("fills" in review.days[0]));
 });
 
 test("Worker rejects unauthenticated requests and token reuse before source reads", async () => {
@@ -279,7 +322,7 @@ test("a missing member never turns into a smaller live portfolio", async () => {
   const report = await body(await deskPortfolioResponse(get("/api/desk/portfolio"), env, deps));
   assert.equal(report.portfolios[0].as_of, dates[4]);
   assert.equal(report.portfolios[0].current, false);
-  assert.equal(report.portfolios[1].as_of, dates[5]);
+  assert.equal(report.portfolios[1].current, true, "the practice program reports on its own");
   deps.managementReadback = async () => null;
   const missing = await body(await deskPortfolioResponse(get("/api/desk/portfolio"), env, deps));
   assert.equal(missing.portfolios[0].accounts, 1, "the traded account does not depend on an optional grouping record");

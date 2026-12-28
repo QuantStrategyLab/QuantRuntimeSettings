@@ -86,6 +86,8 @@ export const enPortfolio = {
   "start.next": "What happens next",
   "start.none": "No account is part of this portfolio yet.",
   "start.none_next": "Results start with the first complete closing balance after an account joins.",
+  "start.none_paper": "The practice program has not reported a closing balance yet.",
+  "start.none_paper_next": "It appears by itself after the program has started. A close shows up on the next market morning.",
   "start.waiting": "The first complete closing balance.",
   "start.waiting_next": "The first value appears after a market close. The first result follows one market day later.",
   "start.unread": "The accounts of this portfolio could not be confirmed.",
