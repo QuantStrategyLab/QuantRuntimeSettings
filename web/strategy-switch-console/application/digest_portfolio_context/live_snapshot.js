@@ -5,6 +5,7 @@ import { dormantSummary, isDormantTarget, isPaperTarget, isQuietPausedTarget, op
 import { configuredAccounts } from "../desk/ribbon.js";
 import { digestReport } from "../desk/portfolio.js";
 import { readOnce } from "../desk/n1.js";
+import { accountRows } from "./account_rows.js";
 import { buildPortfolioCurve } from "./portfolio_curve.js";
 
 const DAY_MS = 86_400_000;
@@ -313,11 +314,16 @@ export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase, day }
   const hardDormant = await dormantContext(env, deps, config, scope.dormant, facts.dormantModel, now);
   const pausedGroups = pausedDigestGroups(quietPausedTargets, scope.active, facts.pausedModel ?? (facts.ok ? facts.model : null));
   const combinedDormant = [...(hardDormant.dormant ?? []), ...pausedGroups];
-  const dormant = combinedDormant.length ? { dormant: combinedDormant } : {};
+  const accounts = accountRows([
+    [monitoredTargets, facts.ok ? facts.model : null, false],
+    [quietPausedTargets, facts.pausedModel ?? (facts.ok ? facts.model : null), true],
+    [scope.dormant, facts.dormantModel, true],
+  ], currency => usdRateFor(currency, fxToBase));
+  const dormant = { ...(combinedDormant.length ? { dormant: combinedDormant } : {}), ...(accounts.length ? { accounts } : {}) };
   if (!facts.ok) {
     console.warn("digest_portfolio_context_snapshot_read_failed", "facts_unreadable");
     if (day) return { ...dormant, report: {} };
-    return dormant.dormant ? dormant : undefined;
+    return Object.keys(dormant).length ? dormant : undefined;
   }
   if (day) {
     const report = await digestReport(env, deps, { scope, facts, now, day });

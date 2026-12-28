@@ -35,6 +35,15 @@ class PortfolioReportTests(unittest.TestCase):
         for limit in (1, 50, 210, 3850, 4096):
             self.assertLessEqual(_units(self.render(limit)), limit)
 
+    def test_the_accounts_stay_visible_beside_the_core_results(self):
+        report = dict(session='2026-03-27', as_of='2026-03-27', value=130, index=1.1, level='full', book='full')
+        context = dict(report=report, accounts=[
+            dict(platform='schwab', kind='idle', currency='USD', amount=50, usd=50, date='2026-03-27')])
+        text = render_portfolio_daily(SimpleNamespace(business_day='2026-03-27', runs=[]), [], [],
+                                      portfolio_context=context)
+        self.assertIn('All accounts: USD 50.00\n• Schwab USD 50.00 · not traded', text)
+        self.assertIn('LIVE $130.00 USD', text)
+
     def test_weekly_check_only_on_the_mark_date(self):
         weekly = dict(date='2026-03-27', dollars=-3.5, pp=-1.5)
         self.assertIn('behind vs mix since start · USD -3.50 · -1.50 pp', self.render(weekly=weekly))

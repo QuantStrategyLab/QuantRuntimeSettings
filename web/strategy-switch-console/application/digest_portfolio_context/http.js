@@ -1,3 +1,4 @@
+import { accountRowsContext } from "./account_rows.js";
 import { utcInstant } from "../desk/n1.js";
 import { json } from "../http_response.js";
 import { SUPPORTED_EXCHANGE, resolveSession } from "../market_sessions/xnys_calendar.js";
@@ -282,6 +283,7 @@ async function readContext(deps, env, day) {
     risk, performance, fx, equity, balances, missingFlowFx, mismatchedFlows, credentialExpiryDays, businessDay: day,
   });
   if (snapshot?.report) portfolio_context.report = snapshot.report;
+  Object.assign(portfolio_context, accountRowsContext(snapshot?.accounts));
   if (Array.isArray(dormant)) portfolio_context.dormant = dormant.flatMap(dormantGroup);
   return { portfolio_context, fxMap };
 }

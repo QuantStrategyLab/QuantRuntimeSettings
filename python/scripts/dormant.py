@@ -130,4 +130,6 @@ def dormant_lines(groups, context, facts):
         if type(conflicts) is int and conflicts > 0:
             noun = 'target' if conflicts == 1 else 'targets'
             drift.append(f'⚠️ {label} runtime drift · Review {conflicts} dormant {noun}')
-    return ['Dormant: ' + ', '.join(labels), *drift] if labels else []
+    # With one line per account the parked accounts are already in the report.
+    listed = bool((context or {}).get('accounts'))
+    return [*([] if listed else ['Dormant: ' + ', '.join(labels)]), *drift] if labels else []

@@ -13,6 +13,7 @@ from daily_digest_notify import block_reason_text
 from display_names import broker_account_identity, display_name, safe_display_text
 from notification_approved_gates import render_reasons
 from portfolio_digest_text import (
+    account_layout,
     coverage_suffix as _coverage_suffix,
     delayed_data_text as _delayed_data_text,
     fx_missing_count as _fx_missing_count,
@@ -987,9 +988,10 @@ def render_portfolio_daily(payload, expected, outcomes, *, facts=None, portfolio
     trading_text, blocked_count, unconfirmed_count = _portfolio_trading_summary(groups, payload, facts)
 
     headlines = portfolio_headlines(portfolio_context, payload.business_day)
-    if headlines:
+    lines = account_layout(portfolio_context, payload.business_day, risk_line, trading_text)
+    if headlines and not lines:
         lines = [title, *headlines, risk_line, '🔁 Automated trading: ' + trading_text]
-    else:
+    elif not lines:
         lines = [title, '', risk_line, '💰 Equity: ' + equity_text, *_portfolio_balance_lines(portfolio_context),
                  return_line, '🔁 Trading: ' + trading_text]
     attention = _portfolio_attention_items(
@@ -1003,8 +1005,7 @@ def render_portfolio_daily(payload, expected, outcomes, *, facts=None, portfolio
         for index, item in enumerate(attention):
             bullet = '• ' + item
             remaining = len(attention) - index - 1
-            suffix = (f'{remaining + 1} more attention item(s) omitted')
-            if _units('\n'.join([*lines, bullet, suffix])) <= max_units:
+            if _units('\n'.join([*lines, bullet, f'{remaining + 1} more attention item(s) omitted'])) <= max_units:
                 lines.append(bullet)
             else:
                 omitted = len(attention) - index

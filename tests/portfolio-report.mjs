@@ -166,6 +166,7 @@ test("Desk, daily context and review share verified histories and isolate paper"
   const snapshot = await readColdSafePortfolioSnapshot(env, deps, { day: dates[5] });
   assert.equal(snapshot.report.manual_trades, 1);
   near(snapshot.report.index, 1.1);
+  assert.deepEqual(snapshot.accounts.map(row => row.kind), ["live", "paper"]);
   pilot.generated_at = new Date(now - 901000).toISOString();
   assert.equal((await readColdSafePortfolioSnapshot(env, deps, { day: dates[5] })).report.level, "unavailable");
   const token = "synthetic_quarterly_read_token_for_tests";

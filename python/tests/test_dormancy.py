@@ -55,6 +55,39 @@ class DormantDigestTests(unittest.TestCase):
         self.assertIn('Equity: USD 100.00', text)
         self.assertNotRegex(text, r'999|1/6|stale|missing|unconfirmed')
 
+    def test_every_account_has_a_line_and_counts_in_the_total(self):
+        def row(platform, kind, amount=None, currency='USD', usd=None, date=DAY):
+            base = {'platform': platform, 'kind': kind}
+            return base if amount is None else {**base, 'currency': currency, 'amount': amount, 'date': date,
+                                                **({'usd': usd} if usd is not None else {})}
+        accounts = [row('longbridge', 'live', 1000, 'HKD', 128.5), row('ibkr', 'live', 42.3, usd=42.3),
+                    row('firstrade', 'idle', 84.47, usd=84.47, date='2020-01-02'),
+                    row('ibkr', 'paper', 2000, usd=2000), row('Bad/uid', 'live', 5, usd=5)]
+        context = {'dormant': [], 'accounts': accounts, 'risk_tier': 'inactive', 'total_equity': 170.8,
+                   'currency': 'USD', 'covered_accounts': 2, 'total_accounts': 2}
+        text, _ = self.report([_candidate(self.live, 100)], ['present', 'missing'], portfolio_context=context)
+        lines = text.splitlines()
+        self.assertRegex(lines[0], r'^📊 Daily Report · [A-Z][a-z]{2} \d{4}-\d\d-\d\d \(UTC\+8\)$')
+        self.assertEqual(lines[2:7], [
+            '💰 All accounts: USD 255.27',
+            '• LongBridge HKD 1,000.00 (≈ USD 128.50)',
+            '• IBKR USD 42.30',
+            '• Firstrade USD 84.47 · not traded · as of 01-02',
+            '🧪 PAPER (not in the total): IBKR USD 2,000.00',
+        ])
+        self.assertEqual(lines[-1], '✅ Nothing to do')
+        self.assertNotRegex(text, r'Dormant|Risk tier|Return|Bad|N/A')
+
+        context['accounts'] = [*accounts, row('schwab', 'idle')]
+        context['dormant'] = [{'platform': 'schwab', 'count': 1, 'drift_count': 1}]
+        context['return_1d_pct'] = 1.5
+        text, _ = self.report([_candidate(self.live, 100)], ['present', 'missing'], portfolio_context=context)
+        self.assertIn('USD 255.27 (1 of 4 accounts missing)', text)
+        self.assertIn('• Schwab: no balance available · not traded', text)
+        self.assertIn('📈 Return (traded accounts): 1D +1.50%', text)
+        self.assertIn('Schwab runtime drift', text)
+        self.assertNotRegex(text, 'Dormant|Nothing to do')
+
     def test_drift_is_one_actionable_item_and_not_a_coverage_gap(self):
         context = {'dormant': [{'platform': 'schwab', 'count': 1, 'drift_count': 1,
                                 'last_nav': [{'currency': 'USD', 'amount': '45.60'}]}]}

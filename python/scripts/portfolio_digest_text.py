@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping
+from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
 from display_names import display_name
@@ -192,3 +193,67 @@ def portfolio_headlines(context, business_day):
         lines.extend(_bookings(report))
         lines.extend(_weekly_mark(report))
     return lines
+
+
+NOTHING_TO_DO = '✅ Nothing to do'
+
+
+def _valid_accounts(context):
+    rows = context.get('accounts') if isinstance(context, Mapping) else None
+    return [row for row in (rows if isinstance(rows, list) else [])
+            if isinstance(row, Mapping) and re.fullmatch('[a-z]{2,20}', str(row.get('platform')))
+            and row.get('kind') in ('live', 'idle', 'paper')]
+
+
+def _account_line(row, business_day):
+    name = display_name('platforms', row['platform'], 'en', fallback=row['platform'].capitalize())
+    currency, amount, usd = row.get('currency'), row.get('amount'), row.get('usd')
+    known = _is_number(amount) and re.fullmatch('[A-Z]{3,4}', str(currency))
+    text = f'{name} {currency} {amount:,.2f}' if known else f'{name}: no balance available'
+    if known and currency != 'USD':
+        text += f' (≈ USD {usd:,.2f})' if _is_number(usd) else ' (no exchange rate)'
+    if row['kind'] == 'idle':
+        text += ' · not traded'
+    seen = row.get('date')
+    if known and _short_date(seen) and seen < str(business_day):
+        text += f' · as of {_short_date(seen)}'
+    return text
+
+
+def account_lines(context, business_day):
+    """Every account on its own line; the total holds all real accounts, traded or not. PAPER stays apart."""
+    rows = _valid_accounts(context)
+    real = [row for row in rows if row['kind'] != 'paper']
+    if not rows:
+        return []
+    valued = [row['usd'] for row in real if _is_number(row.get('usd'))]
+    total = f'USD {sum(valued):,.2f}' if valued else 'Unavailable'
+    if valued and len(valued) < len(real):
+        total += f' ({len(real) - len(valued)} of {len(real)} accounts missing)'
+    lines = [f'💰 All accounts: {total}'] if real else []
+    lines += ['• ' + _account_line(row, business_day) for row in real]
+    lines += ['🧪 PAPER (not in the total): ' + _account_line(row, business_day) for row in rows if row['kind'] == 'paper']
+    return lines
+
+
+def _weekday(business_day):
+    try:
+        return date.fromisoformat(business_day).strftime('%a ')
+    except (TypeError, ValueError):
+        return ''
+
+
+def account_layout(context, business_day, risk_line, trading_text):
+    """The report body once the console supplies every account; empty with an older console."""
+    accounts = account_lines(context, business_day)
+    if not accounts:
+        return []
+    results = portfolio_headlines(context, business_day)
+    if not results and any(_is_number(context.get(key)) for key in ('return_1d_pct', 'return_30d_pct')):
+        results = [portfolio_return_line(context, business_day)]
+        if any(row['kind'] == 'idle' for row in _valid_accounts(context)):
+            results = [results[0].replace(' Return: ', ' Return (traded accounts): ', 1)]
+    if context.get('risk_tier') not in (None, '', 'inactive') and 'Unavailable' not in risk_line:
+        results.append(risk_line)
+    return [f'📊 Daily Report · {_weekday(business_day)}{business_day} (UTC+8)', '', *accounts, '', *results,
+            '🔁 Trading: ' + trading_text]
