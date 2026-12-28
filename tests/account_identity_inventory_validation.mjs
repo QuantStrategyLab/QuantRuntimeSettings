@@ -2294,7 +2294,7 @@ for (const [sourceName, source, fixture] of [["kv", "kv:account_options", value 
 }
 assert.deepEqual(r9Executions, { "R9-K1": 17, "R9-K2": 5, "R9-K3": 3, "R9-D1": 3, "R9-D2": 2, "R9-D3": 2, "R9-D4": 3, "R9-S1": 66, "R9-S2": 2, "R9-S3": 2, "R9-S4": 2,
   "R9-S5": 4, "R9-A1": 4, "R9-A2": 4, "R9-A3": 2, "R9-P1": 3, "R9-P2": 5, "R9-P3": 1, "R9-L1": 20, "R9-L2": 4, "R9-L3": 6, "R9-L4": 3, "R9-R1": 2 }, "R9: every matrix execution ran");
-assert.equal(Object.values(r9Executions).reduce((total, count) => total + count, 0), 169, "R9: 169 semantic executions");
+assert.equal(Object.values(r9Executions).reduce((total, count) => total + count, 0), 165, "R9: 165 semantic executions");
 
 // R10: an audit entry names an account only in a root array, which the
 // reader reports as `audit_root_array` from the parsed value. Flattened
