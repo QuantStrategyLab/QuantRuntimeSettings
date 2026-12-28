@@ -232,7 +232,10 @@ def account_lines(context, business_day):
         total += f' ({len(real) - len(valued)} of {len(real)} accounts missing)'
     lines = [f'💰 All accounts: {total}'] if real else []
     lines += ['• ' + _account_line(row, business_day) for row in real]
-    lines += ['🧪 PAPER (not in the total): ' + _account_line(row, business_day) for row in rows if row['kind'] == 'paper']
+    paper = [{**row, 'kind': 'live'} for row in rows if row['kind'] == 'paper']
+    if paper:
+        lines += [*([''] if lines else []), '🧪 PAPER accounts (not in the total)']
+        lines += ['• ' + _account_line(row, business_day) for row in paper]
     return lines
 
 

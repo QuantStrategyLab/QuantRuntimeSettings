@@ -62,18 +62,21 @@ class DormantDigestTests(unittest.TestCase):
                                                 **({'usd': usd} if usd is not None else {})}
         accounts = [row('longbridge', 'live', 1000, 'HKD', 128.5), row('ibkr', 'live', 42.3, usd=42.3),
                     row('firstrade', 'idle', 84.47, usd=84.47, date='2020-01-02'),
-                    row('ibkr', 'paper', 2000, usd=2000), row('Bad/uid', 'live', 5, usd=5)]
+                    row('ibkr', 'paper', 2000, usd=2000), row('longbridge', 'paper'), row('Bad/uid', 'live', 5, usd=5)]
         context = {'dormant': [], 'accounts': accounts, 'risk_tier': 'inactive', 'total_equity': 170.8,
                    'currency': 'USD', 'covered_accounts': 2, 'total_accounts': 2}
         text, _ = self.report([_candidate(self.live, 100)], ['present', 'missing'], portfolio_context=context)
         lines = text.splitlines()
         self.assertRegex(lines[0], r'^📊 Daily Report · [A-Z][a-z]{2} \d{4}-\d\d-\d\d \(UTC\+8\)$')
-        self.assertEqual(lines[2:7], [
+        self.assertEqual(lines[2:10], [
             '💰 All accounts: USD 255.27',
             '• LongBridge HKD 1,000.00 (≈ USD 128.50)',
             '• IBKR USD 42.30',
             '• Firstrade USD 84.47 · not traded · as of 01-02',
-            '🧪 PAPER (not in the total): IBKR USD 2,000.00',
+            '',
+            '🧪 PAPER accounts (not in the total)',
+            '• IBKR USD 2,000.00',
+            '• LongBridge: no balance available',
         ])
         self.assertEqual(lines[-1], '✅ Nothing to do')
         self.assertNotRegex(text, r'Dormant|Risk tier|Return|Bad|N/A')
