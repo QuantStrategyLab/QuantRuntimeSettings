@@ -60,7 +60,7 @@ export const REVIEWED = {
       "runtimeDailyResponse",
       "accountFactsHistoryResponse", "accountDiagnosisResponse", "accountDiagnosisInternalResponse", "researchPromotionApplicationResponse",
       "researchPromotionApplicationInternalResponse", "readRuntimeStop"].map(target => [`${target}(request, env, url)`, 1]),
-    ...["deskRibbonResponse", "deskOverviewResponse", "deskAccountsResponse", "deskPerformanceResponse", "deskSwitchStrategiesResponse"]
+    ...["deskRibbonResponse", "deskOverviewResponse", "deskAccountsResponse", "deskPerformanceResponse", "deskPortfolioResponse", "quarterlyResponse", "deskSwitchStrategiesResponse"]
       .map(target => [`${target}(request, env, deskN1Deps())`, 1]),
     // Cold-safe digest portfolio context: env-only risk/FX inputs plus one Desk read.
     ["digestPortfolioContextResponse(request, env, url, digestPortfolioContextDeps())", 1],
@@ -148,6 +148,7 @@ export const REVIEWED = {
     "import:./application/desk/accounts.js": ["deskAccountsResponse"],
     "import:./application/desk/credentials.js": ["deskCredentialsResponse"],
     "import:./application/desk/overview.js": ["deskOverviewResponse"],
+    "import:./application/desk/portfolio.js": ["deskPortfolioResponse", "quarterlyResponse"],
     "import:./application/desk/performance.js": ["deskPerformanceResponse"],
     "import:./application/desk/readback.js": ["deskReadbackResponse"],
     "import:./application/desk/ribbon.js": ["deskRibbonResponse"],

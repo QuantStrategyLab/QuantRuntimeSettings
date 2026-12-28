@@ -83,7 +83,7 @@ try {
   await readyPage.page.waitForTimeout(1500);
   // The synthetic server has no pilot record: the rest of the page is healthy, but the dot must not be green.
   assert.equal(await dotTone(readyPage.page), "unknown", "ready without pilot records: the dot is not green");
-  assert.match(await readyPage.page.locator('[data-top="status"] [role="status"]').textContent(), /^Pilot unknown/);
+  assert.match(await readyPage.page.locator('[data-top="status"] [role="status"]').textContent(), /^Trading unconfirmed/);
   await readyPage.page.route("**/api/desk/pilot/status", async route => {
     const { server_time } = await (await readyPage.page.request.get(new URL("/api/session", route.request().url()).href)).json();
     const at = server_time.replace(/\.\d+Z$/, "Z");
@@ -91,12 +91,14 @@ try {
     const services = Object.fromEntries(Object.entries(sample.services).map(([name, status]) => [name, { generated_at: at, status }]));
     await route.fulfill({ json: { ok: true, schema_version: "qsl.desk.pilot_status.v1", services, ops: null } });
   });
+  await readyPage.page.locator(".mrd-pilot-rare summary").first().press("Enter");
   await readyPage.page.getByRole("button", { name: "Refresh status", exact: true }).first().press("Enter");
   await readyPage.page.locator('[data-top="status"] .mrd-status-dot[data-tone="ok"]').waitFor({ state: "attached", timeout: 15_000 });
   assert.doesNotMatch(await readyPage.page.locator("body").innerText(), /Data is not current/, "ready: no block says its data is not current");
   assert.equal(await readyPage.page.getByRole("button", { name: "Confirm", exact: true }).count(), 0, "the home view has no Confirm that only opens a drawer");
-  assert.ok(await readyPage.page.getByRole("button", { name: "Review", exact: true }).count() > 0, "approvals are offered as Review");
-  // Sign out is visible, large enough to click and shows a focus ring.
+  assert.ok(await readyPage.page.getByRole("link", { name: "Review", exact: true }).count() > 0, "decisions are offered as Review");
+  // Sign out sits under Settings: visible, large enough to click and with a focus ring.
+  await readyPage.page.locator('.mrd-areas a[data-area="settings"]').press("Enter");
   for (const [name, role] of [["Sign out", "button"]]) {
     const control = readyPage.page.getByRole(role, { name, exact: true }).first();
     const box = await control.boundingBox();
@@ -115,18 +117,24 @@ try {
   assert.ok(await stalePage.page.locator("[data-refresh-prompt]").count() > 0, "degraded: the owner is prompted to refresh");
   await stalePage.context.close();
 
-  // Mobile: one-line status, range dropdown, approvals and risk above the chart, 44 px primary buttons.
+  // Phone: the total and the to-do list come first, the four areas are in thumb reach, targets are 44 px.
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mobile = await phone.newPage();
   await mobile.goto(`${base}/v2/?qa=ready`, { waitUntil: "load" });
   await mobile.locator('[data-top="status"] [role="status"]').waitFor({ state: "visible", timeout: 15_000 });
   await mobile.waitForTimeout(1500);
-  assert.ok(await mobile.locator(".mrd-v5range-select").isVisible(), "mobile: the time range is a dropdown");
-  assert.equal(await mobile.locator(".mrd-v5seg-range").isVisible(), false, "mobile: the segmented range is hidden");
-  const top = async selector => (await mobile.locator(selector).first().boundingBox())?.y ?? Infinity;
-  assert.ok(await top(".mrd-v5approvals") < await top(".mrd-v5hero-chart"), "mobile: approvals sit above the chart");
-  assert.ok(await top(".mrd-v5risk") < await top(".mrd-v5hero-chart"), "mobile: risk sits above the chart");
-  const review = await mobile.getByRole("button", { name: "Review", exact: true }).first().boundingBox();
+  const boxOf = async selector => await mobile.locator(selector).first().boundingBox();
+  const total = await boxOf(".mrd-total"), todo = await boxOf(".mrd-todo"), report = await boxOf(".mrd-v5report");
+  assert.ok(total && todo && report && total.y < todo.y && todo.y < report.y, "mobile: total, then what to do, then the result");
+  assert.ok(todo.y + todo.height <= 844, "mobile: the total and the to-do line need no scrolling");
+  const areas = await mobile.locator(".mrd-areas a").all();
+  assert.equal(areas.length, 4, "mobile: four areas");
+  for (const link of areas) {
+    const box = await link.boundingBox();
+    assert.ok(box && box.height >= 44 && box.y > 700 && box.y + box.height <= 844, "mobile: the areas sit at the bottom edge, 44 px tall");
+  }
+  await mobile.locator(".mrd-todo summary").click();
+  const review = await mobile.getByRole("link", { name: "Review", exact: true }).first().boundingBox();
   assert.ok(review && review.height >= 44, "mobile: primary buttons are at least 44 px tall");
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, "mobile: nothing overflows the page");
   await phone.close();

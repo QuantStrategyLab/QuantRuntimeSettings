@@ -1,6 +1,6 @@
 import { HttpError } from "../http_error.js";
 import { HK_STOP_REQUEST_ID } from "../hk_stop/constants.js";
-import { PILOT_SERVICES, PILOT_STOP_KINDS } from "./constants.js";
+import { PILOT_STOP_KINDS, PILOT_STOP_SERVICES } from "./constants.js";
 
 function uuid(value) {
   return typeof value === "string" && HK_STOP_REQUEST_ID.test(value);
@@ -12,7 +12,7 @@ function invalid() {
 
 const fields = {
   stop: ["service", "kind", "request_id"],
-  "open-resume": ["stop_request_id", "decision_id"],
+  "open-resume": ["service", "stop_request_id", "decision_id"],
   "reset-paper": ["stop_request_id", "cancel_all", "decision_id"],
   "cancel-all": ["request_id"],
   "zero-check": ["request_id", "check_id"],
@@ -38,7 +38,8 @@ export function pilotRequest(operation, body, newId) {
   if (!uuid(request_id)) invalid();
   if (stop) {
     const { service, kind } = body;
-    if (!PILOT_SERVICES.includes(service) || !PILOT_STOP_KINDS.includes(kind)) invalid();
+    if (!PILOT_STOP_SERVICES.includes(service) || !PILOT_STOP_KINDS.includes(kind)) invalid();
+    if (service === "intraday" && kind !== "pause") invalid();
     return { operation, service, kind, request_id, stop_request_id: null };
   }
   if (operation === "reconcile-reset") {
@@ -56,7 +57,9 @@ export function pilotRequest(operation, body, newId) {
     // The synchronized QIO stop supplies the kind.
     return { operation, service: "paper", request_id, stop_request_id: body.stop_request_id, cancel_all: body.cancel_all };
   }
-  return { operation, service: "paper", kind: "pause", request_id, stop_request_id: body.stop_request_id };
+  const { service = "paper" } = body;
+  if (!["paper", "intraday"].includes(service)) invalid();
+  return { operation, service, kind: "pause", request_id, stop_request_id: body.stop_request_id };
 }
 
 export function pilotRelayInputs({ operation, service, kind, request_id, stop_request_id, reset_decision_id, cancel_all }) {

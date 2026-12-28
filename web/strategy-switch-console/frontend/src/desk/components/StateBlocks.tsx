@@ -44,6 +44,7 @@ export function LoadingState({ t, label, startedAt = Date.now(), timeoutMs = REA
 
   return (
     <section className="mrd-card" style={{ ...col, gap: 12 }} aria-busy="true" aria-label={label ?? t("states.loading_skeleton")} data-state="loading">
+      <span className="mrd-label">{t("states.loading")}</span>
       <SkeletonBlock width={140} height={12} />
       <SkeletonBlock width="72%" height={22} />
       <SkeletonBlock width="100%" height={12} />

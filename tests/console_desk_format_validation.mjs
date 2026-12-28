@@ -75,8 +75,7 @@ assert.equal(deskTranslate("freshness.ready", { age: "6 min" }), "All feeds fres
 
 // Copy table: no CJK, no forbidden wording.
 const LANGUAGE_NEUTRAL = new Set([
-  "read.unknown_mark", "clock.utc", "shell.brand",
-  "logs.level.error", "logs.level.warn", "logs.level.info", "logs.level.debug",
+  "read.unknown_mark", "shell.brand",
 ]);
 for (const key of Object.keys(en)) {
   assert.doesNotMatch(en[key], /[㐀-鿿]/, `en ${key}`);
@@ -85,7 +84,7 @@ for (const key of Object.keys(en)) {
 }
 // "Unknown" copy must never read as stopped/zero.
 {
-  assert.notEqual(en["runtime.unknown"], en["runtime.stopped"]);
+  assert.notEqual(en["acct.stop_unconfirmed"], en["acct.stopped"]);
   assert.doesNotMatch(en["read.unknown"], /0|stopped/i);
   const counts = (counter_state, value) => ({ counter_state, missing_calls: value, failed_calls: value, alerts_today: value });
   for (const [state, reason] of [["read_failed", "The monitor could not read the call counts."],

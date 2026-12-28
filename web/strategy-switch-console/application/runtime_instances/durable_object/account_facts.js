@@ -1,5 +1,6 @@
 // account_facts methods for RuntimeInstances, extracted from durable_object.js.
 // Executed inside RuntimeInstances.fetch storage.transactionSync(() => this.accountFactsCommand(command)).
+import { platformExternalFlowSource } from "../../../platform_adapters.js";
 import { ACCOUNT_FACTS_HISTORY_MAX_DAYS, ACCOUNT_FACTS_RETURN_UNAVAILABLE, AccountFactsError, canonicalizeAccountFactsHistory, decideAccountFactsDailyUpsert, decideAccountFactsPut, historyRetentionCutoff, normalizeIbkrPeriodReturn, publicIbkrPeriodReturn } from "../../../account_facts.js";
 import { putExecutions, readExecutions } from "../../account_facts/executions.js";
 import { dateOnlyExternalFlow, externalFlowReadbackMatches, normalizeExternalFlow, putExternalFlow, readExternalFlow } from "../../account_facts/external_flow.js";
@@ -24,7 +25,7 @@ export const account_factsMethods = {
       const context = this.accountFactsStorageContext(command);
       const flow = normalizeExternalFlow(command.externalFlow);
       if (!this.externalFlowEnabled && !dateOnlyExternalFlow(flow)) throw new HttpError("external_flow_disabled", 409);
-      const source = { ibkr: "ibkr_flex", schwab: "schwab_transactions", longbridge: "longbridge_cashflow" }[context.platform];
+      const source = platformExternalFlowSource(context.platform);
       if (!source || flow.windows.some(w => w.source !== source)) throw new HttpError("external_flow_source_mismatch", 409);
       const stored = putExternalFlow(this.sql, context, flow);
       const readback = readExternalFlow(this.sql, context);
@@ -241,7 +242,7 @@ export const account_factsMethods = {
     if (command.externalFlow !== undefined) {
       if (!this.externalFlowEnabled) throw new HttpError("external_flow_disabled", 409);
       const flow = normalizeExternalFlow(command.externalFlow);
-      const source = { ibkr: "ibkr_flex", schwab: "schwab_transactions", longbridge: "longbridge_cashflow" }[context.platform];
+      const source = platformExternalFlowSource(context.platform);
       const currencies = new Set(history.broker_reported_balances.map(b => b.currency));
       if (flow.windows.some(w => w.source !== source || !currencies.has(w.currency)
           || Date.parse(w.period_end) > Date.parse(history.observed_finished_at))) {

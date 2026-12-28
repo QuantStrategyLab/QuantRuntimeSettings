@@ -34,11 +34,11 @@ function externalFlowCoverageResponse(raw, enabled) {
   const count = n => Number.isSafeInteger(n) && n >= 0 && n <= 4096;
   const validBound = (v, p) => p === "date" ? Boolean(accountFactsIdentityDates(v, v)) : Number.isFinite(instant(v));
   if (!["date", "instant", "mixed"].includes(raw.precision) || !count(raw.window_count) || raw.window_count < 1
-      || !count(raw.record_count) || !Array.isArray(raw.groups) || raw.groups.length < 1 || raw.groups.length > 3) return unknown("read_error");
+      || !count(raw.record_count) || !Array.isArray(raw.groups) || raw.groups.length < 1 || raw.groups.length > 4) return unknown("read_error");
   const groups = [], seen = new Set();
   for (const g of raw.groups) {
     if (!g || !["date", "instant"].includes(g.precision)
-        || !(g.precision === "date" ? g.coverage === "reported" : ["complete", "incomplete"].includes(g.coverage))
+        || !(g.precision === "date" ? ["reported", "final"].includes(g.coverage) : ["complete", "incomplete"].includes(g.coverage))
         || !count(g.window_count) || g.window_count < 1 || !count(g.record_count)
         || !validBound(g.observed_from, g.precision) || !validBound(g.observed_to, g.precision)
         || Date.parse(g.observed_from) > Date.parse(g.observed_to) || seen.has(`${g.precision}:${g.coverage}`)) return unknown("read_error");

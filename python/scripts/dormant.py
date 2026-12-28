@@ -99,26 +99,24 @@ def _dormant_count(targets):
     return sum(1 for key, active in targets.items() if active and not _is_paper_key(key))
 
 
-def dormant_lines(groups, context, facts):
+def _dormant_platforms(groups, by_platform):
+    counted = [(platform, _dormant_count(targets)) for platform, targets in groups.items()]
+    platforms = [(platform, count) for platform, count in counted if count]
+    seen = {platform for platform, _ in platforms}
+    for platform, entry in by_platform.items():
+        count = entry.get('count')
+        if platform not in seen and type(count) is int and count > 0:
+            platforms.append((platform, count))
+    return platforms
+
+
+def dormant_lines(groups, context, facts, *, listed=False):
     observations = (context or {}).get('dormant')
     by_platform = {entry['platform']: entry for entry in observations
                    if isinstance(entry, dict) and isinstance(entry.get('platform'), str)
                    } if isinstance(observations, list) else {}
     labels, drift = [], []
-    platforms = []
-    seen = set()
-    for platform, targets in groups.items():
-        count = _dormant_count(targets)
-        if count:
-            platforms.append((platform, count))
-            seen.add(platform)
-    for platform, entry in by_platform.items():
-        if platform in seen:
-            continue
-        count = entry.get('count')
-        if type(count) is int and count > 0:
-            platforms.append((platform, count))
-    for platform, count in platforms:
+    for platform, count in _dormant_platforms(groups, by_platform):
         label = display_name('platforms', platform, 'en', fallback=platform.capitalize())
         entry = by_platform.get(platform, {})
         values = _context_values(entry, count) or _candidate_values(platform, facts)
@@ -130,4 +128,5 @@ def dormant_lines(groups, context, facts):
         if type(conflicts) is int and conflicts > 0:
             noun = 'target' if conflicts == 1 else 'targets'
             drift.append(f'⚠️ {label} runtime drift · Review {conflicts} dormant {noun}')
-    return ['Dormant: ' + ', '.join(labels), *drift] if labels else []
+    # `listed`: the report already has one line per account, parked accounts included.
+    return [*([] if listed else ['Dormant: ' + ', '.join(labels)]), *drift] if labels else []

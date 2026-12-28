@@ -1,7 +1,12 @@
 // market_benchmark methods for RuntimeInstances, extracted from durable_object.js.
 // Executed inside RuntimeInstances.fetch storage.transactionSync(() => this.marketBenchmarkCommand(command)).
-import { MARKET_BENCHMARK_SCHEMA, MarketBenchmarkError, normalizeMarketBenchmarkSyncPayload, publicMarketBenchmarkReadModel } from "../../../infrastructure/market_benchmark/market_benchmark.js";
+import { PRIMARY_SOURCE, withinRelativeTolerance, MARKET_BENCHMARK_SCHEMA, MarketBenchmarkError, normalizeMarketBenchmarkSyncPayload, publicMarketBenchmarkReadModel } from "../../../infrastructure/market_benchmark/market_benchmark.js";
 import { HttpError } from "../../http_error.js";
+
+function toleratedRaw(point, stored) {
+  return point.seriesId.startsWith("raw.") && point.source === PRIMARY_SOURCE
+    && stored.source === PRIMARY_SOURCE && withinRelativeTolerance(stored.close, point.close);
+}
 
 export const market_benchmarkMethods = {
   marketBenchmarkCommand(command) {
@@ -15,7 +20,7 @@ export const market_benchmarkMethods = {
   readMarketBenchmarkPoints(command = {}) {
     const rows = this.sql.exec(
       `SELECT series_id, observation_date, close, source FROM market_benchmark_daily
-       ORDER BY series_id ASC, observation_date ASC`,
+       WHERE series_id NOT LIKE '%.%' ORDER BY series_id ASC, observation_date ASC`,
     ).toArray();
     const points = rows.map((row) => ({
       seriesId: row.series_id,
@@ -38,19 +43,25 @@ export const market_benchmarkMethods = {
     const updatedAt = new Date().toISOString();
     let written = 0;
     let unchanged = 0;
+    const differences = [];
     for (const point of normalized.points) {
       const existing = this.sql.exec(
         `SELECT close, source FROM market_benchmark_daily WHERE series_id = ? AND observation_date = ?`,
         point.seriesId,
         point.observationDate,
       ).toArray()[0];
-      if (existing && existing.close === point.close
-          && (existing.source || null) === (point.source || null)) {
+      if (existing?.close === point.close && (existing.source || null) === (point.source || null)) {
         unchanged += 1;
         continue;
       }
       if (existing && existing.close !== point.close) {
-        throw new HttpError("market_benchmark_point_conflict", 409);
+        if (/^(split|dividend)\./.test(point.seriesId)) {
+          differences.push({ seriesId: point.seriesId, observationDate: point.observationDate });
+        } else if (!toleratedRaw(point, existing)) {
+          throw new HttpError("market_benchmark_point_conflict", 409);
+        }
+        unchanged++;
+        continue;
       }
       this.sql.exec(
         `INSERT INTO market_benchmark_daily (series_id, observation_date, close, source, updated_at)
@@ -74,6 +85,7 @@ export const market_benchmarkMethods = {
       inception_date: this.readMarketBenchmarkPoints().inception_date,
       written,
       unchanged,
+      differences,
       points: normalized.points.length,
     };
   },

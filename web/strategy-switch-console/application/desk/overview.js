@@ -255,6 +255,7 @@ function bookRow(target, configured, inputs) {
   const member = historyEnd ? members.find(item => item.target_id === target.id) ?? null : null;
   const { rowReturnBasis, rowDayChange } = bookPerformance(target, performance, nav);
   const brokerAccountType = normalizeBrokerAccountType(row);
+  const sharedAccount = facts.sharedAccounts?.get(target.id);
   const resolvedObservationRole = targetObservationRole(target);
   const explicitObservationRole = (typeof target.config?.observation_role === "string" && target.config.observation_role.trim())
     || target.config?.snapshot_only === true
@@ -283,6 +284,7 @@ function bookRow(target, configured, inputs) {
     ...(target.platform === "ibkr" && target.key === pilot?.key ? { pilot_stop: pilot.stop } : {}),
     ...(explicitObservationRole !== null ? { observation_role: explicitObservationRole } : {}),
     ...(brokerAccountType !== null ? { broker_account_type: brokerAccountType } : {}),
+    ...(sharedAccount ? { shared_account: sharedAccount } : {}),
   };
 }
 
@@ -299,7 +301,7 @@ export function overviewProjection(inputs) {
     ? { ...config, value: { ...config.value, options: optionsForTargets(monitoredTargets) } }
     : scope.activeConfig;
   const configured = configuredAccounts(config.value);
-  const dormant = dormantSummary(scope.dormant, facts.dormantModel ?? facts.model, configured, runtimeLifecycle, now, scope.registry);
+  const dormant = dormantSummary(scope.dormant, facts.dormantModel ?? facts.model, configured, runtimeLifecycle, now, scope.registry, facts.sharedAccounts);
   const { reporting, totals } = overviewTotals({ targets: monitoredTargets, facts: portfolioFacts(scope, facts, quietPausedIds), now });
   const { fresh, snapshot } = overviewFreshness(monitoredTargets, facts, now);
   const rows = targets.map(target => bookRow(target, configured, inputs));

@@ -49,13 +49,13 @@
   --qsl-block: #B3322C;
   --qsl-unknown: #5F6878;
   --qsl-observe: #5B6E86;
-  --mrd-bg: #FFFFFF;
+  --mrd-bg: #F4F5F8;
   --mrd-ink: #22233A;
   --mrd-ink-2: #56587A;
   --mrd-ink-3: #64667F;
   --mrd-panel: #FFFFFF;
-  --mrd-panel-2: #EEF0FB;
-  --mrd-line: #E6E7EF;
+  --mrd-panel-2: #EDF1F8;
+  --mrd-line: #E6E8EF;
   --mrd-rule: #D9DADF;
   --mrd-hover: #F3F4F6;
   --mrd-highlight: #FFFFFF;
@@ -67,27 +67,21 @@
   --mrd-coral-soft: #FBE9E7;
   --mrd-badge-red: #C81E1E;
   --mrd-badge-ink: #FFFFFF;
-  --mrd-tint: #E9EEFB;
+  --mrd-tint: #EDF4FF;
   --mrd-scrim: #0A0C116B;
-  --mrd-violet: #2F55C8;
+  --mrd-violet: #0058CC;
   --mrd-sky: #257DE0;
   --mrd-unknown: var(--qsl-unknown);
   --mrd-unknown-soft: #EEF0F3;
-  --mrd-observe: var(--qsl-observe);
-  --mrd-observe-soft: #EDF1F6;
   --mrd-night: #15161F;
   --mrd-night-2: #1F2030;
   --mrd-night-ink: #ECEDF3;
   --mrd-night-muted: #A9AABA;
-  /* Chart lines per series: p portfolio, b1-b4 main benchmarks, x1-x3 secondary ETFs. */
+  /* Chart lines: p portfolio, b1 S&P 500, b2 QQQ, b4 comparison mix. */
   --mrd-p: #0058CC;
   --mrd-b1: #475569;
   --mrd-b2: #0C6E46;
-  --mrd-b3: #9333EA;
   --mrd-b4: #B86B06;
-  --mrd-x1: #0E7490;
-  --mrd-x2: #333A48;
-  --mrd-x3: #6F7C8C;
   --mrd-button: #0058CC;
   --mrd-button-ink: #FFFFFF;
   --mrd-on-accent: #FFFFFF;
@@ -206,7 +200,7 @@
   --qsl-block: #FF7B72;
   --qsl-unknown: #98A1B0;
   --qsl-observe: #9AAEC7;
-  --mrd-bg: #181A24;
+  --mrd-bg: #0F1118;
   --mrd-ink: #ECEDF3;
   --mrd-ink-2: #B7B9CC;
   --mrd-ink-3: #8D90A6;
@@ -224,27 +218,21 @@
   --mrd-coral-soft: #2E1614;
   --mrd-badge-red: #DC2626;
   --mrd-badge-ink: #FFFFFF;
-  --mrd-tint: #1A2440;
+  --mrd-tint: #172235;
   --mrd-scrim: #000000A6;
-  --mrd-violet: #7D9BF0;
+  --mrd-violet: #6BB0FF;
   --mrd-sky: #338CED;
   --mrd-unknown: var(--qsl-unknown);
   --mrd-unknown-soft: #1B2029;
-  --mrd-observe: var(--qsl-observe);
-  --mrd-observe-soft: #18202B;
   --mrd-night: #0B0C12;
   --mrd-night-2: #171822;
   --mrd-night-ink: #ECEDF3;
   --mrd-night-muted: #8D90A6;
-  /* Chart lines per series: p portfolio, b1-b4 main benchmarks, x1-x3 secondary ETFs. */
+  /* Chart lines: p portfolio, b1 S&P 500, b2 QQQ, b4 comparison mix. */
   --mrd-p: #6BB0FF;
   --mrd-b1: #A8B5CC;
   --mrd-b2: #34D399;
-  --mrd-b3: #C084FC;
   --mrd-b4: #FBBF24;
-  --mrd-x1: #38BDF8;
-  --mrd-x2: #E6E8F0;
-  --mrd-x3: #8A97A8;
   --mrd-button: #6BB0FF;
   --mrd-button-ink: #0A0C11;
   --mrd-on-accent: #0A0C11;

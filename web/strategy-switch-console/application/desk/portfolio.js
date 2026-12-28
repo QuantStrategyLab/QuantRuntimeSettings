@@ -1,0 +1,152 @@
+import { ACCOUNT_FACTS_HISTORY_MAX_DAYS } from "../../account_facts.js";
+import { pilotObservation } from "../../contracts/pilot-status.js";
+import { resolvePriorCloseSession } from "../market_sessions/xnys_calendar.js";
+import { PILOT_STATUS_PREFIX } from "../pilot_status/constants.js";
+import { storedPilotStatus } from "../pilot_status/helpers.js";
+import { portfolioReadDenied } from "../digest_portfolio_context/http.js";
+import { factsRowFor, readConfig, readFactsModel } from "./accounts.js";
+import { isPaperTarget, optionsForTargets, portfolioScope } from "./dormant.js";
+import { DeskError, deskJson } from "./http.js";
+import { addDays, n1Response, n1Route, readOnce, validDate } from "./n1.js";
+import { readCohortHistories } from "./performance.js";
+import { completeMarket, marketDays, portfolioSeries } from "./portfolio-series.js";
+
+export function drawdownLevel({ stage, drawdown, dd_eff_current: budget }) {
+  if (stage === "ended") return "ended";
+  if (stage === "second") return "second stage (15% tier)";
+  if (stage === "full" || drawdown >= budget) return "full";
+  if (drawdown >= 2 * budget / 3) return "two thirds";
+  if (drawdown >= budget / 3) return "one third";
+  return "normal";
+}
+
+async function pilotState(env, source, date, now) {
+  const service = source.toLowerCase();
+  const read = await readOnce(() => env.STRATEGY_SWITCH_CONFIG.get(PILOT_STATUS_PREFIX + service));
+  const record = storedPilotStatus(service, read.value);
+  const row = record?.status.portfolio;
+  if (!row || row.date !== date || !pilotObservation(record, null, new Date(now).toISOString()).available) {
+    return { level: "unavailable", book: "unavailable", manual_trades: null };
+  }
+  return { level: drawdownLevel(row), book: row.book ?? "unavailable", manual_trades: row.manual_trades };
+}
+
+function cohort(active, facts, source) {
+  const targets = [];
+  for (const target of active) {
+    const row = factsRowFor(facts.model, target);
+    if (target.config.enabled === false || row?.aggregation_status === "duplicate") continue;
+    if (["disabled", "not_under_management"].includes(row?.management_disposition)) continue;
+    const paper = isPaperTarget(target, row) || row?.management_disposition === "paper";
+    if (paper !== (source === "PAPER")) continue;
+    if (!row || row.management_disposition === "unknown" || row.aggregation_status !== "included") return null;
+    targets.push(target);
+  }
+  return targets;
+}
+
+function fillsOn(executions, date) {
+  if (!executions?.reports.some(r => r.period_status === "observed_report"
+    && r.period.from <= date && date <= r.period.to)) return null;
+  const rows = executions.records.filter(r => r.trade_date === date);
+  if (rows.some(r => r.currency !== "USD" || Number(r.price) <= 0)) return null;
+  return rows.map(r => ({ side: r.side, price: Number(r.price), qty: Math.abs(Number(r.quantity)),
+    ...(r.commission_currency === "USD" && r.commission !== null ? { commission: Math.abs(Number(r.commission)) } : {}) }));
+}
+
+function reviewDay({ date, value, flow, month_end, close, volume, split, dividend }, members) {
+  const day = { date, value, month_end, close, volume, split, dividend };
+  if (flow !== null) day.flow = flow;
+  const snapshots = members.map(m => m.positions.find(p => p.observation_date === date));
+  if (snapshots.every(s => s?.positions_complete && Array.isArray(s.positions))) {
+    day.held = [...new Set(snapshots.flatMap(s => s.positions.filter(p => Number(p.quantity) !== 0).map(p => p.symbol)))];
+  }
+  const fills = members.map(m => fillsOn(m.executions, date));
+  if (fills.every(Array.isArray)) day.fills = fills.flat();
+  return day;
+}
+
+function quarterly(source, budget, days, members) {
+  let first = -1, last = -1, baseline = -1, candidate = -1;
+  for (const [i, day] of days.entries()) {
+    if (!completeMarket(day) || day.value <= 0) {
+      candidate = -1;
+      continue;
+    }
+    if (day.prior !== days[i - 1]?.date || day.flow === null) candidate = -1;
+    if (!day.month_end) continue;
+    baseline = i;
+    if (candidate < 0) candidate = i;
+    else { first = candidate; last = i; }
+  }
+  const closed = last < 0 ? days.slice(baseline, baseline + 1) : days.slice(first, last + 1);
+  return { source, ...(budget ? { budget } : {}), days: closed.map(day => reviewDay(day, members)) };
+}
+
+function options(env, source, now, end) {
+  const budget = Number(env[`PORTFOLIO_${source}_BUDGET`]);
+  const start = env[`PORTFOLIO_${source}_START`];
+  return { now, end, budget: [0.15, 0.30].includes(budget) ? budget : null,
+    start: !start || validDate(start) ? start : "invalid" };
+}
+
+async function sourceReport(env, deps, inputs, source, review) {
+  const { active, facts, now, end, market } = inputs;
+  const targets = facts.ok && end ? cohort(active, facts, source) : null;
+  const config = { value: { options: optionsForTargets(targets ?? []) } };
+  const members = await readCohortHistories(env, deps, { config, facts, report: true, review });
+  const params = options(env, source, now, end);
+  const { days, ...series } = portfolioSeries(members, market, params);
+  if (review) return quarterly(source, params.budget, days, members);
+  const pilot = await pilotState(env, source, end, now);
+  return { source, budget: params.budget, accounts: targets?.length ?? null, ...series, pilot };
+}
+
+async function reports(env, deps, { scope, facts, now, day, review, sources }) {
+  const cutoff = day ? Math.min(now, Date.parse(day + "T22:00:00Z")) : now;
+  const session = resolvePriorCloseSession(new Date(cutoff).toISOString());
+  const end = session.is_trading_day ? session.trade_date : null;
+  const from = end && addDays(end, 1 - ACCOUNT_FACTS_HISTORY_MAX_DAYS);
+  const result = end && await readOnce(() => deps.reportMarket(env, from, end));
+  const market = marketDays(result?.value?.ok === true ? result.value.points : []);
+  const inputs = { active: scope.active, facts: { ...facts, model: facts.fullActiveModel }, now, end, market };
+  const data = await Promise.all(sources.map(source => sourceReport(env, deps, inputs, source, review)));
+  return { session: end, currency: "USD", retention_days: ACCOUNT_FACTS_HISTORY_MAX_DAYS, portfolios: data };
+}
+
+export async function digestReport(env, deps, inputs) {
+  const { session, portfolios: [live] } = await reports(env, deps, { ...inputs, sources: ["LIVE"] });
+  const latest = live.points.at(-1);
+  return { session, as_of: live.as_of, start: live.start, restarts: live.restarts,
+    value: latest?.value ?? null, index: latest?.index ?? null, earned: latest?.earned ?? null,
+    drawdown: latest?.drawdown ?? null, mix: latest?.mix?.index ?? null, weight: live.weight,
+    ...live.pilot, deposit: live.booked?.deposit ?? null, withdrawal: live.booked?.withdrawal ?? null,
+    weekly: live.weekly?.date === session ? live.weekly : null };
+}
+
+async function readReports(env, deps, sources, review = false) {
+  const now = deps.now();
+  const config = await readConfig(env, deps);
+  const scope = portfolioScope(config, deps.runtimeTargets);
+  const facts = await readFactsModel(env, deps, scope.activeConfig, now);
+  return reports(env, deps, { scope, facts, now, sources, review });
+}
+
+export function deskPortfolioResponse(request, env, deps) {
+  return n1Route(request, env, deps, async (url, _session, scope) => {
+    if (url.search) throw new DeskError("invalid_query");
+    return n1Response("portfolio", await readReports(scope, deps, ["LIVE", "PAPER"]), { now: deps.now() });
+  });
+}
+
+export async function quarterlyResponse(request, env, deps) {
+  if (request.method !== "GET") return deskJson({ error: "method_not_allowed" }, 405);
+  const denied = portfolioReadDenied(request, env, "QUARTERLY_REVIEW_READ_TOKEN", "quarterly_review");
+  if (denied) return denied;
+  const params = new URL(request.url).searchParams;
+  const source = params.get("source");
+  if (params.size !== 1 || !["LIVE", "PAPER"].includes(source)) return deskJson({ error: "invalid_source" }, 400);
+  const result = await readOnce(() => readReports(env, deps, [source], true));
+  if (!result.ok) return deskJson({ error: "review_unavailable" }, 503);
+  return deskJson(result.value.portfolios[0]);
+}

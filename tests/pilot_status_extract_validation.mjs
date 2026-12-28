@@ -123,6 +123,29 @@ for (const bad of [[{ sampled_at: "x", all_zero: true }], [{ sampled_at: "2030-0
   changed.services.paper.stop.zero_checks = bad;
   assert.equal(helpers.pilotStatusRecords(changed), null);
 }
+// Intraday evidence is additive. Unreadable sleeve evidence never drops the core status.
+const sleeve = { mode: "paper", state: "holding", paused: false, stop_request_id: null,
+  sampled_at: "2030-01-08T09:58:55.120000-05:00", generated_at: "2030-01-08T09:59:00.123456-05:00",
+  position_value: 5000.5, today: -12.25, since_start: 40, last_problem: "Job progress stopped",
+  last_trade: { at: "2030-01-08T09:45:00-05:00", symbol: "TQQQ", side: "buy", quantity: 50, price: 100.01 } };
+const withSleeve = intraday => {
+  const body = structuredClone(sample);
+  body.services.paper.intraday = intraday;
+  return Object.fromEntries(helpers.pilotStatusRecords(body) ?? []).paper?.status.intraday;
+};
+assert.deepEqual(withSleeve(sleeve), sleeve);
+assert.equal(withSleeve(null), null);
+for (const bad of [{ mode: "demo" }, { state: "ID 123" }, { paused: 1 }, { stop_request_id: "x" }, { generated_at: null },
+  { sampled_at: "2030-01-08" }, { position_value: "5" }, { last_problem: "account 123" }, { account: "PRIVATE" },
+  { last_trade: { ...sleeve.last_trade, order_id: "1" } }, { last_trade: { ...sleeve.last_trade, side: "short" } }]) {
+  assert.equal(withSleeve({ ...sleeve, ...bad }), null, JSON.stringify(bad));
+}
+const wrongService = structuredClone(sample);
+wrongService.services.live.intraday = sleeve;
+assert.equal(helpers.pilotStatusRecords(wrongService), null);
+const noBook = structuredClone(sample);
+noBook.services.paper.portfolio = { date: "2030-01-08", drawdown: 0, dd_eff_current: 0.15, stage: "full", book: null, manual_trades: null };
+assert.ok(helpers.pilotStatusRecords(noBook));
 liveOnly.services.live.decisions.reverse();
 assert.equal(helpers.pilotStatusRecords(liveOnly), null);
 

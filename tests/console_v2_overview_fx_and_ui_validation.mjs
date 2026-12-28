@@ -1,304 +1,39 @@
-// Unified Console V2 Overview validation: dynamic USD/USDT/HKD/SGD FX conversion,
-// Daily/Monthly/YTD/Annualized return summary (fail-closed), Modern Web Guidance
-// The single page keeps FX conversion and honest return windows;
-// and English overview & live risk envelope rendering. Synthetic fixtures only.
+// Overview amounts: conversion into the base currency (fail-closed), the server's account names and
+// observed totals, and the FX read. Synthetic fixtures only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import {
-  convertObservedLiveTotals,
-  convertOverviewAmount,
-  DISPLAY_CURRENCIES,
-  formatDisplayMoney,
-  formatDisplaySignedMoney,
-} from "../web/strategy-switch-console/frontend/src/desk/overview/fx.ts";
+import { convertToBase } from "../web/strategy-switch-console/frontend/src/desk/fx.ts";
 import { overviewAccountRef } from "../web/strategy-switch-console/application/desk/accounts.js";
 import { overviewTotals } from "../web/strategy-switch-console/application/desk/overview.js";
 import { isN1Overview } from "../web/strategy-switch-console/frontend/src/desk/api/n1.ts";
-import {
-  bookReturnSummary,
-  portfolioReturnSummary,
-} from "../web/strategy-switch-console/frontend/src/desk/overview/returns.ts";
-import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const golden = (name, scenario) =>
   JSON.parse(readFileSync(new URL(`./fixtures/desk/n1-${name}.${scenario}.json`, import.meta.url), "utf8"));
-
-// 1. Dynamic FX conversion (USD / USDT / HKD / SGD), fail-closed on missing rates.
-assert.deepEqual([...DISPLAY_CURRENCIES], ["USD", "USDT", "HKD", "SGD", "CNY"]);
-const rates = { HKD: "0.128205", SGD: "0.746268" }; // foreign -> USD multipliers
-
-const usd = convertOverviewAmount("100000.00", "USD", "100000.00", "USD", rates);
-assert.deepEqual(usd, { value: "100000.00", currency: "USD", status: "native" });
-assert.equal(formatDisplayMoney(usd.value, "USD"), "$100,000.00");
-
-const usdt = convertOverviewAmount("100000.00", "USD", "100000.00", "USDT", rates);
-assert.deepEqual(usdt, { value: "100000.00", currency: "USDT", status: "reference_1_to_1" });
-assert.equal(formatDisplayMoney(usdt.value, "USDT"), "100,000.00 USDT");
-
-const hkd = convertOverviewAmount("1000.00", "USD", "1000.00", "HKD", rates);
-assert.equal(hkd.status, "converted");
-assert.equal(hkd.currency, "HKD");
-assert.ok(Number(hkd.value) > 7790 && Number(hkd.value) < 7810, `expected ~7800 HKD, got ${hkd.value}`);
-assert.match(formatDisplayMoney(hkd.value, "HKD"), /^HK\$7,800/);
-
-const sgd = convertOverviewAmount("1000.00", "USD", "1000.00", "SGD", rates);
-assert.equal(sgd.status, "converted");
-assert.ok(Number(sgd.value) > 1335 && Number(sgd.value) < 1345, `expected ~1340 SGD, got ${sgd.value}`);
-assert.match(formatDisplayMoney(sgd.value, "SGD"), /^S\$1,340/); const cny = convertOverviewAmount("1000.00", "USD", "1000.00", "CNY", { ...rates, CNY: "0.137931" }); assert.equal(cny.status, "converted"); assert.match(formatDisplayMoney(cny.value, "CNY"), /^CN¥7,250/);
-
-// Fail closed when live FX map is empty, zero, negative, or non-numeric.
-assert.deepEqual(
-  convertOverviewAmount("1000.00", "USD", "1000.00", "HKD", {}),
-  { value: null, currency: "HKD", status: "unavailable" },
-);
-assert.deepEqual(
-  convertOverviewAmount("1000.00", "HKD", null, "USD", {}),
-  { value: null, currency: "USD", status: "unavailable" },
-);
-for (const badRate of ["0", "-0.128", "abc", "NaN", "Infinity", 0, -0.128, Number.NaN, Number.POSITIVE_INFINITY]) {
-  assert.deepEqual(
-    convertOverviewAmount("1000.00", "USD", "1000.00", "HKD", { HKD: badRate }),
-    { value: null, currency: "HKD", status: "unavailable" },
-    `target rate ${String(badRate)} must fail closed`,
-  );
-  assert.deepEqual(
-    convertOverviewAmount("1000.00", "HKD", null, "USD", { HKD: badRate }),
-    { value: null, currency: "USD", status: "unavailable" },
-    `source rate ${String(badRate)} must fail closed`,
-  );
-}
-// Cross-currency conversion (foreign book -> USD -> foreign display currency).
-const hkdToSgd = convertOverviewAmount("7800.00", "HKD", null, "SGD", rates);
-assert.equal(hkdToSgd.status, "converted");
-assert.ok(Number(hkdToSgd.value) > 1335 && Number(hkdToSgd.value) < 1345, `expected ~1340 SGD from 7800 HKD, got ${hkdToSgd.value}`);
-const usdtToUsd = convertOverviewAmount("500.00", "USDT", null, "USD", rates);
-assert.deepEqual(usdtToUsd, { value: "500.00", currency: "USD", status: "reference_1_to_1" });
-assert.equal(formatDisplayMoney(null, "USD"), null);
-assert.equal(formatDisplaySignedMoney("1250", "USD"), "+$1,250");
-assert.equal(formatDisplaySignedMoney("-420", "HKD"), "−HK$420");
-assert.equal(formatDisplaySignedMoney("-0.001", "USD", 0), "$0", "nonzero value rounding to 0 has no sign");
-assert.equal(formatDisplaySignedMoney("0", "USD", 0), "$0");
-
-// 2. Return summary calculation: honest null when history does not cover a period.
 const overview = golden("overview", "ok");
-const unknownReturns = portfolioReturnSummary(overview);
-assert.equal(unknownReturns.month30d, null, "unknown curve yields null 30D return");
-assert.equal(unknownReturns.ytd, null, "unknown curve yields null YTD return");
-assert.equal(unknownReturns.annualized, null, "unknown curve yields null annualized return");
-
-const fullCurveOverview = structuredClone(overview);
-fullCurveOverview.totals.day_change = { amount: "1200.00", ratio: "0.012" };
-fullCurveOverview.equity_curve = {
-  status: "known",
-  observed_at: "2030-07-01T15:00:00Z",
-  coverage: { state: "complete", included: 2, total: 2, reasons: [] },
-  value: {
-    range: "YTD",
-    history_starts: "2030-01-02",
-    return_basis: "native_ibkr_twr",
-    portfolio: {
-      dates: ["2030-01-02", "2030-06-01", "2030-07-01"],
-      indexed: ["100.00", "110.00", "115.50"],
-    },
-    drawdown: ["0", "-0.02", "-0.01"],
-  },
-};
-const fullReturns = portfolioReturnSummary(fullCurveOverview);
-assert.equal(fullReturns.day, "0.012");
-assert.ok(Math.abs(Number(fullReturns.month30d) - 0.05) < 1e-6, "30D return matches 110 -> 115.5");
-assert.ok(Math.abs(Number(fullReturns.ytd) - 0.155) < 1e-6, "YTD return matches 100 -> 115.5");
-assert.ok(Math.abs(Number(fullReturns.period) - 0.155) < 1e-6, "period return matches 100 -> 115.5");
-assert.ok(Number(fullReturns.annualized) > 0.30, "annualized return computed when span >= 90d");
-
-// Partial coverage, non-known status, unsorted dates, length mismatch, zero/malformed values fail closed.
-const partialCov = structuredClone(fullCurveOverview);
-partialCov.equity_curve.coverage.state = "partial";
-assert.equal(portfolioReturnSummary(partialCov).period, null, "partial coverage fails closed");
-
-const nonKnown = structuredClone(fullCurveOverview);
-nonKnown.equity_curve.status = "degraded";
-assert.equal(portfolioReturnSummary(nonKnown).period, null, "non-known status fails closed");
-
-const unsortedCurve = structuredClone(fullCurveOverview);
-unsortedCurve.equity_curve.value.portfolio = {
-  dates: ["2030-06-01", "2030-01-02", "2030-07-01"],
-  indexed: ["110.00", "100.00", "115.50"],
-};
-assert.equal(portfolioReturnSummary(unsortedCurve).period, null, "unsorted observation dates fail closed");
-
-const mismatchedLenCurve = structuredClone(fullCurveOverview);
-mismatchedLenCurve.equity_curve.value.portfolio = {
-  dates: ["2030-01-02", "2030-06-01", "2030-07-01"],
-  indexed: ["100.00", "110.00"],
-};
-assert.equal(portfolioReturnSummary(mismatchedLenCurve).period, null, "dates/indexed length mismatch fails closed");
-
-const zeroTerminalCurve = structuredClone(fullCurveOverview);
-zeroTerminalCurve.equity_curve.value.portfolio = {
-  dates: ["2030-01-02", "2030-06-01", "2030-07-01"],
-  indexed: ["100.00", "110.00", "0"],
-};
-assert.equal(portfolioReturnSummary(zeroTerminalCurve).period, null, "zero terminal value fails closed");
-
-const malformedDateCurve = structuredClone(fullCurveOverview);
-malformedDateCurve.equity_curve.value.portfolio = {
-  dates: ["2030-01-02", "not-a-date", "2030-07-01"],
-  indexed: ["100.00", "110.00", "115.00"],
-};
-assert.equal(portfolioReturnSummary(malformedDateCurve).period, null, "malformed date fails closed");
-
-// Short 26-day span or unadjusted NAV basis never masquerades as 30D return.
-const short26d = structuredClone(fullCurveOverview);
-short26d.equity_curve.value.portfolio = {
-  dates: ["2030-06-05", "2030-07-01"],
-  indexed: ["100.00", "105.00"],
-};
-assert.equal(portfolioReturnSummary(short26d).month30d, null, "26-day span cannot publish 30D return");
-
-const sparseOld = structuredClone(fullCurveOverview);
-sparseOld.equity_curve.value.portfolio = {
-  dates: ["2030-04-01", "2030-07-01"],
-  indexed: ["100.00", "120.00"],
-};
-assert.equal(portfolioReturnSummary(sparseOld).month30d, null, "stale anchor >5d before T-30d cannot publish 30D return");
-
-const unadjusted = structuredClone(fullCurveOverview);
-unadjusted.equity_curve.value.return_basis = "nav_change_unadjusted";
-assert.equal(portfolioReturnSummary(unadjusted).month30d, null, "unadjusted NAV basis never publishes period returns");
-
-const mixedBasis = structuredClone(fullCurveOverview);
-mixedBasis.equity_curve.value.return_basis = "mixed";
-assert.equal(portfolioReturnSummary(mixedBasis).month30d, null, "mixed basis fails closed on allowlist");
-
-const customBasis = structuredClone(fullCurveOverview);
-customBasis.equity_curve.value.return_basis = "unknown_future_basis";
-assert.equal(portfolioReturnSummary(customBasis).month30d, null, "unrecognized basis fails closed on allowlist");
-
-// Multi-year history where last pre-Jan-1 point is stale (>5d) still anchors on a valid Jan 3 observation.
-const multiYearYtd = structuredClone(fullCurveOverview);
-multiYearYtd.equity_curve.value.portfolio = {
-  dates: ["2029-12-20", "2030-01-03", "2030-07-01"],
-  indexed: ["90.00", "100.00", "120.00"],
-};
-assert.ok(Math.abs(Number(portfolioReturnSummary(multiYearYtd).ytd) - 0.2) < 1e-6, "multi-year YTD anchors on Jan 3 when Dec 20 is >5d stale");
-
-// Single-account raw NAV sparkline never produces a monthly/YTD/annualized return (cash-flow fail-closed).
-const rowWithSpark = structuredClone(overview.book.value[0]);
-rowWithSpark.day_change = { amount: "50.00", ratio: "0.005", currency: "USD" };
-rowWithSpark.sparkline_30d = {
-  points: ["1000", "1040", "2000"],
-  dates_from: "2030-06-01",
-  dates_to: "2030-07-01",
-  gap_dates: [],
-};
-const singleRet = bookReturnSummary(rowWithSpark);
-assert.equal(singleRet.day, "0.005");
-assert.equal(singleRet.month30d, null, "raw NAV sparkline never invents 30D return");
-assert.equal(singleRet.ytd, null, "single-account 30d sparkline never invents YTD");
-assert.equal(singleRet.annualized, null, "single-account 30d sparkline never invents CAGR");
-
-// 3. SSR rendering on the single page: the book card (display currency, privacy mask, stale NAV,
-// broker badge) and the hero. The Overview page, InfoTip and AccountDetailDrawer were deleted
-// with the page layout; their popover/dialog and observed-live Hero fallback assertions are not restored.
 const frontend = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
 const require = createRequire(join(frontend, "package.json"));
-const h = require("react").createElement;
-const render = element => require("react-dom/server").renderToStaticMarkup(element);
-const compiled = require("esbuild").buildSync({
-  stdin: {
-    resolveDir: join(frontend, "src"),
-    loader: "tsx",
-    contents: `
-      export { BookCard, brokerBadge } from "./desk/overview/BookGrid";
-      export { Hero } from "./desk/home/Hero";
-      export { AccountDrawer } from "./desk/home/Drawers";
-    `,
-  },
-  bundle: true,
-  platform: "node",
-  format: "cjs",
-  jsx: "automatic",
-  logLevel: "silent",
-  loader: { ".css": "empty" },
-  external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"],
-  write: false,
-}).outputFiles[0].text;
-const mod = { exports: {} };
-new Function("require", "module", "exports", compiled)(require, mod, mod.exports);
-const { BookCard, brokerBadge, Hero, AccountDrawer } = mod.exports;
-const tr = (key, params) => deskTranslate(key, params);
-const card = (row, over = {}) => render(h(BookCard, {
-  row, displayCurrency: "USD", usdRates: rates, hideAmounts: false, selected: false,
-  t: tr, onOpenDetail() {}, ...over,
-}));
 
-// Stale NAV keeps its stale qualification and age on the card.
-const staleRow = structuredClone(overview.book.value[0]);
-staleRow.nav = { status: "stale", amount: "50000.00", currency: "USD", usd: "50000.00", observed_at: "2030-07-01T10:00:00Z", age_seconds: 18000 };
-assert.ok(card(staleRow).includes('data-read="stale"'), "stale per-account NAV keeps the stale marker");
-
-// A non-native display currency renders the converted amount; missing rates fall back to the native amount.
-const knownRow = structuredClone(overview.book.value[0]);
-knownRow.nav = { status: "known", amount: "1000.00", currency: "USD", usd: "1000.00", observed_at: "2030-07-01T10:00:00Z" };
-assert.ok(card(knownRow, { displayCurrency: "HKD" }).includes("HK$"), "card renders the converted HK$ figure");
-const noFxCard = card(knownRow, { displayCurrency: "HKD", usdRates: {} });
-assert.ok(noFxCard.includes("USD 1000.00"), "FX-unavailable card shows the native currency explicitly");
-assert.equal(noFxCard.includes("HK$"), false, "FX-unavailable card never shows a converted figure");
-
-// Privacy mode masks known figures.
-const maskedCard = card(knownRow, { hideAmounts: true });
-assert.ok(maskedCard.includes("••••••"), "privacy mode masks the known NAV");
-assert.ok(maskedCard.includes("•••"), "privacy mode masks the known percentage");
-assert.equal(maskedCard.includes("1,000"), false, "masked card never prints the amount");
-
-// Broker monogram badge covers all 5 supported brokers, alias, unknown fallback, and null/empty safety.
-assert.deepEqual(brokerBadge("Charles Schwab"), { code: "SC", tone: "schwab" });
-assert.deepEqual(brokerBadge("IBKR"), { code: "IB", tone: "ibkr" });
-assert.deepEqual(brokerBadge("Interactive Brokers"), { code: "IB", tone: "ibkr" });
-assert.deepEqual(brokerBadge("Firstrade"), { code: "FT", tone: "firstrade" });
-assert.deepEqual(brokerBadge("LongBridge"), { code: "LB", tone: "longbridge" });
-assert.deepEqual(brokerBadge("  Vanguard  "), { code: "VA", tone: "other" });
-assert.deepEqual(brokerBadge(null), { code: "AC", tone: "other" });
-assert.deepEqual(brokerBadge(""), { code: "AC", tone: "other" });
-assert.ok(card(knownRow).includes('class="mrd-ov-monogram"'), "book card renders the broker monogram badge");
-
-// Hero: privacy mode masks the NAV, the Today amount and every account amount; the percentage stays.
-const heroProps = (over = {}) => ({
-  book: fullCurveOverview.book.value, selected: null, onSelect() {}, totals: fullCurveOverview.totals,
-  reportingCurrency: fullCurveOverview.reporting_currency, freshness: { data_status: "fresh", age_seconds: 60 }, asOf: { at: "2030-01-08T14:59:00Z", ageSeconds: 60, status: "ready" }, timeZone: "UTC",
-  range: "1Y", onRange() {}, selectedBenchmarks: [], onToggleBenchmark() {}, lines: [], yearPct: null, historyNote: null,
-  hideAmounts: false, menuOpen: true, ...over,
-});
-const heroOpen = render(h(Hero, heroProps()));
-assert.ok(heroOpen.includes("+$1,200"), "unmasked hero shows the Today amount");
-const heroMasked = render(h(Hero, heroProps({ hideAmounts: true })));
-assert.equal(heroMasked.includes("1,200"), false, "masked hero hides the Today amount");
-assert.ok(heroMasked.includes("••••"), "masked hero shows the mask");
-assert.ok(heroMasked.includes("1.20%"), "masked hero keeps the Today percentage");
-// Unknown stays unknown; a stale total is disclosed.
-assert.ok(render(h(Hero, heroProps({ freshness: { data_status: "stale", age_seconds: 9000 } }))).includes("Data is not current"), "stale total is disclosed in the hero");
-const zeroDay = structuredClone(fullCurveOverview.totals);
-zeroDay.day_change = { amount: "0", ratio: "0" };
-assert.ok(render(h(Hero, heroProps({ totals: zeroDay }))).includes("0.00%"), "known zero day change renders 0.00%, never unknown");
-
-// The components the single page renders: the single-account Hero discloses a stale NAV, and the
-// account drawer masks the NAV when amounts are hidden.
-{
-  const staleSelected = structuredClone(fullCurveOverview.book.value[0]);
-  staleSelected.nav = { status: "stale", amount: "50000.00", currency: "USD", usd: "50000.00", observed_at: "2030-07-01T10:00:00Z", age_seconds: 18000 };
-  const staleHero = render(h(Hero, heroProps({ book: [staleSelected], selected: staleSelected.target_id, menuOpen: false })));
-  assert.ok(staleHero.includes("Data is not current"), "a selected account with stale NAV is disclosed in the hero");
-  const knownSelected = structuredClone(staleSelected);
-  knownSelected.nav = { status: "known", amount: "50000.00", currency: "USD", usd: "50000.00", observed_at: "2030-07-01T10:00:00Z" };
-  assert.equal(render(h(Hero, heroProps({ book: [knownSelected], selected: knownSelected.target_id, menuOpen: false, freshness: { data_status: "stale", age_seconds: 9000 } }))).includes("Data is not current"), false, "a known selected NAV is not flagged by the all-accounts freshness");
-  const drawer = hideAmounts => render(h(AccountDrawer, { open: true, row: knownSelected, credentials: [], readAt: "2030-07-01T10:00:00Z", hideAmounts, onClose() {}, onOpenCred() {} }));
-  assert.ok(drawer(false).includes("50,000"), "the account drawer shows the NAV when amounts are visible");
-  const maskedDrawer = drawer(true);
-  assert.equal(maskedDrawer.includes("50,000"), false, "the masked account drawer never prints the NAV");
-  assert.ok(maskedDrawer.includes("••••"), "the masked account drawer shows the mask");
+// 1. Conversion into the base currency, fail-closed on missing or malformed rates.
+const rates = { HKD: "0.128205", SGD: "0.746268", CNY: "0.137931" }; // foreign -> USD multipliers
+const near = (value, expected) => assert.ok(value !== null && Math.abs(value / expected - 1) < 1e-3, `expected about ${expected}, got ${value}`);
+assert.equal(convertToBase("100000.00", "USD", "USD", {}), 100000, "the base currency needs no rate");
+assert.equal(convertToBase("7800.00", "HKD", "HKD", {}), 7800, "any base currency needs no rate for itself");
+assert.equal(convertToBase("500.00", "USDT", "USD", {}), 500, "USDT counts 1:1 as the reference");
+near(convertToBase("1000.00", "USD", "HKD", rates), 7800);
+near(convertToBase("1000.00", "USD", "SGD", rates), 1340);
+near(convertToBase("1000.00", "USD", "CNY", rates), 7250);
+near(convertToBase("7800.00", "HKD", "SGD", rates), 1340);
+near(convertToBase("-7800.00", "HKD", "USD", rates), -1000);
+assert.equal(convertToBase("1000.00", "USD", "HKD", {}), null, "a missing target rate stays unknown");
+assert.equal(convertToBase("1000.00", "HKD", "USD", {}), null, "a missing source rate stays unknown");
+assert.equal(convertToBase("1000.00", "JPY", "USD", rates), null, "a currency without a rate stays unknown");
+for (const bad of ["0", "-0.128", "abc", "NaN", "Infinity", "", 0, -0.128, Number.NaN, Number.POSITIVE_INFINITY]) {
+  assert.equal(convertToBase("1000.00", "USD", "HKD", { HKD: bad }), null, `target rate ${String(bad)} must fail closed`);
+  assert.equal(convertToBase("1000.00", "HKD", "USD", { HKD: bad }), null, `source rate ${String(bad)} must fail closed`);
 }
+for (const bad of ["NaN", "1e5", "1,000", "", null]) assert.equal(convertToBase(bad, "USD", "USD", rates), null, `amount ${String(bad)} must fail closed`);
 
 // createDeskApi().overviewFx() integration test: mock mode, fail-closed on non-2xx / HTML / wrong base / network error, and valid payload.
 const endpointsCompiled = require("esbuild").buildSync({
@@ -539,43 +274,8 @@ assert.deepEqual(negProjected.totals.observed_live, {
   has_stale: true,
 }, "negative margin NAV sums accurately and cross-platform keys do not collide");
 
-// FX converter for totals.observed_live handles USDT buckets and fails closed on missing rates.
-assert.deepEqual(convertObservedLiveTotals({
-  by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "USDT", amount: "20.00" }],
-  included: 2,
-  eligible: 2,
-  has_stale: false,
-}, "USD", rates), {
-  total: "100.00",
-  included: 2,
-  eligible: 2,
-  fxUnavailableCount: 0,
-  hasStale: false,
-});
-
-// FX converter for totals.observed_live fails closed when any currency bucket lacks a rate.
-assert.deepEqual(convertObservedLiveTotals(projectedPartial.totals.observed_live, "USD", rates), {
-  total: "80.00",
-  included: 2,
-  eligible: 3,
-  fxUnavailableCount: 0,
-  hasStale: true,
-});
-assert.deepEqual(convertObservedLiveTotals({
-  by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "JPY", amount: "1000.00" }],
-  included: 2,
-  eligible: 3,
-  has_stale: false,
-}, "USD", rates), {
-  total: null,
-  included: 2,
-  eligible: 3,
-  fxUnavailableCount: 1,
-  hasStale: false,
-});
-
-// Hero surfaces server-projected totals.observed_live + partial coverage count when totals.nav is null.
-const partialOverview = structuredClone(fullCurveOverview);
+// The read guard accepts the server-projected observed totals, and a read without them.
+const partialOverview = structuredClone(overview);
 partialOverview.totals.status = projectedPartial.totals.status;
 partialOverview.totals.nav = null;
 partialOverview.totals.excluded_reasons = projectedPartial.totals.excluded_reasons;
@@ -587,44 +287,4 @@ delete unverifiedOverview.totals.observed_live;
 unverifiedOverview.totals.excluded_reasons = ["physical_identity_unverified"];
 assert.ok(isN1Overview(unverifiedOverview), "isN1Overview accepts omitted totals.observed_live");
 
-// The single page's Hero surfaces the server-projected totals.observed_live with its own coverage when totals.nav is
-// null, and fails closed to the unknown headline when it is omitted, the book is unknown, or a currency cannot convert.
-{
-  const heroOf = (overview, over = {}) => render(h(Hero, heroProps({
-    book: overview.book.status === "unknown" ? [] : overview.book.value, bookUnknown: overview.book.status === "unknown", totals: overview.totals,
-    freshness: overview.freshness, reportingCurrency: overview.reporting_currency, menuOpen: false, ...over,
-  })));
-  {
-    const html = heroOf(partialOverview);
-    assert.ok(html.includes("$80"), `the Hero displays the observed live NAV sum ($80) instead of collapsing to —`);
-    assert.ok(html.includes("2 / 3"), `the Hero displays the honest observed/eligible coverage (2 / 3)`);
-    assert.ok(html.includes('data-read="stale"'), `the Hero discloses stale status when the observed fallback includes stale NAV`);
-    assert.ok(html.includes("Data is not current"), `the stale notice is worded`);
-    assert.equal(/\bnull\b|undefined|NaN/.test(html), false, `no literal null or NaN`);
-  }
-  // Without has_stale the fallback carries no stale notice.
-  const fresh = structuredClone(partialOverview);
-  fresh.totals.observed_live.has_stale = false;
-  assert.equal(heroOf(fresh).includes('data-read="stale"'), false, "a fallback without stale NAV is not flagged");
-  // Fail-closed interlocks.
-  const unknownBook = structuredClone(partialOverview);
-  unknownBook.book = { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } };
-  assert.ok(isN1Overview(unknownBook), "an unknown book with observed_live is a valid read");
-  const unconvertible = structuredClone(partialOverview);
-  unconvertible.totals.observed_live = { by_currency: [{ currency: "USD", amount: "80.00" }, { currency: "JPY", amount: "1000.00" }], included: 2, eligible: 3, has_stale: false };
-  assert.ok(isN1Overview(unconvertible), "an observed_live with an unconvertible currency is a valid read");
-  for (const [name, overview] of [["omitted observed_live (physical_identity_unverified)", unverifiedOverview], ["unknown book with observed_live set", unknownBook], ["unconvertible observed_live currency", unconvertible]]) {
-    {
-      const html = heroOf(overview);
-      assert.equal(html.includes("$80") || html.includes("1,000") || html.includes("1000"), false, `${name}: fails closed, no observed NAV`);
-      assert.equal(/\bnull\b|undefined|NaN/.test(html), false, `${name}: no literal null or NaN`);
-      assert.match(html, /mrd-v5big"><span>—<\/span>/, `${name}: the headline stays unknown`);
-    }
-  }
-  // A strict total still wins over the observed fallback.
-  const strict = structuredClone(partialOverview);
-  strict.totals.nav = "500.00";
-  assert.equal(heroOf(strict).includes("$80"), false, "a strict total is never replaced by the observed sum");
-}
-
-console.log("console_v2_overview_fx_and_ui_validation: PASS (fx conversion, honest return windows, fail-closed overview totals and overviewFx, card/hero privacy and stale)");
+console.log("console_v2_overview_fx_and_ui_validation: PASS (base currency conversion, account names, fail-closed observed totals and overviewFx)");

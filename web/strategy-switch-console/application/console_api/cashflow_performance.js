@@ -8,6 +8,11 @@ export function intervalFlows(payload, currency, start, end) {
   let windows;
   try { windows = normalizeExternalFlow(payload, { maxWindows: 4096, maxRecords: 4096 }).windows; }
   catch { return null; }
+  return completeIntervalFlows(windows, currency, start, end);
+}
+
+// Reuse one normalized history for all session boundaries.
+export function completeIntervalFlows(windows, currency, start, end) {
   const a = instant(start), b = instant(end);
   if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return null;
   const rows = windows.filter(w => !w.time_precision && w.currency === currency && w.coverage === "complete"

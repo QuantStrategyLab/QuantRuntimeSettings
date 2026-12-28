@@ -1,10 +1,11 @@
 // Desk single page states, rendered through the real HomePage (useDeskLoad replaced by a synchronous stub):
 // a failed credentials read is unknown (never an empty list), each endpoint carries its own sample marker,
-// a save whose account cannot be re-read pauses changes visibly, and the page copy is bilingual with no raw keys.
+// a save whose account cannot be re-read pauses changes visibly, and the page copy is English with no raw keys.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { en as DESK_EN } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
+import { portfolioFixture } from "./helpers/portfolio-fixture.mjs";
 import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const frontendDir = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
@@ -17,20 +18,20 @@ const stubLoad = { name: "stub-use-desk-load", setup(build) {
     export function useDeskLoad(loader) {
       const endpoint = loader();
       const result = globalThis.__deskResults[endpoint];
-      return { load: result === "failed" ? { state: "failed" } : { state: "ready", result }, reload() {} };
+      return { load: result === "failed" ? { state: "failed", kind: "other" } : { state: "ready", result }, reload() {} };
     }` }));
 } };
 const compiled = (await feRequire("esbuild").build({
   stdin: { resolveDir: frontendDir + "src", loader: "tsx", contents: `
     export { HomePage } from "./desk/home/HomePage";
-    export { RiskCard } from "./desk/home/SideCards";
+    export { LossSetting } from "./desk/home/LossSetting";
     export { loadRiskState, saveRiskTierSafely, riskBlockedReason } from "./desk/home/risk";` },
   bundle: true, platform: "node", format: "cjs", jsx: "automatic", logLevel: "silent", loader: { ".css": "empty" },
   plugins: [stubLoad], external: ["react", "react-dom", "react-dom/server", "react/jsx-runtime"], write: false,
 })).outputFiles[0].text;
 const mod = { exports: {} };
 new Function("require", "module", "exports", compiled)(feRequire, mod, mod.exports);
-const { HomePage, RiskCard, loadRiskState, saveRiskTierSafely, riskBlockedReason } = mod.exports;
+const { HomePage, LossSetting, loadRiskState, saveRiskTierSafely, riskBlockedReason } = mod.exports;
 
 const fixture = name => JSON.parse(readFileSync(new URL(`./fixtures/desk/${name}.json`, import.meta.url), "utf8"));
 const NOW = "2030-01-08T15:00:00Z";
@@ -44,68 +45,71 @@ const credentialsOk = { ok: true, schema_version: "qsl.desk.credentials.v1", gen
 const live = data => ({ data, source: "live", scenario: null });
 const mock = data => ({ data, source: "mock", scenario: "ok" });
 const baseResults = () => ({
-  overview: live(overviewData), credentials: live(credentialsOk), performance: live(fixture("n1-performance.ok")),
+  overview: live(overviewData), credentials: live(credentialsOk), portfolio: live(portfolioFixture()),
   ribbon: live(fixture("n1-ribbon.ok")), accounts: live(fixture("n1-accounts.ok")), alertDelivery: live({ ok: true, schema_version: "qsl.desk.alert_delivery.v1", generated_at: NOW, channel: { name: "Telegram", status: { status: "unknown", reason: "never_read", observed_at: null } }, last_delivery: null, digest: null }), overviewFx: {},
 });
-const page = ({ results = {}, drawer = null } = {}) => {
+const page = ({ results = {}, route = {}, stopOpen = false } = {}) => {
   globalThis.__deskResults = { ...baseResults(), ...results };
   const probe = Object.fromEntries(Object.keys(globalThis.__deskResults).map(name => [name, () => name]));
   globalThis.document = { documentElement: { dataset: {} } };
   const html = renderToStaticMarkup(h(HomePage, {
-    api: probe, t: deskTranslate, masked: false, theme: "light", drawer, drawerAccount: null, timeZone: "UTC", nowIso: NOW,
-    onDrawer() {}, onCloseDrawer() {}, onTheme() {}, onApprovals() {},
+    api: probe, t: deskTranslate, masked: false, theme: "light", timeZone: "UTC", nowIso: NOW, stopOpen,
+    route: { area: "overview", focus: null, account: null, decision: null, ...route },
+    onRoute() {}, onTheme() {}, onTodo() {}, onToggleMask() {}, onSignOut() {},
   }));
   delete globalThis.document;
   return html;
 };
-const section = (html, marker) => html.match(new RegExp(`<section[^>]*${marker}[\\s\\S]*?</section>`))?.[0] ?? "";
-const count = (html, needle) => html.split(needle).length - 1;
+/** One area of the page; every area is rendered, only the chosen one is visible. */
+const area = (html, id) => html.split(/(?=<div class="mrd-area"|<dialog)/).find(part => part.includes(`data-area="${id}"`)) ?? "";
+const tokens = html => { const part = area(html, "accounts"); return part.slice(part.indexOf('id="desk-tokens"')); };
 
-// 1. A failed credentials read is unknown on the token card, the account list and the credentials drawer.
+// 1. A failed credentials read is unknown in the token section and in the to-do list, never an empty list.
 {
-  const unknown = "Credential status unknown";
-  const failed = page({ results: { credentials: "failed" }, drawer: "cred" });
-  assert.ok(section(failed, "mrd-v5tokens").includes(unknown) && section(failed, "mrd-v5tokens").includes('data-unknown="true"'), `the token card says unknown`);
-  assert.equal(section(failed, "mrd-v5tokens").includes("Nothing needs attention"), false, `not "nothing needs attention"`);
-  assert.ok(section(failed, "mrd-v5accounts").includes(unknown), `the account list says unknown`);
-  const drawer = failed.match(/<dialog[\s\S]*?<\/dialog>/g)?.find(part => part.includes("Tokens themselves are never shown")) ?? "";
-  assert.ok(drawer.includes(unknown), `the credentials drawer says unknown`);
-  assert.equal(drawer.includes("No login tokens to show"), false, `the drawer is not an empty list`);
-  assert.equal(count(failed, 'data-unknown="true"'), 3, `exactly the three credential surfaces`);
-  const ok = page({ drawer: "cred" });
-  assert.equal(ok.includes(unknown), false, `a good read shows no unknown state`);
+  const unknown = "The state of the login tokens is not known right now.";
+  const failed = page({ results: { credentials: "failed" } });
+  assert.ok(tokens(failed).includes(unknown) && tokens(failed).includes('data-unknown="true"'), "the token section says unknown");
+  assert.equal(tokens(failed).includes("No login tokens to show"), false, "it is not an empty list");
+  assert.ok(area(failed, "overview").includes("1 thing needs your decision") && area(failed, "overview").includes("not every source could be checked"), "the to-do list says it is incomplete");
+  const ok = page();
+  assert.equal(ok.includes(unknown), false, "a good read shows no unknown state");
+  assert.ok(tokens(ok).includes("IBKR Flex"));
+}
+
+// 1b. Exactly one area is visible, each keeps its heading, and a failed overview read has one retry per area that needs it.
+{
+  for (const id of ["overview", "accounts", "settings", "activity"]) {
+    const html = page({ route: { area: id } });
+    assert.deepEqual([...html.matchAll(/<div class="mrd-area" data-area="(\w+)"(?! hidden)/g)].map(match => match[1]), [id]);
+    assert.equal(html.match(/<h1/g).length, 4);
+  }
+  const failed = page({ results: { overview: "failed" } });
+  for (const id of ["overview", "accounts", "settings"]) assert.equal(area(failed, id).split("Retry").length - 1, 1, `${id} offers one retry`);
+  assert.match(area(failed, "overview"), /How it is going/, "the result still shows");
+  assert.match(area(failed, "settings"), /Sign out/, "signing out still works");
 }
 
 // 2. Each endpoint carries its own sample marker, even while the overview is live.
 {
-  const marker = 'data-sample="true"';
-  assert.equal(page({ drawer: "run" }).includes(marker), false, "all live: no marker anywhere");
-  {
-    const label = "Sample data";
-    const perf = page({ results: { performance: mock(fixture("n1-performance.ok")) } });
-    assert.ok(section(perf, "mrd-v5hero-chart").includes(marker) && section(perf, "mrd-v5hero-chart").includes(label), `the hero chart is marked for a mock performance read`);
-    assert.equal(section(perf, "mrd-v5tokens").includes(marker), false, `and only the hero`);
-    const cred = page({ results: { credentials: mock(credentialsOk) }, drawer: "cred" });
-    assert.ok(section(cred, "mrd-v5tokens").includes(marker), `the credentials card is marked`);
-    const credDrawer = cred.match(/<dialog[\s\S]*?<\/dialog>/g)?.find(part => part.includes("Tokens themselves are never shown")) ?? "";
-    assert.ok(credDrawer.includes(marker) && credDrawer.includes(label), `the marker is inside the credentials drawer element`);
-    assert.equal(cred.replace(credDrawer, "").includes(marker), true, `and separately on the card outside the drawer`);
-    assert.equal(section(cred, "mrd-v5hero").includes(marker), false, `not the hero`);
-    const run = page({ results: { ribbon: mock(fixture("n1-ribbon.ok")) }, drawer: "run" });
-    const runDrawer = run.match(/<dialog[\s\S]*?<\/dialog>/g)?.find(part => part.includes("How it is running")) ?? "";
-    assert.ok(runDrawer.includes(marker) && runDrawer.includes(label), `the run drawer's ribbon area is marked`);
-    assert.equal(section(run, "mrd-v5hero").includes(marker), false, `not the hero`);
-  }
+  const marker = 'data-sample="true"', label = "Sample data";
+  assert.equal(page().includes(marker), false, "all live: no marker anywhere");
+  const marked = (results, where) => {
+    const html = page({ results });
+    assert.equal(html.split(marker).length - 1, 1, "only the block that holds sample data is marked");
+    assert.ok(where(html).includes(marker) && where(html).includes(label));
+  };
+  marked({ portfolio: mock(portfolioFixture()) }, html => area(html, "overview"));
+  marked({ credentials: mock(credentialsOk) }, tokens);
+  marked({ ribbon: mock(fixture("n1-ribbon.ok")) }, html => area(html, "activity"));
+  marked({ alertDelivery: mock({ ...baseResults().alertDelivery.data }) }, html => area(html, "activity"));
 }
 
 // 3. After a successful save, anything wrong with the re-read pauses changes and says so; a failed POST is a plain failed save.
 {
   const settings = { operations: { save_risk_preference: true }, risk: { preference: "BALANCED_COMPOUNDING", revision: 3 }, identity: { k: 1 } };
   const state = await loadRiskState(["ibkr/a"], false, async () => structuredClone(settings));
-  const book = fixture("n1-overview.ok").book.value;
-  const totals = fixture("n1-overview.ok").totals;
-  const cardOf = (risk) => renderToStaticMarkup(h(RiskCard, { book, selected: "ibkr/a", tiers: {}, gateOpen: true, notice: risk.notices["ibkr/a"] ?? null, totals, onPick() {},
-    blockedReason: riskBlockedReason({ mock: false, target: "ibkr/a", allowed: risk.allowed, loading: false }) }));
+  const book = [{ ...fixture("n1-overview.ok").book.value[0], target_id: "ibkr/a", platform: "ibkr" }];
+  const cardOf = risk => renderToStaticMarkup(h(LossSetting, { t: deskTranslate, book, account: "ibkr/a", onAccount() {}, risk, mock: false, report: null, hidden: false, onReview() {} }));
   const save = (risk, post, loadSettings) => saveRiskTierSafely({ target: "ibkr/a", tier: "GROWTH_COMPOUNDING", risk, mock: false, post, loadSettings });
   const rereads = {
     "the re-read rejects": async () => { throw Error("read failed"); },
@@ -154,15 +158,13 @@ const count = (html, needle) => html.split(needle).length - 1;
 {
   const settingsFor = revision => ({ operations: { save_risk_preference: true }, risk: { preference: "BALANCED_COMPOUNDING", revision }, identity: { k: revision } });
   const two = await loadRiskState(["ibkr/a", "schwab/b"], false, async (platform) => settingsFor(platform === "ibkr" ? 3 : 5));
-  const book = fixture("n1-overview.ok").book.value;
-  const totals = fixture("n1-overview.ok").totals;
-  const card = (risk, selected) => renderToStaticMarkup(h(RiskCard, { book, selected, tiers: {}, gateOpen: true, notice: selected ? risk.notices[selected] ?? null : null, totals, onPick() {} }));
+  const book = ["ibkr/a", "schwab/b"].map(target_id => ({ ...fixture("n1-overview.ok").book.value[0], target_id, platform: target_id.split("/")[0] }));
+  const card = (risk, account) => renderToStaticMarkup(h(LossSetting, { t: deskTranslate, book, account, onAccount() {}, risk, mock: false, report: null, hidden: false, onReview() {} }));
   const savedUnread = "Saved, but the account settings could not be re-read";
   const a = await saveRiskTierSafely({ target: "ibkr/a", tier: "GROWTH_COMPOUNDING", risk: two, mock: false, post: async () => {}, loadSettings: async () => ({}) });
   assert.equal(a.risk.allowed["schwab/b"], true, "B is still allowed");
   assert.ok(card(a.risk, "ibkr/a").includes(savedUnread), "A shows its pause");
   assert.equal(card(a.risk, "schwab/b").includes(savedUnread), false, "B shows no notice");
-  assert.equal(card(a.risk, null).includes(savedUnread), false, "the all-accounts view shows none");
   const b = await saveRiskTierSafely({ target: "schwab/b", tier: "GROWTH_COMPOUNDING", risk: a.risk, mock: false, post: async () => {}, loadSettings: async () => settingsFor(6) });
   assert.equal(b.ok, true);
   assert.ok(card(b.risk, "ibkr/a").includes(savedUnread), "A still shows its notice after B saved");
@@ -200,25 +202,25 @@ const leakedKeys = (html) => {
   const withRaw = structuredClone(overviewData);
   withRaw.needs_you = { ...withRaw.needs_you, value: [rawNeed] };
   {
-    assert.deepEqual(leakedKeys(page({ drawer: "appr", results: { overview: live(withRaw) } })), [undefinedKey], `a key missing from both dictionaries is reported`);
+    assert.deepEqual(leakedKeys(page({ results: { overview: live(withRaw) } })), [undefinedKey], `a key missing from both dictionaries is reported`);
   }
 }
 {
-  const literals = ["All accounts", "Risk level", "Login tokens", "Accounts", "Budget"];
-  const drawers = [null, "acct", "cred", "appr", "run", "pref", "risk"];
-  {
-    const html = page();
-    for (const text of literals) assert.ok(html.includes(text), `the home page shows "${text}"`);
-    for (const drawer of drawers) {
-      const rendered = page({ drawer, results: { credentials: mock(credentialsOk), logs: mock({ ok: true, items: [] }) } });
-      const leaked = leakedKeys(rendered);
-      assert.deepEqual(leaked, [], `${drawer}: no raw dictionary key is rendered`);
-    }
-  }
+  const literals = ["All accounts", "How it is going", "Login tokens", "How much may it fall for a while?", "Recent"];
+  const target = overviewData.book.value[0].target_id;
+  const html = page();
+  for (const text of literals) assert.ok(html.includes(text), `the page shows "${text}"`);
+  const pages = { plain: {}, account: { route: { area: "accounts", account: target } }, "unknown account": { route: { area: "accounts", account: "x/y" } }, stop: { stopOpen: true },
+    ...Object.fromEntries(["overview", "portfolio", "credentials", "ribbon", "accounts", "alertDelivery"].map(name => [`${name} failed`, { results: { [name]: "failed" } }])),
+    "not started": { results: { portfolio: mock(portfolioFixture("degraded")) } } };
+  for (const [name, options] of Object.entries(pages)) assert.deepEqual(leakedKeys(page(options)), [], `${name}: no raw dictionary key is rendered`);
   {
     const expected = DESK_EN["overview.needs.credential.title"];
     assert.ok(typeof expected === "string" && expected !== "overview.needs.credential.title", `the dictionary defines the needs-you copy`);
-    assert.ok(page({ drawer: "appr" }).includes(expected), `the needs-you key renders the dictionary copy`);
+    assert.ok(page().includes(expected), `the needs-you key renders the dictionary copy`);
+    const worker = readFileSync(new URL("../web/strategy-switch-console/application/desk/overview.js", import.meta.url), "utf8");
+    const sent = [...worker.matchAll(/"(overview\.needs\.[a-z_.]+\.(?:title|detail\w*))"/g)].map(match => match[1]);
+    assert.ok(sent.length >= 3 && sent.every(key => DESK_EN[key]), "every text key that the Worker sends has copy");
   }
 }
 
