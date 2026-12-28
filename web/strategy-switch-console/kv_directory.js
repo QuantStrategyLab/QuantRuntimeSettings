@@ -91,6 +91,14 @@ function mirrorStateChanged(before, state) {
     || JSON.stringify(before.last_error) !== JSON.stringify(state.last_error);
 }
 
+/** A written name starts over; false when it was not marked as absent. */
+function seenAgain(state, written) {
+  const marked = Object.entries(state.absent ?? {});
+  const left = marked.filter(([key]) => key !== written);
+  state.absent = Object.fromEntries(left);
+  return left.length < marked.length;
+}
+
 /** Drops a name whose record is gone: two complete scans, most of a day apart, did not list it. */
 function dropAbsent(state, seen, now) {
   const before = state.absent ?? {};
@@ -164,10 +172,7 @@ export class KvDirectory {
     };
     if (command.action === "put") {
       if (!indexedKey(command.key) || typeof command.value !== "string") throw Error("kv_directory_invalid_write");
-      if (state.absent?.[command.key]) {
-        delete state.absent[command.key];
-        await this.storage.put(STATE_KEY, state);
-      }
+      if (seenAgain(state, command.key)) await this.storage.put(STATE_KEY, state);
       // Register before writing the record. A failed response can be retried
       // without leaving a successfully written record undiscoverable.
       if (!state.keys.includes(command.key)) {

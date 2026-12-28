@@ -25,8 +25,11 @@ export function holdingGroups(env) {
   } catch { return DEFAULT_GROUPS; }
 }
 
-/** Null when one position has no value in the account currency: a partial split would be a wrong one. */
-export function holdingsOf({ positions, total, date, currency }, groups) {
+/**
+ * Null when one position has no value in the account currency: a partial split would be a wrong one.
+ * `cash` is the reported cash. Without it the positions cover the whole account and the rest is cash.
+ */
+export function holdingsOf({ positions, total, date, currency, cash }, groups) {
   if (!Array.isArray(positions) || !date || !(total > 0)) return null;
   const values = new Map();
   let invested = 0;
@@ -38,9 +41,13 @@ export function holdingsOf({ positions, total, date, currency }, groups) {
     values.set(id, (values.get(id) ?? 0) + value);
     invested += value;
   }
-  const cash = total - invested;
-  if (cash < -TIMING_SHARE * total) return null;
-  if (cash > 0) values.set("cash", cash);
+  const rest = Math.max(0, total - invested);
+  if (invested - total > TIMING_SHARE * total) return null;
+  // The inventory may leave out holdings that are no stocks. Only reported cash is called cash.
+  const unlisted = cash === undefined ? 0 : Math.max(0, rest - Math.max(0, cash));
+  const other = unlisted > TIMING_SHARE * total ? unlisted : 0;
+  values.set("other", (values.get("other") ?? 0) + other);
+  values.set("cash", rest - other);
   return { date, currency, groups: [...groups, ...REST].flatMap(({ id, label, tone }) =>
     values.get(id) > 0 ? [{ id, label, tone, value: Number(values.get(id).toFixed(2)) }] : []) };
 }
@@ -49,7 +56,8 @@ export function holdingsOf({ positions, total, date, currency }, groups) {
 export function accountHoldings(row, groups) {
   const [balance, ...more] = row?.balances ?? [];
   if (!balance || more.length || row.positions_complete !== true) return null;
-  return holdingsOf({ positions: row.positions, total: Number(balance.net_assets),
+  const reported = row.cash?.find(item => item.currency === balance.currency)?.cash_balance ?? balance.total_cash ?? NaN;
+  return holdingsOf({ positions: row.positions, total: Number(balance.net_assets), cash: Number(reported) || 0,
     date: row.observation_date, currency: balance.currency }, groups);
 }
 

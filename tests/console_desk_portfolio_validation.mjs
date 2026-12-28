@@ -121,6 +121,7 @@ for (const values of [[0, 0.0001], [0, 0.17, -0.02], [0, -0.4], [0, 3.2]]) {
   says("todo", { todo: 1 });
   says("unknown", trading({ live: run("unknown") }));
   says("warned", trading({ paper: run("warned") }));
+  says("warned", trading({ intraday: { phase: "running", shadow: false, warned: true } }), "an intraday problem is never \"nothing to do\"");
   says("loading", trading({ live: undefined }), "a program that was not read yet is not running");
   says("stopped_live", trading({ live: run("stopped") }));
   says("stopped_paper", trading({ paper: run("stopped") }));

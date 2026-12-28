@@ -50,7 +50,8 @@ export function IntradayCard({ record, ops, nowIso, session, masked, readOnly, r
   const phase = untracked ? failed ? "unconfirmed" : "sent" : view.phase;
   const shadow = report?.mode === "shadow";
   const at = untracked ? last.started : ops?.stops[0]?.requested_at ?? null;
-  useEffect(() => { onBrief?.({ phase, shadow, at }); }, [phase, shadow, at]);
+  const warned = phase === "running" && problem !== null;
+  useEffect(() => { onBrief?.({ phase, shadow, at, warned }); }, [phase, shadow, at, warned]);
   if (phase === "loading") return null;
 
   const waiting = !!last && !last.message;
@@ -58,7 +59,7 @@ export function IntradayCard({ record, ops, nowIso, session, masked, readOnly, r
   const ago = agoFrom(nowIso);
   const checked = report && (report.sampled_at ?? report.generated_at);
   const today = checked && tradingDay(checked) === tradingDay(nowIso);
-  const sentence = phase === "running" && problem ? { text: "Running, but something needs a look.", tone: "warn" as const } : SENTENCES[phase];
+  const sentence = warned ? { text: "Running, but something needs a look.", tone: "warn" as const } : SENTENCES[phase];
   const trade = report?.last_trade;
 
   async function submit(next: Prompt) {

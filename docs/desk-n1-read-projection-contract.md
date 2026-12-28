@@ -372,8 +372,8 @@ close and `null` when the history cannot be read.
 - `holdings` splits the latest value of a portfolio, and of each account in
   `GET /api/desk/overview`, into named groups. `PORTFOLIO_HOLDING_GROUPS`
   replaces the default groups with a JSON list of `id`, `label`, `tone` and
-  `symbols`. Symbols outside every group appear as "Other", the rest of the
-  value as "Cash". One unknown position value or currency makes the whole
+  `symbols`. Symbols outside every group appear as "Other", and so do assets
+  that an account inventory leaves out. Only reported cash is called "Cash". One unknown position value or currency makes the whole
   split null. For PAPER it needs `shares` in the official close and the stored
   prices of that day.
 - Unknown flow coverage leaves returns null. Each read retries the link.

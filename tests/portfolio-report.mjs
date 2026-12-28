@@ -92,6 +92,8 @@ test("the money split adds up, follows its configuration and is unknown rather t
   for (const bad of [null, [held("QLD", null)], [held("QLD", "40", "HKD")], [held("QLD", "140")]]) assert.equal(split(bad), null);
   const row = { balances: [{ net_assets: "100", currency: "USD" }], observation_date: dates[0], positions: [], positions_complete: true };
   assert.equal(accountHoldings({ ...row, positions_complete: false }, groups), null);
+  const partly = accountHoldings({ ...row, positions: [held("QLD", "40")], cash: [{ currency: "USD", cash_balance: "10" }] }, groups);
+  assert.deepEqual(partly.groups.map(g => [g.id, g.value]), [["growth", 40], ["other", 50], ["cash", 10]], "assets outside the inventory are never called cash");
   const one = accountHoldings(row, groups);
   assert.equal(sumHoldings([one, one]).groups[0].value, 200);
   assert.equal(sumHoldings([one, null]), null);

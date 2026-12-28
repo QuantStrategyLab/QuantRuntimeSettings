@@ -8,7 +8,13 @@ export interface ProgramBrief {
   /** When the latest stop was requested. */
   at: string | null;
 }
-export interface IntradayBrief { phase: IntradayPhase; shadow: boolean; at?: string | null }
+export interface IntradayBrief {
+  phase: IntradayPhase;
+  shadow: boolean;
+  at?: string | null;
+  /** It runs, but reported a problem. */
+  warned?: boolean;
+}
 export interface TradingBrief { paper?: ProgramBrief; live?: ProgramBrief; intraday?: IntradayBrief }
 
 /** A stop on file still needs a person. */
@@ -54,7 +60,8 @@ const ORDER: readonly [HeadlineId, (facts: HeadlineFacts) => boolean][] = [
   ["unread", facts => facts.overview === "failed"],
   ["todo", facts => (facts.todo ?? 0) > 0],
   ["unknown", facts => any(facts, "unknown") || intradayIs(facts, INTRADAY_UNKNOWN)],
-  ["warned", facts => any(facts, "warned") || intradayIs(facts, ["stopped"])],
+  ["warned", facts => any(facts, "warned") || intradayIs(facts, ["stopped"])
+    || (facts.trading?.intraday?.warned === true && intradayIs(facts, ["running"]))],
   ["loading", facts => facts.overview === "loading" || facts.report === "loading"
     || (facts.trading !== null && (!facts.trading.live || !facts.trading.paper || any(facts, "loading")))],
   ["stopped_live", facts => facts.trading?.live?.state === "stopped" && facts.trading.paper?.state === "running"],
