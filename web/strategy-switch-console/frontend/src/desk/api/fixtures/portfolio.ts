@@ -16,14 +16,15 @@ const wave = (i: number, scale: number, phase: number) => scale * (Math.sin(i * 
 function run({ dates, value, weight, lead, flows = {}, skipped = [] }: {
   dates: readonly string[]; value: number; weight: number; lead: number; flows?: Record<string, number>; skipped?: readonly string[];
 }): PortfolioPoint[] {
-  const side = { me: { value, index: 1 }, qqq: { value, index: 1 }, spy: { value, index: 1 }, mix: { value, index: 1 } };
+  const start = { value, index: 1 };
+  const side = { me: { ...start }, qqq: { ...start }, spy: { ...start }, dia: { ...start }, iwm: { ...start }, mix: { ...start } };
   let peak = 1, paid = value;
   return dates.flatMap((date, i): PortfolioPoint[] => {
     const flow = i ? flows[date] ?? 0 : 0;
     if (i) {
       const qqq = 0.0011 + wave(i, 0.006, 0), spy = 0.0006 + wave(i, 0.004, 0.4);
-      const moves = { qqq, spy, mix: weight * qqq + (1 - weight) * 0.00015, me: lead + 0.75 * qqq + wave(i, 0.002, 2) };
-      for (const id of ["me", "qqq", "spy", "mix"] as const) {
+      const moves = { qqq, spy, dia: 0.0004 + wave(i, 0.0035, 1.1), iwm: -0.0003 + wave(i, 0.006, 2.2), mix: weight * qqq + (1 - weight) * 0.00015, me: lead + 0.75 * qqq + wave(i, 0.002, 2) };
+      for (const id of ["me", "qqq", "spy", "dia", "iwm", "mix"] as const) {
         side[id].index *= 1 + moves[id];
         side[id].value = side[id].value * (1 + moves[id]) + flow;
       }
@@ -36,11 +37,14 @@ function run({ dates, value, weight, lead, flows = {}, skipped = [] }: {
       date, value: side.me.value, linked_across_gap: skipped.includes(dates[i - 1]),
       flow: i ? flow : null, deposit: i ? Math.max(0, flow) : null, withdrawal: i ? Math.max(0, -flow) : null,
       index: side.me.index, peak, drawdown: 1 - side.me.index / peak, earned: side.me.value - paid,
-      qqq: { ...side.qqq }, spy: { ...side.spy }, mix: { ...side.mix },
+      qqq: { ...side.qqq }, spy: { ...side.spy }, dia: { ...side.dia }, iwm: { ...side.iwm }, mix: { ...side.mix },
       mark: i ? { dollars, pp: 100 * (side.me.index - side.mix.index), verdict: dollars >= 0 ? "ahead" : "behind" } : null,
     }];
   });
 }
+
+const GROUPS = [["stocks", "Stocks and gold", "a", 0.455], ["dividend", "Dividend stocks", "b", 0.195], ["trend", "Trend", "c", 0.1],
+  ["intraday", "Intraday", "open", 0.05], ["bonds", "Short-term bonds", "hatched", 0.2]] as const;
 
 function series(source: PortfolioSeries["source"], points: PortfolioPoint[], more: Partial<PortfolioSeries> = {}): PortfolioSeries {
   const last = points[points.length - 1];
@@ -49,7 +53,8 @@ function series(source: PortfolioSeries["source"], points: PortfolioPoint[], mor
     booked: { flow: last.flow, deposit: last.deposit, withdrawal: last.withdrawal },
     as_of: last.date, current: true, start: points[0].date, restarts: 0, gaps: 0,
     weekly: last.mark ? { date: last.date, ...last.mark } : null,
-    pilot: { level: "normal", book: "full", manual_trades: 0 }, ...more,
+    pilot: { level: "normal", book: "full", manual_trades: 0 },
+    holdings: { date: last.date, currency: "USD", groups: GROUPS.map(([id, label, tone, share]) => ({ id, label, tone, value: last.value * share })) }, ...more,
   };
 }
 
@@ -70,5 +75,5 @@ export const degraded = report([
   { source: "LIVE", accounts: 0, budget: 0.3, weight: 0.6, points: [], booked: null, as_of: null, current: false, start: null,
     restarts: 0, gaps: 0, weekly: null, pilot: { level: "unavailable", book: "unavailable", manual_trades: null } },
   series("PAPER", run({ ...paper, dates: weekdays("2026-09-01", "2026-10-27"), skipped: ["2026-10-08", "2026-10-09"] }),
-    { current: false, gaps: 1, booked: { flow: null, deposit: null, withdrawal: null }, pilot: { level: "one third", book: "simplified", manual_trades: null } }),
+    { current: false, gaps: 1, booked: { flow: null, deposit: null, withdrawal: null }, holdings: null, pilot: { level: "one third", book: "simplified", manual_trades: null } }),
 ]);

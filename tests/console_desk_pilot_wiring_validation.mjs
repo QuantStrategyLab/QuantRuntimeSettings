@@ -51,8 +51,8 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   assert.doesNotMatch(plain(paperHtml), /Permit enabledno/);
   assert.match(seen(paperHtml), /The trading approval ends in 14 days\. Renew it/);
   assert.doesNotMatch(plain(paperHtml), /Stopped\.|Running/);
-  assert.match(plain(paperHtml), /Unknown · The monitor did not report whether it checked calls/);
-  assert.match(plain(paperHtml), /resume · refused · REVIEW_REQUIRED.*register · completed · OK/);
+  assert.match(plain(paperHtml), /Unknown\. The monitor did not report whether it checked calls/);
+  assert.match(plain(paperHtml), /resume, refused, REVIEW_REQUIRED.*register, completed, OK/);
   assert.doesNotMatch(plain(paperHtml), /Request resume|Reset PAPER|Halted|Relay/);
   assert.match(plain(liveHtml), /State unknown.*Sampled unknown.*Haltedunknown/);
   assert.doesNotMatch(liveHtml, /data is old|Permit enabled|Capture registration/);
@@ -78,11 +78,11 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   assert.match(incident, /Stopping, not finished yet\. An order that was already sent can still go through.*Relay accepted/);
   assert.doesNotMatch(incident, /Run 123|Generation|00000000-0000/);
   assert.doesNotMatch(plain(render()[1]), /scheduler only/);
-  assert.match(incident, /Permit disabled yes · Jobs paused yes/);
+  assert.match(incident, /Permit disabled yes, Jobs paused yes/);
   assert.match(incident, /Run Cancel All in the broker app.*I ran Cancel All/);
   assert.match(seen(render()[0]), /not proven yet that no order is open\. Check open orders in the broker app/);
-  assert.match(incident, /Missing calls 1 · Failed calls 2 · Alerts today 3/);
-  assert.match(incident, /2 pending · 1 failed · 1 overdue.*12 min/);
+  assert.match(incident, /Missing calls 1, Failed calls 2, Alerts today 3/);
+  assert.match(incident, /2 pending, 1 failed, 1 overdue.*12 min/);
   assert.match(seen(render()[0]), /Alerts are overdue, so a warning may not reach you/);
   assert.match(seen(render()[0]), /1 planned run did not happen today.*2 runs failed today.*3 alerts were raised today/);
   assert.match(incident, /blocked.*submitted, cancel_requested, terminal, unknown.*PILOT_SMOKE_REVIEW/);
@@ -96,7 +96,7 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   full.controls.zero_check_pending = true;
   full.stops[0].check.samples[1].pending_reservations = null;
   full.stops[0].check.samples[1].reasons.pending_reservations = "LEASE_UNAVAILABLE";
-  assert.match(plain(render()[0]), /no order is open.*Sample 2.*unknown · LEASE_UNAVAILABLE/);
+  assert.match(plain(render()[0]), /no order is open.*Sample 2.*unknown, LEASE_UNAVAILABLE/);
   full.stops[0].request_id = crypto.randomUUID();
   full.monitor.counter_state = "read_failed";
   full.current = { ...full.current, source: "resume", permit: "may_be_enabled", jobs_paused: null };
@@ -104,7 +104,7 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   const timeout = render()[0];
   assert.match(timeout, /role="alert"><strong>Stop not confirmed\. Act now: check the broker app, send a new stop here, or use the backup stop on GitHub/);
   assert.match(timeout, /https:\/\/github.com\/demo\/ops\/actions\/workflows\/pilot-stop.yml/);
-  assert.match(plain(timeout), /Permit may be enabled.*Source resume.*Unknown · The monitor could not read the call counts.*Historical snapshot/);
+  assert.match(plain(timeout), /Permit may be enabled.*Source resume.*Unknown\. The monitor could not read the call counts.*Historical snapshot/);
   assert.doesNotMatch(plain(timeout), /QIO stopped|Missing calls|LEASE_UNAVAILABLE/);
   stop.requested_at = "2030-01-08T14:57:01Z";
   assert.doesNotMatch(render()[0], /Stop not confirmed/);
@@ -119,7 +119,7 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   // A lost receipt read, a lost summary and a full offline poll keep stop access.
   const assertFallback = html => {
     assert.match(html, />Pause<.*>Emergency stop<.*github.com\/demo\/ops\/actions\/workflows\/pilot-stop.yml/);
-    assert.match(html, /Cannot confirm stop state — if this is an emergency, run Cancel All in the broker app now/);
+    assert.match(html, /Cannot confirm stop state\. If this is an emergency, run Cancel All in the broker app now/);
     assert.doesNotMatch(html, /Request resume|Reset PAPER|Check zero now|Reconcile reset/);
   };
   ops = null;
@@ -470,9 +470,9 @@ for (const service of ["paper", "live"]) {
   const quiet = view(status => { status.approval.days_left = 60; });
   assert.match(quiet.seen, /Running normally\.Last checked 1 min ago\./);
   assert.doesNotMatch(quiet.seen, /Permit|Jobs|Relay|Alert delivery|Monitor|Registration|Could not be checked|Working orders|PILOT_|\d{4}-\d\d-\d\dT/);
-  assert.match(quiet.all, /Permit enabled · Jobs enabled/);
+  assert.match(quiet.all, /Permit enabled, Jobs enabled/);
   assert.match(calm.all, /Monitor.*Recent calls \(2\).*PILOT_QUOTE_TIME.*Recent decisions \(2\).*Working orders3/);
-  assert.match(calm.all, /Missing calls 0 · Failed calls 0 · Alerts today 0/);
+  assert.match(calm.all, /Missing calls 0, Failed calls 0, Alerts today 0/);
   const partial = view(status => {
     Object.assign(status.monitor, { counter_state: "read_failed", missing_calls: null, failed_calls: null, alerts_today: null });
     status.decisions_complete = false;
@@ -480,10 +480,10 @@ for (const service of ["paper", "live"]) {
     Object.assign(status.controls, { permit: "may_be_enabled", jobs: "unknown" });
   });
   assert.match(partial.seen, /State unknown.*Could not be checked: today.*s runs\. Check the broker app/);
-  assert.match(partial.all, /Unknown · The monitor could not read the call counts/);
+  assert.match(partial.all, /Unknown\. The monitor could not read the call counts/);
   assert.doesNotMatch(partial.all, /Missing calls|Failed calls|Alerts today/);
   assert.match(partial.seen, /The list of requests is incomplete, so the next step is not known/);
-  assert.match(partial.all, /register · completed/);
+  assert.match(partial.all, /register, completed/);
   assert.doesNotMatch(partial.all, /Awaiting resume|Request resume/);
   const call = (outcome, reasons, orders = ["terminal"], at = "2030-01-08T14:50:00Z") => status => { status.calls[1] = { at, outcome, reasons, orders }; };
   const cases = [
@@ -525,7 +525,7 @@ for (const service of ["paper", "live"]) {
   assert.match(view(undefined, [stop]).seen, /Stop not confirmed.*Run Cancel All in the broker app.*I ran Cancel All/);
   const unread = view(status => { status.stops = [{ ...base.services.paper.stops[0], jobs_paused: null }]; }, [stop]);
   assert.match(unread.seen, /The emergency stop is not complete: planned runs may still start\. Check the broker app/);
-  assert.match(unread.all, /Permit disabled yes · Jobs paused unknown/);
+  assert.match(unread.all, /Permit disabled yes, Jobs paused unknown/);
   // Stale evidence keeps the unconfirmed Cancel All on screen. Only a current closed emergency retires it.
   const readBack = status => { status.stops = [base.services.paper.stops[0]]; };
   const stale = view(status => { readBack(status); status.controls.as_of = "2030-01-08T14:40:00Z"; }, [stop]);
@@ -553,7 +553,7 @@ for (const service of ["paper", "live"]) {
   }
   await viewer.find("I ran Cancel All").props.onClick();
   await viewer.prompt("Emergency stop").onConfirm();
-  assert.match(viewer.text(), /Read-only verification · commands disabled.*Permit disabled · Jobs paused/);
+  assert.match(viewer.text(), /Read-only verification, commands disabled.*Permit disabled, Jobs paused/);
   assert.doesNotMatch(card(false).text(), /Read-only verification/);
 }
 

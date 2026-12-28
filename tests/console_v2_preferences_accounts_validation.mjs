@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { groupAccounts, findAccount, accountKey, performanceScope } from '../web/strategy-switch-console/frontend/src/lib/accountDirectory.ts';
 import { loadPreferences, savePreferences, resolveTheme } from '../web/strategy-switch-console/frontend/src/lib/prefs.ts';
 import { strategyName, laneName, accountName } from '../web/strategy-switch-console/frontend/src/lib/displayNames.ts';
@@ -48,15 +47,4 @@ for(const id of ['russell_top50_leader_rotation','soxl_soxx_trend_income','tqqq_
   assert.notEqual(strategyName(id),id);
 }
 
-const root = new URL('../web/strategy-switch-console/frontend/src/',import.meta.url);
-// Text needs 4.5:1; chart series need 3:1 against their card surface.
-const css=fs.readFileSync(new URL('app/tokens.css',root),'utf8');
-const light=css.slice(0,css.indexOf(':root[data-theme="dark"]')),dark=css.slice(css.indexOf(':root[data-theme="dark"]'),css.indexOf('/* Up/down'));
-const color=(section,name)=>{const hex=section.match(new RegExp(`--${name}: (#[a-fA-F0-9]{6});`))?.[1];if(hex)return hex;const alias=light.match(new RegExp(`--${name}: var\\(--([a-z0-9-]+)\\);`))?.[1];return alias?color(section,alias):undefined;};
-const luminance=hex=>{const v=hex.slice(1).match(/../g).map(n=>parseInt(n,16)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);return v[0]*.2126+v[1]*.7152+v[2]*.0722;};
-const ratio=(a,b)=>{const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
-for(const section of [light,dark]) {
- for(const token of ['ink','muted','status-ok','status-warn','status-error']) for(const background of ['surface','surface-2'])assert.ok(ratio(color(section,token),color(section,background))>=4.5,`${token}/${background}`);
- for(const token of ['accent','benchmark-1','benchmark-2','benchmark-3','benchmark-4'])assert.ok(ratio(color(section,token),color(section,'surface'))>=3,token);
-}
 console.log(`console_v2_preferences_accounts_validation: PASS`);

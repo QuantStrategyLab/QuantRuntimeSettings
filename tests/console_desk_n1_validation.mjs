@@ -171,8 +171,8 @@ assert.equal(coverageText({ state: "partial", included: 1, total: null, reasons:
 assert.equal(n1ReasonKey("mixed_currency"), "read.reason.mixed_currency");
 assert.equal(n1ReasonKey("brand_new_reason"), "read.reason.other");
 for (const key of ["read.reason.coverage_incomplete", "read.reason.mixed_currency", "read.reason.time_basis_unavailable",
-  "mode.unknown_chip", "todo.partial", "todo.unknown", "total.unread", "total.empty", "acct.no_value", "acct.token_unknown",
-  "act.unknown", "loss.unavailable", "loss.level.unavailable", "result.unavailable", "start.unread"]) {
+  "mode.unknown_chip", "todo.partial", "todo.unknown", "acct.unread", "acct.none", "acct.no_total", "acct.no_value", "acct.token_unknown",
+  "act.unknown", "loss.unavailable", "loss.does.unavailable", "result.broken", "start.unread"]) {
   assert.ok(DESK_EN[key], `missing ${key}`);
 }
 

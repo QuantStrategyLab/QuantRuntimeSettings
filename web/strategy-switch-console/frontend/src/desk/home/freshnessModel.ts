@@ -78,11 +78,6 @@ export function accountsFreshness(load: Loadable<DeskResult<N1Accounts>>, overvi
   });
 }
 
-/** The freshness a block shows as "data as of": null while loading, failed, or unknown-by-source. */
-export function readFreshness(state: FreshnessChipState): Freshness | null {
-  return state.kind === "read" ? { data_status: state.data_status, age_seconds: state.age_seconds } : null;
-}
-
 /** The tab became visible again: reload unless the data was loaded moments ago. */
 export const VISIBLE_REFRESH_MIN_GAP_MS = 30_000;
 export function shouldRefreshOnVisible(lastLoadedMs: number, nowMs: number, minGapMs = VISIBLE_REFRESH_MIN_GAP_MS): boolean {

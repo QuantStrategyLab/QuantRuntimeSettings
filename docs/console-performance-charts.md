@@ -1,9 +1,11 @@
 # Console performance charts
 
-The overview has one chart: the growth of the portfolio since its start against
-the comparison mix, QQQ and the S&P 500, each with the same deposits on the same
-days. The server calculates every value (`GET /api/desk/portfolio`); the page
-only draws it and marks breaks in the daily balances. There is no range or
+The overview has one chart: the return in percent since the start, against the
+Nasdaq 100, the S&P 500, the Dow Jones and the Russell 2000. Deposits and
+withdrawals are left out and dividends are included. The server calculates every
+value (`GET /api/desk/portfolio`); the page only draws it. Each line is named at
+its end, a break in the daily closes is hatched and not bridged, and an index
+without a value on the last day is named instead of drawn. There is no range or
 benchmark selection.
 
 The rules below cover the stored account history and the market benchmark reads

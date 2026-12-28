@@ -34,7 +34,7 @@ for (const [hash, search] of [
 }
 // Retired ?page= links open the area that answers them today; an unknown page opens the overview.
 for (const [page, area, focus] of [
-  ['health', 'accounts', 'tokens'], ['decisions', 'overview', 'todo'], ['accounts', 'accounts', null],
+  ['health', 'settings', 'tokens'], ['decisions', 'overview', 'todo'], ['accounts', 'accounts', null],
   ['strategies', 'settings', null], ['performance', 'overview', null], ['nope', 'overview', null],
 ]) {
   const route = parseRoute('', `?page=${page}`);

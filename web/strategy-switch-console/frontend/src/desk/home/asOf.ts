@@ -1,25 +1,20 @@
-import type { Freshness } from "../contract/types";
-import { formatAge, formatZonedTime, zoneLabel } from "../format.ts";
+import { formatZonedDay, formatZonedHm, resolveTimeZone, zoneLabel } from "../format.ts";
+import { dayText } from "./portfolioModel.ts";
 
-/** One block's data time: the instant its data was observed, how old that is, and whether it is current. */
-export interface AsOf {
-  at: string | null;
-  ageSeconds: number | null;
-  status: Freshness["data_status"];
+/** The calendar day of an instant in the shown zone: "2026-11-02". */
+export const zonedDate = (iso: string, timeZone?: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: resolveTimeZone(timeZone) });
+
+/** "10:42 ET" today, "10:42 ET on 2 November" on another day; an unknown time is said, never guessed. */
+export function whenText(iso: string | null, nowIso: string | undefined, timeZone?: string): string {
+  const time = iso && formatZonedHm(iso, timeZone);
+  if (!iso || !time) return "an unknown time";
+  const clock = `${time} ${zoneLabel(timeZone)}`;
+  if (nowIso && formatZonedDay(iso, timeZone) === formatZonedDay(nowIso, timeZone)) return clock;
+  return `${clock} on ${new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: resolveTimeZone(timeZone) })}`;
 }
 
-/** The observation instant, from an explicit stamp or from `now - age`; null when neither is known. */
-export function asOfFrom(freshness: Freshness, nowIso: string | undefined, observedAt: string | null = null): AsOf {
-  const stamp = observedAt ?? (freshness.age_seconds !== null && nowIso && Number.isFinite(Date.parse(nowIso))
-    ? new Date(Date.parse(nowIso) - freshness.age_seconds * 1000).toISOString().replace(/\.\d{3}Z$/, "Z")
-    : null);
-  return { at: stamp, ageSeconds: freshness.age_seconds, status: freshness.data_status };
-}
-
-/** "Data as of Nov 2, 14:26 ET · 6 min ago"; an unknown time is said, never guessed. */
-export function asOfText(asOf: AsOf, timeZone?: string): string {
-  const when = asOf.at ? formatZonedTime(asOf.at, timeZone) : null;
-  if (!when) return "Data time unknown";
-  const age = formatAge(asOf.ageSeconds);
-  return `Data as of ${when} ${zoneLabel(timeZone)}${age ? ` · ${age} ago` : ""}`;
+/** When something comes next: "Today, 15:55 ET" or "Thursday 5 November, 09:30 ET". */
+export function nextText(iso: string, nowIso: string | undefined, timeZone?: string): string {
+  const day = zonedDate(iso, timeZone);
+  return `${nowIso && day === zonedDate(nowIso, timeZone) ? "Today" : dayText(day, "weekday")}, ${formatZonedHm(iso, timeZone)} ${zoneLabel(timeZone)}`;
 }

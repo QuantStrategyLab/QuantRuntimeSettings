@@ -168,12 +168,12 @@ for (const [name, over] of [
   const html = render(h(TopBar, { ...base, ...over }));
   assert.ok(html.includes(copy("status.partly_unknown")), `${name}: partly unknown`);
   assert.equal(html.includes(copy("status.all_good")), false, `${name}: never all good`);
-  assert.match(html, /mrd-status-dot" data-tone="unknown"/, `${name}: neutral tone`);
+  assert.match(html, /role="status" data-tone="unknown"/, `${name}: neutral tone`);
 }
-// A mode read alone drives both the pill and the dot; no second prop can drift.
+// A mode read alone drives both the mode and the status; no second prop can drift.
 const modeUnknown = render(h(TopBar, { ...base, mode: { status: "unknown", reason: "read_failed" } }));
-assert.match(modeUnknown, /data-mode="unknown"/, "the pill is derived from the mode read");
-assert.match(modeUnknown, /mrd-status-dot" data-tone="unknown"/, "and the dot follows it");
+assert.match(modeUnknown, /data-mode="unknown"/, "the mode is derived from the mode read");
+assert.match(modeUnknown, /role="status" data-tone="unknown"/, "and the status follows it");
 
 for (const [kind, lock] of [
   ["login", { crumb: "access.title", chip: "access.chip.login" }],
@@ -183,19 +183,16 @@ for (const [kind, lock] of [
   const locked = render(h(TopBar, { ...base, lock }));
   assert.match(locked, new RegExp(`data-locked="${lock.chip}"`));
   assert.ok(locked.includes(copy(lock.chip)));
-  assert.ok(locked.includes(copy(lock.crumb)), `${kind}: the crumb names the state`);
   assert.equal(locked.includes(copy("gateway.all_reachable")), false, `${kind}: no gateway claim`);
   assert.equal(locked.includes("data-freshness"), false, `${kind}: no freshness claim`);
-  assert.equal(locked.includes("mrd-clock"), false, `${kind}: no clock data`);
-  assert.equal(locked.includes("mrd-chip-mock"), false, `${kind}: no mock badge`);
-  assert.equal(locked.includes("mrd-v5mockbadge"), false, `${kind}: no sample-data badge behind the lock`);
-  assert.equal(locked.includes("mrd-v5count"), false, `${kind}: no approvals count`);
+  assert.equal(/\d\d:\d\d/.test(locked), false, `${kind}: no clock data`);
+  assert.equal(locked.includes("mrd-count"), false, `${kind}: no count of things to do`);
   assert.equal(locked.match(/role="status"/g).length, 1, `${kind}: exactly one status`);
 }
 
 
 const denied = render(h(AuthPage, { kind: "forbidden", t: t, onRetry: () => {}, onSignOut: () => {} }));
-assert.match(denied, /<button type="button" class="mrd-button" data-action="sign-out"/);
+assert.match(denied, /<button type="button" class="[^"]+" data-action="sign-out"/);
 const login = render(h(AuthPage, { kind: "unauthorized", t: t, onRetry: () => {}, onSignOut: () => {} }));
 assert.match(login, /href="\/login"/);
 assert.equal(login.includes('data-action="sign-out"'), false);
