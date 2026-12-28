@@ -125,23 +125,23 @@ export const en = {
   "credentials.action.rotate": "Rotate",
 
   // To-do list and switch responses.
-  "needs_you.config_drift.title": "Platform read-back differs from saved config",
-  "needs_you.config_drift.detail": "Two settings differ: enabled, reserved_cash_ratio. Nothing changed automatically.",
-  "needs_you.config_drift.action": "Review diff",
-  "needs_you.credential_expiring.title": "Schwab refresh token expires within 1 day",
-  "needs_you.credential_expiring.detail": "Change it by hand before 2026-11-03 17:30 UTC.",
+  "needs_you.config_drift.title": "Saved settings and running settings differ",
+  "needs_you.config_drift.detail": "Two settings differ: whether the account trades, and how much cash it keeps. Nothing was changed automatically. Open the account and compare.",
+  "needs_you.config_drift.action": "Compare settings",
+  "needs_you.credential_expiring.title": "The Schwab login ends within 1 day",
+  "needs_you.credential_expiring.detail": "Renew it under Login tokens before 2026-11-03 17:30 UTC.",
   "needs_you.credential_expiring.action": "Open credentials",
-  "needs_you.drawdown_near_limit.title": "Drawdown near limit",
-  "needs_you.drawdown_near_limit.detail": "-14.1% against a -15.0% limit. Nothing was done automatically.",
+  "needs_you.drawdown_near_limit.title": "The loss is close to its limit",
+  "needs_you.drawdown_near_limit.detail": "It is 14.1% below its highest value; the limit is 15.0%. Nothing was done automatically. Decide whether to pause the account.",
   "needs_you.drawdown_near_limit.action": "View strategy",
-  "needs_you.data_stale.title": "Account facts are 39 hours old",
-  "needs_you.data_stale.detail": "Totals cover 4 of 6 accounts until facts refresh.",
+  "needs_you.data_stale.title": "Account data is 39 hours old",
+  "needs_you.data_stale.detail": "The total covers 4 of 6 accounts until the data is refreshed. Refresh the page.",
   "needs_you.data_stale.action": "Open accounts",
 
   // Sent as keys by the Worker (application/desk/overview.js) and translated here.
-  "overview.needs.credential.title": "IBKR Flex token needs rotation",
-  "overview.needs.credential.detail_known": "The expiry date is listed under Login tokens.",
-  "overview.needs.credential.detail_unknown": "Expiry unknown.",
+  "overview.needs.credential.title": "The IBKR report token needs renewal",
+  "overview.needs.credential.detail_known": "Renew it under Login tokens. The end date is listed there.",
+  "overview.needs.credential.detail_unknown": "Renew it under Login tokens. Its end date is not known.",
 
   // Alerts and message delivery.
   "alerts.mock.config_drift.title": "US Core Combo: saved value no longer matches the platform",

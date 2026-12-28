@@ -290,6 +290,21 @@ for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://por
   assert.equal(count(known([])), 0);
   assert.equal(count({ status: "unknown", reason: "read_failed", observed_at: null }), null, "an unreadable list is unknown, not zero");
   assert.equal(count(known([]), { dueTokens: 3, stopOpen: true }), 2);
+  // Internal names and codes are explained in plain words; the text as it was sent stays in the details.
+  const parts = item => { const html = todo([item]); const fold = /<details class="mrd-todo-raw">.*?<\/details>/s; return { seen: plain(html.replace(fold, "")), raw: plain(fold.exec(html)?.[0] ?? "") }; };
+  const sent = reason => ({ ...drift, id: "dormant:acct-1", title: "Demo · Dormant target drift", detail: `Detected ${reason}. Review runtime settings for acct-1.` });
+  for (const [reason, expected] of [["scheduler enabled", /Demo should be off, but may be trading.*check the broker app/], ["stored role active", /Demo is not in use, but is still saved as/],
+    ["conflicting gate sources", /Demo should be off, but this is not certain.*Check the broker app/], ["some new reason", /Demo should be off, but this is not certain/]]) {
+    const { seen, raw } = parts(sent(reason));
+    assert.match(seen, expected);
+    assert.doesNotMatch(seen, /Dormant|Detected|drift/i);
+    assert.ok(raw.includes(reason), "the code is in the details");
+  }
+  for (const kind of ["config_drift", "credential_expiring", "decision_pending", "drawdown_near_limit", "run_missed", "data_stale", "other"]) {
+    const { seen, raw } = parts({ ...drift, kind, title: "new_internal_code", detail: "reserved_cash_ratio" });
+    assert.doesNotMatch(seen, /_code|reserved_cash|todo\./, kind);
+    assert.match(raw, /new_internal_code.*reserved_cash_ratio/);
+  }
   // The one item settled in the list: a dormant account whose stored role still says active.
   const dormant = { ...drift, id: "dormant:acct-1", detail: "Stored role active without a runtime" };
   assert.match(todo([dormant], { onSavePaused: async () => {} }), />Save as paused</);

@@ -30,6 +30,11 @@ with a `qa` parameter):
 - `source-stale`, `api-stale` or `degraded`: every `/api/desk/*` read returns
   its degraded fixture (stale and unknown reads).
 - `source-error` or `desk-fail`: every `/api/desk/*` read returns 503.
+- `pilot-running`: PAPER, LIVE and the intraday part run normally.
+  `pilot-intraday-paused`, `pilot-intraday-shadow` and
+  `pilot-intraday-unreadable` change the intraday part only.
+  `pilot-live-unconfirmed`: a LIVE stop without confirmation. In every other
+  scenario the trading state is unknown.
 - `config-error`, `no-accounts`, `many-decisions` and the `performance*`
   scenarios only affect the legacy `/api/*` fixtures used by the Worker tests.
 

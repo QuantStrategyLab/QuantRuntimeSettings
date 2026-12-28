@@ -2,9 +2,10 @@ import { useState } from "react";
 import type { N1Read } from "../contract/n1";
 import type { NeedsYouItem } from "../contract/types";
 import { readValue } from "../api/n1.ts";
-import { deskText, type DeskTranslate } from "../i18n/index.ts";
+import type { DeskTranslate } from "../i18n/index.ts";
 import { deskHash } from "../router.ts";
 import { decisionIdOf, todoPlace } from "./links.ts";
+import { todoCopy } from "./todoCopy.ts";
 
 /** A dormant account whose stored role still says "active": the one item that is settled right here. */
 export const canSavePaused = (item: NeedsYouItem) => item.id.startsWith("dormant:") && item.target_id !== null
@@ -79,15 +80,17 @@ export function Todo(props: TodoProps) {
             ) : null}
             {items.map(item => {
               const place = todoPlace(item, book);
+              const copy = todoCopy(item, t);
               const settle = Boolean(onSavePaused) && canSavePaused(item);
               const error = saving.error?.id === item.id ? saving.error.reason : null;
               return (
                 <li key={item.id} data-kind={item.kind} data-selected-decision={linked(item) ? "true" : undefined}>
                   <div>
-                    <b>{deskText(item.title)}</b>{item.severity === "critical" ? <span className="mrd-tag" data-tone="block">{t("todo.critical")}</span> : null}
-                    <p>{deskText(item.detail)}</p>
+                    <b>{copy.title}</b>{item.severity === "critical" ? <span className="mrd-tag" data-tone="block">{t("todo.critical")}</span> : null}
+                    <p>{copy.detail}</p>
                     {settle ? <p className="mrd-v5note">{t("todo.role_note")}</p> : !place ? <p className="mrd-v5note">{t("todo.no_place")}</p> : null}
                     {error ? <p className="mrd-v5dn" role="alert">{t("todo.role_failed", { reason: error })}</p> : null}
+                    {copy.raw ? <details className="mrd-todo-raw"><summary>{t("todo.details")}</summary>{copy.raw.map(text => <p key={text}>{text}</p>)}</details> : null}
                   </div>
                   <p className="mrd-acts">
                     {settle ? (

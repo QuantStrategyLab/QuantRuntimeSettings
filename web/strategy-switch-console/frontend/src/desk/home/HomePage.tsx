@@ -26,6 +26,7 @@ import { LoginTokens } from "./LoginTokens";
 import { LossSetting } from "./LossSetting";
 import { accountName, accountRoleBadge, attentionCredentials, RISK_TIERS, type RiskTierId } from "./model.ts";
 import { Parts } from "./Parts";
+import type { IntradayBrief } from "./pilot-cards";
 import { PortfolioReport } from "./PortfolioReport";
 import { accountLines } from "./portfolioModel.ts";
 import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTierSafely, type RiskState } from "./risk";
@@ -51,19 +52,19 @@ export function modeErrorText(error: unknown, next: AccountModeId, pilotRow: boo
   const version = receipt?.stop_revision;
   const validVersion = version !== undefined && Number.isSafeInteger(version) && version > 0;
   const pilot = pilotRow || code.startsWith("pilot_");
-  if (next === "active" && pilot) return "Only the pilot decision workflow can resume this account.";
+  if (next === "active" && pilot) return "Trading here starts again only through an approved request. Use the stop controls on the Overview page.";
   if (code === "pilot_role_write_unconfirmed" && !validVersion) {
     return next === "active"
-      ? "Role write unconfirmed. Invalid stop revision. Verify before continuing."
-      : "Role write unconfirmed. Invalid stop revision. Follow the emergency stop procedure. Verify the account state.";
+      ? "It is not known whether the change was saved. Refresh the page and verify the account before you go on."
+      : "It is not known whether the stop was saved. Use the emergency stop on the Overview page. Verify the account in the broker app.";
   }
   if (code === "pilot_role_write_unconfirmed") {
     return receipt?.halted
-      ? `Stop saved (revision ${version}). Role write unconfirmed. Verify the account state.`
-      : `Resume recorded (revision ${version}). Role write unconfirmed. Verify before continuing.`;
+      ? `Stop saved (revision ${version}), but the new setting is not confirmed. Refresh the page and verify the account.`
+      : `Resume recorded (revision ${version}), but the new setting is not confirmed. Refresh the page and verify the account before you go on.`;
   }
-  if (next === "paused" || (pilot && next === "snapshot_only")) return `Stop unconfirmed. Follow the emergency stop procedure (${code}).`;
-  return `Failed to update switch (${code})`;
+  if (next === "paused" || (pilot && next === "snapshot_only")) return `Stop unconfirmed (${code}). Use the emergency stop on the Overview page and check the broker app.`;
+  return `The change is not confirmed (${code}). Refresh the page, then try again.`;
 }
 
 /** The level a link asks for: only an explicit ?tier=N or ?final=risk preselects one. */
@@ -96,6 +97,8 @@ export interface HomePageProps {
   /** The pause and stop controls. They stay mounted in one place, whatever else loads or fails. */
   controls?: ReactNode;
   stopOpen?: boolean;
+  /** What the stop controls know about the intraday part; absent when they are not shown. */
+  intraday?: IntradayBrief | null;
   onToggleMask: () => void;
   onTheme: (theme: "light" | "dark") => void;
   onTodo: (count: number | null) => void;
@@ -107,7 +110,7 @@ export interface HomePageProps {
 }
 
 /** Owns the reads and writes of the console and lays them out in four areas; only the chosen one is visible. */
-export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, timeZone, nowIso, refreshToken = 0, quotaShown = false, controls = null, stopOpen = false, onToggleMask, onTheme, onTodo, onFreshness, onSignOut, userLogin = null }: HomePageProps) {
+export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, timeZone, nowIso, refreshToken = 0, quotaShown = false, controls = null, stopOpen = false, intraday = null, onToggleMask, onTheme, onTodo, onFreshness, onSignOut, userLogin = null }: HomePageProps) {
   const overview = useDeskLoad<DeskResult<N1Overview>>(() => api.overview(), [api]);
   const portfolio = useDeskLoad<DeskResult<Report>>(() => api.portfolio(), [api]);
   const credentials = useDeskLoad<DeskResult<Credentials>>(() => api.credentials(), [api]);
@@ -279,7 +282,7 @@ export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, time
       <section className="mrd-panel" aria-labelledby="desk-parts-title">
         <div className="mrd-panel-head"><h2 id="desk-parts-title">{t("set.parts_title")}</h2></div>
         <p className="mrd-v5note">{t("set.parts_note")}</p>
-        <Parts t={t} report={report} />
+        <Parts t={t} report={report} intraday={intraday} />
       </section>
       <section className="mrd-panel" aria-labelledby="desk-display-title">
         <div className="mrd-panel-head"><h2 id="desk-display-title">{t("set.display_title")}</h2></div>

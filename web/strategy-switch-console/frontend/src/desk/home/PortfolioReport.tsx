@@ -35,6 +35,9 @@ function Result(props: ViewProps & { phase: ReportPhase }) {
   const start = series.start ? dayText(series.start, true) : "—";
   const mark = last.mark;
   const ratio = last.index === null ? null : last.index - 1;
+  // The weekly mark repeats the line above it on the day it is taken.
+  const same = (value: MixMark) => mark !== null && value.verdict === mark.verdict && pointsText(value) === pointsText(mark)
+    && moneyText(value.dollars, currency, { digits: wholeDigits(value.dollars) }) === moneyText(mark.dollars, currency, { digits: wholeDigits(mark.dollars) });
   return (
     <div className="mrd-v5result">
       <h3>{t(series.source === "PAPER" ? "result.since_paper" : "result.since", { date: start })}</h3>
@@ -48,7 +51,8 @@ function Result(props: ViewProps & { phase: ReportPhase }) {
         </p>
         {mark === null ? <p className="mrd-v5unk">{t("result.no_mix")}</p>
           : <p className="mrd-v5verdict" data-verdict={mark.verdict}>{Number(pointsText(mark)) === 0 ? t("result.even") : markText(mark, "result", props)}</p>}
-        <p className="mrd-v5note">{series.weekly ? markText(series.weekly, "result.weekly", props, { date: dayText(series.weekly.date) }) : t("result.no_weekly")}</p>
+        {series.weekly && same(series.weekly) ? null
+          : <p className="mrd-v5note">{series.weekly ? markText(series.weekly, "result.weekly", props, { date: dayText(series.weekly.date) }) : t("result.no_weekly")}</p>}
         <p className="mrd-v5note">{t("result.note")}</p>
       </>}
     </div>

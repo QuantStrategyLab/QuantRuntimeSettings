@@ -25,7 +25,7 @@ The console is a single page for one owner who does not need to know the technic
 
 | Area | Question it answers | Content |
 | --- | --- | --- |
-| Overview | What is everything worth, how is it going, do I have to do anything? | Total of all real accounts, to-do list, result since the start against the comparison mix, loss state, booked deposits and manual trades, pause and stop controls |
+| Overview | What is everything worth, how is it going, do I have to do anything? | Total of all real accounts, to-do list, result since the start against the comparison mix, loss state, booked deposits and manual trades, one state sentence per part with its warnings, pause and stop controls |
 | Accounts | Where is the money? | Every account with its own currency and converted value, PAPER accounts in a separate block, account details with the trading mode and cash flows, login tokens |
 | Settings | How much may it fall, and which parts run? | Loss tier as money and percent, parts of the portfolio, theme, hidden amounts, sign out |
 | Activity | What did the system do? | Recent and next runs, alerts, message delivery, data status |
@@ -36,6 +36,7 @@ Rules for the content:
 - PAPER never enters the total and always carries its own label, frame and colour.
 - A missing value is named as missing with its reason. It is never zero, and an unread source is never reported as "nothing to do" or "normal".
 - The system computes what it can. A setting asks only for what it cannot know and shows the consequence in money and percent. Strategy names, ratios and technical identifiers sit behind one "Details" level.
+- A to-do says in plain words what is wrong and what to do. An unknown code gets a general sentence and appears only under "Details".
 - A control exists only when a write route exists. Without a route the current value is shown read-only, or as not reported.
 - The trading mode, loss tier, pause, resume and stop keep their own permissions and confirmations. "Stop" in the bar only leads to the controls.
 - Reading, hiding amounts and refreshing never write.

@@ -75,10 +75,10 @@ const modeButton = label => findElement(globalThis.__captured.modeTree, el => el
 for (const [role, stop, selected, listed, label] of [
   ["paused", null, false, "Stop unconfirmed", "Stop unconfirmed"],
   // Both the stale KV and transient read failure cases in pilot_stop_validation produce this row.
-  ["paused", { halted: false, reason: "resume", stop_revision: 2 }, false, "Stop unconfirmed", "Durable stop cleared · revision 2"],
-  ["active", { halted: true, reason: "paused", stop_revision: 3 }, false, "Stop unconfirmed", "Stop unconfirmed · Durable stop active · revision 3"],
-  ["paused", { halted: true, reason: "snapshot_only", stop_revision: 4 }, false, "Stop unconfirmed", "Stop unconfirmed · Durable stop active · revision 4"],
-  ["paused", { halted: true, reason: "paused", stop_revision: 3 }, true, "Stopped", "Durable stop active · revision 3"],
+  ["paused", { halted: false, reason: "resume", stop_revision: 2 }, false, "Stop unconfirmed", "A stop is no longer on (revision 2)"],
+  ["active", { halted: true, reason: "paused", stop_revision: 3 }, false, "Stop unconfirmed", "Stop unconfirmed · A stop is on (revision 3)"],
+  ["paused", { halted: true, reason: "snapshot_only", stop_revision: 4 }, false, "Stop unconfirmed", "Stop unconfirmed · A stop is on (revision 4)"],
+  ["paused", { halted: true, reason: "paused", stop_revision: 3 }, true, "Stopped", "A stop is on (revision 3)"],
 ]) {
   const overview = structuredClone(base);
   const target = "ibkr/synthetic-target";
@@ -125,11 +125,11 @@ const modeOf = overview => {
   const { route, change } = modeOf(base);
   const ui = session({ overview: base, post, route });
   await ui.render();
-  assert.match(await change(ui, "active"), /pilot decision workflow/);
+  assert.match(await change(ui, "active"), /only through an approved request/);
   assert.equal(posts.length, 1, "no automatic second request");
   assert.match(await change(ui, "paused"), /Stop unconfirmed.*emergency stop/);
   globalThis.__captured.reloaded = null;
-  assert.match(await change(ui, "snapshot_only"), /Stop saved.*revision 7.*Verify/);
+  assert.match(await change(ui, "snapshot_only"), /Stop saved \(revision 7\).*verify/);
   assert.equal(globalThis.__captured.reloaded, "overview", "a pilot receipt triggers a refresh even without a prior pilot row");
 }
 
@@ -139,7 +139,7 @@ for (const pilot of [false, true]) {
   const { route, change } = modeOf(overview);
   const ui = session({ overview, route, post: async () => { throw new Error("network"); } });
   await ui.render();
-  assert.match(await change(ui, "snapshot_only"), pilot ? /Stop unconfirmed.*emergency stop/ : /^Failed to update switch/);
+  assert.match(await change(ui, "snapshot_only"), pilot ? /Stop unconfirmed.*emergency stop/ : /^The change is not confirmed/);
 }
 
 for (const stop_revision of [undefined, 0, -1, 1.5]) {
@@ -149,7 +149,7 @@ for (const stop_revision of [undefined, 0, -1, 1.5]) {
   } });
   await ui.render();
   const message = await change(ui, "paused");
-  assert.match(message, /Role write unconfirmed.*emergency stop.*Verify/);
+  assert.match(message, /not known whether the stop was saved.*emergency stop.*Verify/);
   assert.doesNotMatch(message, /Stop saved|revision [\d-]/);
 }
 

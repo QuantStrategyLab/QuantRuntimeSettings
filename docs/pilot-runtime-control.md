@@ -17,16 +17,23 @@ runtime stop independently, without a confirmation step.
 Each has its own UUID. Both buttons and the independent GitHub link stay
 available when status or receipt reads fail.
 
-- **Stop sent** means the request is in flight. Relay acceptance alone
-  cannot confirm that the service stopped.
-- **Stop applied, draining** means an order already authorized can still
-  reach the broker or fill. Legacy PAPER success covers immediate controls
+Each part shows one sentence, when it was last checked, and every warning
+that needs a person. Permits, jobs, times, codes and receipts are under
+**Details**. **Running normally** requires a current permit, enabled jobs,
+complete evidence and no warning.
+
+- **Stopping, not finished yet. Treat trading as possibly on** means the
+  request is in flight. Relay acceptance alone cannot confirm that the
+  service stopped.
+- **Stopping, not finished yet. An order that was already sent can still go
+  through** means an order already authorized can still reach the broker or
+  fill. Legacy PAPER success covers immediate controls
   only. It cannot establish final drain.
-- **Stopped** requires fresh joint QIO evidence for the stop, including
+- **Stopped**, or **Paused** after a pause, requires fresh joint QIO evidence for the stop, including
   disabled permit, paused jobs and two zero samples after drain. QIO
   verifies the timeout, free lease and absence of attempts. LIVE must also
   match the current disabled runtime revision, request and kind.
-- **Not confirmed, act now** requires independent verification in the
+- **Stop not confirmed. Act now** requires independent verification in the
   broker app. Check the controls and jobs. Treat missing delivery, a
   partial stop or no matching result after three minutes as unconfirmed.
 
@@ -173,6 +180,15 @@ it cannot be read. It holds `mode`, `state`, `paused`, `stop_request_id`,
 the sleeve alone. Its timestamps carry a UTC offset and stand still outside
 the session. Malformed sleeve evidence is stored as null and never rejects
 the core status. A sleeve pause or resume does not change the core state.
+
+The Desk shows the sleeve inside PAPER with its own **Pause**, which also
+closes its position. A pause counts as finished when a later report has
+`paused` true and the state `stopped`. Weekdays from 09:19 to 16:10 New York
+time, a sample older than 15 minutes makes the state unknown. Outside
+these hours an old sample is normal. **Request resume** appears only after a
+proven pause, or after a pause sent outside these hours. It then waits for the
+approval card. An absent field reads **Not reported yet**, null reads
+**Cannot be read**. The amounts carry no currency, so the Desk shows none.
 
 `monitor.delivery` and the optional heartbeat's `delivery` carry pending
 and failed counts, nullable `oldest_pending_seconds` and the count

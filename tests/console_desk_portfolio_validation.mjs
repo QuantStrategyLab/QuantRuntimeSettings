@@ -162,9 +162,14 @@ const only = (series, base = portfolioFixture("ok")) => ({ ...base, portfolios: 
 
 {
   const html = page(ready(portfolioFixture("ok")));
-  for (const text of ["Result since", "the comparison mix by", "Weekly mark", "Below the peak", "signed limit", "QQQ", "S&amp;P 500", "1 manual trade", "Deposit $5,000"]) {
+  for (const text of ["Result since", "the comparison mix by", "Below the peak", "signed limit", "QQQ", "S&amp;P 500", "1 manual trade", "Deposit $5,000"]) {
     assert.ok(html.includes(text), `the running report says "${text}"`);
   }
+  // On its own day the weekly mark repeats the line above it; from the next day on it says something else.
+  const weekly = value => page(ready(only({ ...live(), weekly: value && { ...live().weekly, ...value } })));
+  assert.equal(weekly({}).includes("Weekly mark"), false, "the same result is not said twice");
+  assert.ok(weekly({ pp: live().weekly.pp + 1 }).includes("Weekly mark") && weekly({ dollars: live().weekly.dollars + 100 }).includes("Weekly mark"));
+  assert.match(weekly(null), /weekly mark/i, "a missing mark is named");
   assert.ok(html.includes('role="meter"'), "the loss has a meter");
   assert.equal(html.includes('data-sample="true"'), false, "live data has no sample marker");
   assert.ok(page(ready(portfolioFixture("ok"), "mock")).includes('data-sample="true"'), "sample data is marked");

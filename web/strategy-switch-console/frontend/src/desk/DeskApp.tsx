@@ -16,7 +16,7 @@ import { worstFreshness, type FreshnessChipState } from "./components/stateModel
 import { effectiveRibbonFreshness, needsRefreshPrompt, shouldRefreshOnVisible } from "./home/freshnessModel.ts";
 import { liveHref } from "./shell/liveHref.ts";
 import { HomePage } from "./home/HomePage";
-import { PilotCards } from "./home/pilot-cards";
+import { PilotCards, type IntradayBrief } from "./home/pilot-cards";
 import { resolvedFleetMode } from "./home/model";
 import "./styles/desk.css";
 import "./home/home.css";
@@ -44,6 +44,7 @@ export default function DeskApp() {
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [todo, setTodo] = useState<number | null>(null);
   const [stopOpen, setStopOpen] = useState(false);
+  const [intraday, setIntraday] = useState<IntradayBrief | null>(null);
   // The page's own freshness reads (overview, accounts) until it reports them: unknown, never fresh.
   const [pilotFreshness, setPilotFreshness] = useState<readonly FreshnessChipState[]>([]);
   const [pageFreshness, setPageFreshness] = useState<readonly FreshnessChipState[]>([{ kind: "loading" }]);
@@ -201,8 +202,8 @@ export default function DeskApp() {
       {quotaReached && <p role="alert">{t("read.reason.kv_daily_limit")}</p>}
       {access === "open" ? (
           <HomePage api={api} t={t} route={route} jump={jump} onRoute={go} quotaShown={quotaReached} masked={masked} timeZone={timeZone} nowIso={nowIso} theme={theme}
-            refreshToken={refreshToken} onFreshness={setPageFreshness} onTodo={setTodo} onToggleMask={toggleMask} onTheme={setTheme} onSignOut={signOut} userLogin={viewer?.login ?? null} stopOpen={showPilot && stopOpen}
-            controls={showPilot ? <PilotCards readOnly={!viewer.admin} onFreshness={setPilotFreshness} onStopOpen={setStopOpen} nowIso={nowIso} refreshToken={refreshToken}
+            refreshToken={refreshToken} onFreshness={setPageFreshness} onTodo={setTodo} onToggleMask={toggleMask} onTheme={setTheme} onSignOut={signOut} userLogin={viewer?.login ?? null} stopOpen={showPilot && stopOpen} intraday={showPilot ? intraday : null}
+            controls={showPilot ? <PilotCards readOnly={!viewer.admin} masked={masked} onIntraday={setIntraday} onFreshness={setPilotFreshness} onStopOpen={setStopOpen} nowIso={nowIso} refreshToken={refreshToken}
               session={ribbonReady?.sessions.find(item => item.market === "US")?.state ?? "unknown"} /> : null} />
       ) : access === "loading" ? (
         <section className="mrd-card mrd-access" aria-busy="true"><p>{t("access.loading")}</p></section>
