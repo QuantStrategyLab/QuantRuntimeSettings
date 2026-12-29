@@ -166,6 +166,21 @@ assert.equal(explainReason("SOMETHING_NEW").owner, true);
   fresh.ops.live.latest_request_at = phase.requested_at;
   await poll();
   assert.match(render()[1], /State unknown\. It may still be trading/);
+  // An old report without an approved practice run is calm for PAPER, never for real money.
+  const early = { generated_at: null, status: JSON.parse(readFileSync(new URL("./fixtures/pilot-status.json", import.meta.url))).services.paper };
+  Object.assign(early.status, { stops: [], decisions: [], calls: [], stop: { last_kind: null, last_result: null, at: null } });
+  Object.assign(early.status.run, { registered: false });
+  early.generated_at = "2030-01-01T09:00:00Z";
+  early.status.controls = { ...early.status.controls, as_of: early.generated_at, permit: "unknown", jobs: "unknown", resume_allowed: false,
+    reset_allowed: false, reconcile_reset_allowed: false, cancel_all_required: false, open_emergency: false, zero_check_pending: false, awaiting: "registration" };
+  fresh.services = { paper: early, live: { ...early } };
+  fresh.unreported = [];
+  await poll();
+  assert.match(render()[0], /Not started yet\./);
+  assert.match(render()[1], /State unknown\. It may still be trading/);
+  fresh.ops.paper = { ...empty, latest_request_at: phase.requested_at };
+  await poll();
+  assert.match(render()[0], /State unknown\. It may still be trading/, "a newer request ends the calm wording");
   cleanup();
   if (previousWindow === undefined) delete globalThis.window;
   else globalThis.window = previousWindow;

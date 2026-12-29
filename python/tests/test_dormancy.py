@@ -52,7 +52,19 @@ class DormantDigestTests(unittest.TestCase):
         context = {'dormant': [], 'accounts': [{'platform': 'schwab', 'kind': 'idle', 'currency': 'USD', 'amount': 90,
                                                 'base_amount': 90, 'date': DAY}]}
         text, _ = self.report([], ['missing'], portfolio_context=context)
-        self.assertIn('All expected targets are dormant\n💰 All accounts: USD 90.00', text)
+        self.assertEqual(text.splitlines()[2:], [
+            '💰 All accounts: USD 90.00', '• Schwab USD 90.00 · not traded', '',
+            '🔁 Trading: No strategy trades real money yet', '', '✅ Nothing to do'])
+        never = {'accounts': 0, 'value': None, 'session': DAY}
+        text, _ = self.report([], ['missing'], portfolio_context={**context, 'report': never})
+        self.assertNotRegex(text, 'LIVE|Unavailable')
+        # A LIVE book that cannot be read stays visible, and so do warnings.
+        unread = {**context, 'report': {**never, 'accounts': None}, 'attention_items': [
+            {'kind': 'credential_expiry', 'days_remaining': 5}]}
+        text, _ = self.report([], ['missing'], portfolio_context=unread)
+        self.assertIn('LIVE total unavailable', text)
+        self.assertIn('Trading: See the LIVE lines above\n\n⚠️ Attention\n• 1 credential expires in 5 days', text)
+        self.assertNotIn('Nothing to do', text)
         text, _ = self.report([], ['missing'], 'account', portfolio_context=context)
         self.assertIn('Dormant: ', text)
 

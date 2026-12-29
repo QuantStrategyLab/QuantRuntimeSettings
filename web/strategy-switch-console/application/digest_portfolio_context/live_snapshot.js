@@ -3,7 +3,7 @@ import { factsRowFor, readConfig, readFactsModel } from "../desk/accounts.js";
 import { cashFlowInInterval, readCohortHistories } from "../desk/performance.js";
 import { dormantSummary, isDormantTarget, isPaperTarget, isQuietPausedTarget, optionsForTargets, pausedDigestGroups, portfolioScope } from "../desk/dormant.js";
 import { configuredAccounts } from "../desk/ribbon.js";
-import { digestReport } from "../desk/portfolio.js";
+import { digestReport, liveProgram } from "../desk/portfolio.js";
 import { readOnce } from "../desk/n1.js";
 import { accountRows } from "./account_rows.js";
 import { buildPortfolioCurve } from "./portfolio_curve.js";
@@ -306,17 +306,20 @@ export async function readColdSafePortfolioSnapshot(env, deps, { fxToBase, day }
   const scope = portfolioScope(config, deps.runtimeTargets);
   const facts = await readFactsModel(env, deps, config, now, scope);
   const quietPausedIds = facts.quietPausedIds ?? new Set();
-  const quietPausedTargets = quietPausedIds.size ? scope.active.filter(target => quietPausedIds.has(target.id)) : [];
   const monitoredTargets = quietPausedIds.size ? scope.active.filter(target => !quietPausedIds.has(target.id)) : scope.active;
   const monitoredConfig = quietPausedIds.size
     ? { ...config, value: { ...config.value, options: optionsForTargets(monitoredTargets) } }
     : scope.activeConfig;
   const hardDormant = await dormantContext(env, deps, config, scope.dormant, facts.dormantModel, now);
-  const pausedGroups = pausedDigestGroups(quietPausedTargets, scope.active, facts.pausedModel ?? (facts.ok ? facts.model : null));
+  // The old strategies of a paused account owe no run, however fresh its balance is.
+  const program = await readOnce(() => liveProgram(env, scope.active));
+  const idle = scope.paused.filter(target => target !== program.value);
+  const pausedModel = facts.fullActiveModel ?? null;
+  const pausedGroups = pausedDigestGroups(scope.paused, scope.active, pausedModel);
   const combinedDormant = [...(hardDormant.dormant ?? []), ...pausedGroups];
   const accounts = accountRows([
-    [monitoredTargets, facts.ok ? facts.model : null, false],
-    [quietPausedTargets, facts.pausedModel ?? (facts.ok ? facts.model : null), true],
+    [scope.active.filter(target => !idle.includes(target)), facts.ok ? facts.model : null, false],
+    [idle, pausedModel, true],
     [scope.dormant, facts.dormantModel, true],
   ], facts.sharedAccounts);
   const dormant = { ...(combinedDormant.length ? { dormant: combinedDormant } : {}), ...(accounts.length ? { accounts } : {}) };

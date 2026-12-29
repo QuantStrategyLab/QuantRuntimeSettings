@@ -151,8 +151,25 @@ export async function validateDormantCoverage({ account, world, conforms, golden
   const pausedDigest = await context(env, deps);
   assert.deepEqual([pausedDigest.total_accounts, pausedDigest.covered_accounts, pausedDigest.stale_accounts], [2, 2, undefined]);
   assert.equal(pausedDigest.dormant[0].platform, "firstrade");
-  assert.equal(pausedDigest.dormant[0].count, 2);
-  assert.equal(pausedDigest.dormant[0].all_paused, undefined, "platform has active/fresh rows alongside quiet paused rows");
+  assert.equal(pausedDigest.dormant[0].count, 3, "a paused account owes no run, however fresh its balance is");
+  assert.equal(pausedDigest.dormant[0].all_paused, undefined, "the platform still has an active account");
+  assert.deepEqual(pausedDigest.accounts.map(row => row.kind), ["live", "idle", "idle", "idle"]);
+  accounts[0].option.observation_role = "paused";
+  assert.equal((await context(env, deps)).dormant[0].all_paused, true, "fresh balances do not hide that all are paused");
+  // The live program trades its account, although the old strategy of that account is paused.
+  const { options, ...rest } = await deps.options();
+  const plain = deps.options;
+  deps.options = async () => ({ ...rest, options: { ...options, ibkr: [{ ...accounts[0].option, key: "program", target_name: "program" }] } });
+  env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY = "program";
+  const programKind = async () => (await context(env, deps)).accounts.find(row => row.platform === "ibkr").kind;
+  env.STRATEGY_SWITCH_CONFIG = { get: async () => null };
+  assert.equal(await programKind(), "idle", "a program that never reported trades nothing");
+  env.STRATEGY_SWITCH_CONFIG = { get: async key => key.endsWith(":live") ? "{}" : null };
+  assert.equal(await programKind(), "live");
+  env.STRATEGY_SWITCH_CONFIG = {};
+  delete env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY;
+  deps.options = plain;
+  delete accounts[0].option.observation_role;
 
   // A managed target that omits observation_role fails closed to paused and stays quiet when stale/missing.
   delete accounts[1].option.observation_role;
@@ -165,6 +182,7 @@ export async function validateDormantCoverage({ account, world, conforms, golden
   // Paper targets (dormant or quiet-paused) must never leak virtual paper balances into Dormant NAV
   // in either Console overview or daily digest context, while still participating in runtime drift checks.
   const paperLive = account(0);
+  paperLive.option.observation_role = "active";
   const paperAcc = {
     ...account(1, { amount: "602842.94", staleHours: 240 }),
     option: {
