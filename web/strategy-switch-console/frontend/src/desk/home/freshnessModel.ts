@@ -22,11 +22,13 @@ export function overviewFreshness(load: Loadable<DeskResult<N1Overview>>): Fresh
   return loadState(load, data => read(data.freshness));
 }
 
+const IDLE_REASONS = ["time_basis_unavailable", "coverage_incomplete"];
+
 /**
  * Ribbon freshness for the page-level dot and refresh banner. When every account is paused
  * (`tape.coverage.total === 0`) and no read error occurred, an empty run tape carries no
- * observation instant (`time_basis_unavailable`) by design and must not degrade a healthy
- * overview/accounts read into a false "Some data on this page is not current" banner.
+ * observation instant (`time_basis_unavailable`) by design, and the paused accounts' old rows only
+ * age (`coverage_incomplete`). Neither may turn a healthy overview into "The data is late".
  */
 export function effectiveRibbonFreshness(
   load: { state: "loading" } | { state: "failed" } | { state: "ready"; result: DeskResult<N1Ribbon> },
@@ -35,9 +37,8 @@ export function effectiveRibbonFreshness(
   if (load.state === "failed") return { kind: "failed" };
   const data = load.result.data;
   const tape = data.tape;
-  const idleNoScheduled = data.freshness.data_status === "unavailable"
-    && tape.coverage.total === 0
-    && (tape.status === "known" || (tape.status === "unknown" && tape.reason === "time_basis_unavailable"));
+  const idleNoScheduled = tape.coverage.total === 0
+    && (tape.status === "known" || (tape.status === "unknown" && IDLE_REASONS.includes(tape.reason)));
   if (idleNoScheduled) return { kind: "read", data_status: "ready", age_seconds: null };
   return read(data.freshness);
 }
