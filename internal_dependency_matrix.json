@@ -6,168 +6,168 @@
       "path": "pyproject.toml",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "65b249cbf7cfafc170af350a61e9bcd49049fc9c"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
       "consumer_repo": "CharlesSchwabPlatform",
       "path": "pyproject.toml",
-      "package": "us-equity-strategies",
-      "source_repo": "UsEquityStrategies",
-      "ref": "3f112f5352efe677a0c480c4ab621b8ea3e85336"
+      "package": "quant-strategies",
+      "source_repo": "QuantStrategies",
+      "ref": "67ff52e6886a3a08260499212c1c2b38aab3e6e8"
     },
     {
       "consumer_repo": "CharlesSchwabPlatform",
       "path": "uv.lock",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "65b249cbf7cfafc170af350a61e9bcd49049fc9c"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
       "consumer_repo": "CharlesSchwabPlatform",
       "path": "uv.lock",
-      "package": "us-equity-strategies",
-      "source_repo": "UsEquityStrategies",
-      "ref": "3f112f5352efe677a0c480c4ab621b8ea3e85336"
+      "package": "quant-strategies",
+      "source_repo": "QuantStrategies",
+      "ref": "67ff52e6886a3a08260499212c1c2b38aab3e6e8"
     },
     {
       "consumer_repo": "FirstradePlatform",
       "path": "pyproject.toml",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "5cfa99894a4c89f3d929e79913c67f30006d071b"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
       "consumer_repo": "FirstradePlatform",
       "path": "pyproject.toml",
-      "package": "us-equity-strategies",
-      "source_repo": "UsEquityStrategies",
-      "ref": "c31f28484b8489a1ecda8e595a6d2afd3bce8185"
+      "package": "quant-strategies",
+      "source_repo": "QuantStrategies",
+      "ref": "67ff52e6886a3a08260499212c1c2b38aab3e6e8"
     },
     {
       "consumer_repo": "FirstradePlatform",
       "path": "uv.lock",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "5cfa99894a4c89f3d929e79913c67f30006d071b"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
       "consumer_repo": "FirstradePlatform",
       "path": "uv.lock",
-      "package": "us-equity-strategies",
-      "source_repo": "UsEquityStrategies",
-      "ref": "c31f28484b8489a1ecda8e595a6d2afd3bce8185"
+      "package": "quant-strategies",
+      "source_repo": "QuantStrategies",
+      "ref": "67ff52e6886a3a08260499212c1c2b38aab3e6e8"
     },
     {
       "consumer_repo": "InteractiveBrokersPlatform",
       "path": "pyproject.toml",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "5e192caa78730241d132d5f81eaef65c187825c2"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
       "consumer_repo": "InteractiveBrokersPlatform",
       "path": "pyproject.toml",
-      "package": "us-equity-strategies",
-      "source_repo": "UsEquityStrategies",
-      "ref": "d17464cfba070d7a10ad5f449fb1768a3bc30032"
+      "package": "quant-strategies",
+      "source_repo": "QuantStrategies",
+      "ref": "67ff52e6886a3a08260499212c1c2b38aab3e6e8"
     },
     {
       "consumer_repo": "InteractiveBrokersPlatform",
       "path": "uv.lock",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "5e192caa78730241d132d5f81eaef65c187825c2"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
       "consumer_repo": "InteractiveBrokersPlatform",
       "path": "uv.lock",
-      "package": "us-equity-strategies",
-      "source_repo": "UsEquityStrategies",
-      "ref": "d17464cfba070d7a10ad5f449fb1768a3bc30032"
+      "package": "quant-strategies",
+      "source_repo": "QuantStrategies",
+      "ref": "67ff52e6886a3a08260499212c1c2b38aab3e6e8"
     },
     {
       "consumer_repo": "LongBridgePlatform",
       "path": "pyproject.toml",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "65b249cbf7cfafc170af350a61e9bcd49049fc9c"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
       "consumer_repo": "LongBridgePlatform",
       "path": "pyproject.toml",
-      "package": "us-equity-snapshot-pipelines",
-      "source_repo": "UsEquitySnapshotPipelines",
-      "ref": "c93be2a9c56392e56bf30e83edf06bbfaf2a3a1d"
+      "package": "quant-research",
+      "source_repo": "QuantResearch",
+      "ref": "4efb978e9392d814db8c091c87e90a34a3953697"
     },
     {
       "consumer_repo": "LongBridgePlatform",
       "path": "pyproject.toml",
-      "package": "us-equity-strategies",
-      "source_repo": "UsEquityStrategies",
-      "ref": "1d087fa424972d5d5ab02c4650ce9f039cb6711f"
+      "package": "quant-strategies",
+      "source_repo": "QuantStrategies",
+      "ref": "67ff52e6886a3a08260499212c1c2b38aab3e6e8"
     },
     {
       "consumer_repo": "LongBridgePlatform",
       "path": "uv.lock",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "65b249cbf7cfafc170af350a61e9bcd49049fc9c"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
       "consumer_repo": "LongBridgePlatform",
       "path": "uv.lock",
-      "package": "us-equity-snapshot-pipelines",
-      "source_repo": "UsEquitySnapshotPipelines",
-      "ref": "c93be2a9c56392e56bf30e83edf06bbfaf2a3a1d"
+      "package": "quant-research",
+      "source_repo": "QuantResearch",
+      "ref": "4efb978e9392d814db8c091c87e90a34a3953697"
     },
     {
       "consumer_repo": "LongBridgePlatform",
       "path": "uv.lock",
-      "package": "us-equity-strategies",
-      "source_repo": "UsEquityStrategies",
-      "ref": "1d087fa424972d5d5ab02c4650ce9f039cb6711f"
+      "package": "quant-strategies",
+      "source_repo": "QuantStrategies",
+      "ref": "67ff52e6886a3a08260499212c1c2b38aab3e6e8"
     },
     {
-      "consumer_repo": "UsEquitySnapshotPipelines",
+      "consumer_repo": "QuantResearch",
       "path": "pyproject.toml",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "5c916917626707c4ee798c6b45a5d43609019816"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
-      "consumer_repo": "UsEquitySnapshotPipelines",
+      "consumer_repo": "QuantResearch",
       "path": "pyproject.toml",
-      "package": "us-equity-strategies",
-      "source_repo": "UsEquityStrategies",
-      "ref": "33d8c09a9aa517cde94f36d2f67e526c340ea6e9"
+      "package": "quant-strategies",
+      "source_repo": "QuantStrategies",
+      "ref": "67ff52e6886a3a08260499212c1c2b38aab3e6e8"
     },
     {
-      "consumer_repo": "UsEquitySnapshotPipelines",
+      "consumer_repo": "QuantResearch",
       "path": "uv.lock",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "5c916917626707c4ee798c6b45a5d43609019816"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
-      "consumer_repo": "UsEquitySnapshotPipelines",
+      "consumer_repo": "QuantResearch",
       "path": "uv.lock",
-      "package": "us-equity-strategies",
-      "source_repo": "UsEquityStrategies",
-      "ref": "33d8c09a9aa517cde94f36d2f67e526c340ea6e9"
+      "package": "quant-strategies",
+      "source_repo": "QuantStrategies",
+      "ref": "67ff52e6886a3a08260499212c1c2b38aab3e6e8"
     },
     {
-      "consumer_repo": "UsEquityStrategies",
+      "consumer_repo": "QuantStrategies",
       "path": "pyproject.toml",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "52adab68d6109cf93941ae21a39914cfa37e00e3"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     },
     {
-      "consumer_repo": "UsEquityStrategies",
+      "consumer_repo": "QuantStrategies",
       "path": "uv.lock",
       "package": "quant-platform-kit",
       "source_repo": "QuantPlatformKit",
-      "ref": "52adab68d6109cf93941ae21a39914cfa37e00e3"
+      "ref": "115da9ff6f3d95fd7eca890408119ed0a3ad9b03"
     }
   ]
 }

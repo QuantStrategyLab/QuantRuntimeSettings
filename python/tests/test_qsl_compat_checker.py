@@ -158,7 +158,7 @@ class QSLCompatCheckerTest(unittest.TestCase):
             self._write_bundle(
                 compat_root,
                 "2026.07.2",
-                {"QuantPlatformKit": "a" * 40, "UsEquityStrategies": "b" * 40},
+                {"QuantPlatformKit": "a" * 40, "QuantStrategies": "b" * 40},
             )
             repo_root = self._make_repo_root(
                 qsl_toml=(
@@ -235,7 +235,7 @@ class QSLCompatCheckerTest(unittest.TestCase):
             self._write_bundle(
                 compat_root,
                 "2026.07.2",
-                {"QuantPlatformKit": "a" * 40, "UsEquityStrategies": "b" * 40},
+                {"QuantPlatformKit": "a" * 40, "QuantStrategies": "b" * 40},
             )
             repo_root = self._make_repo_root(
                 qsl_toml=(
@@ -262,7 +262,7 @@ class QSLCompatCheckerTest(unittest.TestCase):
             self._write_bundle(
                 compat_root,
                 "2026.07.2",
-                {"QuantPlatformKit": "a" * 40, "UsEquityStrategies": "b" * 40},
+                {"QuantPlatformKit": "a" * 40, "QuantStrategies": "b" * 40},
             )
             repo_root = self._make_repo_root(
                 qsl_toml=(
@@ -275,7 +275,7 @@ class QSLCompatCheckerTest(unittest.TestCase):
             repo_root = repo_root.rename(Path(workspace) / "QuantPlatformKit")
             entries = (
                 "quant-platform-kit @ git+https://github.com/QuantStrategyLab/QuantPlatformKit.git@" + "a" * 40,
-                "us-equity-strategies @ git+https://github.com/QuantStrategyLab/UsEquityStrategies.git@" + "b" * 40,
+                "quant-strategies @ git+https://github.com/QuantStrategyLab/QuantStrategies.git@" + "b" * 40,
             )
             (repo_root / "qsl-pins.txt").write_text("# source\n" + "\n".join(entries) + "\n", encoding="utf-8")
             (repo_root / "constraints.txt").write_text("# mirror\n" + "\n".join(entries) + "\n", encoding="utf-8")
@@ -431,7 +431,7 @@ class QSLCompatCheckerTest(unittest.TestCase):
                 "2026.07.2",
                 {
                     "QuantPlatformKit": "37c81901160c5b31127a27dba1c63944933fb6bf",
-                    "UsEquityStrategies": "17ddb86c72d44b2c7b78ba7a10d8f71b21180166",
+                    "QuantStrategies": "17ddb86c72d44b2c7b78ba7a10d8f71b21180166",
                 },
             )
             repo_root = self._make_repo_root(
@@ -447,7 +447,7 @@ class QSLCompatCheckerTest(unittest.TestCase):
                     '  "quant-platform-kit @ git+https://github.com/QuantStrategyLab/QuantPlatformKit.git@abc123"\n'
                     '  "quant-platform-kit @ git+https://github.com/QuantStrategyLab/QuantPlatformKit.git@'
                     'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"\n'
-                    '  "us-equity-strategies @ https://github.com/QuantStrategyLab/UsEquityStrategies.git?rev=main"\n'
+                    '  "quant-strategies @ https://github.com/QuantStrategyLab/QuantStrategies.git?rev=main"\n'
                     "]\n"
                 ),
             )
@@ -671,10 +671,10 @@ class QSLCompatCheckerTest(unittest.TestCase):
             self._write_bundle(
                 compat_root,
                 "2026.07.2",
-                {"UsEquityStrategies": "17ddb86c72d44b2c7b78ba7a10d8f71b21180166"},
+                {"QuantStrategies": "17ddb86c72d44b2c7b78ba7a10d8f71b21180166"},
             )
-            (root / "UsEquityStrategies").mkdir(parents=True, exist_ok=True)
-            (root / "UsEquityStrategies" / "qsl.toml").write_text(
+            (root / "QuantStrategies").mkdir(parents=True, exist_ok=True)
+            (root / "QuantStrategies" / "qsl.toml").write_text(
                 'tier = "strategy-lib"\nupgrade_ring = "ring_b"\n[compat]\nbundle = "2026.07.2"\n',
                 encoding="utf-8",
             )
@@ -686,8 +686,8 @@ class QSLCompatCheckerTest(unittest.TestCase):
                     'bundle = "2026.07.2"\n'
                 ),
                 pyproject=(
-                    'dependencies = ["us-equity-strategies @ '
-                    'git+https://github.com/QuantStrategyLab/UsEquityStrategies.git@17ddb86c72d44b2c7b78ba7a10d8f71b21180166"]\n'
+                    'dependencies = ["quant-strategies @ '
+                    'git+https://github.com/QuantStrategyLab/QuantStrategies.git@17ddb86c72d44b2c7b78ba7a10d8f71b21180166"]\n'
                 ),
             )
 

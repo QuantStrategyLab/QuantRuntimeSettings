@@ -41,7 +41,7 @@ class ActivationContractTest(unittest.TestCase):
             "digest_algorithm": "sha256",
             "strategy": {
                 "id": "soxl-signal",
-                "source_id": "us-equity-strategies",
+                "source_id": "quant-strategies",
                 "revision": self._revision("a"),
                 "artifact_sha256": self._sha("b"),
             },
@@ -68,12 +68,12 @@ class ActivationContractTest(unittest.TestCase):
                     "artifact_sha256": self._sha("4"),
                 },
                 "strategy": {
-                    "id": "us-equity-strategies",
+                    "id": "quant-strategies",
                     "revision": self._revision("a"),
                     "artifact_sha256": self._sha("5"),
                 },
                 "pipeline": {
-                    "id": "us-equity-snapshot-pipelines",
+                    "id": "quant-research",
                     "revision": self._revision("6"),
                     "artifact_sha256": self._sha("7"),
                 },

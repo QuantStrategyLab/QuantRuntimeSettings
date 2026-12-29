@@ -268,7 +268,7 @@ class QslExceptionLifecycleWorkflowTest(unittest.TestCase):
             workspace.mkdir()
             compat_root = ROOT
             ref = "4664c2b283e9409a7dae4febf8571260c9f72724"
-            for name in ("CnEquityStrategies", "UsEquityStrategies"):
+            for name in ("CnEquityStrategies", "QuantStrategies"):
                 repo = workspace / name
                 repo.mkdir()
                 (repo / "qsl.toml").write_text(
@@ -285,7 +285,7 @@ class QslExceptionLifecycleWorkflowTest(unittest.TestCase):
                 )
             results = {
                 name: CHECKER._check(repo_root=workspace / name, compat_root=compat_root, scope="current")
-                for name in ("CnEquityStrategies", "UsEquityStrategies")
+                for name in ("CnEquityStrategies", "QuantStrategies")
             }
             for name, result in results.items():
                 self.assertTrue(result[0], (name, result[1]))
@@ -293,22 +293,22 @@ class QslExceptionLifecycleWorkflowTest(unittest.TestCase):
             probe = workspace / "CoreProbe"
             probe.mkdir()
             ref = "18dc01711f0776a07903a7a6524bab5455c09fb1"
-            dependency = workspace / "UsEquityStrategies"
+            dependency = workspace / "QuantStrategies"
             (dependency / "qsl.toml").write_text(
                 'tier = "strategy-lib"\nupgrade_ring = "ring_b"\n[compat]\n'
                 'bundle = "2026.09.1"\n', encoding="utf-8"
             )
             (probe / "qsl.toml").write_text(
                 'tier = "core"\nupgrade_ring = "ring_a"\n[compat]\n'
-                'bundle = "2026.09.1"\nrequires = ["us-equity-strategies @ git+https://github.com/QuantStrategyLab/'
-                f'UsEquityStrategies.git@{ref}"]\n', encoding="utf-8"
+                'bundle = "2026.09.1"\nrequires = ["quant-strategies @ git+https://github.com/QuantStrategyLab/'
+                f'QuantStrategies.git@{ref}"]\n', encoding="utf-8"
             )
             (probe / "pyproject.toml").write_text(
-                'dependencies = ["us-equity-strategies @ git+https://github.com/QuantStrategyLab/'
-                f'UsEquityStrategies.git@{ref}"]\n', encoding="utf-8"
+                'dependencies = ["quant-strategies @ git+https://github.com/QuantStrategyLab/'
+                f'QuantStrategies.git@{ref}"]\n', encoding="utf-8"
             )
             (probe / "uv.lock").write_text(
-                f'source = "git+https://github.com/QuantStrategyLab/UsEquityStrategies.git@{ref}"\n', encoding="utf-8"
+                f'source = "git+https://github.com/QuantStrategyLab/QuantStrategies.git@{ref}"\n', encoding="utf-8"
             )
             blocked = CHECKER._check(repo_root=probe, compat_root=compat_root, scope="current")
             self.assertFalse(blocked[0])

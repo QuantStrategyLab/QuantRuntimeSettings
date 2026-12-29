@@ -70,19 +70,19 @@ class QslCtlTest(unittest.TestCase):
             self._write_bundle(
                 compat_root,
                 "2026.07.2",
-                {"UsEquityStrategies": "17ddb86c72d44b2c7b78ba7a10d8f71b21180166"},
+                {"QuantStrategies": "17ddb86c72d44b2c7b78ba7a10d8f71b21180166"},
             )
             self._write_repo(
                 root / "QuantPlatformKit",
                 "2026.07.2",
                 "17ddb86c72d44b2c7b78ba7a10d8f71b21180166",
-                package="us-equity-strategies",
-                source_repo="UsEquityStrategies",
+                package="quant-strategies",
+                source_repo="QuantStrategies",
                 tier="core",
                 ring="ring_a",
             )
             self._write_repo(
-                root / "UsEquityStrategies",
+                root / "QuantStrategies",
                 "2026.07.2",
                 "a" * 40,
                 tier="strategy-lib",
