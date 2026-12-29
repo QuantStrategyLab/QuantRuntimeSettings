@@ -25,9 +25,9 @@
       "lifecycle_stage": "paper"
     },
     {
-      "profile": "cn_industry_etf_rotation_aggressive",
-      "label": "CN ETF Rotation",
-      "domain": "cn_equity",
+      "profile": "other_market_rotation",
+      "label": "Other Market Rotation",
+      "domain": "other_equity",
       "eligibility": "blocked",
       "reason": "source_unavailable",
       "allowed_execution_modes": [],

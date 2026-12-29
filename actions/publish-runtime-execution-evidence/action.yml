@@ -46,7 +46,7 @@ runs:
           echo "source-id must be a stable non-sensitive identity." >&2
           exit 2
         fi
-        if [[ ! "$INPUT_REPORT_PLATFORM" =~ ^(alpaca|charles_schwab|firstrade|ibkr|interactive_brokers|longbridge|qmt|schwab)$ ]]; then
+        if [[ ! "$INPUT_REPORT_PLATFORM" =~ ^(alpaca|charles_schwab|firstrade|ibkr|interactive_brokers|longbridge|schwab)$ ]]; then
           echo "report-platform is unsupported." >&2
           exit 2
         fi

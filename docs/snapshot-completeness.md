@@ -30,8 +30,8 @@ Continuous-calendar snapshots retain their original UTC date. Use an actual
 broker as-of timestamp for historical statements; do not relabel collection time.
 
 The protected `targets` inventory includes every account/binding to audit.
-Platforms are `longbridge`, `firstrade`, `schwab`, `ibkr`, `alpaca`,
-`qmt` and `ftmo`. `status: active` requires a complete contract; other statuses
+Platforms are `longbridge`, `firstrade`, `schwab`, `ibkr`, `alpaca`
+and `ftmo`. `status: active` requires a complete contract; other statuses
 produce `not_configured`, never a green result. Omitted platforms are also
 reported as `not_configured`. The operator must reconcile this inventory
 with the protected account registry before activation.

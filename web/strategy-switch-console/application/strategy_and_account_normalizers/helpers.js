@@ -23,7 +23,7 @@ import {
   cleanRatio,
   cleanSlug,
 } from "../schema_validators.js";
-import { STRATEGY_HEALTH_DOMAINS } from "../strategy_health_snapshot/constants.js";
+import { RETIRED_STRATEGY_DOMAINS, STRATEGY_HEALTH_DOMAINS } from "../strategy_health_snapshot/constants.js";
 import {
   CASH_ONLY_EXECUTION_MODES,
   DCA_PROFILE_CONFIG,
@@ -100,7 +100,7 @@ export function normalizeStrategyProfilesPayload(payload, fieldName = "strategy 
     const profile = cleanCurrentStrategy(item.profile || item.strategy_profile);
     if (!profile) throw new Error(`${fieldName}[${index}].profile is invalid`);
     // Old stores can contain retired profiles alongside the active catalog.
-    if (["hk_equity", "crypto"].includes(String(item.domain || "").trim()) || /^(hk|crypto)[_-]/.test(profile)) continue;
+    if (RETIRED_STRATEGY_DOMAINS.includes(String(item.domain || "").trim()) || /^(cn|hk|crypto)[_-]/.test(profile)) continue;
     if (seen.has(profile)) continue;
     seen.add(profile);
     const entry = {
@@ -437,7 +437,7 @@ export function normalizeSupportedDomains(value, fieldName) {
   const result = [];
   for (const item of items) {
     // A retired-only restriction must not grant access to another market.
-    if (item === "hk_equity" || item === "crypto") continue;
+    if (RETIRED_STRATEGY_DOMAINS.includes(item)) continue;
     const domain = cleanStrategyDomain(item, fieldName);
     if (!result.includes(domain)) result.push(domain);
   }

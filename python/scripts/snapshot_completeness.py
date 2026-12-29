@@ -14,7 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
 UTC = timezone.utc
-PLATFORMS = {"longbridge", "firstrade", "schwab", "ibkr", "alpaca", "qmt", "ftmo"}
+PLATFORMS = {"longbridge", "firstrade", "schwab", "ibkr", "alpaca", "ftmo"}
 FIELDS = {"cash", "positions", "orders", "fills"}
 
 

@@ -21,11 +21,6 @@ export const PLATFORM_META = {
     "label": "Firstrade",
     "code": "FT",
     "accent": "var(--ft)"
-  },
-  "qmt": {
-    "label": "QMT",
-    "code": "QM",
-    "accent": "var(--qmt)"
   }
 };
 
@@ -101,23 +96,6 @@ export const PLATFORM_CONFIG = {
     "execution_mode": "live",
     "service_name": "firstrade-quant-service",
     "default_execution_mode": "live"
-  },
-  "qmt": {
-    "dry_run_only": true,
-    "supported_domains": [
-      "cn_equity"
-    ],
-    "margin_policy": false,
-    "reserved_cash": false,
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "supported_execution_modes": [
-      "dry_run"
-    ],
-    "execution_mode": "dry_run",
-    "service_name": "qmt-quant-service",
-    "default_execution_mode": "dry_run"
   }
 };
 
@@ -137,7 +115,7 @@ export const RUNTIME_CATALOG_PROJECTION = {
   "data_status": "catalog_only",
   "source": {
     "path": "platform-config.json",
-    "content_sha256": "sha256:123c3b210c9e90fda02b5bd316baad5fcc69f2d704195da9ee4e37108323cf0b",
+    "content_sha256": "sha256:68c822c1f97218a575c7282dbf6c0c2c6154e089eaa0527275f013c65123fbcd",
     "catalog_as_of": "2026-08-19"
   },
   "policy": {
@@ -160,12 +138,11 @@ export const RUNTIME_CATALOG_PROJECTION = {
     "p4_p6_definition": "UNDEFINED"
   },
   "summary": {
-    "strategy_profile_count": 23,
+    "strategy_profile_count": 14,
     "runtime_enabled_count": 8,
     "live_switchable_count": 7,
     "lifecycle_stage_counts": {
-      "live_candidate": 1,
-      "research_active": 11,
+      "research_active": 3,
       "runtime_enabled": 8,
       "shadow_active": 3
     }
@@ -343,143 +320,6 @@ export const RUNTIME_CATALOG_PROJECTION = {
       "blocked_live_reason": "shadow_candidate_requires_evidence_package"
     },
     {
-      "profile": "cn_industry_etf_rotation",
-      "label": "A股行业ETF轮动",
-      "label_en": "CN Industry ETF Rotation",
-      "label_zh": "A股行业ETF轮动",
-      "domain": "cn_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "missing_current_promotion_evidence_and_preauthorized_autonomy_policy"
-    },
-    {
-      "profile": "cn_industry_etf_rotation_aggressive",
-      "label": "A股ETF轮动",
-      "label_en": "CN ETF Rotation",
-      "label_zh": "A股ETF轮动",
-      "domain": "cn_equity",
-      "lifecycle_stage": "live_candidate",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "paper",
-        "dry_run"
-      ],
-      "blocked_live_reason": "live_candidate_requires_evidence_package"
-    },
-    {
-      "profile": "cn_index_etf_tactical_rotation",
-      "label": "A股宽基ETF战术轮动",
-      "label_en": "CN Index ETF Tactical Rotation",
-      "label_zh": "A股宽基ETF战术轮动",
-      "domain": "cn_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
-      "profile": "cn_chinext_tactical_rotation",
-      "label": "创业板战术轮动",
-      "label_en": "CN ChiNext Tactical Rotation",
-      "label_zh": "创业板战术轮动",
-      "domain": "cn_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
-      "profile": "cn_chinext_growth_momentum_quality",
-      "label": "创业板成长动量质量",
-      "label_en": "CN ChiNext Growth Momentum Quality",
-      "label_zh": "创业板成长动量质量",
-      "domain": "cn_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
-      "profile": "cn_dividend_quality_snapshot",
-      "label": "A股红利质量",
-      "label_en": "CN Dividend Quality",
-      "label_zh": "A股红利质量",
-      "domain": "cn_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
-      "profile": "cn_chinext_growth_momentum_quality_snapshot",
-      "label": "创业板成长质量快照",
-      "label_en": "CN ChiNext Growth Quality Snapshot",
-      "label_zh": "创业板成长质量快照",
-      "domain": "cn_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
-      "profile": "cn_star_growth_momentum_quality",
-      "label": "科创板成长动量质量",
-      "label_en": "CN STAR Growth Momentum Quality",
-      "label_zh": "科创板成长动量质量",
-      "domain": "cn_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
-      "profile": "cn_equity_combo",
-      "label": "A股进取组合",
-      "label_en": "CN Alpha Combo",
-      "label_zh": "A股进取组合",
-      "domain": "cn_equity",
-      "lifecycle_stage": "research_active",
-      "runtime_enabled": false,
-      "frozen": true,
-      "can_switch_live": false,
-      "allowed_execution_modes": [
-        "dry_run"
-      ],
-      "blocked_live_reason": "research_backtest_only_requires_evidence_package"
-    },
-    {
       "profile": "core_portfolio",
       "label": "核心组合",
       "label_en": "Core Portfolio",
@@ -580,19 +420,6 @@ export const DEFAULT_ACCOUNT_OPTIONS = {
       "default_execution_mode": "live",
       "service_name": "firstrade-quant-service"
     }
-  ],
-  "qmt": [
-    {
-      "key": "default",
-      "label": "QMT",
-      "target_name": "default",
-      "supported_domains": [
-        "cn_equity"
-      ],
-      "cash_currency": "CNY",
-      "service_name": "qmt-quant-service",
-      "default_execution_mode": "dry_run"
-    }
   ]
 };
 
@@ -600,8 +427,7 @@ export const PLATFORM_REPOSITORIES = {
   "longbridge": "QuantStrategyLab/LongBridgePlatform",
   "ibkr": "QuantStrategyLab/InteractiveBrokersPlatform",
   "schwab": "QuantStrategyLab/CharlesSchwabPlatform",
-  "firstrade": "QuantStrategyLab/FirstradePlatform",
-  "qmt": "QuantStrategyLab/QmtPlatform"
+  "firstrade": "QuantStrategyLab/FirstradePlatform"
 };
 
 export const DCA_SUPPORTED_PLATFORMS = new Set(["longbridge", "ibkr", "schwab", "firstrade"]);
@@ -610,18 +436,13 @@ export const DEFAULT_VARIABLE_SCOPES = {
   "longbridge": "environment",
   "ibkr": "repository",
   "schwab": "repository",
-  "firstrade": "repository",
-  "qmt": "repository"
+  "firstrade": "repository"
 };
 
 export const DOMAIN_LABELS = {
   "us_equity": {
     "zh": "美股",
     "en": "US Equity"
-  },
-  "cn_equity": {
-    "zh": "A股",
-    "en": "CN A-share"
   }
 };
 
@@ -760,60 +581,6 @@ export const STRATEGY_FEATURES = {
     "dca": false,
     "combo": true
   },
-  "cn_industry_etf_rotation": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "cn_industry_etf_rotation_aggressive": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "cn_index_etf_tactical_rotation": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "cn_chinext_tactical_rotation": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "cn_chinext_growth_momentum_quality": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "cn_dividend_quality_snapshot": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "cn_chinext_growth_momentum_quality_snapshot": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "cn_star_growth_momentum_quality": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": false
-  },
-  "cn_equity_combo": {
-    "income_layer": false,
-    "option_overlay": false,
-    "dca": false,
-    "combo": true
-  },
   "core_portfolio": {
     "income_layer": false,
     "option_overlay": false,
@@ -871,10 +638,6 @@ export const PLATFORM_REPOSITORY_ENV_KEYS = {
   "firstrade": [
     "STRATEGY_SWITCH_FIRSTRADE_REPO",
     "RUNTIME_SETTINGS_FIRSTRADE_REPO"
-  ],
-  "qmt": [
-    "STRATEGY_SWITCH_QMT_REPO",
-    "RUNTIME_SETTINGS_QMT_REPO"
   ]
 };
 
@@ -883,6 +646,5 @@ export const OBSERVABILITY_PLATFORMS = [
   "ibkr",
   "schwab",
   "firstrade",
-  "qmt",
   "alpaca"
 ];

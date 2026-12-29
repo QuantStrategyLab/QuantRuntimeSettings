@@ -9,10 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DESTINATIONS = {
     "QuantPlatformKit": "src/quant_platform_kit/common/display_names",
-    "CharlesSchwabPlatform": "notifications/display_names",
-    "InteractiveBrokersPlatform": "notifications/display_names",
-    "FirstradePlatform": "notifications/display_names",
-    "LongBridgePlatform": "notifications/display_names",
+    "CharlesSchwabPlatform": "src/charles_schwab_platform/notifications/display_names",
+    "LongBridgePlatform": "src/longbridge_platform/notifications/display_names",
 }
 
 

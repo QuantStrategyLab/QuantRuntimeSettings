@@ -40,17 +40,14 @@ export function defaultInputValue(field, inputs) {
   if (field === "plugin_mode") return "none";
   if (field === "deployment_selector") {
     if (platform === "firstrade") return "firstrade";
-    if (platform === "qmt") return "qmt";
     return ["sg", "hk", "paper"].includes(targetName.toLowerCase()) ? targetName.toUpperCase() : targetName;
   }
   if (field === "account_scope") {
     if (platform === "firstrade") return "US";
-    if (platform === "qmt") return "CN";
     return inputs.deployment_selector || defaultInputValue("deployment_selector", inputs);
   }
   if (field === "account_selector") {
     if (platform === "firstrade") return "firstrade";
-    if (platform === "qmt") return "qmt";
     return inputs.account_scope || defaultInputValue("account_scope", inputs);
   }
   if (field === "github_environment") {
@@ -63,7 +60,6 @@ export function defaultInputValue(field, inputs) {
   if (field === "service_name") {
     if (platform === "schwab") return "charles-schwab-quant-service";
     if (platform === "firstrade") return "firstrade-quant-service";
-    if (platform === "qmt") return "qmt-quant-service";
     if (platform === "longbridge") return `longbridge-quant-${targetName.toLowerCase()}-service`;
     if (platform === "ibkr") return `interactive-brokers-${targetName.toLowerCase()}-service`;
   }

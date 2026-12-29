@@ -13,7 +13,6 @@ on:
           - ibkr
           - schwab
           - firstrade
-          - qmt
       target_name:
         description: "Target name, e.g. sg, live, live-u1599-tqqq."
         required: true
@@ -221,7 +220,6 @@ jobs:
       RUNTIME_SETTINGS_IBKR_REPO: ${{ vars.RUNTIME_SETTINGS_IBKR_REPO }}
       RUNTIME_SETTINGS_SCHWAB_REPO: ${{ vars.RUNTIME_SETTINGS_SCHWAB_REPO }}
       RUNTIME_SETTINGS_FIRSTRADE_REPO: ${{ vars.RUNTIME_SETTINGS_FIRSTRADE_REPO }}
-      RUNTIME_SETTINGS_QMT_REPO: ${{ vars.RUNTIME_SETTINGS_QMT_REPO }}
     steps:
       - name: Require QSL_PROMOTION_ROOT_PROJECTS_JSON
         shell: bash
@@ -276,14 +274,6 @@ jobs:
           if [ "${TRIGGER_PLATFORM_SYNC}" = "true" ]; then
             case "${settings_activation}" in
               cloud_run_sync_workflow)
-                ;;
-              next_runtime_workflow_dispatch)
-                echo "Oracle/VPS runtime activates settings on its next externally scheduled GitHub Actions dispatch; trigger_platform_sync is unsupported for ${PLATFORM}." >&2
-                exit 2
-                ;;
-              not_wired)
-                echo "QMT has no live runtime configuration; trigger_platform_sync is unsupported." >&2
-                exit 2
                 ;;
               *)
                 echo "Unsupported settings activation mode for ${PLATFORM}: ${settings_activation}" >&2
@@ -421,7 +411,6 @@ jobs:
             ibkr) mounts_variable="IBKR_STRATEGY_PLUGIN_MOUNTS_JSON" ;;
             schwab) mounts_variable="SCHWAB_STRATEGY_PLUGIN_MOUNTS_JSON" ;;
             firstrade) mounts_variable="FIRSTRADE_STRATEGY_PLUGIN_MOUNTS_JSON" ;;
-            qmt) mounts_variable="QMT_STRATEGY_PLUGIN_MOUNTS_JSON" ;;
             *) echo "Unsupported platform: ${PLATFORM}" >&2; exit 2 ;;
           esac
           target_environment=""

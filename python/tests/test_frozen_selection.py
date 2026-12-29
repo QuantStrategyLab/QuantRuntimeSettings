@@ -21,7 +21,7 @@ runtime = load('runtime_settings')
 class FrozenSelectionTest(unittest.TestCase):
     def test_full_target_validation_rejects_retired_profile_spellings(self):
         cases = (
-            ('python/tests/fixtures/retired_cn_combo_target.json', 'cn_industry_etf_rotation'),
+            ('examples/targets/schwab/live.example.json', 'tecl_xlk_trend_income'),
         )
         for filename, canonical in cases:
             profiles = [canonical, canonical.replace('_', '-'), canonical.upper().replace('_', '-')]
@@ -58,19 +58,22 @@ class FrozenSelectionTest(unittest.TestCase):
                         runtime.validate_runtime_target_strategy_policy(target, errors)
                         self.assertEqual(errors, [])
                         self.assertEqual(target, original)
-        errors = []
-        runtime.validate_runtime_target_strategy_policy(
-            {'platform_id': 'qmt', 'strategy_profile': 'global_etf_rotation', 'execution_mode': 'live'}, errors)
+        errors = self.errors_on_platform_without_us_domain('global_etf_rotation', 'live')
         self.assertTrue(any('domain us_equity is not supported' in error for error in errors))
 
-    def test_display_alias_cannot_skip_strategy_policy(self):
+    def errors_on_platform_without_us_domain(self, profile, mode):
+        config = build.load_config()
+        config['platforms']['ibkr']['supported_domains'] = ['other_equity']
         errors = []
-        runtime.validate_runtime_target_strategy_policy(
-            {'platform_id': 'qmt', 'strategy_profile': 'bitcoin_etf_smart_dca', 'execution_mode': 'dry_run'},
-            errors,
-        )
+        with patch.object(runtime, 'load_platform_config', return_value=config):
+            runtime.validate_runtime_target_strategy_policy(
+                {'platform_id': 'ibkr', 'strategy_profile': profile, 'execution_mode': mode}, errors)
+        return errors
+
+    def test_display_alias_cannot_skip_strategy_policy(self):
+        errors = self.errors_on_platform_without_us_domain('bitcoin_etf_smart_dca', 'dry_run')
         self.assertTrue(
-            any('domain us_equity is not supported by qmt' in error for error in errors),
+            any('domain us_equity is not supported by ibkr' in error for error in errors),
             errors,
         )
 
@@ -92,7 +95,7 @@ class FrozenSelectionTest(unittest.TestCase):
         config = build.load_config()
         entries = {p['profile']: p for p in build.strategy_to_json_compat(config['strategies'])}
         frozen = {p for p, item in config['strategies'].items() if item.get('frozen') is True}
-        self.assertEqual(len(frozen), 10)
+        self.assertEqual(frozen, {'tecl_xlk_trend_income'})
         self.assertTrue(all(entries[p]['frozen'] is True for p in frozen))
         self.assertTrue(all(not entries[p].get('frozen', False) for p in ('tqqq_growth_income', 'soxl_soxx_trend_income', 'russell_top50_leader_rotation', 'ibit_smart_dca', 'nasdaq_sp500_smart_dca', 'us_equity_combo')))
         config['strategies']['global_etf_rotation']['frozen'] = 'true'

@@ -58,14 +58,13 @@ FEATURE_SNAPSHOT_FIELDS = {"required", "path", "manifest_path", "max_age_days"}
 # not claim that a strategy needing data artifacts is runnable on an unwired
 # platform.
 FEATURE_SNAPSHOT_RUNTIME_PLATFORMS = {"schwab", "longbridge", "ibkr", "firstrade"}
-RUNTIME_MODELS = {"cloud_run", "oracle_vps_self_hosted", "not_configured"}
+RUNTIME_MODELS = {"cloud_run", "not_configured"}
 EXECUTION_MODES = {"live", "paper", "dry_run"}
 # ``paper`` remains a future P4 capability. The executable non-live path is
 # the no-order ``dry_run`` route declared by every registered platform.
 CONTROL_EXECUTION_MODES = {"live", "dry_run"}
 SETTINGS_ACTIVATION_MODES = {
     "cloud_run_sync_workflow",
-    "next_runtime_workflow_dispatch",
     "not_wired",
 }
 RUNTIME_AUTHORITY_STATUS_FIELDS = {
@@ -199,11 +198,6 @@ def validate(config: dict) -> list[str]:
             errors.append(
                 f"platform {pid}: settings_activation {settings_activation!r} "
                 "requires runtime_model 'cloud_run'"
-            )
-        if settings_activation == "next_runtime_workflow_dispatch" and runtime_model != "oracle_vps_self_hosted":
-            errors.append(
-                f"platform {pid}: settings_activation {settings_activation!r} "
-                "requires runtime_model 'oracle_vps_self_hosted'"
             )
         if settings_activation == "not_wired" and deployment.get("live_configured") is not False:
             errors.append(
@@ -1071,8 +1065,7 @@ def strategy_to_json_compat(strategies: dict) -> list[dict]:
 
 
 def _sort_key(sdata: dict) -> tuple[int, str]:
-    domain_order = {"us_equity": 0, "cn_equity": 1}
-    return (domain_order.get(sdata.get("domain", ""), 99), sdata.get("label", ""))
+    return (0 if sdata.get("domain") == "us_equity" else 1, sdata.get("label", ""))
 
 
 def _normalize_allowed_execution_modes(raw_modes: object) -> list[str]:

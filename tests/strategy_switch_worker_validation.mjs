@@ -112,7 +112,6 @@ assert.equal(indexHtml.includes('<script id="platform-config">'), false);
 assert.equal(indexHtml.includes("publicSummary"), false);
 assert.equal(indexHtml.includes("loginLink.hidden = !state.auth.available || signedIn"), false);
 assert.equal(indexHtml.includes('id="ibit-zscore-exit-mode-select"'), false);
-assert.equal(PLATFORM_META.qmt.label, "QMT");
 assert.equal(indexHtml.includes('id="margin-policy-stack"'), false);
 assert.equal(indexHtml.includes('id="reserve-policy-stack"'), false);
 assert.equal(indexHtml.includes('id="reserve-amounts-row"'), false);
@@ -596,30 +595,10 @@ assert.throws(
   }),
   /does not match|paper/,
 );
-const crossPlatformDomainOptions = __test.normalizeAccountOptionsPayload({
-  qmt: [{
-    key: 'misdeclared-us', label: 'QMT misdeclared US', target_name: 'misdeclared-us',
-    supported_domains: ['us_equity'], broker_environment: 'live', default_execution_mode: 'live',
-  }],
-}, 'cross_platform_domain_options');
-assert.throws(
-  () => __test.validateResearchPromotionSelectedAccount({
-    ticket: { strategy_profile: 'tqqq_core', domain: 'us_equity' },
-    selectedAccount: { platform: 'qmt', key: 'misdeclared-us' },
-    confirmation: { target_platform: 'qmt', execution_mode: 'live', risk_profile: 'CAPITAL_PRESERVATION' },
-    accountOptions: crossPlatformDomainOptions,
-    strategyProfiles,
-  }),
-  /domain/,
-);
-assert.deepEqual(__test.supportedDomainsForAccount('qmt', crossPlatformDomainOptions.qmt[0]), []);
-
 assert.deepEqual(accountOptions.longbridge[0].supported_domains, ["us_equity"]);
 assert.deepEqual(accountOptions.longbridge[1].supported_domains, ["us_equity"]);
 assert.deepEqual(accountOptions.ibkr[0].supported_domains, ["us_equity"]);
 assert.equal(accountOptions.longbridge[0].cash_currency, "HKD");
-const defaultAccountOptions = __test.normalizeAccountOptionsPayload(DEFAULT_ACCOUNT_OPTIONS, "default_account_options");
-assert.equal(defaultAccountOptions.qmt[0].cash_currency, "CNY");
 for (const platformOptions of Object.values(DEFAULT_ACCOUNT_OPTIONS)) {
   for (const option of platformOptions) {
     assert.equal("reserved_cash_ratio" in option, false);
@@ -773,11 +752,6 @@ assert.equal(
   __test.dcaDraftSupported("longbridge", [{ profile: "ibit_smart_dca" }], "bitcoin_etf_smart_dca"),
   true,
   "a legacy DCA alias keeps the canonical DCA capability",
-);
-assert.equal(
-  __test.dcaDraftSupported("qmt", [{ profile: "ibit_smart_dca" }], "bitcoin_etf_smart_dca"),
-  false,
-  "alias resolution must not bypass the DCA platform constraint",
 );
 
 const kvUnboundProfileSyncResponse = await worker.fetch(
@@ -1050,22 +1024,6 @@ const normalizedNonIbitLegacyZscoreInputs = __test.normalizeSwitchInputs({
 assert.deepEqual(JSON.parse(normalizedNonIbitLegacyZscoreInputs.extra_variables_json), {
   cash_only_execution_mode: "enabled",
 });
-assert.throws(
-  () => __test.normalizeSwitchInputs({
-    platform: "qmt",
-    target_name: "industry_etf_dry_run",
-    strategy_profile: "cn_industry_etf_rotation",
-    execution_mode: "live",
-  }),
-  /qmt does not support live control execution/,
-);
-const normalizedQmtDryRunInputs = __test.normalizeSwitchInputs({
-  platform: "qmt",
-  target_name: "industry_etf_dry_run",
-  strategy_profile: "cn_industry_etf_rotation",
-  execution_mode: "paper",
-});
-assert.equal(normalizedQmtDryRunInputs.execution_mode, "dry_run");
 assert.equal(
   __test.normalizeSwitchInputs({
     platform: "ibkr",

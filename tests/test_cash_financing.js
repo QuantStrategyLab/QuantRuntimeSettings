@@ -50,7 +50,6 @@ const platformConfig = {
   firstrade:  { margin_policy: true,  reserved_cash: true },
   ibkr:       { margin_policy: true,  reserved_cash: true },
   longbridge: { margin_policy: true,  reserved_cash: true },
-  qmt:        { margin_policy: false, reserved_cash: false },
   schwab:     { margin_policy: true,  reserved_cash: true },
 };
 

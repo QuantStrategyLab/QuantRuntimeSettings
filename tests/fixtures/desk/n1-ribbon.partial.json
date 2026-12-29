@@ -57,14 +57,6 @@
       "close_utc": null,
       "next_change_at": null,
       "holiday": null
-    },
-    {
-      "market": "CN",
-      "state": "unknown",
-      "open_utc": null,
-      "close_utc": null,
-      "next_change_at": null,
-      "holiday": null
     }
   ],
   "next_run": {

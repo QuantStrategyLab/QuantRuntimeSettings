@@ -10,7 +10,6 @@ export const ok = {
   alert_badge: { open_count: 3, critical_count: 1 },
   sessions: [
     { market: "US", state: "open", open_utc: "14:30", close_utc: "21:00", next_change_at: "2026-11-02T21:00:00Z", holiday: null },
-    { market: "CN", state: "closed", open_utc: "01:30", close_utc: "07:00", next_change_at: "2026-11-03T01:30:00Z", holiday: null },
   ],
   next_run: { target_id: "ibkr/tqqq", kind: "pre_close_check", due_at: "2026-11-02T20:55:00Z" },
   tape: [
@@ -29,7 +28,6 @@ export const degraded = {
   alert_badge: { open_count: 4, critical_count: 1 },
   sessions: [
     { market: "US", state: "unknown", open_utc: null, close_utc: null, next_change_at: null, holiday: null },
-    { market: "CN", state: "unknown", open_utc: null, close_utc: null, next_change_at: null, holiday: null },
   ],
   next_run: null,
   tape: [

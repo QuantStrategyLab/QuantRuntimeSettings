@@ -47,7 +47,7 @@ CONSOLE_EXTERNAL_FLOW_ENABLED = "false"
 CONSOLE_TIME_ZONE = "America/New_York"
 # Website visibility only; does not disable trading or remove platform support.
 # Comma-separated platform IDs. Set to an empty string to show all platforms.
-STRATEGY_SWITCH_HIDDEN_PLATFORMS = "qmt"
+STRATEGY_SWITCH_HIDDEN_PLATFORMS = ""
 RUNTIME_SETTINGS_REPO = "QuantStrategyLab/QuantRuntimeSettings"
 RUNTIME_SETTINGS_WORKFLOW = "manual-strategy-switch.yml"
 RUNTIME_SETTINGS_REF = "main"

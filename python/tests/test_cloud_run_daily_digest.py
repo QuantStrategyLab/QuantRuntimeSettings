@@ -77,7 +77,7 @@ class CloudRunDigestTests(unittest.TestCase):
         return replace(self.configuration, enabled=True)
 
     def test_report_lists_unbound_platforms_without_reading_them(self):
-        platform_config = {**config(EXPECTED), 'platforms': {'qmt': {}}}
+        platform_config = {**config(EXPECTED), 'platforms': {'otherbroker': {}}}
         read = self.store.candidate
 
         def only_bound_candidate(key, timeout):
@@ -87,7 +87,7 @@ class CloudRunDigestTests(unittest.TestCase):
         self.store.candidate = only_bound_candidate
         self.run_request(configuration=self.enable(), platform_config=platform_config)
         text = self.sent[0]
-        self.assertIn('Platforms without a digest source: IBKR, LongBridge, Firstrade, QMT', text)
+        self.assertIn('Platforms without a digest source: IBKR, LongBridge, Firstrade, otherbroker', text)
         self.assertNotIn('Console aggregates platform data', text)
         self.assertEqual(text.count('🏦 '), 1)
 
@@ -95,13 +95,13 @@ class CloudRunDigestTests(unittest.TestCase):
         platform_config = {
             **config(EXPECTED),
             'platforms': {
-                'qmt': {'deployment': {'runtime_model': 'not_configured', 'live_configured': False}},
+                'otherbroker': {'deployment': {'runtime_model': 'not_configured', 'live_configured': False}},
             },
         }
         self.run_request(configuration=self.enable(), platform_config=platform_config)
         text = self.sent[0]
         self.assertIn('Platforms without a digest source: IBKR, LongBridge, Firstrade', text)
-        self.assertNotIn('QMT', text)
+        self.assertNotIn("otherbroker", text)
         self.assertNotIn('Console aggregates platform data', text)
 
     def test_sub_cent_fill_price_keeps_precision_while_equity_rounds_to_cents(self):

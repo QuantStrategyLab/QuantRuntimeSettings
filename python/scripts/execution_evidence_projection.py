@@ -37,10 +37,9 @@ _PLATFORM_ALIASES = {
     "interactive-brokers": "ibkr",
     "interactive_brokers": "ibkr",
     "longbridge": "longbridge",
-    "qmt": "qmt",
     "schwab": "schwab",
 }
-_DOMAINS = frozenset({"us_equity", "cn_equity"})
+_DOMAINS = frozenset({"us_equity"})
 _REVISION = re.compile(r"^[0-9a-f]{40}$")
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9._=-]{1,128}$")
 _FORBIDDEN_TEXT = re.compile(r"(?:secret|token|password|credential|api[_-]?key|account|order|fill|position|capital)", re.IGNORECASE)

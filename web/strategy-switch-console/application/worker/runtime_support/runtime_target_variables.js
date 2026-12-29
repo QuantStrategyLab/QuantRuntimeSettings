@@ -310,7 +310,6 @@ export function defaultCurrentServiceName(platform, targetName) {
   if (platform === "ibkr") return `interactive-brokers-${normalized}-service`;
   if (platform === "schwab") return "charles-schwab-quant-service";
   if (platform === "firstrade") return "firstrade-quant-service";
-  if (platform === "qmt") return "qmt-quant-service";
   return "";
 }
 

@@ -155,7 +155,7 @@ try {
 // --- strategy_display_identity_validation.mjs (strategy profile catalog and server ticket material key)
 {
   const profiles = JSON.parse(readFileSync(new URL("../web/strategy-switch-console/strategy-profiles.example.json", import.meta.url), "utf8"));
-  assert.equal(profiles.length, 23);
+  assert.equal(profiles.length, 14);
   assert.equal(new Set(profiles.map(profile => profile.label_zh)).size, profiles.length, "every profile has a distinct zh label");
   assert.equal(new Set(profiles.map(profile => profile.label_en)).size, profiles.length, "every profile has a distinct en label");
   const v7 = profiles.find(row => row.profile === "soxl_soxx_core_only_p2_v7_longterm_compounding_cash_reserve");

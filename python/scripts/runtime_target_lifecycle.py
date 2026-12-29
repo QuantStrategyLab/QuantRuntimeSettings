@@ -17,7 +17,7 @@ from typing import Any
 
 
 SOURCE_SCHEMA_VERSION = "qsl_runtime_target_lifecycle_source_snapshot.v1"
-PLATFORMS = frozenset({"alpaca", "firstrade", "ibkr", "longbridge", "qmt", "schwab"})
+PLATFORMS = frozenset({"alpaca", "firstrade", "ibkr", "longbridge", "schwab"})
 CONFIGURED_STATES = frozenset({"enabled", "disabled"})
 EXECUTION_MODES = frozenset({"dry_run", "paper", "live"})
 CHECK_STATUSES = frozenset({"pass", "attention", "not_due", "not_applicable", "unavailable"})
