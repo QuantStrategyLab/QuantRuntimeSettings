@@ -218,9 +218,7 @@ test("the deploy renderer pins account-facts, runtime-daily and external-flow fl
     assert.doesNotMatch(result.stdout + result.stderr, /synthetic-token/);
   }
 
-  // Without a [vars] entry only the pinned release path can set this flag, and the
-  // next ordinary wrangler deploy erases it. Rendering it from the Environment keeps
-  // enabling external flows a configuration change instead of a stale-source release.
+  // The flag comes from the Environment, so enabling external flows is a configuration change.
   for (const [externalFlowFlag, expected] of [["true", "true"], ["false", "false"], ["", "false"], [undefined, "false"]]) {
     const { result, toml } = render({ externalFlowFlag });
     assert.equal(result.status, 0, result.stderr);
@@ -236,17 +234,14 @@ test("the deploy renderer pins account-facts, runtime-daily and external-flow fl
     assert.equal(toml, "");
   }
 
-  // Reviewed pinned sources predate the declaration, so requiring it would stop every
-  // historical release path from publishing; the value has to be injected instead.
-  const historicalExample = '[vars]\nACCOUNT_FACTS_READ_MODEL_ENABLED = "false"\nRUNTIME_DAILY_READ_MODEL_ENABLED = "false"\n';
-  const injected = render({ externalFlowFlag: "true", example: historicalExample });
-  assert.equal(injected.result.status, 0, injected.result.stderr);
-  assert.equal((injected.toml.match(/^CONSOLE_EXTERNAL_FLOW_ENABLED\s*=/gm) || []).length, 1);
-  assert.equal(parsedConfig(injected.toml).vars.CONSOLE_EXTERNAL_FLOW_ENABLED, "true");
+  const example = '[vars]\nACCOUNT_FACTS_READ_MODEL_ENABLED = "false"\nRUNTIME_DAILY_READ_MODEL_ENABLED = "false"\n';
+  const undeclared = render({ externalFlowFlag: "true", example });
+  assert.notEqual(undeclared.result.status, 0, "accepted a template that does not declare the switch");
+  assert.equal(undeclared.targetExists, false);
 
   // A template that already states the switch must state it closed, or the checked-in
   // default stops being the fail-closed value the deploy contract assumes.
-  const openDefault = render({ externalFlowFlag: "false", example: historicalExample + 'CONSOLE_EXTERNAL_FLOW_ENABLED = "true"\n' });
+  const openDefault = render({ externalFlowFlag: "false", example: example + 'CONSOLE_EXTERNAL_FLOW_ENABLED = "true"\n' });
   assert.notEqual(openDefault.result.status, 0, "accepted a template declaring the switch open");
   assert.match(openDefault.result.stderr, /CONSOLE_EXTERNAL_FLOW_ENABLED/);
   assert.equal(openDefault.targetExists, false);

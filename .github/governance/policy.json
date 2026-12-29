@@ -41,7 +41,6 @@
     "python/scripts/gcp_kms_policy_gate.py",
     "python/scripts/promotion_signature.py",
     "python/scripts/sign_promotion_manifest.sh",
-    "scripts/console_full_bundle_release.mjs",
-    "scripts/console_946_backend_release.mjs"
+    "scripts/console_rollback.mjs"
   ]
 }

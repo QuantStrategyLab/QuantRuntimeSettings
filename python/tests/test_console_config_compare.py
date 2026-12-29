@@ -636,11 +636,8 @@ class WorkflowTests(unittest.TestCase):
         import re
         code = re.search(r"python3 - <<'PYINPUT'\n(.*?)\n          PYINPUT", self.text, re.S)[1]
         code = '\n'.join(line[10:] for line in code.splitlines())
-        defaults = dict.fromkeys(['sync_secrets', 'sync_strategy_profiles', 'external_flow_enable',
-                                 'read_only_preflight', 'diagnose_restore_target', 'check_explicit_version_inherit',
-                                 'release_frontend_assets', 'backend_only_release', 'rollback_to_pre_release'], False)
-        defaults.update(source_sha='', private_release_check='off', ibkr_candidate_resume='off')
-        for key, value in [(None, None)] + [(k, True) for k, v in defaults.items() if v is False] + [('source_sha', 'old'), ('private_release_check', 'baseline'), ('ibkr_candidate_resume', 'activate')]:
+        defaults = dict.fromkeys(['sync_secrets', 'sync_strategy_profiles', 'rollback_to_previous'], False)
+        for key, value in [(None, None)] + [(k, True) for k in defaults]:
             inputs = dict(defaults)
             if key: inputs[key] = value
             result = subprocess.run([sys.executable, '-c', code], env={'GITHUB_REF': 'refs/heads/main', 'DISPATCH_INPUTS': json.dumps(inputs)}, capture_output=True)
