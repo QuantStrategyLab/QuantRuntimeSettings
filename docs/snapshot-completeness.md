@@ -93,31 +93,3 @@ fixed failure alert without persistent deduplication; it never retries an
 already attempted notification. Read/configuration failures exit nonzero;
 Cloud Run job failure monitoring must remain enabled even if storage or Telegram
 is down.
-
-## Cloud activation requires owner approval
-
-Build context is the repository root; the container definition is
-`python/Dockerfile.snapshot-completeness`. No new Python package is needed.
-This change creates no cloud resources, secrets, IAM bindings or schedules.
-Do not add a Mac timer or execute a broker backfill during code validation.
-
-Before activation, submit the exact private target/calendar/field mapping,
-image digest, configuration mount, archive/state prefixes, service accounts,
-secret references and scheduler proposal to the owner. The proposed scheduler
-is hourly at minute 17 in UTC, invoking one Cloud Run Job task with no automatic
-job retries. Collection grace is per target. A dedicated runtime identity needs
-object list/get on source prefixes and create/get on its state prefix; approved
-backfill additionally needs create on the selected archive prefix. Scheduler
-invocation and mounted-secret access are separate narrowly scoped grants.
-
-After approval, deploy the reviewed Worker and guard image, install the
-protected configuration, and activate the cloud schedule. Verify a natural job
-execution, private report readback, a known missing-day alert,
-and a real-history-only recovery when available.
-Report deployment, scheduler activation, sender ACK and recipient receipt
-separately. Rollback pauses only the new scheduler and restores the prior
-Worker/image; retain archived financial records. Any gcloud operator command
-must include an explicit `--account` argument.
-
-Storage semantics follow [Cloud Storage generation preconditions](https://docs.cloud.google.com/storage/docs/request-preconditions)
-and [Durable Object synchronous transactions](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#transactions).

@@ -36,16 +36,16 @@ export const REVIEWED = {
       "riskProfileBindingsResponse", "saveRiskProfileBindings", "accountSettingsResponse", "saveAccountSettings",
       "approveAccountSettingsProfileApplication", "claimAccountSettingsProfileApplicationFromGitHub", "syncAccountDefaultResponse",
       "syncStrategyProfilesResponse", "syncControlPlaneResponse",
-      "syncControlPlaneSourceResponse", "controlPlaneResponse", "syncAdaptiveSelectionSourceResponse", "adaptiveSelectionResponse",
+      "syncControlPlaneSourceResponse", "controlPlaneResponse",
       "syncM0ResearchLedgerResponse", "m0ResearchLedgerResponse", "ownerDecisionQueueResponse", "recordOwnerDecisionResponse",
       "syncReconciliationRecoverySourceResponse", "reconciliationRecoveryResponse", "recordReconciliationRecoveryConfirmationResponse",
       "acceptHkStopResult", "syncExecutionEvidenceSourceResponse",
       "executionEvidenceResponse", "syncRuntimeDailyResponse", "syncAccountPeriodReturnResponse", "syncAccountExternalFlowResponse",
       "syncAccountExecutionsResponse", "syncAccountFactsResponse", "accountFactsResponse", "runtimeCycleHealthAdmissionResponse",
       "runtimeCycleHealthSourceResponse", "syncRuntimeTargetLifecycleSourceResponse", "runtimeTargetLifecycleResponse",
-      "syncResearchTaskSourceResponse", "researchTaskResponse", "syncResearchPromotionTicketResponse",
+      "syncResearchPromotionTicketResponse",
       "fetchResearchPromotionTicketResponse", "researchPromotionTicketsResponse", "recordResearchPromotionDecisionResponse",
-      "ux1DraftGet", "ux1DraftPost", "ux1PreviewPost", "ux1IntentPost", "ux1JobClaimPost", "ux1JobResultPost", "dispatchSwitch",
+      "dispatchSwitch",
       "pilotStatusResponse", "syncPilotStatusResponse", "pilotRuntimeControlResponse", "pilotCommandResponse", "dispatchRuntimeStop"].map(target => [`${target}(request, env)`, 1]),
     // The read-only inventory route; its only dependency is the session reader.
     ["accountIdentityInventoryResponse(request, env, { readSession })", 1],
@@ -114,7 +114,7 @@ export const REVIEWED = {
     "local": ["deskN1Deps", "digestPortfolioContextDeps", "runtimeControlConfigDeps"],
     "namespace:./application/worker/runtime_support.js": [
       "DEFAULT_REPOSITORY", "acceptHkStopResult", "accountDiagnosisInternalResponse", "accountDiagnosisResponse",
-      "accountFactsHistoryResponse", "accountFactsResponse", "accountSettingsResponse", "adaptiveSelectionResponse", "adminConfigResponse",
+      "accountFactsHistoryResponse", "accountFactsResponse", "accountSettingsResponse", "adminConfigResponse",
       "approveAccountSettingsProfileApplication", "auditEventsResponse",
       "claimAccountSettingsProfileApplicationFromGitHub", "configPayload", "consoleRunControls",
       "controlPlaneResponse", "credentialMaintenanceResponse", "decisionActionResponse", "decisionReviewResponse", "deskAuth",
@@ -124,16 +124,15 @@ export const REVIEWED = {
       "readBoundAccountExecutions", "readCurrentStrategies", "readRuntimeStop", "reconciliationRecoveryControllerReadResponse",
       "reconciliationRecoveryResponse", "recordOwnerDecisionResponse", "recordReconciliationRecoveryConfirmationResponse",
       "recordResearchPromotionDecisionResponse", "requireSameOrigin", "researchPromotionApplicationInternalResponse",
-      "researchPromotionApplicationResponse", "researchPromotionTicketsResponse", "researchTaskResponse", "reviseMarketBenchmarkResponse",
+      "researchPromotionApplicationResponse", "researchPromotionTicketsResponse", "reviseMarketBenchmarkResponse",
       "riskProfileBindingsResponse", "runtimeCatalogResponse", "runtimeCycleHealthAdmissionResponse", "runtimeCycleHealthSourceResponse",
       "runtimeDailyPublicBindings", "runtimeDailyReadModelEnabled", "runtimeDailyResponse", "runtimeInstancesResponse",
       "runtimeReadbackResponse", "runtimeTargetLifecycleResponse", "saveAccountSettings", "saveAdminConfig", "saveCombinedAccountDraft",
       "saveRiskProfileBindings", "sessionPayload", "syncAccountDefaultResponse", "syncAccountExecutionsResponse",
       "syncAccountExternalFlowResponse", "syncAccountFactsResponse", "syncAccountPeriodReturnResponse",
-      "syncAdaptiveSelectionSourceResponse",
       "syncControlPlaneResponse", "syncControlPlaneSourceResponse", "syncExecutionEvidenceSourceResponse", "syncM0ResearchLedgerResponse",
       "syncMarketBenchmarkResponse", "syncReconciliationRecoverySourceResponse", "syncResearchPromotionTicketResponse",
-      "syncResearchTaskSourceResponse", "syncRuntimeDailyResponse", "syncRuntimeTargetLifecycleSourceResponse",
+      "syncRuntimeDailyResponse", "syncRuntimeTargetLifecycleSourceResponse",
       "syncStrategyProfilesResponse",
     ],
     "import:./application/account_identity_inventory/http.js": ["accountIdentityInventoryResponse"],
@@ -159,9 +158,6 @@ export const REVIEWED = {
     "import:./application/runtime_control_config/http.js": ["listAccountCashFlowsResponse", "runtimeControlConfigResponse", "saveAccountCashFlowResponse", "saveAccountObservationRoleResponse"],
     "import:./application/telegram_bot/http.js": ["telegramWebhookResponse"],
     "import:./application/runtime_instances/command.js": ["runtimeInstanceCommand"],
-    "import:./application/ux1/research.js": [
-      "ux1DraftGet", "ux1DraftPost", "ux1IntentPost", "ux1JobClaimPost", "ux1JobResultPost", "ux1PreviewPost",
-    ],
     "import:./secretRotation.js": ["credentialRotationResponse"],
   },
   // Statements whose computed member access is reviewed (a non-literal key).
@@ -260,7 +256,6 @@ export const REVIEWED = {
   ],
   doPrefixBranch: {
     rotation_: "return json(await durableRotationCommand(this.storage, this.sql, this.rotationEnv, command));",
-    ux1_: "return json(this.ux1ResearchCommand(command));",
   },
   doTransaction: [
     ["const state = this.read();", 1],
@@ -286,19 +281,6 @@ export const REVIEWED = {
     }`, 1],
     ["return this.response(state);", 1],
   ],
-  ux1: [
-    ['const login = String(command?.login || "");', 1],
-    ['if (!/^[a-z0-9-]{1,39}$/.test(login)) throw new HttpError("ux1_login_invalid", 400);', 1],
-    ["const row = ux1SelectSlot(this.sql, login);", 1],
-    ["const found = ux1SlotPayload(row);", 1],
-    ['throw new HttpError("unsupported_ux1_action", 400);', 1],
-  ],
-  ux1Forwards: [
-    ["ux1MutateJob(this.sql, command)", 1],
-  ],
-  ux1ForwardTargets: {
-    "import:../ux1/research.js": ["ux1MutateJob"],
-  },
   durableRotation: [
     ["let factors = [];", 1],
     // The one forward of the rotation command, to the local dispatcher.

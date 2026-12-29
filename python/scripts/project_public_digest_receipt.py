@@ -10,11 +10,23 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from daily_digest_aggregator import CANDIDATE_STORE_FAILURE_REASONS
-from daily_digest_resend_guard import HISTORY_ERRORS
-from credential_maintenance_notify import READ_STATUSES, PHASES, DELIVERIES
 from daily_digest_delivery_axes import (
     EVIDENCE_DELIVERY_STATUSES, EXECUTION_STATUSES, NOTIFICATION_DELIVERY_STATUSES, PERSISTENCE_STATUSES,
 )
+
+# Public diagnostics must never contain exception text, URLs, or credentials.
+HISTORY_ERRORS = frozenset({
+    "guard_read_budget_exhausted", "guard_response_too_large", "guard_history_incomplete", "guard_marker_invalid",
+    "guard_marker_business_day_missing", "guard_configuration_invalid", "guard_future_business_day",
+    "guard_run_invalid", "guard_prior_run_in_progress", "guard_job_history_missing",
+    "guard_send_receipt_missing", "guard_send_receipt_expired", "guard_http_access_denied", "guard_http_request_failed",
+    "guard_http_unavailable", "guard_transport_unavailable", "guard_history_read_failed",
+})
+
+DUE = {'30', '14', '7', 'expired'}
+READ_STATUSES = {'not_attempted', 'ready', 'failed', 'invalid', 'http_401', 'http_403', 'http_403_challenge', 'http_503'}
+PHASES = DUE | {'unknown', 'not_due'}
+DELIVERIES = {"unknown", "not_reserved", "reserved", "delivered"}
 
 PUBLIC_FIELDS = (
     "schema_version", "business_day", "report_date", "recipient_scope", "layout", "locale", "run_count", "total_fills", "total_fills_status",

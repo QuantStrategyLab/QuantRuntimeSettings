@@ -15,30 +15,9 @@ if str(SCRIPTS) not in sys.path:
 
 import daily_digest_aggregator as aggregator
 import daily_digest_notify as digest
-import send_daily_digest_telegram as sender
 
 
 class ReceiptCountEvidenceTests(unittest.TestCase):
-    def test_sender_delivery_summary_preserves_unknown_global_total(self):
-        for count in [0, 2]:
-            with self.subTest(count=count), tempfile.TemporaryDirectory() as tmp:
-                path = Path(tmp) / "candidates.json"
-                path.write_text(json.dumps({"runs": [{
-                    "platform_id": "schwab", "strategy_profile": "soxl_soxx_trend_income",
-                    "business_day": "2026-10-12", "actually_ran": True, "fill_count": count,
-                }, {
-                    "platform_id": "ibkr", "strategy_profile": "global_etf_rotation",
-                    "business_day": "2026-10-09", "actually_ran": True, "fill_count": 0,
-                }]}))
-                preview = StringIO()
-                with mock.patch.dict("os.environ", {
-                    "TELEGRAM_TOKEN": "synthetic-token", "GLOBAL_TELEGRAM_CHAT_ID": "synthetic-chat",
-                }, clear=True), mock.patch.object(sender, "send_telegram_message", return_value=True) as send:
-                    with redirect_stdout(preview):
-                        code = sender.main(["--no-github", "--business-day", "2026-10-12", "--candidates", str(path)])
-                self.assertEqual(code, 0)
-                send.assert_called_once()
-                self.assertIn("fills=unknown", preview.getvalue())
 
     def test_stale_candidate_makes_global_zero_or_positive_unknown_but_keeps_run_facts(self):
         for count in [0, 2, None]:
@@ -53,7 +32,7 @@ class ReceiptCountEvidenceTests(unittest.TestCase):
                 }]}))
                 with mock.patch.dict("os.environ", {}, clear=True):
                     payload, text, collected = aggregator.build_digest_payload(
-                        business_day="2026-10-12", candidates_path=path, include_github=False, layout="v1", locale="zh",
+                        business_day="2026-10-12", candidates_path=path, layout="v1", locale="zh",
                     )
                 receipt = aggregator.build_receipt(payload, collected, message_chars=len(text))
                 self.assertIsNone(receipt["total_fills"])
@@ -63,33 +42,6 @@ class ReceiptCountEvidenceTests(unittest.TestCase):
                 if count == 2:
                     self.assertIn("成交 2", text)
 
-    def test_sender_preserves_unknown_global_total_and_withholds_preview_body(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            candidates = root / "candidates.json"
-            receipt = root / "receipt.json"
-            candidates.write_text(json.dumps({"runs": [{
-                "platform_id": "schwab", "strategy_profile": "soxl_soxx_trend_income",
-                "business_day": "2026-10-12", "actually_ran": True, "fill_count": 0,
-                "opaque_account_uid": "synthetic-private-account", "target_id": "schwab/synthetic-private-target",
-                "equity": 123.45,
-            }, {
-                "platform_id": "ibkr", "strategy_profile": "global_etf_rotation",
-                "business_day": "2026-10-09", "actually_ran": True, "fill_count": 0,
-            }]}))
-            preview = StringIO()
-            with mock.patch.dict("os.environ", {}, clear=True), redirect_stdout(preview):
-                code = sender.main(["--dry-run", "--no-github", "--business-day", "2026-10-12",
-                                    "--candidates", str(candidates), "--write-receipt", str(receipt)])
-            result = json.loads(receipt.read_text())
-        self.assertEqual(code, 0)
-        self.assertIsNone(result["total_fills"])
-        self.assertEqual(result["total_fills_status"], "unknown")
-        self.assertEqual(result["runs"][0]["fill_count"], 0)
-        # Private receipts retain facts; even local preview logs omit the body.
-        self.assertNotIn("123.45", preview.getvalue())
-        self.assertIn("private message body withheld", preview.getvalue())
-        self.assertIn("synthetic-private-target", json.dumps(result))
 
     def receipt(self, coverage, runs=()):
         payload = digest.DailyDigestInput(

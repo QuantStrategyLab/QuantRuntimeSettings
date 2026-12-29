@@ -7,7 +7,6 @@ import { HttpError } from "../http_error.js";
 import { KvDirectory, DIRECTORY_PATH } from "../../kv_directory.js";
 import { initializeSecretRotation, durableRotationCommand } from "../../secretRotation.js";
 import { initializeCredentialMaintenance } from "../../credentialMaintenance.js";
-import { ux1MutateJob, ux1SelectSlot, ux1SlotPayload } from "../ux1/research.js";
 import { ACCOUNT_DIAGNOSIS_DO_ACTIONS } from "../account_diagnosis/constants.js";
 import { CycleHealthError, compareCycleInstants, cycleCoverageComplete } from "../../runtime_cycle_health.js";
 import { CredentialMaintenanceError, credentialMaintenanceCommand } from "../../credentialMaintenance.js";
@@ -174,20 +173,6 @@ export class RuntimeInstances {
     // deduplicating all still-active/uncertain attempts.
     sql.exec("DROP INDEX IF EXISTS research_promotion_applications_ticket_account");
     sql.exec("CREATE INDEX IF NOT EXISTS research_promotion_applications_ticket_account_idx ON research_promotion_applications (ticket_id, platform_id, account_key, status)");
-    sql.exec(`CREATE TABLE IF NOT EXISTS ux1_research_slot (
-      login TEXT PRIMARY KEY,
-      revision INTEGER NOT NULL,
-      draft_json TEXT NOT NULL,
-      fingerprint TEXT NOT NULL,
-      preview_json TEXT,
-      intent_json TEXT,
-      job_json TEXT
-    )`);
-    try {
-      sql.exec("ALTER TABLE ux1_research_slot ADD COLUMN job_json TEXT");
-    } catch {
-      /* already migrated */
-    }
     sql.exec(`CREATE TABLE IF NOT EXISTS human_decision_material (
       kind TEXT NOT NULL,
       subject_id TEXT NOT NULL,
@@ -464,9 +449,6 @@ export class RuntimeInstances {
       if (V7_PAPER_APPLICATION_DO_ACTIONS.has(command?.action)) {
         return json(await this.applicationCommand(command));
       }
-      if (typeof command?.action === "string" && command.action.startsWith("ux1_")) {
-        return json(this.ux1ResearchCommand(command));
-      }
       if (["cycle_health_admission", "cycle_health_put", "cycle_health_read", "cycle_health_provision"].includes(command?.action)) {
         if (command.action === "cycle_health_provision") {
           return json(this.storage.transactionSync(() => this.cycleHealthProvisionCommand(command)));
@@ -586,61 +568,6 @@ export class RuntimeInstances {
     } catch (error) {
       return json({ ok: false, error: error instanceof HttpError || error instanceof CycleHealthError || error instanceof CredentialMaintenanceError || error instanceof RotationError ? error.message : "runtime_instance_transaction_failed" }, error instanceof HttpError || error instanceof CycleHealthError || error instanceof CredentialMaintenanceError || error instanceof RotationError ? error.status : 409);
     }
-  }
-
-  ux1ResearchCommand(command) {
-    return this.storage.transactionSync(() => {
-      if (["ux1_begin_job", "ux1_record_dispatch", "ux1_lookup_job", "ux1_claim_job", "ux1_finish_job"].includes(command?.action)) {
-        return ux1MutateJob(this.sql, command);
-      }
-      const login = String(command?.login || "");
-      if (!/^[a-z0-9-]{1,39}$/.test(login)) throw new HttpError("ux1_login_invalid", 400);
-      const row = ux1SelectSlot(this.sql, login);
-      const found = ux1SlotPayload(row);
-      if (command.action === "ux1_read") return found;
-      if (command.action === "ux1_save") {
-        if (!Number.isSafeInteger(command.expected_revision) || command.expected_revision < 0) throw new HttpError("ux1_revision_required", 400);
-        if ((row ? Number(row.revision) : 0) !== command.expected_revision) throw new HttpError("ux1_revision_conflict", 409);
-        if (typeof command.draft_json !== "string" || typeof command.fingerprint !== "string" || command.draft_json.length > 16384) {
-          throw new HttpError("ux1_invalid_body", 400);
-        }
-        if (row && row.draft_json === command.draft_json && row.fingerprint === command.fingerprint) return { ...found, unchanged: true };
-        const revision = (row ? Number(row.revision) : 0) + 1;
-        this.sql.exec(
-          `INSERT INTO ux1_research_slot (login, revision, draft_json, fingerprint, preview_json, intent_json)
-           VALUES (?, ?, ?, ?, NULL, NULL)
-           ON CONFLICT(login) DO UPDATE SET revision = excluded.revision, draft_json = excluded.draft_json,
-             fingerprint = excluded.fingerprint, preview_json = NULL, intent_json = NULL`,
-          login, revision, command.draft_json, command.fingerprint,
-        );
-        return { ...ux1SlotPayload(ux1SelectSlot(this.sql, login)), unchanged: false };
-      }
-      if (command.action === "ux1_store_preview") {
-        if (!row || Number(row.revision) !== command.expected_revision || row.fingerprint !== command.fingerprint) throw new HttpError("ux1_preview_conflict", 409);
-        if (typeof command.preview_json !== "string" || command.preview_json.length > 65536) throw new HttpError("ux1_invalid_body", 400);
-        this.sql.exec("UPDATE ux1_research_slot SET preview_json = ? WHERE login = ? AND revision = ?", command.preview_json, login, Number(row.revision));
-        return { ...found, preview_json: command.preview_json };
-      }
-      if (command.action === "ux1_save_intent") {
-        if (!row || Number(row.revision) !== command.expected_revision || row.fingerprint !== command.fingerprint || !row.preview_json) {
-          throw new HttpError("ux1_intent_conflict", 409);
-        }
-        if (row.intent_json) {
-          const existing = JSON.parse(row.intent_json);
-          if (existing.revision === Number(row.revision) && existing.fingerprint === row.fingerprint) return { ...found, duplicate: true };
-        }
-        if (typeof command.intent_json !== "string" || command.intent_json.length > 4096) throw new HttpError("ux1_invalid_body", 400);
-        this.sql.exec("UPDATE ux1_research_slot SET intent_json = ? WHERE login = ? AND revision = ?", command.intent_json, login, Number(row.revision));
-        return { ...found, intent_json: command.intent_json, duplicate: false };
-      }
-      if (command.action === "ux1_clear_preview") {
-        if (!row) return found;
-        if (Number(row.revision) !== command.expected_revision || row.fingerprint !== command.fingerprint) return found;
-        this.sql.exec("UPDATE ux1_research_slot SET preview_json = NULL WHERE login = ? AND revision = ? AND fingerprint = ?", login, Number(row.revision), row.fingerprint);
-        return { ...found, preview_json: null };
-      }
-      throw new HttpError("unsupported_ux1_action", 400);
-    });
   }
 }
 

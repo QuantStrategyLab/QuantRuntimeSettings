@@ -52,7 +52,7 @@ export function riskTierPolicyCatalog() {
 
 /**
  * Effective tier is an independently observed runtime readback, never a copy of
- * the approved policy (ARCHITECTURE.md 4.4). Without an observation the tier
+ * the approved policy. Without an observation the tier
  * stays null and carries an explicit reason code.
  */
 export function riskTierEffectiveView(observation) {

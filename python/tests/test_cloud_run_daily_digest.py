@@ -1113,36 +1113,5 @@ class ControlPlaneAlertTests(unittest.TestCase):
             self.assertEqual(len(calls), 1)
 
 
-class OldSenderRetirementTests(unittest.TestCase):
-    def test_cloud_run_owner_blocks_legacy_real_delivery_before_history_or_credentials(self):
-        from contextlib import redirect_stderr
-
-        import send_daily_digest_telegram as legacy
-        with patch.dict(os.environ, {'DIGEST_DELIVERY_RUNTIME': 'cloud_run'}, clear=True), \
-             patch.object(legacy.resend_guard, 'evaluate', side_effect=AssertionError('history was read')), \
-             patch.object(legacy, 'resolve_telegram_token', side_effect=AssertionError('credential was read')), \
-             redirect_stderr(io.StringIO()):
-            self.assertEqual(legacy.main([]), 2)
-
-    def test_cloud_run_owner_allows_only_manual_preview_in_actions(self):
-        import subprocess
-        import tempfile
-        import textwrap
-        source = (Path(__file__).resolve().parents[2] / '.github/workflows/daily-digest-notify.yml').read_text()
-        step = source.split('      - name: Require explicit manual preview', 1)[1].split('\n      - name:', 1)[0]
-        script = textwrap.dedent(step.split('        run: |\n', 1)[1])
-        for event, dry, expected in (('schedule', 'false', False), ('workflow_dispatch', 'false', False),
-                                      ('workflow_dispatch', 'true', True)):
-            with tempfile.TemporaryDirectory() as directory:
-                output = Path(directory) / 'output'
-                environment = {'PATH': os.environ['PATH'], 'DIGEST_DELIVERY_RUNTIME': 'cloud_run',
-                               'DIGEST_EVENT_NAME': event, 'DIGEST_INPUT_DRY_RUN': dry,
-                               'DIGEST_EVENT_SCHEDULE': '0 23 * * *', 'QRS_UNIFIED_NOTIFICATION_ENABLED': 'true',
-                               'GITHUB_OUTPUT': str(output)}
-                result = subprocess.run(['bash', '-c', script], env=environment, capture_output=True, text=True, check=False)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(output.read_text(), f'proceed={str(expected).lower()}\n')
-
-
 if __name__ == '__main__':
     unittest.main()

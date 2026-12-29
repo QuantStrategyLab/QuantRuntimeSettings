@@ -24,7 +24,6 @@ def _load_module(name: str):
 
 
 aggregator = _load_module("daily_digest_aggregator")
-sender = _load_module("send_daily_digest_telegram")
 digest = _load_module("daily_digest_notify")
 
 
@@ -51,7 +50,6 @@ class DailyDigestAggregatorTests(unittest.TestCase):
         payload, text, collected = aggregator.build_digest_payload(
             business_day="2026-10-08",
             locale="zh",
-            include_github=False,
         )
         self.assertEqual(payload.runs, ())
         self.assertEqual(payload.evidence_status, "evidence_unknown")
@@ -90,7 +88,6 @@ class DailyDigestAggregatorTests(unittest.TestCase):
                 business_day="2026-10-08",
                 locale="zh",
                 candidates_path=path,
-                include_github=False,
             )
             self.assertEqual(len(payload.runs), 1)
             self.assertEqual(payload.runs[0].platform_id, "ibkr")
@@ -191,63 +188,6 @@ class DailyDigestAggregatorTests(unittest.TestCase):
         self.assertTrue(any(row.get("equity") in (None, "") for row in merged) or
                         any("github_workflow" in str(row.get("note")) for row in merged))
 
-    def test_allowlist_loaded_from_platform_config(self):
-        config = aggregator.load_platform_config()
-        rows = aggregator.default_workflow_allowlist(config)
-        self.assertTrue(any(row["platform_id"] == "longbridge" for row in rows))
-        self.assertTrue(all(row["repository"].startswith("QuantStrategyLab/") for row in rows))
-
-    def test_allowlist_calibrated_paths_and_roles(self):
-        config = aggregator.load_platform_config()
-        rows = aggregator.default_workflow_allowlist(config)
-        by_platform = {row["platform_id"]: row for row in rows}
-        self.assertEqual(set(by_platform), {"longbridge", "schwab"})
-        self.assertEqual(
-            by_platform["longbridge"]["workflow"], "publish-runtime-daily-once.yml"
-        )
-        self.assertEqual(
-            by_platform["longbridge"].get("evidence_role"), "paper_projection_once"
-        )
-        self.assertEqual(by_platform["schwab"]["workflow"], "runtime-daily-sync.yml")
-        self.assertEqual(
-            by_platform["schwab"].get("evidence_role"), "manual_daily_projection"
-        )
-        # 404 / heartbeat-only platforms stay out of the active allowlist.
-        for absent in ("ibkr", "firstrade"):
-            self.assertNotIn(absent, by_platform)
-        omitted = (
-            (config.get("notifications") or {})
-            .get("quant_sentinel", {})
-            .get("daily_digest", {})
-            .get("aggregator", {})
-            .get("github_workflow_allowlist_omitted")
-            or []
-        )
-        omitted_ids = {str(item.get("platform_id")) for item in omitted}
-        self.assertTrue({"ibkr", "firstrade"}.issubset(omitted_ids))
-
-    def test_allowlist_without_explicit_config_stays_empty(self):
-        config = {
-            "platforms": {
-                "longbridge": {"repository": "QuantStrategyLab/LongBridgePlatform"},
-                "schwab": {"repository": "QuantStrategyLab/CharlesSchwabPlatform"},
-            },
-            "notifications": {"quant_sentinel": {"daily_digest": {"aggregator": {}}}},
-        }
-        self.assertEqual(aggregator.default_workflow_allowlist(config), [])
-
-    def test_sender_dry_run_does_not_require_secrets(self):
-        code = sender.main(
-            [
-                "--dry-run",
-                "--no-github",
-                "--business-day",
-                "2026-10-08",
-                "--locale",
-                "en",
-            ]
-        )
-        self.assertEqual(code, 0)
 
     def test_merge_prefers_observation_rich_rows_same_identity(self):
         merged = aggregator.merge_candidates(
@@ -328,7 +268,6 @@ class DailyDigestAggregatorTests(unittest.TestCase):
                 business_day="2026-10-08",
                 locale="zh",
                 candidates_path=path,
-                include_github=False,
             )
             self.assertEqual(len(payload.runs), 1)
             self.assertEqual(payload.runs[0].strategy_label, "半导体趋势收益")
@@ -397,7 +336,6 @@ class DailyDigestAggregatorTests(unittest.TestCase):
                 business_day="2026-10-08",
                 locale="zh",
                 candidates_path=path,
-                include_github=False,
             )
             self.assertEqual(len(payload.runs), 2)
             self.assertIn("数据缺失：EVIDENCE_NOT_FOUND", text)
@@ -415,84 +353,6 @@ class DailyDigestAggregatorTests(unittest.TestCase):
                 identities, {("acct-a", "schwab/a"), ("acct-b", "schwab/b")}
             )
 
-    def test_github_api_failure_recorded_not_silent_healthy(self):
-        config = aggregator.load_platform_config()
-        allowlist = [
-            {
-                "platform_id": "schwab",
-                "repository": "QuantStrategyLab/CharlesSchwabPlatform",
-                "workflow": "publish-runtime-daily-once.yml",
-                "strategy_profile": "soxl_soxx_trend_income",
-            }
-        ]
-        with mock.patch.object(
-            aggregator,
-            "_gh_api_get",
-            side_effect=RuntimeError("GitHub API HTTP 403 for test"),
-        ):
-            result = aggregator.collect_from_github_workflows(
-                business_day="2026-10-08",
-                config=config,
-                token="fake-token",
-                allowlist=allowlist,
-            )
-        self.assertEqual(result.rows, [])
-        self.assertEqual(len(result.failures), 1)
-        self.assertEqual(result.failures[0]["reason_code"], "github_api_error")
-        self.assertEqual(result.sources_queried, 1)
-
-        coverage = digest.EvidenceCoverage(
-            github_enabled=True,
-            github_sources_queried=result.sources_queried,
-            github_sources_matched=0,
-            github_failures=tuple(result.failures),
-        )
-        payload = digest.DailyDigestInput(
-            business_day="2026-10-08",
-            locale="zh",
-            runs=(),
-            evidence_coverage=coverage,
-        )
-        text = digest.render_daily_digest(payload)
-        self.assertIn("证据未知或读取失败", text)
-        self.assertNotIn("监测链路心跳正常", text)
-        self.assertNotIn("已验证无平台", text)
-
-    def test_github_stub_omits_fake_zero_fills(self):
-        config = aggregator.load_platform_config()
-        allowlist = [
-            {
-                "platform_id": "ibkr",
-                "repository": "QuantStrategyLab/InteractiveBrokersPlatform",
-                "workflow": "publish-runtime-daily-once.yml",
-                "strategy_profile": "soxl_soxx_trend_income",
-            }
-        ]
-        fake_payload = {
-            "workflow_runs": [
-                {
-                    "conclusion": "success",
-                    "updated_at": "2026-10-08T18:00:00Z",
-                    "created_at": "2026-10-08T17:00:00Z",
-                }
-            ]
-        }
-        with mock.patch.object(aggregator, "_gh_api_get", return_value=fake_payload):
-            result = aggregator.collect_from_github_workflows(
-                business_day="2026-10-08",
-                config=config,
-                token="fake-token",
-                allowlist=allowlist,
-            )
-        self.assertEqual(len(result.rows), 1)
-        stub = result.rows[0]
-        self.assertTrue(stub["actually_ran"])
-        self.assertIsNone(stub["fill_count"])
-        self.assertIsNone(stub["order_count"])
-        self.assertEqual(stub["reason_code"], "github_workflow_existence_only")
-        filtered = digest.filter_runs_for_digest(result.rows)
-        self.assertIsNone(filtered[0].fill_count)
-        self.assertEqual(filtered[0].fill_count_status, "unknown")
 
     def test_receipt_includes_coverage_and_provenance(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -521,7 +381,6 @@ class DailyDigestAggregatorTests(unittest.TestCase):
                 business_day="2026-10-08",
                 locale="zh",
                 candidates_path=path,
-                include_github=False,
             )
             receipt = aggregator.build_receipt(
                 payload, collected, message_chars=len(text)
@@ -532,23 +391,6 @@ class DailyDigestAggregatorTests(unittest.TestCase):
             self.assertEqual(
                 receipt["runs"][0]["identity"]["opaque_account_uid"], "ibkr-opaque"
             )
-
-
-class DailyDigestWorkflowContractTests(unittest.TestCase):
-    def test_retired_workflow_allows_manual_previews_only(self):
-        workflow = (
-            Path(__file__).resolve().parents[2]
-            / ".github/workflows/daily-digest-notify.yml"
-        ).read_text(encoding="utf-8")
-        self.assertNotIn("\n  schedule:\n", workflow)
-        self.assertIn("send_daily_digest_telegram.py --dry-run", workflow)
-        self.assertIn("workflow_dispatch", workflow)
-        self.assertIn("runtime-strategy-switch", workflow)
-        self.assertIn("send_daily_digest_telegram.py", workflow)
-        self.assertNotIn("api.telegram.org/bot", workflow)
-        self.assertIn("dry_run", workflow)
-        self.assertIn("DIGEST_CANDIDATES", workflow)
-        self.assertIn("Materialize DIGEST_CANDIDATES", workflow)
 
 
 if __name__ == "__main__":
@@ -617,7 +459,6 @@ class CandidateFreshnessTests(unittest.TestCase):
                 business_day="2026-10-12",
                 locale="zh",
                 candidates_path=path,
-                include_github=False,
             )
             receipt = aggregator.build_receipt(payload, collected, message_chars=len(text))
         self.assertEqual([r.platform_id for r in payload.runs], ["schwab"])
@@ -646,7 +487,6 @@ class CandidateFreshnessTests(unittest.TestCase):
                 business_day="2026-10-12",
                 locale="zh",
                 candidates_path=path,
-                include_github=False,
             )
             receipt = aggregator.build_receipt(payload, collected, message_chars=len(text))
         self.assertEqual(payload.runs, ())
@@ -670,7 +510,6 @@ class CandidateFreshnessTests(unittest.TestCase):
                 business_day="2026-10-12",
                 locale="en",
                 candidates_path=path,
-                include_github=False,
             )
         self.assertEqual(payload.runs, ())
         self.assertEqual(
@@ -687,7 +526,6 @@ class CandidateFreshnessTests(unittest.TestCase):
                 business_day="2026-10-12",
                 locale="zh",
                 candidates_path=path,
-                include_github=False,
             )
         self.assertEqual(collected.coverage.stale_candidates, ())
         self.assertNotIn("数据未更新", text)
@@ -738,7 +576,7 @@ class SectionsLayoutTests(unittest.TestCase):
 
             os.environ.pop("DIGEST_LAYOUT", None)
             payload, text, _ = aggregator.build_digest_payload(
-                business_day="2026-10-12", locale="zh", include_github=False
+                business_day="2026-10-12", locale="zh"
             )
         self.assertEqual(payload.layout, "v1")
         self.assertNotIn("📈 美股日策略", text)
@@ -790,7 +628,6 @@ class SectionsLayoutTests(unittest.TestCase):
                 business_day="2026-10-12",
                 locale="zh",
                 candidates_path=self._write(tmp, rows),
-                include_github=False,
                 layout="sections_v2",
             )
             receipt = aggregator.build_receipt(payload, collected, message_chars=len(text))
@@ -832,7 +669,6 @@ class SectionsLayoutTests(unittest.TestCase):
                 business_day="2026-10-10",
                 locale="zh",
                 candidates_path=self._write(tmp, rows),
-                include_github=False,
                 layout="sections_v2",
             )
         us = text.split("📈 美股日策略（纽约交易日 2026-10-10）")[1].split("\n")[1]
@@ -843,15 +679,8 @@ class SectionsLayoutTests(unittest.TestCase):
 
     def test_weekday_without_evidence_is_not_claimed_idle(self):
         _payload, text, _ = aggregator.build_digest_payload(
-            business_day="2026-10-12", locale="en", include_github=False, layout="sections_v2"
+            business_day="2026-10-12", locale="en", layout="sections_v2"
         )
         self.assertIn("📡 QuantSentinel · Daily report 2026-10-13", text)
         self.assertIn("No run evidence in this window", text)
         self.assertIn("link health is not confirmed", text)
-
-    def test_manual_preview_keeps_explicit_layout_selection(self):
-        text = (ROOT.parent / ".github/workflows/daily-digest-notify.yml").read_text(encoding="utf-8")
-        self.assertIn('echo "layout=v1" >> "$GITHUB_OUTPUT"', text)
-        self.assertIn("default: v1", text)
-        self.assertNotIn("\n  schedule:\n", text)
-        self.assertIn("QRS_UNIFIED_NOTIFICATION_ENABLED || 'false'", text)

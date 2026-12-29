@@ -34,7 +34,7 @@ def render(rows, locale="zh"):
         path.write_text(json.dumps({"runs": rows}))
         with mock.patch.object(aggregator, "load_platform_config", return_value=config(rows)):
             return aggregator.build_digest_payload(business_day="2026-10-15", locale=locale,
-                layout="v1", candidates_path=path, include_github=False)
+                layout="v1", candidates_path=path)
 
 
 class LegacyDigestPresentationTests(unittest.TestCase):

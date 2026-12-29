@@ -13,7 +13,7 @@ import { HttpError } from "../http_error.js";
 import { saveManagementDraftRequest } from "../runtime_instances/account_management_http.js";
 import { hasRuntimeInstanceStore, runtimeInstanceCommand } from "../runtime_instances/command.js";
 import { changedRiskDeployments, managementPreflight, preflightBody } from "../runtime_instances/management_preflight.js";
-import { ux1ExactKeys } from "../ux1/research.js";
+import { hasExactKeys } from "../schema_validators.js";
 import { ACCOUNT_SETTINGS_PROFILE_APPLICATION_REQUEST_KEY } from "./constants.js";
 import {
   accountDraftStrategyChoices,
@@ -624,7 +624,7 @@ export async function claimAccountSettingsProfileApplicationFromGitHub(request, 
   try {
     const run = await verifyGitHubProfileApplicationToken(request, env);
     const raw = await readGitHubProfileApplicationRequestBody(request);
-    if (!ux1ExactKeys(raw, ["request_key"]) || !ACCOUNT_SETTINGS_PROFILE_APPLICATION_REQUEST_KEY.test(String(raw.request_key || ""))) {
+    if (!hasExactKeys(raw, ["request_key"]) || !ACCOUNT_SETTINGS_PROFILE_APPLICATION_REQUEST_KEY.test(String(raw.request_key || ""))) {
       return json({ ok: false, error: "account_settings_profile_application_request_invalid", no_order: true, execution_authority_granted: false }, 400);
     }
     const actor = "github-oidc-profile-application";

@@ -143,10 +143,10 @@ assert.deepEqual([constants.RESPONSE_BYTE_BUDGET, constants.ROW_BYTE_LIMIT, cons
 assert.deepEqual([constants.PROJECTION_MAX_DEPTH, constants.ROW_IDENTITY_FIELDS, constants.DESK_IDENTITY_FIELDS, constants.KV_IDENTITY_FIELDS, constants.CACHE_ACCOUNTS],
   [8, 256, 128, 4000, 4000]);
 assert.deepEqual([constants.CURSOR_TTL_MS, constants.CURSOR_CLOCK_SKEW_MS, constants.CURSOR_MAX_LENGTH], [6 * 3600_000, 60_000, 8192]);
-assert.equal(Object.keys(constants.INVENTORY_TABLES).length, 40);
-assert.equal(sha(constants.INVENTORY_TABLES), "6f97b71ab336249077f63b43e747b6012cf406de25b63ed77b1d92c18bfac89c", "table specifications match B2 schema");
-assert.equal(constants.ALLOWED.size, 203);
-assert.equal(sha([...constants.ALLOWED].sort()), "c061e233d9bd2c7cdd87246a0350200102338143e0d77de9bb81955cb67f0893", "statement allowlist matches B2 schema");
+assert.equal(Object.keys(constants.INVENTORY_TABLES).length, 39);
+assert.equal(sha(constants.INVENTORY_TABLES), "2da542fd33af162b3edd4174cd257c4cb3783d42940eb2701b364b774a5ecd43", "table specifications match B2 schema");
+assert.equal(constants.ALLOWED.size, 198);
+assert.equal(sha([...constants.ALLOWED].sort()), "055e7f7b90c0971c3c0308124d9d80626d8bab247679cbfa7388cdc5dfa0c0ce", "statement allowlist matches B2 schema");
 assert.deepEqual([...constants.SECTIONS], ["manifest", "schema", "sql", "do_kv", "finalize", "kv", "env"]);
 assert.equal(constants.DO_ERRORS.size, 16);
 
@@ -170,8 +170,8 @@ const pilotExports = [
 ];
 assert.deepEqual(allSupportNames.filter(name => pilotExports.includes(name)), pilotExports);
 const supportNames = allSupportNames.filter(name => !pilotExports.includes(name));
-assert.equal(supportNames.length, 784);
-assert.equal(sha(supportNames), "a97ac4f32f628a1b7de5cafb445402e9daf4994808a17b85d02a13663fc4fc2b", "runtime_support exports intact");
+assert.equal(supportNames.length, 733);
+assert.equal(sha(supportNames), "b9da5270aaf7b8464854054e3353c4b3b130378ab9e4903519bcc27d8e83a228", "runtime_support exports intact");
 assert.doesNotMatch(source(new URL("application/worker/runtime_support.js", CONSOLE)), /account_identity_inventory/, "runtime_support does not import the inventory");
 assert.deepEqual(effects, [], "importing runtime_support has no network effect");
 

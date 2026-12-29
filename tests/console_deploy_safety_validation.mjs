@@ -65,7 +65,7 @@ for (const missingAt of [1,2]) {
  assert.equal(JSON.parse(out[0]).category,"comparison_failed");assert.equal(process.exitCode,1);assert.ok(!out[0].includes("PRIVATE"));
 }
 const writers = steps.filter(step => /\bsecret put\b|\/api\/internal\/sync-strategy-profiles/.test(step));
-assert.equal(writers.length, 16, "inspect every secret and profile writer");
+assert.equal(writers.length, 14, "inspect every secret and profile writer");
 for (const step of writers) {
   const name = step.split("\n")[0];
   const gate = step.match(/^        if: (.+)$/m)?.[1];
@@ -2192,7 +2192,4 @@ const zeroTotal = await failure([{ success: true, result: { deployments: [{ ...d
   { version_id: versionId, percentage: 0 }, { version_id: deploymentId, percentage: 0 },
 ] }] } }]);
 assert.equal(zeroTotal.checkpoint, "deployment_percentage_total", "all-zero traffic is still invalid");
-console.log(`console_deploy_safety_validation: PASS (manual-only; 16 original write gates; exclusive preflight/deploy/restore; no Binance receiver calls; ${cases} offline reader cases; ${sourceCases} source cases; ${restoreCases} restore cases; ${overlayCases} overlay cases; ${configCases} config cases; ${releaseCases} isolated release cases; ${schemaCases} schema readback cases)`);
-
-// Offline-only comparator coverage is part of the existing release safety gate.
-await import('./console_version_comparator_validation.mjs');
+console.log(`console_deploy_safety_validation: PASS (manual-only; 14 write gates; exclusive preflight/deploy/restore; no Binance receiver calls; ${cases} offline reader cases; ${sourceCases} source cases; ${restoreCases} restore cases; ${overlayCases} overlay cases; ${configCases} config cases; ${releaseCases} isolated release cases; ${schemaCases} schema readback cases)`);

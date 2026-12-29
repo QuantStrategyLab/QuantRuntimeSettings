@@ -18,26 +18,6 @@ def signer_source():
 
 
 class PrivateInfrastructureInputsTest(unittest.TestCase):
-    def test_workflow_missing_inputs_fail_before_cloud_authentication(self):
-        for name in ("digest-store-permission-check", "runtime-artifact-evidence-gate"):
-            source = workflow_source(name)
-            self.assertLess(source.index("Require private infrastructure configuration"), source.index("google-github-actions/auth@"))
-            block = re.search(r"- name: Require private infrastructure configuration\n.*?run: \|\n(.*?)(?=\n      -)", source, re.S).group(1)
-            script = "\n".join(line[10:] for line in block.splitlines())
-            keys = ["GCP_PROJECT_ID", "GCP_WORKLOAD_IDENTITY_PROVIDER", "GCP_WORKLOAD_IDENTITY_SERVICE_ACCOUNT"]
-            if name.startswith("digest"):
-                keys.append("DIGEST_STORE_BUCKET")
-            configured = {key: "synthetic-input" for key in keys}
-            for missing in keys:
-                env = {**configured, "PATH": os.environ["PATH"]}
-                del env[missing]
-                result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
-                self.assertEqual(result.returncode, 2)
-                self.assertEqual(result.stderr.strip(), f"{missing} is required")
-                self.assertEqual(result.stdout, "")
-            self.assertEqual(subprocess.run(["bash", "-c", script], env=configured, capture_output=True).returncode, 0)
-            for key in keys:
-                self.assertIn(f"{key}: ${{{{ secrets.{key} }}}}", source)
 
     def test_manual_promotion_uses_private_mapping_and_records_but_independent_pin(self):
         source = workflow_source("manual-strategy-switch")
@@ -68,16 +48,3 @@ class PrivateInfrastructureInputsTest(unittest.TestCase):
             self.assertEqual(configured.stderr.strip(), "KMS signing failed")
             self.assertEqual(configured.stdout, "")
             self.assertFalse((directory / "signature.b64").exists())
-
-    def test_digest_provider_has_no_embedded_project_number_fallback(self):
-        source = workflow_source("daily-digest-notify")
-        self.assertFalse(re.search(r"projects/[0-9]+/", source), "provider must come from private configuration")
-        for key in (
-            "DIGEST_CANDIDATES_GCS_URI",
-            "DIGEST_CANDIDATES_READER_SERVICE_ACCOUNT",
-            "DIGEST_GCP_PROJECT_ID",
-            "DIGEST_GCP_WORKLOAD_IDENTITY_PROVIDER",
-            "DIGEST_GCP_WORKLOAD_IDENTITY_SERVICE_ACCOUNT",
-        ):
-            self.assertIn(f"secrets.{key}", source)
-            self.assertNotIn(f"vars.{key}", source)

@@ -6,7 +6,7 @@
 // then storage initialization), `alarm` and the transaction callback at the
 // end of `fetch`; the inventory delegate `inventoryResponse` and its section
 // gates; the `rotation_` delegate chain (`durableRotationCommand`,
-// `rotationCommand`); `ux1ResearchCommand`; `KvDirectory.command` and
+// `rotationCommand`); `KvDirectory.command` and
 // `KvDirectory.run`; and the action families those bodies test.
 //
 // Admission is closed. A source fails before comparison with the registry when:
@@ -1123,7 +1123,7 @@ function familyMembers(ts, file, fromPath, name, families) {
   return members;
 }
 
-const RESERVED_INSTALL_METHOD_NAMES = new Set(["__proto__", "constructor", "prototype", "fetch", "alarm", "ux1ResearchCommand", "sql"]);
+const RESERVED_INSTALL_METHOD_NAMES = new Set(["__proto__", "constructor", "prototype", "fetch", "alarm", "sql"]);
 
 /** Methods installed onto RuntimeInstances from exported method-group objects. */
 function installedMethodGroups(ts, file, sf) {
@@ -1173,7 +1173,7 @@ function extractDurable(ts, file, reviewed, ctx) {
   const sf = file(DURABLE);
   const label = "durable_object.js";
   const extras = installedMethodGroups(ts, file, sf);
-  const { method, members, problems } = classMethods(ts, sf, "RuntimeInstances", label, { entries: ["fetch", "alarm", "ux1ResearchCommand"], fields: { directory: ["command"] } }, extras);
+  const { method, members, problems } = classMethods(ts, sf, "RuntimeInstances", label, { entries: ["fetch", "alarm"], fields: { directory: ["command"] } }, extras);
   errors.push(...problems);
   for (const handler of ["webSocketMessage", "webSocketClose", "webSocketError"]) {
     if (members.has(handler)) errors.push(`${label}: entry_unsupported: RuntimeInstances.${handler} is not a classified entry`);
@@ -1326,7 +1326,7 @@ function extractDurable(ts, file, reviewed, ctx) {
   for (const value of methods) internal.add(`action:instance_state:${value}`);
 
   for (const prefix of delegates) {
-    const actions = prefix === "rotation_" ? rotationActions(ts, file, reviewed, ctx) : prefix === "ux1_" ? ux1Actions(ts, sf, method, reviewed, ctx) : null;
+    const actions = prefix === "rotation_" ? rotationActions(ts, file, reviewed, ctx) : null;
     if (prefix === "directory") { for (const action of directoryActions(ts, file, reviewed, ctx)) internal.add(`action:directory:${action}`); continue; }
     if (!actions.length) errors.push(`${prefix} delegate: empty_extraction: no action extracted`);
     for (const action of new Set(actions)) {
@@ -1583,14 +1583,6 @@ function rotationActions(ts, file, reviewed, ctx) {
     ...delegateScan(ts, sf, outerFn, "command", ctx.templates("durableRotationCommand", reviewed.durableRotation), ctx, "durableRotationCommand", outerFn.body.statements),
     ...delegateScan(ts, sf, inner, "c", ctx.templates("rotationCommand", reviewed.rotation), ctx, "rotationCommand", inner.body.statements, { uses: reviewed.rotationUses, forwards: reviewed.rotationForwards, targets: reviewed.rotationForwardTargets, computed: reviewed.rotationComputed }),
   ];
-}
-
-function ux1Actions(ts, sf, method, reviewed, ctx) {
-  const fn = method("ux1ResearchCommand", ["command"]);
-  const statements = fn.body.statements;
-  const callback = statements.length === 1 ? transactionCallback(ts, statements[0], null) : null;
-  if (!callback) { ctx.errors.push("ux1ResearchCommand: statement: body must be return this.storage.transactionSync(() => { ... })"); return []; }
-  return delegateScan(ts, sf, fn, "command", ctx.templates("ux1ResearchCommand", reviewed.ux1), ctx, "ux1ResearchCommand", callback.body.statements, { lists: true, forwards: reviewed.ux1Forwards, targets: reviewed.ux1ForwardTargets });
 }
 
 function directoryActions(ts, file, reviewed, ctx) {
