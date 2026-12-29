@@ -268,7 +268,6 @@ class BuildReceiptDualWriteTests(unittest.TestCase):
                 business_day="2026-10-09",
                 locale="zh",
                 candidates_path=path,
-                include_github=False,
             )
             receipt = aggregator.build_receipt(
                 payload, collected, message_chars=len(text)
@@ -322,7 +321,6 @@ class BuildReceiptDualWriteTests(unittest.TestCase):
                 business_day="2026-10-09",
                 locale="zh",
                 candidates_path=path,
-                include_github=False,
             )
             receipt = aggregator.build_receipt(
                 payload, collected, message_chars=len(text)

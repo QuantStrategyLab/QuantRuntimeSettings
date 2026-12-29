@@ -1,6 +1,6 @@
 // Browser smoke test: the synthetic dev server must serve a Desk home that passes the runtime guards.
 // Starts web/strategy-switch-console/frontend/scripts/dev-synthetic.mjs on loopback, opens the Desk with
-// Playwright and asserts: no "Cannot confirm access" card, the overall status chip rendered, no console errors.
+// Playwright and asserts: no "Cannot confirm access" card, the state in one sentence, no console errors.
 //
 // Playwright is not a repository dependency. Install it outside the repository and point
 // QSL_PLAYWRIGHT_DIR at that directory (it must contain node_modules/playwright), for example:
@@ -55,12 +55,13 @@ try {
 
   for (const locale of ["en-US"]) {
     const { context, page, problems } = await openDesk(browser, locale, "?qa=ready");
-    const status = page.locator('[data-top="status"] [role="status"]');
-    await status.waitFor({ state: "attached", timeout: 15_000 });
+    const head = page.locator("h1:visible");
+    await head.waitFor({ state: "attached", timeout: 15_000 });
     // The ribbon read settles after the shell; wait until the freshness read left its loading state.
     await page.locator('[data-freshness]:not([data-freshness="loading"])').first().waitFor({ state: "attached", timeout: 15_000 });
     await page.waitForTimeout(1500);
-    assert.ok((await status.textContent())?.trim(), `${locale}: the overall status renders text`);
+    assert.ok((await head.textContent())?.trim(), `${locale}: the state is said in a sentence`);
+    assert.equal(await page.locator("h1:visible").count(), 1, `${locale}: one main heading`);
     assert.equal(await page.locator("[data-locked]").count(), 0, `${locale}: the shell is not locked`);
     const body = await page.locator("body").innerText();
     for (const pattern of ACCESS_FAILURE) assert.doesNotMatch(body, pattern, `${locale}: no access-failure card`);
@@ -76,14 +77,13 @@ try {
   assert.deepEqual(degraded.problems, [], "degraded: no console errors or failed requests");
   await degraded.context.close();
 
-  // The status dot follows the worst freshness read: green only when nothing on the page is stale.
-  const dotTone = page => page.locator('[data-top="status"] .mrd-status-dot').getAttribute("data-tone");
+  // The first sentence follows the worst read: "Running" only while every source says so.
+  const state = page => page.locator(".mrd-head:visible").getAttribute("data-state");
   const readyPage = await openDesk(browser, "en-US", "?qa=ready");
-  await readyPage.page.locator('[data-top="status"] [role="status"]').waitFor({ state: "attached", timeout: 15_000 });
+  await readyPage.page.locator("h1:visible").waitFor({ state: "attached", timeout: 15_000 });
   await readyPage.page.waitForTimeout(1500);
-  // The synthetic server has no pilot record: the rest of the page is healthy, but the dot must not be green.
-  assert.equal(await dotTone(readyPage.page), "unknown", "ready without pilot records: the dot is not green");
-  assert.match(await readyPage.page.locator('[data-top="status"] [role="status"]').textContent(), /^Trading unconfirmed/);
+  // The synthetic server has no pilot record: the rest of the page is healthy, but the freshness must not be.
+  assert.equal(await readyPage.page.locator("[data-freshness]").first().getAttribute("data-freshness"), "failed", "ready without pilot records: not called fresh");
   await readyPage.page.route("**/api/desk/pilot/status", async route => {
     const { server_time } = await (await readyPage.page.request.get(new URL("/api/session", route.request().url()).href)).json();
     const at = server_time.replace(/\.\d+Z$/, "Z");
@@ -91,12 +91,18 @@ try {
     const services = Object.fromEntries(Object.entries(sample.services).map(([name, status]) => [name, { generated_at: at, status }]));
     await route.fulfill({ json: { ok: true, schema_version: "qsl.desk.pilot_status.v1", services, ops: null } });
   });
+  await readyPage.page.getByRole("link", { name: "Stop trading", exact: true }).first().press("Enter");
+  await readyPage.page.getByRole("button", { name: "Emergency stop", exact: true }).first().waitFor({ state: "visible", timeout: 15_000 });
   await readyPage.page.locator(".mrd-pilot-rare summary").first().press("Enter");
   await readyPage.page.getByRole("button", { name: "Refresh status", exact: true }).first().press("Enter");
-  await readyPage.page.locator('[data-top="status"] .mrd-status-dot[data-tone="ok"]').waitFor({ state: "attached", timeout: 15_000 });
-  assert.doesNotMatch(await readyPage.page.locator("body").innerText(), /Data is not current/, "ready: no block says its data is not current");
+  await readyPage.page.locator('[data-freshness="ready"]').first().waitFor({ state: "attached", timeout: 15_000 });
+  assert.doesNotMatch(await readyPage.page.locator("body").innerText(), /data on this page is not current/, "ready: nothing says the data is not current");
   assert.equal(await readyPage.page.getByRole("button", { name: "Confirm", exact: true }).count(), 0, "the home view has no Confirm that only opens a drawer");
   assert.ok(await readyPage.page.getByRole("link", { name: "Review", exact: true }).count() > 0, "decisions are offered as Review");
+  await readyPage.page.keyboard.press("Escape");
+  await readyPage.page.locator("dialog[open]").waitFor({ state: "detached", timeout: 15_000 });
+  // The drawer reports its closing a moment after it is gone; leave the page only once the address has followed.
+  await readyPage.page.waitForURL(url => !url.hash.includes("focus="), { timeout: 15_000 });
   // Sign out sits under Settings: visible, large enough to click and with a focus ring.
   await readyPage.page.locator('.mrd-areas a[data-area="settings"]').press("Enter");
   for (const [name, role] of [["Sign out", "button"]]) {
@@ -109,31 +115,39 @@ try {
   }
   await readyPage.context.close();
 
+  const calm = await openDesk(browser, "en-US", "?qa=desk-running");
+  await calm.page.locator('.mrd-head[data-state="running"]').waitFor({ state: "attached", timeout: 15_000 });
+  assert.equal(await calm.page.locator("h1:visible").innerText(), "Running. Nothing for you to do.");
+  await calm.page.route("**/api/desk/pilot/status", route => route.fulfill({ status: 503, json: { ok: false } }));
+  await calm.page.reload({ waitUntil: "load" });
+  await calm.page.locator('.mrd-head[data-state="unknown"]').waitFor({ state: "attached", timeout: 15_000 });
+  assert.doesNotMatch(await calm.page.locator(".mrd-head:visible").innerText(), /^Running|Nothing for you to do/, "an unread trading state is never called running");
+  await calm.context.close();
+
   const stalePage = await openDesk(browser, "en-US", "?qa=degraded");
-  await stalePage.page.locator('[data-top="status"] [role="status"]').waitFor({ state: "attached", timeout: 15_000 });
+  await stalePage.page.locator("h1:visible").waitFor({ state: "attached", timeout: 15_000 });
   await stalePage.page.waitForTimeout(1500);
-  assert.notEqual(await dotTone(stalePage.page), "ok", "degraded: the dot is never green next to stale data");
-  assert.match(await stalePage.page.locator("body").innerText(), /Data is not current/, "degraded: the stale block says so");
-  assert.ok(await stalePage.page.locator("[data-refresh-prompt]").count() > 0, "degraded: the owner is prompted to refresh");
+  assert.ok(!["running", "ready"].includes(await state(stalePage.page)), "degraded: the page never says that all is well next to stale data");
+  assert.match(await stalePage.page.locator(".mrd-head:visible").innerText(), /data on this page is not current/, "degraded: the page says so");
+  assert.ok(await stalePage.page.getByRole("button", { name: "Refresh now", exact: true }).count() > 0, "degraded: the owner is prompted to refresh");
   await stalePage.context.close();
 
-  // Phone: the total and the to-do list come first, the four areas are in thumb reach, targets are 44 px.
+  // Phone: the state and what to do come first, the four areas are all in view, targets are 44 px.
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mobile = await phone.newPage();
   await mobile.goto(`${base}/v2/?qa=ready`, { waitUntil: "load" });
-  await mobile.locator('[data-top="status"] [role="status"]').waitFor({ state: "visible", timeout: 15_000 });
+  await mobile.locator("h1:visible").waitFor({ state: "visible", timeout: 15_000 });
   await mobile.waitForTimeout(1500);
   const boxOf = async selector => await mobile.locator(selector).first().boundingBox();
-  const total = await boxOf(".mrd-total"), todo = await boxOf(".mrd-todo"), report = await boxOf(".mrd-v5report");
-  assert.ok(total && todo && report && total.y < todo.y && todo.y < report.y, "mobile: total, then what to do, then the result");
-  assert.ok(todo.y + todo.height <= 844, "mobile: the total and the to-do line need no scrolling");
+  const head = await boxOf(".mrd-head"), todo = await boxOf(".mrd-todo"), result = await boxOf(".mrd-result");
+  assert.ok(head && todo && result && head.y < todo.y && todo.y < result.y, "mobile: the state, then what to do, then the result");
+  assert.ok(todo.y < 422, "mobile: what to do starts in the upper half of the screen");
   const areas = await mobile.locator(".mrd-areas a").all();
   assert.equal(areas.length, 4, "mobile: four areas");
   for (const link of areas) {
     const box = await link.boundingBox();
-    assert.ok(box && box.height >= 44 && box.y > 700 && box.y + box.height <= 844, "mobile: the areas sit at the bottom edge, 44 px tall");
+    assert.ok(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= 390 && box.y + box.height < head.y, "mobile: the areas sit above the state, 44 px tall and all in view");
   }
-  await mobile.locator(".mrd-todo summary").click();
   const review = await mobile.getByRole("link", { name: "Review", exact: true }).first().boundingBox();
   assert.ok(review && review.height >= 44, "mobile: primary buttons are at least 44 px tall");
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, "mobile: nothing overflows the page");
@@ -143,7 +157,7 @@ try {
   const failing = await openDesk(browser, "en-US", "?qa=session-error");
   await failing.page.getByText(ACCESS_FAILURE[0]).first().waitFor({ timeout: 15_000 });
   await failing.context.close();
-  console.log("console_desk_synthetic_smoke_validation: PASS (Desk home renders against the synthetic server: status dot, stale blocks, controls, mobile layout)");
+  console.log("console_desk_synthetic_smoke_validation: PASS (Desk home renders against the synthetic server: first sentence, stale data, controls, mobile layout)");
 } finally {
   await browser?.close();
   const exited = once(server, "exit");

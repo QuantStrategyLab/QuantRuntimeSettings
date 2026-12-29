@@ -161,7 +161,7 @@ const result = spawnSync(process.execPath, ["--input-type=module", "--eval", har
 });
 assert.equal(result.status, 0, "synthetic ETF producer must finish successfully");
 const receipt = JSON.parse(result.stdout.split("\n").find(line => line.startsWith("RESULT=")).slice(7));
-const funds = "QQQ SHY SPY QLD SCHD GLD IEF XLK DBMF TQQQ SQQQ".split(" ");
+const funds = "QQQ SHY SPY DIA IWM QLD SCHD GLD IEF XLK DBMF TQQQ SQQQ".split(" ");
 assert.deepEqual(receipt.requested, [...symbols, ...funds]);
 assert.deepEqual(receipt.posted.slice(0, symbols.length), symbols);
 assert.deepEqual(receipt.posted.slice(symbols.length).sort(),

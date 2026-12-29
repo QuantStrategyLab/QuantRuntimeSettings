@@ -82,13 +82,13 @@ export function credentialExpiryView(
     return {
       ...base,
       mark: t("read.unknown_mark"),
-      detail: `${t(`read.reason.${expiry.reason}` as DeskKey)} · ${t("credential.expiry.source_missing")}`,
+      detail: `${t(`read.reason.${expiry.reason}` as DeskKey)}, ${t("credential.expiry.source_missing")}`,
       tone: "unknown",
       unknown: true,
     };
   }
   const mark = formatCredentialAt(expiry.at) ?? t("read.unknown");
-  const detail = `${phaseLabel(phase, t)} · ${t("credential.expiry.source", { source: expiry.source })}`;
+  const detail = `${phaseLabel(phase, t)}, ${t("credential.expiry.source", { source: expiry.source })}`;
   return { ...base, mark, detail, unknown: false };
 }
 

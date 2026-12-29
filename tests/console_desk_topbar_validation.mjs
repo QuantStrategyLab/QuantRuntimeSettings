@@ -85,7 +85,7 @@ const nextRead = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ sta
   const modeBar = { t, gateway: { kind: "read", read: { status: "unknown", reason: "not_supported" } }, nowIso: at, mock: null };
   // The screen-reader clock follows the console time zone, not raw UTC.
   {
-    const clockOf = extra => barRender(barH(TopBar, { ...modeBar, nowIso: "2030-01-08T15:00:00Z", ...extra })).match(/<span class="mrd-sr-only">([^<>]*\d\d:\d\d[^<>]*)<\/span>/)?.[1] ?? null;
+    const clockOf = extra => barRender(barH(TopBar, { ...modeBar, nowIso: "2030-01-08T15:00:00Z", ...extra })).match(/<p>([^<>]*\d\d:\d\d[^<>]*)<\/p>/)?.[1] ?? null;
     const ny = clockOf({ timeZone: "America/New_York" });
     assert.ok(ny !== null && ny.includes("10:00"), "the clock shows New York local time (15:00Z is 10:00)");
     assert.equal(ny.includes("15:00") || ny.includes("2030-01-08T"), false, "no raw UTC clock when a zone is set");
@@ -99,9 +99,11 @@ const nextRead = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ sta
   const staleNoAge = barRender(barH(TopBar, { ...modeBar, freshness: { kind: "read", data_status: "stale", age_seconds: null } }));
   assert.ok(staleNoAge.includes(`>${t("states.freshness.stale_no_age")}<`), "freshness chip omits placeholder age suffix");
   assert.equal(staleNoAge.includes(t("states.freshness.stale", { age: "—" })), false);
-  // To-do count: unknown is a dash that says so, never 0; a known zero shows no count; behind the lock there is none.
+  // To-do count: unknown is said and is never 0; a known zero shows no count; behind the lock there is none.
   const count = todo => barRender(barH(TopBar, { ...modeBar, todo })).match(/<b class="mrd-count".*?<\/b>/)?.[0] ?? null;
-  assert.equal(count(null), `<b class="mrd-count" data-unknown="true" aria-label="${t("area.todo_unknown")}">–</b>`, "an unknown count shows the dash");
+  assert.equal(count(null), null, "an unknown count is no number");
+  assert.ok(barRender(barH(TopBar, { ...modeBar, todo: null })).includes(`data-unknown="true">, ${t("area.todo_unknown")}<`), "and it is said");
+  assert.equal(barRender(barH(TopBar, { ...modeBar, todo: 0 })).includes(t("area.todo_unknown")), false);
   assert.equal(count(0), null, "a known zero shows no count");
   assert.equal(count(3), `<b class="mrd-count" aria-label="${t("area.todo_count", { count: 3 })}">3</b>`);
   const lockedBar = barRender(barH(DeskShell, { ...modeBar, todo: null, mode: null, lock: { crumb: "access.title", chip: "access.chip.login" }, children: null }));

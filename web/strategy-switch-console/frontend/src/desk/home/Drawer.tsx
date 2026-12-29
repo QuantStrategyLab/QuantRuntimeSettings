@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
-export function Drawer({ open, title, subtitle, onClose, children, footer }: {
+export function Drawer({ id, open, title, subtitle, onClose, children, footer }: {
+  id?: string;
   open: boolean;
   title: string;
   subtitle?: string;
@@ -12,12 +13,12 @@ export function Drawer({ open, title, subtitle, onClose, children, footer }: {
   const openRef = useRef(open);
   openRef.current = open;
   const titleId = useId();
-  const closeLabel = "Close";
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open && typeof dialog.showModal === "function") dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    // Without native dialogs the content still opens, so the stop controls stay in reach.
+    if (open && !dialog.open) { if (typeof dialog.showModal === "function") dialog.showModal(); else dialog.setAttribute("open", ""); }
+    if (!open && dialog.open) { if (typeof dialog.close === "function") dialog.close(); else dialog.removeAttribute("open"); }
   }, [open]);
   useEffect(() => {
     const dialog = ref.current;
@@ -28,7 +29,7 @@ export function Drawer({ open, title, subtitle, onClose, children, footer }: {
     return () => dialog.removeEventListener("close", close);
   }, [onClose]);
   return (
-    <dialog ref={ref} className="mrd-v5drawer" aria-labelledby={titleId} aria-modal="true"
+    <dialog ref={ref} id={id} className="mrd-v5drawer" aria-labelledby={titleId} aria-modal="true"
       onClick={event => {
         const dialog = ref.current;
         if (!dialog || event.target !== dialog) return;
@@ -42,7 +43,7 @@ export function Drawer({ open, title, subtitle, onClose, children, footer }: {
           <h2 id={titleId}>{title}</h2>
           {subtitle ? <p>{subtitle}</p> : null}
         </div>
-        <button type="button" className="mrd-v5x" onClick={() => ref.current?.close()} aria-label={closeLabel}>×</button>
+        <button type="button" className="mrd-v5x" onClick={() => typeof ref.current?.close === "function" ? ref.current.close() : onClose()} aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l14 14M17 3L3 17" /></svg></button>
       </header>
       <div className="mrd-v5drawer-body">{children}</div>
       {footer ? <footer className="mrd-v5drawer-foot">{footer}</footer> : null}

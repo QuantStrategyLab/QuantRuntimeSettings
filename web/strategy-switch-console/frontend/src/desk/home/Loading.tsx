@@ -1,5 +1,6 @@
 import type { DeskTranslate } from "../i18n/index.ts";
 import { LoadingState, RecoverableErrorState } from "../components/StateBlocks.tsx";
+import { sampleLabel } from "./model.ts";
 
 export function CaseLoading({ t, label, failed = false, contract = false, message, startedAt, onRetry }: {
   t: DeskTranslate;
@@ -17,3 +18,6 @@ export function CaseLoading({ t, label, failed = false, contract = false, messag
   if (failed) return <RecoverableErrorState t={t} message={message} onRetry={onRetry} />;
   return <LoadingState t={t} label={label} startedAt={startedAt} onRetry={onRetry} />;
 }
+
+/** Marks a block whose figures are samples. */
+export const Sample = () => <p className="mrd-sample" data-sample="true">{sampleLabel()}</p>;

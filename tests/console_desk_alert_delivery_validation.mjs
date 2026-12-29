@@ -249,7 +249,7 @@ const keys = [
   ...DELIVERY_READ_REASONS.map(reason => `alerts.delivery.reason.${reason}`),
   ...DELIVERY_SENDER_STATUSES.map(status => `alerts.delivery.sender.${status}`),
   "alerts.delivery.accepted.yes", "alerts.delivery.accepted.no", "alerts.delivery.accepted.unknown",
-  "alerts.delivery.receiver_unknown", "mock.badge_partial", "mock.title_partial",
+  "alerts.delivery.receiver_unknown", "mock.badge_partial", "mock.banner_partial",
 ];
 for (const key of keys) {
   assert.ok(typeof en[key] === "string" && en[key].length > 0, `en ${key}`);
@@ -258,7 +258,7 @@ assert.doesNotMatch(en["alerts.delivery.sender.delivered"], /receiv|deliver(?:ed
 
 // ---------------------------------------------------------------- source rules
 // The components that show reads never write on their own and never turn an unknown count into zero.
-for (const file of ["Activity", "Drawer", "Todo", "Accounts", "Total", "PortfolioReport", "Parts", "LossSetting", "AccountMode", "AccountDrawer", "RiskChangeDrawer", "LoginTokens"].map(name => `home/${name}.tsx`)) {
+for (const file of ["Activity", "Drawer", "Todo", "Accounts", "Headline", "Overview", "Money", "Chart", "Parts", "LossSetting", "AccountMode", "AccountDrawer", "RiskChangeDrawer", "Connections", "Display"].map(name => `home/${name}.tsx`)) {
   const text = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${file}`, import.meta.url), "utf8");
   assert.doesNotMatch(text, /postJson|fetch\(|XMLHttpRequest|dangerouslySetInnerHTML/, `${file}: never writes or injects HTML`);
   assert.doesNotMatch(text, /recipients \?\? 0|targets \?\? 0|runs \?\? 0|count \?\? 0|\?\? 0\)/, `${file}: no zero-count defaults for unknown counts`);

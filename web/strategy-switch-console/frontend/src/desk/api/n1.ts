@@ -18,6 +18,7 @@ import type {
   N1StrategyRow, N1SwitchStrategies,
 } from "../contract/n1";
 import type { DeskKey } from "../i18n/index.ts";
+import { isHoldings } from "./portfolio.ts";
 
 type Guard<T> = (value: unknown) => value is T;
 type Check = (value: unknown) => boolean;
@@ -176,6 +177,7 @@ const BOOK_RUNTIME_FIELDS: Record<string, Check> = {
     reason: oneOf("paused", "snapshot_only", "resume"),
   }) && v.halted === (v.reason !== "resume")),
   observation_role: nullable(oneOf("active", "paused", "snapshot_only", "archived")),
+  holdings: isHoldings,
 };
 
 // ---------------------------------------------------------------- ribbon

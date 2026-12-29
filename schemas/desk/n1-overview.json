@@ -390,6 +390,7 @@
                     "enum": ["cash", "margin", null]
                   },
                   "shared_account": {"enum": ["duplicate", "conflict"]},
+                  "holdings": {"$ref": "https://schemas.example.invalid/qsl/desk/n1-common.json#/$defs/Holdings"},
                   "pilot_stop": {
                     "type": ["object", "null"],
                     "additionalProperties": false,

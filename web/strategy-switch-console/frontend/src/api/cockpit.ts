@@ -4,8 +4,7 @@ import type { Category, InboxItem, InboxResponse, NotificationSendLog, StrategyS
 /**
  * Decision-cockpit contracts and adapters.
  *
- * The backend paths are proposed in ARCHITECTURE.md and may not be deployed
- * yet. Every adapter distinguishes "the server said no" from "the endpoint is
+ * Every adapter distinguishes "the server said no" from "the endpoint is
  * not available": a 404/501 becomes `not_ready`, never fabricated data. Only a
  * session explicitly marked synthetic may render the labeled fixtures below.
  */

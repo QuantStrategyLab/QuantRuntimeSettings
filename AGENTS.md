@@ -20,13 +20,13 @@ Python 3.12 package under `python/`, Node tooling for the console under
 - `web/strategy-switch-console/` — console frontend and Worker.
 - `schemas/` — published settings schemas.
 - `docs/` — documentation index at `docs/README.md`, ADRs and topic documents.
-- `examples/`, `platform-config.json`, `display-names.config.json` — tracked
-  projections and examples.
+- `platform-config.json` and `display-names.config.json` are inputs to the
+  generators. `examples/` contains sample settings.
 - `tests/` — Node validation scripts for console and account-fact behaviour.
 
 ## Local checks
 
-Run from the repository root. These mirror `.github/workflows/ci.yml`, without
+Run from the repository root. These mirror `.github/workflows/validate.yml`, without
 the CI-only setup steps.
 
 ```bash
@@ -68,8 +68,8 @@ All other design choices (layout, colour, shadows, gradients, borders, radius, g
 
 ## Do not
 
-- Do not hand-edit generated `platform-config.json` or display names; run the
-  generator and commit the result.
+- Edit the source JSON files and regenerate derived assets. Do not hand-edit
+  the generated files.
 - Do not treat `live_configured`, a strategy label or a console switch as trading
   authority.
 - Do not commit `account-options.json`, private account files, `.dev.vars` or any

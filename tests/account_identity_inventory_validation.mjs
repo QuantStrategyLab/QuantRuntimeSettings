@@ -149,10 +149,6 @@ function populatedPlan({ adverse = false } = {}) {
       target_id: `target-${index}`, identity_json: JSON.stringify({ platform: "longbridge", account_key: "lb-1" }), source_revision: index, phase,
       dispatch_result: null, workflow_run_id: null, workflow_run_attempt: null, source_identity_sha256: null, runtime_identity_sha256: null,
       result_json: null, stopped_at: null }))),
-    // UX1 job states: none, known open, terminal, missing, unknown, newly introduced, corrupt.
-    rows("ux1_research_slot", [null, { status: "running" }, { status: "queued" }, { status: "succeeded" }, {}, { status: "unknown" }, { status: "rehydrating" }, "{bad"]
-      .map((job, index) => ({ login: `${ACTOR_CANARY}-${index}`, revision: 1, draft_json: "{}", fingerprint: "f", preview_json: null, intent_json: null,
-        job_json: job === null ? null : typeof job === "string" ? job : JSON.stringify({ request_id: `ux1-${index}`, ...job }) }))),
     rows("runtime_cycle_health_attempt", range(60).map(index => ({ history_id: index + 1, attempt_key: `attempt-${index}`, cycle_id: `cycle-${index}` }))),
     rows("credential_maintenance_metadata", [{ id: "ibkr_flex", revision: 1, expires_at: day(500), last_rotated_at: null }]),
     rows("credential_rotation_operations", [{ operation_id: "op-1", record: JSON.stringify({ state: "pending", token: CANARY }) }]),
@@ -227,13 +223,12 @@ function directoryPlan() {
     "console-current-strategies-write-v1": { ts: 1, signature: CANARY } }, alarm: null };
 }
 // Pre-migration shapes: diagnosis without ALTER-added columns, stop requests
-// without identity/result columns, UX1 without job state, and an old
+// without identity/result columns, and an old
 // credential-maintenance metadata table. Only some tables exist (partially migrated).
 const OLD_SCHEMA = [
   "CREATE TABLE instance_state (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, payload TEXT NOT NULL)",
   "CREATE TABLE account_diagnosis_tasks (request_id TEXT PRIMARY KEY, platform TEXT NOT NULL, account_key TEXT NOT NULL, status TEXT NOT NULL)",
   "CREATE TABLE hk_stop_request (request_id TEXT PRIMARY KEY, target_id TEXT NOT NULL, identity_json TEXT NOT NULL, source_revision INTEGER NOT NULL, action TEXT NOT NULL, requested_at TEXT NOT NULL, phase TEXT NOT NULL, dispatch_result TEXT, workflow_run_id TEXT, workflow_run_attempt TEXT, updated_at TEXT NOT NULL)",
-  "CREATE TABLE ux1_research_slot (login TEXT PRIMARY KEY, revision INTEGER NOT NULL, draft_json TEXT NOT NULL, fingerprint TEXT, preview_json TEXT, intent_json TEXT)",
   "CREATE TABLE credential_maintenance_metadata (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, expires_at TEXT)",
 ];
 const OLD_SCHEMA_ROWS = [
@@ -244,7 +239,6 @@ const EXPECTED_OLD_MISSING = {
   account_diagnosis_tasks: ["target_id", "trigger", "observed_at", "checks_json", "state_fingerprint", "workflow_run_id", "workflow_run_attempt", "job_id",
     "summary", "reason_code", "dispatch_state", "recheck_dispatch_state", "created_at", "updated_at", "auto_source", "native_json"],
   hk_stop_request: ["source_identity_sha256", "runtime_identity_sha256", "result_json", "stopped_at"],
-  ux1_research_slot: ["job_json"],
   credential_maintenance_metadata: ["last_rotated_at"],
 };
 const seededCounts = plan => {
@@ -1906,7 +1900,7 @@ assert.notEqual(provenance.producer.modules["application/account_identity_invent
     "account_external_flow.context_json", "account_external_flow.payload_json", "account_executions.context_json", "account_executions.payload_json",
     "account_execution_reports.context_json", "account_diagnosis_tasks.native_json", "research_promotion_applications.readback_json",
     "human_decision_material.summary_json", "human_decision_record.target_json", "human_decision_record.payload_json", "human_decision_source_material.summary_json",
-    "hk_stop_request.identity_json", "hk_stop_request.result_json", "ux1_research_slot.job_json", "runtime_cycle_health_checkpoint.payload_json",
+    "hk_stop_request.identity_json", "hk_stop_request.result_json", "runtime_cycle_health_checkpoint.payload_json",
     "runtime_cycle_health_incident.resolution_history_json", "credential_rotation_operations.record"], "R9-S1: the 33 generic JSON columns");
   const PK = "pk-s1";
   const BASE = {
@@ -1931,7 +1925,6 @@ assert.notEqual(provenance.producer.modules["application/account_identity_invent
     human_decision_record: { request_key: "dec-s1", kind: "owner", subject_id: "subject-s1" },
     human_decision_source_material: { kind: "owner", subject_id: "subject-s1", source_id: "source-s1" },
     hk_stop_request: { request_id: "stop-s1", target_id: "target-s1", source_revision: 1, phase: "applied" },
-    ux1_research_slot: { login: "login-s1", revision: 1, draft_json: "{}" },
     runtime_cycle_health_checkpoint: { target_id: "target-s1", binding_fingerprint: "fp-s1", revision: 1 },
     runtime_cycle_health_incident: { target_id: "target-s1", binding_fingerprint: "fp-s1", source_id: "source-s1", cycle_id: "cycle-s1", cycle_json: "{}" },
     credential_rotation_operations: { operation_id: "op-s1" },
@@ -2292,9 +2285,9 @@ for (const [sourceName, source, fixture] of [["kv", "kv:account_options", value 
     `${label}: the accepted baseline outcome is kept`);
   r9Outcome(label, run);
 }
-assert.deepEqual(r9Executions, { "R9-K1": 17, "R9-K2": 5, "R9-K3": 3, "R9-D1": 3, "R9-D2": 2, "R9-D3": 2, "R9-D4": 3, "R9-S1": 66, "R9-S2": 2, "R9-S3": 2, "R9-S4": 2,
+assert.deepEqual(r9Executions, { "R9-K1": 17, "R9-K2": 5, "R9-K3": 3, "R9-D1": 3, "R9-D2": 2, "R9-D3": 2, "R9-D4": 3, "R9-S1": 64, "R9-S2": 2, "R9-S3": 2, "R9-S4": 2,
   "R9-S5": 4, "R9-A1": 4, "R9-A2": 4, "R9-A3": 2, "R9-P1": 3, "R9-P2": 5, "R9-P3": 1, "R9-L1": 20, "R9-L2": 4, "R9-L3": 6, "R9-L4": 3, "R9-R1": 2 }, "R9: every matrix execution ran");
-assert.equal(Object.values(r9Executions).reduce((total, count) => total + count, 0), 165, "R9: 165 semantic executions");
+assert.equal(Object.values(r9Executions).reduce((total, count) => total + count, 0), 163, "R9: 163 semantic executions");
 
 // R10: an audit entry names an account only in a root array, which the
 // reader reports as `audit_root_array` from the parsed value. Flattened
@@ -2592,9 +2585,6 @@ for (const [label, runPlan, adverse] of [["A3-populated-loss-free-control", plan
   // B4: every operation family, with unknown kept as unknown.
   const ledger = family => result.pending.filter(item => item.family === family);
   const statuses = family => ledger(family).map(item => `${item.status}/${item.classification}`).sort();
-  assert.deepEqual(statuses("ux1_research_slot"), ["missing/unknown", "queued/nonterminal", "rehydrating/unknown", "running/nonterminal",
-    "unknown/unknown", "unreadable:invalid_json/unknown"], "UX1 jobs: a slot without a job holds no operation; succeeded is terminal");
-  assert.ok(ledger("ux1_research_slot").every(item => item.pk.length === 1 && "actor_key_sha256" in item.pk[0]), "UX1 ledger locates by digest");
   const desk = Object.fromEntries(ledger("desk_readback_record").filter(item => item.key.includes(":probe-")).map(item => [item.key.split(":probe-")[1], `${item.status}/${item.classification}`]));
   assert.deepEqual(desk, { unknown: "unknown/unknown", missing: "missing/unknown", new: "queued_v2/unknown" }, "Desk unknown/missing/new states preserved");
   assert.equal(ledger("desk_readback_record").filter(item => item.status === "running").length, 400);
@@ -2604,7 +2594,6 @@ for (const [label, runPlan, adverse] of [["A3-populated-loss-free-control", plan
   assert.deepEqual(statuses("credential_rotation_operations"), ["pending/unknown"], "unrecognized rotation state is unknown, not terminal");
   assert.deepEqual(statuses("desk_readback_admission"), ["active/nonterminal"]);
   assert.equal(ledger("human_decision_material").length, 50, "material without a matching decision record stays undecided");
-  assert.equal(summary.pending.ux1_research_slot, 6);
   assert.equal(summary.pending_classification.unknown, result.pending.filter(item => item.classification === "unknown").length);
 
   // B2: identities retained only in operation payloads.

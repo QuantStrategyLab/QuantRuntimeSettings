@@ -210,14 +210,6 @@ export function stopState({ service, ops, record, nowIso }: Omit<CardProps, "rel
 
 export type StopState = NonNullable<ReturnType<typeof stopState>>;
 
-/** A stop on file still needs a person: it is unconfirmed, or its emergency steps are open. */
-export function stopNeedsOwner(card: Omit<CardProps, "reload">): boolean {
-  const observation = pilotObservation(card.record, card.ops?.latest_request_at, card.nowIso);
-  const available = observation.available && !observation.pending;
-  const controls = card.record?.status.controls;
-  return stopState(card, available) === "not_confirmed" || Boolean(controls?.open_emergency || controls?.zero_check_pending);
-}
-
 export function display(value: boolean | number | string | null | undefined) {
   if (typeof value === "boolean") return value ? "yes" : "no";
   return value ?? "unknown";

@@ -311,13 +311,8 @@ assert.equal(fixtureExposure("overview", null), "partial", "overview fixture wit
 Object.assign(DESK_SOURCES, originalSources);
 
 // The bar carries the sample-data badge, and the dictionary keeps its copy.
-{
-  for (const file of ["en.ts"]) {
-    const messages = readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/i18n/${file}`, import.meta.url), "utf8");
-    for (const key of ["mock.badge_partial", "mock.title_partial"]) {
-      assert.ok(messages.includes(`"${key}"`), `${file} has ${key}`);
-    }
-  }
+for (const key of ["mock.badge", "mock.badge_partial", "mock.banner", "mock.banner_partial"]) {
+  assert.match(deskTranslate(key, { scenario: "ok" }), /[Mm]ock data|sample data/, `${key} says that the data is not real`);
 }
 // The real HomePage wiring: a live overview with a mock delivery read marks the activity area, and a mock
 // overview marks the total. useDeskLoad is replaced by a synchronous stub so the page renders in SSR.
@@ -382,8 +377,8 @@ Object.assign(DESK_SOURCES, originalSources);
   // Loss setting: sample data neither fabricates a saved level nor offers a change; the reason is the sample wording.
   const mockLoss = area(mock, "settings");
   assert.match(mockLoss, /data-blocked="true">Sample data</, "the setting gives the sample-data reason");
-  assert.equal(/<input type="radio"[^>]*checked/.test(mockLoss), false, "no saved level is invented for sample data");
-  assert.equal((mockLoss.match(/<input type="radio"[^>]*disabled=""/g) ?? []).length, 3, "every level is disabled for sample data");
+  assert.equal(/<input [^>]*type="radio"[^>]*checked/.test(mockLoss), false, "no saved level is invented for sample data");
+  assert.equal((mockLoss.match(/<input [^>]*type="radio"[^>]*disabled=""/g) ?? []).length, 3, "every level is disabled for sample data");
   delete globalThis.document;
 }
 
@@ -426,7 +421,7 @@ Object.assign(DESK_SOURCES, originalSources);
     book: ["ibkr/a", "schwab/b", "firstrade/c"].map(target_id => ({ ...overview.book.value[0], target_id, platform: target_id.split("/")[0] })) }));
   for (const [target, disabled] of [["ibkr/a", 0], ["schwab/b", 3], ["firstrade/c", 3]]) {
     const html = setting(target, live);
-    assert.equal((html.match(/<input type="radio"[^>]*disabled=""/g) ?? []).length, disabled, `${target}: the choices follow that account's permission`);
+    assert.equal((html.match(/<input [^>]*type="radio"[^>]*disabled=""/g) ?? []).length, disabled, `${target}: the choices follow that account's permission`);
     assert.equal(html.includes("Risk level changes are not allowed for this account"), disabled > 0, "a blocked account says why");
   }
   assert.equal(riskBlockedReason({ mock: false, target: "ibkr/a", allowed: live.allowed, loading: true }), "Loading account settings", "fails closed while settings are still being read");

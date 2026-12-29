@@ -16,7 +16,8 @@ import { worstFreshness, type FreshnessChipState } from "./components/stateModel
 import { effectiveRibbonFreshness, needsRefreshPrompt, shouldRefreshOnVisible } from "./home/freshnessModel.ts";
 import { liveHref } from "./shell/liveHref.ts";
 import { HomePage } from "./home/HomePage";
-import { PilotCards, type IntradayBrief } from "./home/pilot-cards";
+import { stopIsOpen, type TradingBrief } from "./home/headlineModel.ts";
+import { PilotCards } from "./home/pilot-cards";
 import { resolvedFleetMode } from "./home/model";
 import "./styles/desk.css";
 import "./home/home.css";
@@ -37,15 +38,13 @@ export default function DeskApp() {
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
   const theme = resolveTheme(themePreference, systemDark);
   const [route, setRoute] = useState(() => parseRoute(window.location.hash, window.location.search));
-  const [jump, setJump] = useState(0);
   const [session, setSession] = useState<Loadable<DeskResult<DeskSession>>>({ state: "loading" });
   const [ribbon, setRibbon] = useState<Loadable<DeskResult<N1Ribbon>>>({ state: "loading" });
   const [offsetMs, setOffsetMs] = useState<number | null>(null);
   const [clientNow, setClientNow] = useState(() => Date.now());
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [todo, setTodo] = useState<number | null>(null);
-  const [stopOpen, setStopOpen] = useState(false);
-  const [intraday, setIntraday] = useState<IntradayBrief | null>(null);
+  const [trading, setTrading] = useState<TradingBrief>({});
   // The page's own freshness reads (overview, accounts) until it reports them: unknown, never fresh.
   const [pilotFreshness, setPilotFreshness] = useState<readonly FreshnessChipState[]>([]);
   const [pageFreshness, setPageFreshness] = useState<readonly FreshnessChipState[]>([{ kind: "loading" }]);
@@ -63,7 +62,7 @@ export default function DeskApp() {
     const html = document.documentElement;
     html.dataset.theme = theme;
     html.lang = "en";
-    document.title = `${t(`area.${route.area}`)} · ${t("shell.brand")}`;
+    document.title = `${t(`area.${route.area}`)} | ${t("shell.org")} ${t("shell.brand")}`;
   }, [theme, t, route.area]);
 
   useEffect(() => {
@@ -141,7 +140,9 @@ export default function DeskApp() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [access, refreshAll]);
 
-  const setTheme = useCallback((next: "light" | "dark") => {
+  const setBrief = useCallback(<Part extends keyof TradingBrief>(part: Part, brief: TradingBrief[Part]) => setTrading(prev => ({ ...prev, [part]: brief })), []);
+
+  const setTheme = useCallback((next: ThemePreference) => {
     setThemePreference(next);
     if (!overrides.theme) savePreferences({ ...loadPreferences(), theme: next });
   }, [overrides.theme]);
@@ -197,23 +198,20 @@ export default function DeskApp() {
       mockPartial={mockPartial}
       freshness={lock ? null : freshness}
       mockExitHref={scenario ? liveHref(window.location.search, window.location.pathname, window.location.hash) : null}
-      onRefresh={access === "open" && needsRefreshPrompt(freshness) ? refreshAll : null}
+      onRefresh={access === "open" && needsRefreshPrompt(freshness) && route.area !== "overview" ? refreshAll : null}
       lock={lock}
-      masked={masked}
       area={route.area}
       todo={access === "open" ? todo : null}
       showStop={showPilot}
-      onStop={() => setJump(value => value + 1)}
-      onToggleMask={toggleMask}
     >
       {quotaReached && <p role="alert">{t("read.reason.kv_daily_limit")}</p>}
       {access === "open" ? (
-          <HomePage api={api} t={t} route={route} jump={jump} onRoute={go} quotaShown={quotaReached} masked={masked} timeZone={timeZone} nowIso={nowIso} theme={theme} consoleZone={consoleZone} timeSource={timeSource} onTimeSource={chooseTimeSource}
-            refreshToken={refreshToken} onFreshness={setPageFreshness} onTodo={setTodo} onToggleMask={toggleMask} onTheme={setTheme} onSignOut={signOut} userLogin={viewer?.login ?? null} stopOpen={showPilot && stopOpen} intraday={showPilot ? intraday : null}
-            controls={showPilot ? <PilotCards readOnly={!viewer.admin} masked={masked} onIntraday={setIntraday} onFreshness={setPilotFreshness} onStopOpen={setStopOpen} nowIso={nowIso} refreshToken={refreshToken}
+          <HomePage api={api} t={t} route={route} onRoute={go} quotaShown={quotaReached} masked={masked} timeZone={timeZone} nowIso={nowIso} theme={themePreference} consoleZone={consoleZone} timeSource={timeSource} onTimeSource={chooseTimeSource}
+            refreshToken={refreshToken} onFreshness={setPageFreshness} onTodo={setTodo} onToggleMask={toggleMask} onTheme={setTheme} onSignOut={signOut} userLogin={viewer?.login ?? null} onRefresh={refreshAll} stopOpen={showPilot && stopIsOpen(trading)} trading={showPilot ? trading : null}
+            controls={showPilot ? <PilotCards readOnly={!viewer.admin} masked={masked} onBrief={setBrief} onFreshness={setPilotFreshness} nowIso={nowIso} refreshToken={refreshToken}
               session={ribbonReady?.sessions.find(item => item.market === "US")?.state ?? "unknown"} /> : null} />
       ) : access === "loading" ? (
-        <section className="mrd-card mrd-access" aria-busy="true"><p>{t("access.loading")}</p></section>
+        <section className="mrd-state" aria-busy="true"><p>{t("access.loading")}</p></section>
       ) : (
         <AccessCard t={t} kind={access} onRetry={retry} onSignOut={signOut} />
       )}

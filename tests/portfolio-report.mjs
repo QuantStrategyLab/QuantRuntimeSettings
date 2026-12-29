@@ -11,6 +11,7 @@ import { account, assertNoPrivate, body, get, world } from "./desk-n1-fixtures.m
 import { normalizeExternalFlow } from "../web/strategy-switch-console/application/account_facts/external_flow.js";
 import { deskPortfolioResponse, drawdownLevel, quarterlyResponse } from "../web/strategy-switch-console/application/desk/portfolio.js";
 import { syncPilotStatusResponseImpl } from "../web/strategy-switch-console/application/pilot_status/http.js";
+import { accountHoldings, holdingGroups, holdingsOf, sumHoldings } from "../web/strategy-switch-console/application/desk/holdings.js";
 import { marketDays, portfolioSeries } from "../web/strategy-switch-console/application/desk/portfolio-series.js";
 import { readColdSafePortfolioSnapshot } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
 import { normalizeMarketBenchmarkSyncPayload, publicMarketBenchmarkReadModel } from "../web/strategy-switch-console/infrastructure/market_benchmark/market_benchmark.js";
@@ -68,6 +69,37 @@ test("manual example: two accounts, split, dividend, cash in and out, month rese
   assert.equal(days[3].month_end, true);
   near(points[4].mix.value, march * 0.825);
   near(run([a, b], 0.15).points[1].mix.value, 121.5);
+});
+
+test("DIA and IWM include dividends and never restart or hide the report", () => {
+  const extra = [...prices, ...price("DIA", dates.map(() => 50)),
+    { series_id: "dividend.IWM", observation_date: dates[0], close: "0" }];
+  const { points, restarts } = portfolioSeries([member([100, 100, 100, 100, 100, 100])], marketDays(extra), { now, end: dates[5], budget: 0.3 });
+  assert.equal(points.length, 6);
+  assert.equal(restarts, 0);
+  assert.equal(points[5].dia.index, 1);
+  assert.equal(points[5].iwm, null);
+  assert.ok(points[5].spy.index > 1);
+});
+
+test("the money split adds up, follows its configuration and is unknown rather than partial", () => {
+  const groups = holdingGroups({});
+  const held = (symbol, market_value, currency = "USD") => ({ symbol, quantity: "1", market_value, currency });
+  const split = positions => holdingsOf({ positions, total: 100, date: dates[0], currency: "USD" }, groups);
+  assert.deepEqual(split([held("QLD", "40"), held("GLD", "20"), held("DBMF", "10"), held("ABC", "5")]).groups.map(g => [g.id, g.value]),
+    [["growth", 60], ["trend", 10], ["other", 5], ["cash", 25]]);
+  assert.deepEqual(split([]).groups.map(g => [g.id, g.value]), [["cash", 100]]);
+  for (const bad of [null, [held("QLD", null)], [held("QLD", "40", "HKD")], [held("QLD", "140")]]) assert.equal(split(bad), null);
+  const row = { balances: [{ net_assets: "100", currency: "USD" }], observation_date: dates[0], positions: [], positions_complete: true };
+  assert.equal(accountHoldings({ ...row, positions_complete: false }, groups), null);
+  const partly = accountHoldings({ ...row, positions: [held("QLD", "40")], cash: [{ currency: "USD", cash_balance: "10" }] }, groups);
+  assert.deepEqual(partly.groups.map(g => [g.id, g.value]), [["growth", 40], ["other", 50], ["cash", 10]], "assets outside the inventory are never called cash");
+  const one = accountHoldings(row, groups);
+  assert.equal(sumHoldings([one, one]).groups[0].value, 200);
+  assert.equal(sumHoldings([one, null]), null);
+  const own = JSON.stringify([{ id: "x", label: "Mine", tone: "a", symbols: ["ABC"] }]);
+  assert.equal(holdingGroups({ PORTFOLIO_HOLDING_GROUPS: own })[0].label, "Mine");
+  assert.equal(holdingGroups({ PORTFOLIO_HOLDING_GROUPS: "{" }), groups);
 });
 
 test("no pairing, no stale fills, no guessed cash, no rebasing after gaps", () => {
@@ -151,6 +183,7 @@ function example() {
     return { ok: true, days, externalFlow: statement([0, 20]) };
   };
   const closes = [2000, 2100, 2650, 2650, 2385].map((value, i) => close(i, value, i > 1 ? 500 : 0, i > 2 ? ["QQQ"] : []));
+  closes[4].shares = { QQQ: 2 };
   const kv = { live: () => pilot, paper: () => null, closes: () => closes };
   Object.assign(env, { STRATEGY_SWITCH_RUNTIME_INSTANCES: {}, PORTFOLIO_LIVE_BUDGET: "0.30", STRATEGY_SWITCH_CONFIG: {
     get: async key => JSON.stringify(kv[key.startsWith("pilot_closes:") ? "closes" : key.split(":").at(-1)]()) } });
@@ -171,6 +204,8 @@ test("Desk, daily context and review share verified histories and isolate paper"
   assert.equal(paper.as_of, dates[4]);
   assert.equal(paper.current, true, "the last close is official only after the next session has opened");
   assert.equal(paper.pilot.level, "unavailable");
+  const qqq = 2 * Number(prices.find(p => p.series_id === "raw.QQQ" && p.observation_date === dates[4]).close);
+  assert.deepEqual(paper.holdings.groups.map(g => [g.id, g.value]), [["growth", qqq], ["cash", 2385 - qqq]]);
   assert.equal(live.pilot.level, "one third");
   assert.equal(live.pilot.book, "simplified");
   const snapshot = await readColdSafePortfolioSnapshot(env, deps, { day: dates[5] });
@@ -257,6 +292,7 @@ test("closes arrive with the status, stay out of it, and restart with a new run"
     return JSON.parse(kv["pilot_closes:v1:paper"] ?? "null");
   };
   assert.equal(await send("01", { ...close(0, 2000), account: "private" }), null, "a bad close never costs the status");
+  assert.equal(await send("01", { ...close(0, 2000, 0, ["QQQ"]), shares: { QLD: 1 } }), null, "share counts must match the holdings");
   assert.equal((await send("02", close(0, 2000))).length, 1);
   assert.equal((await send("03", close(0, 2000))).length, 1);
   assert.deepEqual((await send("04", close(1, 2100, 0, ["QQQ"]))).map(day => day.value), [2000, 2100]);

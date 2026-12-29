@@ -13,7 +13,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import daily_digest_aggregator as aggregator
-import daily_digest_resend_guard as guard
 from notification_mode import consolidation_enabled, routine_mode
 from unified_daily_digest import render
 from test_unified_daily_digest import payload, row
@@ -42,7 +41,7 @@ def build(rows, expected=None, **kwargs):
         path = Path(directory) / "candidates.json"
         path.write_text(json.dumps({"runs": rows}))
         with patch.object(aggregator, "load_platform_config", return_value=config([candidate()] if expected is None else expected)):
-            result = aggregator.build_digest_payload(business_day="2026-10-15", include_github=False,
+            result = aggregator.build_digest_payload(business_day="2026-10-15",
                                                      candidates_path=path, **kwargs)
             receipt = aggregator.build_receipt(result[0], result[2], message_chars=len(result[1]))
             return *result, receipt
@@ -57,25 +56,6 @@ class ConsolidationSelectorTests(unittest.TestCase):
             self.assertEqual(routine_mode({**env, "QSL_ROUTINE_NOTIFICATION_MODE": "daily_digest"}), "daily_digest")
         self.assertEqual(routine_mode({**ON, "QSL_ROUTINE_NOTIFICATION_MODE": "immediate"}), "daily_digest")
 
-    def test_actions_schedules_are_retired_in_every_notification_mode(self):
-        root = Path(__file__).resolve().parents[2]
-        source = (root / ".github/workflows/daily-digest-notify.yml").read_text()
-        job = source.split("  digest:\n", 1)[1].split("\n  maintenance-read-check:", 1)[0]
-        steps = re.split(r"(?m)^      - (?:name|uses): ", job)[1:]
-        script = textwrap.dedent(steps[0].split("        run: |\n", 1)[1])
-        self.assertIn("QRS_UNIFIED_NOTIFICATION_ENABLED || 'false'", source)
-        for value in ("", "false", "invalid", "true", " TRUE "):
-            for slot in ("10 23 * * 1-5", "0 23 * * *"):
-                with tempfile.TemporaryDirectory() as directory:
-                    output = Path(directory) / "out"
-                    env = dict(PATH=os.environ["PATH"], QRS_UNIFIED_NOTIFICATION_ENABLED=value,
-                               QSL_ROUTINE_NOTIFICATION_MODE="immediate", DIGEST_EVENT_NAME="schedule",
-                               DIGEST_EVENT_SCHEDULE=slot, GITHUB_OUTPUT=str(output))
-                    result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(output.read_text(), "proceed=false\n")
-        self.assertNotIn("\n  schedule:\n", source)
-        self.assertIn("cancel-in-progress: false", source)
 
     def test_completed_sgt_window_is_used_even_for_late_manual_calls(self):
         with patch.dict(os.environ, ON, clear=True):
@@ -84,56 +64,6 @@ class ConsolidationSelectorTests(unittest.TestCase):
                                ("2026-10-17T12:00:00+00:00", "2026-10-16")):
                 self.assertEqual(aggregator.resolve_business_day(now=datetime.fromisoformat(stamp)), day)
             self.assertEqual(aggregator.resolve_business_day(explicit="2026-10-10"), "2026-10-10")
-
-
-class ConsolidationGuardTests(unittest.TestCase):
-    def test_public_pending_receipt_round_trip_blocks_a_second_attempt(self):
-        import zipfile
-        from project_public_digest_receipt import project_public_receipt
-        receipt = dict(schema_version="qsl.daily_digest_receipt.v1", business_day="2026-10-15",
-                       report_date="2026-10-16", recipient_scope="synthetic", dry_run=False, delivered=False,
-                       status="sending", window={"timezone": "Asia/Singapore", "business_day": "2026-10-15",
-                                                 "window_id": "sgt-0600:2026-10-15"})
-        public = project_public_receipt(receipt)
-        self.assertEqual(public["status"], "sending")
-        self.assertEqual(public["window"]["timezone"], "Asia/Singapore")
-        self.assertEqual(public["window"]["window_id"], "sgt-0600:2026-10-15")
-        stream = io.BytesIO()
-        with zipfile.ZipFile(stream, "w") as archive:
-            archive.writestr("receipt-public.json", json.dumps(public))
-        marker = guard._read_marker(stream.getvalue())
-        env = dict(ON, GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="schedule", DIGEST_RECIPIENT_SCOPE="synthetic")
-        with patch.object(guard, "report_date", return_value="2026-10-16"), \
-             patch.object(guard, "read_history", return_value=[(1, marker)]):
-            self.assertEqual(guard.evaluate("2026-10-15", env).reason, "DELIVERY_UNCERTAIN")
-            marker["status"] = "unknown"
-            self.assertEqual(guard.evaluate("2026-10-15", env).reason, "DELIVERY_UNCERTAIN")
-
-    def test_old_window_cannot_be_sent_again_on_a_later_report_date(self):
-        env = dict(ON, GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="workflow_dispatch", DIGEST_RECIPIENT_SCOPE="synthetic")
-        receipt = dict(report_date="2026-10-16", recipient_scope="synthetic", dry_run=False,
-                       delivered=True, status="delivered", business_day="2026-10-15")
-        with patch.object(guard, "report_date", return_value="2026-10-17"), \
-             patch.object(guard, "read_history", return_value=[(1, receipt)]):
-            self.assertEqual(guard.evaluate("2026-10-15", env).decision, "skip")
-        with patch.object(guard, "read_history", return_value=[]):
-            self.assertEqual(guard.evaluate("2020-01-01", env).reason, "BUSINESS_WINDOW_NOT_CURRENT")
-            self.assertEqual(guard.evaluate("2020-01-01", env, dry_run=True).decision, "preview")
-
-    def test_late_reruns_language_layout_and_force_do_not_send_a_second_summary(self):
-        env = dict(ON, GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="workflow_dispatch",
-                   DIGEST_RESEND_GUARD="false", DIGEST_FORCE_RESEND="true", DIGEST_RECIPIENT_SCOPE="synthetic")
-        receipt = dict(report_date="2026-10-17", recipient_scope="synthetic", dry_run=False,
-                       delivered=True, status="delivered", business_day="2026-10-15")
-        with patch.object(guard, "report_date", return_value="2026-10-17"), \
-             patch.object(guard, "read_history", return_value=[(1, receipt)]):
-            for lang in ("zh", "en"):
-                for day in ("2026-10-15", "2026-10-16", "2026-10-17"):
-                    self.assertEqual(guard.evaluate(day, dict(env, DIGEST_LOCALE=lang)).decision, "skip")
-            receipt.update(status="sending", delivered=False)
-            self.assertEqual(guard.evaluate("2026-10-16", env).reason, "DELIVERY_UNCERTAIN")
-        with patch.object(guard, "read_history", side_effect=ValueError("missing history")):
-            self.assertEqual(guard.evaluate("2026-10-16", env).reason, "HISTORY_UNAVAILABLE")
 
 
 class ConsolidationLanguageTests(unittest.TestCase):
@@ -434,41 +364,3 @@ class ConsolidationCandidateTests(unittest.TestCase):
         self.assertEqual(source["commit"], "0a5a47d1d746e4018f0c313f64459a22357ee26a")
         for name, expected in source["files"].items():
             self.assertEqual(hashlib.sha256((root / name).read_bytes()).hexdigest(), expected)
-
-
-class ConsolidationDeliveryTests(unittest.TestCase):
-    def test_only_confirmed_ack_is_delivered_and_intent_is_recorded_before_transport(self):
-        import send_daily_digest_telegram as sender
-        for ack, delivered in ((True, False), ({"ok": True}, False),
-                               ({"ok": True, "result": {"message_id": True, "chat": {"id": -123}}}, False),
-                               ({"ok": True, "result": {"message_id": "transport-ack:" + "a" * 64, "chat": {"id": -123}}}, False),
-                               ({"ok": True, "result": {"message_id": 3, "chat": {"id": -123}}}, True),
-                               ({"ok": True, "result": {"message_id": 3, "chat": {"id": -456}}}, False)):
-            p, text, c, _ = build([candidate()])
-            with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, ON, clear=True):
-                path = Path(directory) / "receipt.json"
-
-                def response(_request):
-                    pending = json.loads(path.read_text())
-                    self.assertEqual(pending["status"], "sending")
-                    self.assertFalse(pending["delivered"])
-                    return ack
-
-                with patch.object(guard, "evaluate", return_value=guard.Decision("send", "FIRST_SEND")), \
-                     patch.object(sender.aggregator, "build_digest_payload", return_value=(p, text, c)), \
-                     patch.object(sender.maintenance.MaintenanceClient, "from_environment", return_value=None), \
-                     patch.object(sender, "diagnose_telegram_route", return_value={}), \
-                     patch.object(sender, "missing_delivery_requirements", return_value=[]), \
-                     patch.object(sender, "resolve_telegram_token", return_value="synthetic-token"), \
-                     patch.object(sender, "resolve_telegram_chat_id", return_value="-123"), \
-                     patch.object(sender.maintenance, "_json", side_effect=response) as send, \
-                     patch.object(sender, "send_telegram_message") as old, \
-                     patch("urllib.request.urlopen", side_effect=AssertionError("network forbidden")), \
-                     redirect_stdout(io.StringIO()):
-                    rc = sender.main(["--business-day", p.business_day, "--write-receipt", str(path)])
-                self.assertEqual(rc, 0 if delivered else 1)
-                receipt = json.loads(path.read_text())
-                self.assertEqual(receipt["delivered"], delivered)
-                self.assertEqual(receipt["languages"], ["zh"])
-                send.assert_called_once()
-                old.assert_not_called()

@@ -120,6 +120,7 @@
           "usd": "1000",
           "observed_at": "2030-01-08T14:58:00Z"
         },
+        "holdings": null,
         "day_change": null,
         "sparkline_30d": {
           "points": [],
@@ -187,6 +188,7 @@
           "status": "unknown",
           "reason": "source_unavailable"
         },
+        "holdings": null,
         "day_change": null,
         "sparkline_30d": {
           "points": [],

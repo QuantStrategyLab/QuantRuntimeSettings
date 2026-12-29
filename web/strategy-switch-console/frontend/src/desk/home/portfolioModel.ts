@@ -1,6 +1,6 @@
 /** Pure rules behind the overview: account rows, the total, results, loss state and bookings. */
 import type { DormantGroup, N1BookRow } from "../contract/n1";
-import type { MixMark, PortfolioPoint, PortfolioSeries } from "../contract/portfolio";
+import type { PortfolioPoint, PortfolioReport, PortfolioSeries } from "../contract/portfolio";
 import { convertToBase } from "../fx.ts";
 import { formatMoney } from "../format.ts";
 import type { DeskKey } from "../i18n/index.ts";
@@ -72,46 +72,11 @@ export function reportPhase(series: PortfolioSeries): ReportPhase {
   return series.points.length === 1 ? "first" : "running";
 }
 
-export type LineId = "me" | "mix" | "qqq" | "spy";
-export interface ResultRow { id: LineId; earned: number | null; ratio: number | null; below: number | null }
-
-const indexOf = (point: PortfolioPoint, id: LineId) => id === "me" ? point.index : point[id]?.index ?? null;
-
-function belowPeak(points: readonly PortfolioPoint[], id: LineId): number | null {
-  const values = points.map(point => indexOf(point, id));
-  const last = values.at(-1) ?? null;
-  return last === null ? null : 1 - last / Math.max(...values.filter(value => value !== null));
-}
-
-/** Money and return of the portfolio and of each comparison, after the same deposits. */
-export function resultRows({ points }: PortfolioSeries): ResultRow[] {
-  const last = points.at(-1);
-  if (!last) return [];
-  const paid = last.earned === null ? null : last.value - last.earned;
-  const compared = (["mix", "qqq", "spy"] as const).map((id): ResultRow => {
-    const side = last[id];
-    return { id, earned: side && paid !== null ? side.value - paid : null, ratio: side ? side.index - 1 : null, below: belowPeak(points, id) };
-  });
-  return [{ id: "me", earned: last.earned, ratio: last.index === null ? null : last.index - 1, below: last.drawdown }, ...compared];
-}
-
-export interface LinePoint { date: string; value: number; peak?: number; gap?: boolean }
-
-/** Points of one line, indexed to 100. A break in the closes is marked, never bridged as daily values. */
-export function linePoints(points: readonly PortfolioPoint[], id: LineId): LinePoint[] {
-  const out: LinePoint[] = [];
-  let missed = false;
-  for (const point of points) {
-    const index = indexOf(point, id);
-    if (index === null) { missed = true; continue; }
-    out.push({
-      date: point.date, value: index * 100,
-      ...(id === "me" && point.peak !== null ? { peak: point.peak * 100 } : {}),
-      ...(out.length && (missed || point.linked_across_gap) ? { gap: true } : {}),
-    });
-    missed = false;
-  }
-  return out;
+/** The portfolio on screen: the owner's choice when it has values, else real money before practice. */
+export function shownSeries(report: PortfolioReport, wanted: PortfolioSeries["source"] | null): { series: PortfolioSeries | null; choice: boolean } {
+  const [live, paper] = (["LIVE", "PAPER"] as const).map(source => report.portfolios.find(item => item.source === source) ?? null);
+  const choice = Boolean(live?.points.length && paper?.points.length);
+  return { series: choice ? (wanted === "PAPER" ? paper : live) : live?.points.length ? live : paper ?? live, choice };
 }
 
 type Level = PortfolioSeries["pilot"]["level"];
@@ -131,21 +96,26 @@ export interface LossState {
   /** 0 to 1, the part of the limit already used. */
   used: number | null;
   tone: "ok" | "attn" | "block" | "unknown";
-  title: DeskKey;
   does: DeskKey;
   book: DeskKey;
+  /** In money, from the last value: the distance from the highest value, and the most it may be. */
+  below: number | null;
+  most: number | null;
 }
 
 export function lossState({ points, budget, pilot }: PortfolioSeries): LossState {
-  const drawdown = points.at(-1)?.drawdown ?? null;
+  const last = points.at(-1);
+  const drawdown = last?.drawdown ?? null;
   // The second stage names its own, smaller limit; the configured one no longer applies.
   const own = /([\d.]+)% tier/.exec(pilot.level);
   const limit = own ? Number(own[1]) / 100 : budget;
   const { id, tone } = LEVELS[pilot.level];
+  const highest = last && drawdown !== null && drawdown < 1 ? last.value / (1 - drawdown) : null;
   return {
     drawdown, limit, tone,
     used: drawdown === null || !limit ? null : Math.min(1, drawdown / limit),
-    title: `loss.level.${id}` as DeskKey, does: `loss.does.${id}` as DeskKey, book: `loss.book.${pilot.book}`,
+    does: `loss.does.${id}` as DeskKey, book: `loss.book.${pilot.book}`,
+    below: highest === null || drawdown === null ? null : highest * drawdown, most: highest === null || limit === null ? null : highest * limit,
   };
 }
 
@@ -183,12 +153,17 @@ export function percentText(ratio: number | null, signed = false, digits = 1): s
 /** A limit or weight: "30%", "12.5%". */
 export const shareText = (ratio: number) => `${Number(text(ratio * 100, 1))}%`;
 
-export const pointsText = (mark: MixMark) => text(Math.abs(mark.pp), 1);
-
-export function dayText(date: string, withYear = false): string {
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", {
-    month: "short", day: "numeric", timeZone: "UTC", ...(withYear ? { year: "numeric" } : {}),
+/** "30 October", with the weekday ("Friday" or "Fri") or the year where they help. */
+export function dayText(date: string, more: "weekday" | "short" | "year" | null = null): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
+    day: "numeric", month: "long", timeZone: "UTC", ...(more === "year" ? { year: "numeric" } : more ? { weekday: more === "short" ? "short" : "long" } : {}),
   });
+}
+
+/** "Friday’s close" within the last days, else "the close of 27 October". */
+export function closeText(date: string, nowIso: string | undefined): string {
+  const days = (Date.parse(nowIso ?? new Date().toISOString()) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000;
+  return days < 7 ? `${new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" })}’s close` : `the close of ${dayText(date)}`;
 }
 
 /** An account value from an earlier calendar day than now; the page then names the day. */

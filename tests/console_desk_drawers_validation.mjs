@@ -1,5 +1,5 @@
 // Desk (Meridian) acceptance for the credential calendar and the single page's drawers: the calendar
-// merge, its rendering in the login token section, safe links, account details, the trading mode, the to-do
+// merge, its rendering in the connections, safe links, account details, the trading mode, the to-do
 // list, the loss setting with its review, and the activity area. Synthetic fixtures only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -169,7 +169,7 @@ const compiled = require("esbuild").buildSync({
       export { AccountMode, enableConfirmDescription } from "./desk/home/AccountMode";
       export { Accounts } from "./desk/home/Accounts";
       export { Activity } from "./desk/home/Activity";
-      export { LoginTokens } from "./desk/home/LoginTokens";
+      export { Connections } from "./desk/home/Connections";
       export { LossSetting } from "./desk/home/LossSetting";
       export { RiskChangeDrawer } from "./desk/home/RiskChangeDrawer";
       export { Todo, todoCount } from "./desk/home/Todo";
@@ -187,15 +187,15 @@ const compiled = require("esbuild").buildSync({
 }).outputFiles[0].text;
 const desk = { exports: {} };
 new Function("require", "module", "exports", compiled)(require, desk, desk.exports);
-const { AccountDrawer, AccountMode, Accounts, Activity, LoginTokens, LossSetting, RiskChangeDrawer, Todo, todoCount, decisionIdOf, enableConfirmDescription, safeHttpsUrl, safeInternalRoute, accountLines,
+const { AccountDrawer, AccountMode, Accounts, Activity, Connections, LossSetting, RiskChangeDrawer, Todo, todoCount, decisionIdOf, enableConfirmDescription, safeHttpsUrl, safeInternalRoute, accountLines,
   accountIdentifier, accountName, accountRoleBadge, attentionCredentials, readRiskSettings, resolvedFleetMode, unreadCredentials, isPlatformRetired, Drawer } = desk.exports;
 const render = element => renderToStaticMarkup(element);
 const plain = html => html.replace(/<\/(?:p|li|h\d|small|b|span|dt|dd|summary)>/g, "$& ").replace(/<[^>]*>/g, "").replace(/ +/g, " ");
-const tokens = (items, extra = {}) => render(h(LoginTokens, { t, items, readAt: READ_AT, timeZone: "UTC", unknown: false, sample: false, expanded: false, ...extra }));
+const tokens = (items, extra = {}) => render(h(Connections, { t, items, delivery: null, readAt: READ_AT, timeZone: "UTC", unknown: false, sample: false, expanded: false, ...extra }));
 const accountDrawer = (row, extra = {}) => render(h(AccountDrawer, { t, open: true, row, base: "USD", usdRates: {}, hidden: false, timeZone: "UTC", mode: { busy: false, error: null }, onClose() {}, ...extra }));
-const accounts = (book, extra = {}, usdRates = {}, dormant = []) => render(h(Accounts, { t, base: "USD", hidden: false, credentials: [], credentialsReadAt: READ_AT, asOf: null, nowIso: READ_AT, timeZone: "UTC",
+const accounts = (book, extra = {}, usdRates = {}, dormant = []) => render(h(Accounts, { t, base: "USD", hidden: false, credentials: [], credentialsReadAt: READ_AT, unread: false, stale: false, sample: null, nowIso: READ_AT, timeZone: "UTC",
   lines: accountLines(book, dormant, "USD", usdRates, { name: accountName, isPaper: row => accountRoleBadge(row).kind === "paper" }), ...extra }));
-const activity = extra => render(h(Activity, { t, ribbon: null, totals: null, book: [], delivery: null, sample: false, nowIso: READ_AT, timeZone: "Asia/Shanghai", ...extra }));
+const activity = extra => render(h(Activity, { t, ribbon: null, totals: null, book: [], delivery: null, report: null, hidden: false, sample: false, nowIso: READ_AT, timeZone: "Asia/Shanghai", ...extra }));
 
 {
   const localT = deskTranslate;
@@ -218,7 +218,7 @@ const activity = extra => render(h(Activity, { t, ribbon: null, totals: null, bo
   assert.equal(signedDaysLeft(at(0.5), READ_AT), 0, "a part day rounds down");
   assert.equal(signedDaysLeft("not-a-time", READ_AT), null);
   assert.equal(signedDaysLeft(at(3), "not-a-time"), null);
-  const home = ["Accounts.tsx", "accountState.ts", "LoginTokens.tsx", "AccountDrawer.tsx", "Todo.tsx"].map(name => src(`home/${name}`)).join("\n");
+  const home = ["Accounts.tsx", "accountState.ts", "Connections.tsx", "AccountDrawer.tsx", "Todo.tsx"].map(name => src(`home/${name}`)).join("\n");
   assert.doesNotMatch(home, /Date\.now\(\)|86_400_000|function daysLeft/, "no component counts days on its own or on the device clock");
 }
 
@@ -245,14 +245,14 @@ for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://por
   const row = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).book.value[0];
   const cred = (expiryAt, over = {}) => ({ ...legacyIbkr, platform: row.platform, phase: "7", renewal: undefined, expiry: { status: "known", at: expiryAt, source: "platform" }, ...over });
   const list = (credential, credentialsReadAt = READ_AT) => plain(accounts([row], { credentials: [credential], credentialsReadAt }));
-  assert.ok(list(cred(at(5))).includes("Login token ends in 5 days"), "days are counted from the read instant");
-  assert.ok(list(cred(at(0.5))).includes("Login token ends in 0 days"), "a token that ends later today still counts down");
-  assert.ok(list(cred(at(-1))).includes("Login token expired") && list(cred(at(5), { phase: "expired" })).includes("Login token expired"));
-  assert.ok(!list(cred("not-a-time")).includes("NaN") && list(cred("not-a-time")).includes("Login token status unknown"), "an unparseable expiry is unknown");
+  assert.ok(list(cred(at(5))).includes("Needs a new login within 5 days"), "days are counted from the read instant");
+  assert.ok(list(cred(at(0.5))).includes("Needs a new login within 0 days"), "a token that ends later today still counts down");
+  assert.ok(list(cred(at(-1))).includes("Login expired") && list(cred(at(5), { phase: "expired" })).includes("Login expired"));
+  assert.ok(!list(cred("not-a-time")).includes("NaN") && list(cred("not-a-time")).includes("Login status unknown"), "an unparseable expiry is unknown");
   assert.equal(list(cred(at(5)), "not-a-time").includes("NaN"), false, "an unparseable read instant never renders NaN");
   // An account with its own healthy token never inherits the warning of a sibling on the same platform.
   const own = { ...cred(at(60)), id: "own", label: accountName(row), phase: "not_due", requires_action: false };
-  assert.doesNotMatch(plain(accounts([row], { credentials: [cred(at(5)), own] })), /Login token/);
+  assert.doesNotMatch(plain(accounts([row], { credentials: [cred(at(5)), own] })), /login/i);
 }
 
 // To-do list: Review appears only when this console has a place to handle the item; hiding is local and says so.
@@ -262,11 +262,11 @@ for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://por
   const token = { ...base, id: "credential:ibkr:flex_token", kind: "credential_expiring", target_id: null, action: { label: "Go", route: "#/desk/accounts?tab=credentials" } };
   const decision = { ...base, id: "alr_demo_0001", kind: "decision_pending", target_id: null, action: { label: "Go", route: "/?page=decisions&decision=decision-42" } };
   const known = value => ({ status: "known", value, observed_at: READ_AT, coverage: { state: "complete", included: 1, total: 1, reasons: [] } });
-  const todo = (items, extra = {}) => render(h(Todo, { t, needs: known(items), hidden: new Set(), onHide() {}, book: [{ target_id: "acct-1" }], dueTokens: 0, stopOpen: false, decision: null, expanded: true, ...extra }));
+  const todo = (items, extra = {}) => render(h(Todo, { t, needs: known(items), hidden: new Set(), onHide() {}, book: [{ target_id: "acct-1" }], dueTokens: 0, decision: null, ...extra }));
   assert.match(todo([drift]), /href="#\/desk\/accounts\?target=acct-1">Review</);
-  assert.match(todo([token]), /href="#\/desk\/accounts\?focus=tokens">Review</);
+  assert.match(todo([token]), /href="#\/desk\/settings\?focus=tokens">Renew</);
   for (const html of [todo([drift], { book: [] }), todo([decision])]) {
-    assert.equal(html.includes(">Review<"), false, "no button that leads back to this list");
+    assert.equal(/>(Review|Renew)</.test(html), false, "no button that leads back to this list");
     assert.ok(html.includes("There is nothing to press for this in the console."));
   }
   for (const item of [drift, token, decision]) {
@@ -276,20 +276,20 @@ for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://por
   assert.equal(decisionIdOf(decision), "decision-42", "a deep link still finds its item by the id in the link");
   assert.match(todo([drift, decision], { decision: "decision-42" }), /<li data-kind="decision_pending" data-selected-decision="true">[\s\S]*data-kind="config_drift"/, "the linked item comes first");
   assert.match(todo([drift], { decision: "gone" }), /data-decision-missing="true">Decision gone is no longer waiting\./);
-  // On a phone the list folds to one line that still says "Urgent"; an unfinished stop and a linked item keep it open.
-  const open = html => /<details[^>]* open=""/.test(html);
-  assert.equal(open(todo([drift], { expanded: false })), false);
-  const summary = html => /<summary>.*?<\/summary>/s.exec(html)[0];
-  assert.ok(summary(todo([{ ...drift, severity: "critical" }], { expanded: false })).includes("Urgent"), "the folded line names an urgent item");
-  assert.equal(summary(todo([{ ...drift, severity: "warning" }], { expanded: false })).includes("Urgent"), false);
-  assert.equal(open(todo([decision], { expanded: false, decision: "decision-42" })), true, "a linked item is on screen");
-  assert.equal(open(todo([], { expanded: false, stopOpen: true })), true, "an unfinished stop is never folded away");
-  assert.match(plain(todo([drift], { dueTokens: 2 })), /2 things need your decision.*2 login tokens need renewal/);
-  const count = (needs, extra = {}) => todoCount({ needs, hidden: new Set(["b"]), dueTokens: 0, stopOpen: false, ...extra });
+  // Three items are on screen, the rest folds; what is urgent or linked is never among the folded ones.
+  const many = [1, 2, 3, 4, 5].map(n => ({ ...drift, id: `readback:acct-${n}`, title: `Item ${n}`, kind: "other" }));
+  const seen = html => html.split("<details class=\"mrd-fold\">")[0];
+  assert.equal(seen(todo(many)).match(/<li /g).length, 3);
+  assert.match(plain(todo(many)), /Show 2 more/);
+  assert.match(seen(todo(many.map((item, i) => i === 4 ? { ...item, severity: "critical" } : item))), /^<section[^>]*><ul><li [^>]*>.*?Urgent/s, "an urgent item leads");
+  assert.match(seen(todo([...many, decision], { decision: "decision-42" })), /data-selected-decision="true"/, "a linked item is on screen");
+  assert.match(todo([drift], { dueTokens: 2 }), /data-count="2"[\s\S]*2 broker logins need renewal/);
+  assert.equal(plain(todo([])).trim(), "", "nothing to do draws nothing");
+  const count = (needs, extra = {}) => todoCount({ needs, hidden: new Set(["b"]), dueTokens: 0, ...extra });
   assert.equal(count(known([{ id: "a" }, { id: "b" }])), 1, "a hidden item lowers the count");
   assert.equal(count(known([])), 0);
   assert.equal(count({ status: "unknown", reason: "read_failed", observed_at: null }), null, "an unreadable list is unknown, not zero");
-  assert.equal(count(known([]), { dueTokens: 3, stopOpen: true }), 2);
+  assert.equal(count(known([]), { dueTokens: 3 }), 1, "all due logins are one thing to do");
   // Internal names and codes are explained in plain words; the text as it was sent stays in the details.
   const parts = item => { const html = todo([item]); const fold = /<details class="mrd-todo-raw">.*?<\/details>/s; return { seen: plain(html.replace(fold, "")), raw: plain(fold.exec(html)?.[0] ?? "") }; };
   const sent = reason => ({ ...drift, id: "dormant:acct-1", title: "Demo · Dormant target drift", detail: `Detected ${reason}. Review runtime settings for acct-1.` });
@@ -442,7 +442,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   };
   const drawerHtml = accountDrawer(unobsRow);
   assert.ok(drawerHtml.includes("IBKR U00000001") && drawerHtml.includes("<dt>Program mode</dt><dd>Unknown</dd>") && !drawerHtml.includes("<dd>Live</dd>"), "unobserved execution_mode is not presented as known mode");
-  assert.ok(accounts([unobsRow], { credentials: [unreadItem] }).includes("Login token status unknown"));
+  assert.ok(accounts([unobsRow], { credentials: [unreadItem] }).includes("Login status unknown"));
 
   // Retired platform metadata, conversion into the base currency, account roles, masking.
   assert.equal(isPlatformRetired("binance"), true);
@@ -459,22 +459,22 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   };
   const usdRates = { SGD: "0.77" };
   const listHtml = plain(accounts([sgdRow], {}, usdRates));
-  assert.match(listHtml, /Together \$300\.30.*\$300\.30 *SGD 390\.00/, "another currency shows the base value first and its own below");
+  assert.match(listHtml, /^\$300\.30 in one account\..*\$300\.30 *SGD 390\.00/, "another currency shows the base value first and its own below");
   const role = (over) => accounts([{ ...sgdRow, ...over }]);
   const roles = [
-    [{ target_id: "ibkr/u1", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U1" }, "Traded by the system"],
-    [{ runtime_enabled: false, scheduler_state: "not_applicable" }, "Not traded, balance only"],
-    [{ target_id: "longbridge/hk", account_ref: "hk", execution_mode: "paper", mode: { status: "known", value: "paper" }, runtime_enabled: false, scheduler_state: "not_applicable" }, "Not traded, balance only"],
-    [{ observation_role: "paused" }, "Not traded, paused"],
-    [{ pilot_stop: null, observation_role: "paused" }, "Stop unconfirmed"],
-    [{ pilot_stop: { halted: false, reason: "resume", stop_revision: 2 }, observation_role: "paused" }, "Stop unconfirmed"],
+    [{ target_id: "ibkr/u1", platform: "ibkr", execution_mode: "live", runtime_enabled: true, scheduler_state: "enabled", account_ref: "U1" }, "Trades"],
+    [{ runtime_enabled: false, scheduler_state: "not_applicable" }, "Read-only"],
+    [{ target_id: "longbridge/hk", account_ref: "hk", execution_mode: "paper", mode: { status: "known", value: "paper" }, runtime_enabled: false, scheduler_state: "not_applicable" }, "Read-only"],
+    [{ observation_role: "paused" }, "Paused"],
+    [{ pilot_stop: null, observation_role: "paused" }, "Stop not confirmed, it may still be trading"],
+    [{ pilot_stop: { halted: false, reason: "resume", stop_revision: 2 }, observation_role: "paused" }, "Stop not confirmed, it may still be trading"],
     [{ pilot_stop: { halted: true, reason: "paused", stop_revision: 2 }, observation_role: "paused" }, "Stopped"],
   ];
   for (const [over, label] of roles) {
     assert.ok(plain(role(over)).includes(label), label);
-    assert.equal(role(over).includes("mrd-paper"), false, "a real account is never shown as PAPER, whatever mode its program runs in");
+    assert.equal(role(over).includes("data-paper"), false, "a real account is never shown as PAPER, whatever mode its program runs in");
   }
-  assert.match(role({ target_id: "longbridge/paper", account_ref: "paper", runtime_enabled: false }), /class="mrd-panel mrd-paper"/);
+  assert.match(role({ target_id: "longbridge/paper", account_ref: "paper", runtime_enabled: false }), /<li data-paper="true">/);
   // Nothing is folded away: every account is on the list, and each problem is written on its row.
   for (const [over, note] of [
     [{ config: { state: "drift", drift_count: { status: "known", value: 1 } } }, "Settings differ from the broker"],
@@ -489,7 +489,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   const maskedListHtml = accounts([sgdRow], { hidden: true }, usdRates);
   assert.ok(maskedListHtml.includes("••••") && !/390|300/.test(maskedListHtml), "hidden amounts are absent from text and titles");
   const sgdDrawer = plain(accountDrawer({ ...sgdRow, runtime_enabled: false, scheduler_state: "not_applicable" }, { usdRates }));
-  assert.ok(sgdDrawer.includes("$300.30") && sgdDrawer.includes("SGD 390.00") && sgdDrawer.includes("Not traded, balance only"), "account details show both currencies");
+  assert.ok(sgdDrawer.includes("$300.30") && sgdDrawer.includes("SGD 390.00") && sgdDrawer.includes("Read-only"), "account details show both currencies");
   assert.ok(!/390|300\./.test(accountDrawer(sgdRow, { usdRates, hidden: true })), "and hide both");
   const marginDrawer = plain(accountDrawer({ ...sgdRow, target_id: "schwab/live", platform: "schwab", runtime_enabled: true, scheduler_state: "enabled", account_ref: "live", broker_account_type: "margin" }));
   assert.ok(marginDrawer.includes("Program mode Live") && marginDrawer.includes("Account type Margin"), "the account type the broker reports is listed");
@@ -501,22 +501,22 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     settings: { "longbridge/sg": { reservedCashFloor: known("500"), reservedCashRatio: known("0.05"), brokerEnvironment: known("live"), strategyProfile: { status: "unknown" } } }, ...over });
   const loss = (risk = riskState(), extra = {}) => render(h(LossSetting, { t, book: [sgdRow], account: null, onAccount() {}, risk, mock: false, report: null, hidden: false, onReview() {}, ...extra }));
   const lossText = plain(loss());
-  assert.match(lossText, /A fall of about SGD 58\.50 15%.*A fall of about SGD 117\.00 30%.*\(saved\).*A fall of about SGD 195\.00 50%.*Research only/);
+  assert.match(lossText, /SGD 58\.50 15% .*SGD 117\.00 30%, now .*SGD 195\.00 50%, test only/);
   assert.match(lossText, /In a bad stretch, SGD 390\.00 could show as about SGD 273\.00 for a while/);
   assert.match(lossText, /The signed limit could not be read/, "a missing report never looks like a signed limit");
   assert.match(lossText, /Cash reserve 5%, SGD 500/);
-  assert.match(loss(), /<input type="radio"[^>]*value="BALANCED_COMPOUNDING"[^>]*checked=""|<input type="radio"[^>]*checked=""[^>]*value="BALANCED_COMPOUNDING"/);
-  assert.match(loss(), /<button[^>]*disabled=""[^>]*>Review and save</, "the saved level cannot be saved again");
+  assert.match(loss(), /<input [^>]*value="BALANCED_COMPOUNDING"[^>]*checked=""|<input [^>]*checked=""[^>]*value="BALANCED_COMPOUNDING"/);
+  assert.doesNotMatch(loss(), />Review and save</, "the saved level cannot be saved again");
   assert.match(plain(loss(riskState({ settings: { "longbridge/sg": { reservedCashFloor: { status: "unknown" }, reservedCashRatio: { status: "unknown" }, brokerEnvironment: known("live"), strategyProfile: { status: "unknown" } } } }))), /Cash reserve Strategy default/);
   assert.match(plain(loss(riskState({ settings: {} }))), /Cash reserve Not read/);
   const hiddenLoss = loss(riskState(), { hidden: true });
-  assert.ok(hiddenLoss.includes("••••") && !/390|117|273|500/.test(plain(hiddenLoss)), "hidden amounts are hidden here too");
+  assert.ok(/30% Balanced, now|30% now/.test(plain(hiddenLoss)) && hiddenLoss.includes("••••") && !/390|117|273|500/.test(plain(hiddenLoss)), "hidden amounts are hidden here too");
   for (const risk of [riskState({ allowed: {} }), riskState({ loading: true })]) {
     const html = loss(risk);
-    assert.equal((html.match(/<input type="radio"[^>]*disabled=""/g) ?? []).length, 3, "an account that may not change its level offers no choice");
+    assert.equal((html.match(/<input [^>]*type="radio"[^>]*disabled=""/g) ?? []).length, 3, "an account that may not change its level offers no choice");
     assert.match(html, /data-blocked="true"/);
   }
-  assert.match(plain(loss(riskState(), { book: [{ ...sgdRow, nav: { status: "unknown", reason: "read_failed", observed_at: null } }] })), /A fall of about 30%.*100 could show as about 70/, "without a value only percentages are shown");
+  assert.match(plain(loss(riskState(), { book: [{ ...sgdRow, nav: { status: "unknown", reason: "read_failed", observed_at: null } }] })), / 30% now .*100 could show as about 70/, "without a value only percentages are shown");
   assert.match(plain(loss(riskState(), { book: [] })), /There is no account to set this for yet/);
 
   // Activity: roles reconcile, a partial count says so, and an earlier day's runs are not today's.
@@ -533,7 +533,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.match(partialRuns, /Account roles 1 managed, 1 read-only, 1 stop unconfirmed, 1 paper/);
   assert.match(plain(activity({ totals: runs("known", { done: 4, expected: 5 }) })), /Runs today 4 of 5 done/);
   assert.match(plain(activity({ totals: runs("stale", { done: 4 }, { age_seconds: 90000 }) })), /Runs today Unknown/, "an earlier day's count is not today's");
-  assert.match(plain(tokens([])), /No login tokens to show/);
+  assert.match(plain(tokens([])), /No broker login is on file/);
 
   // readRiskSettings maps the canonical payload.effective {status, value} contract without guessing shapes.
   const extracted = readRiskSettings([
@@ -658,8 +658,8 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(
     !flexRotateHtml.includes('href="/?page=health#credential-rotation"')
       && flexRotateHtml.includes("<button")
-      && flexRotateHtml.includes("Update token"),
-    "the token section renders the native Update token button without jumping to legacy ?page=health",
+      && flexRotateHtml.includes(">Renew<"),
+    "the token section renders the native renewal button without jumping to legacy ?page=health",
   );
 
   // Trading mode in the account details: exactly three modes, the current one pressed, a missing role is paused.
@@ -900,11 +900,11 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     const untracked = { ...weekendProps, delivery: { source: { read_status: "not_connected", items: [] }, last_delivery: null, digest: null } };
     assert.match(plain(activity(untracked)), /Notifications Not tracked/);
     const ribbon = { ...untracked.ribbon, tape: { ...untracked.ribbon.tape, value: [], coverage: { state: "complete", included: 0, total: 0, reasons: [] } } };
-    assert.match(plain(activity({ ...untracked, ribbon })), /Not tracked.*No recent runs or notifications yet/);
+    assert.match(plain(activity({ ...untracked, ribbon })), /No recent runs or notifications yet.*Not tracked/);
     assert.match(plain(activity({ ...untracked, ribbon: null })), /The run list could not be read/, "a failed read is not an empty list");
   }
   const weekend = activity(weekendProps);
-  assert.match(plain(weekend), /Next run Market closed, opens Dec 7, 22:30.*Notifications Last one sent.*Settings that differ from the broker Not checked.*QuantSentinel · Telegram: notification sent.*IBKR U00000001: Checked, nothing to do/);
+  assert.match(plain(weekend), /Telegram: notification sent.*IBKR U00000001: Checked, nothing to do.*Next run Market closed, opens Dec 7, 22:30.*Notifications Last one sent.*Settings that differ from the broker Not checked/);
   assert.doesNotMatch(weekend, /Sample data|data-sample/);
 }
 

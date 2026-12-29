@@ -1,12 +1,10 @@
 import type { GatewayState, Mode, Read } from "../contract/types";
 import type { N1Read, N1Ribbon } from "../contract/n1";
-import type { MockScenario } from "../api/mock.ts";
 import { freshnessView, upcomingRun, type FreshnessChipState } from "../components/stateModel.ts";
 import { coverageText } from "../api/n1.ts";
 import { formatAge, formatUtcDayLabel, formatUtcHm, formatZonedDay, formatZonedHm, formatZonedTime, zoneLabel } from "../format.ts";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
 import { DESK_AREAS, deskHash, type DeskArea } from "../router.ts";
-import { Icon } from "./icons";
 
 /** Gateway chip state: a read, still loading, or a failed ribbon request. Unknown is never "down". */
 export type GatewayChip = { kind: "read"; read: Read<GatewayState> } | { kind: "loading" } | { kind: "failed" };
@@ -26,21 +24,16 @@ interface TopBarProps {
   nowIso?: string;
   /** Resolved console zone for absolute times; absent means UTC. */
   timeZone?: string;
-  mock?: MockScenario | null;
-  mockPartial?: boolean;
   freshness?: FreshnessChipState | null;
   lock?: ShellLock | null;
   mode?: N1Read<Mode> | null;
   nextRun?: NextRunRead | null;
-  masked?: boolean;
   /** The area on screen, marked in the navigation. */
   area?: DeskArea;
   /** Things waiting for the owner; null while that is unknown. */
   todo?: number | null;
   /** Shown when this sign-in sees the trading controls: leads there from every area. */
   showStop?: boolean;
-  onStop?: () => void;
-  onToggleMask?: () => void;
 }
 
 function gatewayView(chip: GatewayChip | undefined): { key: DeskKey | null; tone: string; ageSeconds?: number } {
@@ -113,13 +106,9 @@ export function nextRunView(read: NextRunRead, nowIso: string, t: DeskTranslate,
   return { text: t("next_run.known", params), tone: "muted", state: "known" };
 }
 
-/**
- * Top bar: brand, the four areas, data status, amounts on or off and the way to the stop controls. On a phone
- * the areas sit at the bottom edge, in reach of the thumb. Everything here is a link or a display switch.
- */
+/** The bar: brand, the way to the stop controls and the four areas. The data status is spoken; the pages show it in words. */
 export function TopBar({
-  t, gateway, nowIso = "", timeZone, mode = null, nextRun = null, mockPartial = false,
-  masked = false, area = "overview", todo = null, showStop = false, lock, mock, freshness = null, onStop, onToggleMask,
+  t, gateway, nowIso = "", timeZone, mode = null, nextRun = null, area = "overview", todo = null, showStop = false, lock, freshness = null,
 }: TopBarProps) {
   const chip = gatewayView(gateway);
   const next = nextRun ? nextRunView(nextRun, nowIso, t, timeZone) : null;
@@ -137,49 +126,34 @@ export function TopBar({
   const pilotOnly = tone === "unknown" && runtimeTone === "ok" && freshness?.kind === "failed" && freshness.source === "pilot";
   const detail = chip.key ? t(chip.key, { age: formatAge(chip.ageSeconds) ?? "—" }) : "";
   const age = freshness ? freshnessView(freshness) : null;
-  const amounts = t(masked ? "overview.privacy.show" : "overview.privacy.hide");
 
   return (
     <header className="mrd-bar">
-      <a className="mrd-brand" href={deskHash()} aria-label={t("shell.brand")}>
-        <svg viewBox="0 0 64 64" aria-hidden="true">
-          <rect width="64" height="64" rx="14" fill="var(--mrd-violet)" />
-          <path d="M14 42 H24 V33 H35 V24 H50" fill="none" stroke="var(--mrd-on-accent)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" />
-          <path d="M14 50 H50" stroke="var(--mrd-on-accent)" strokeWidth="4" strokeLinecap="round" />
-        </svg>
-        <span>{t("shell.brand_short")}</span>
+      <a className="mrd-brand" href={deskHash()}>
+        <svg viewBox="0 0 26 26" aria-hidden="true"><rect x=".75" y=".75" width="24.5" height="24.5" /><path d="M6 19h14M6 15h9M6 11h12M6 7h6" /><rect x="17" y="5" width="3" height="3" /></svg>
+        <span><span className="mrd-brand-org">{t("shell.org")} </span>{t("shell.brand")}</span>
       </a>
       {lock ? (
-        <span className="mrd-lock" data-locked={lock.chip} role="status">{t(lock.chip)}<span className="mrd-sr-only"> · {t(lock.crumb)}</span></span>
-      ) : (
-        <>
-          <nav className="mrd-areas" aria-label={t("shell.nav_label")}>
-            {DESK_AREAS.map(id => (
-              <a key={id} href={deskHash(id)} aria-current={id === area ? "page" : undefined} data-area={id}>
-                <Icon name={id} />
-                <span>{t(`area.${id}`)}</span>
-                {id !== "overview" || todo === 0 ? null : todo === null ? <b className="mrd-count" data-unknown="true" aria-label={t("area.todo_unknown")}>–</b>
-                  : <b className="mrd-count" aria-label={t("area.todo_count", { count: todo })}>{todo}</b>}
-              </a>
-            ))}
-          </nav>
-          <div className="mrd-tools">
-            {mock ? <span className="mrd-mockbadge" data-mock={mockPartial ? "partial" : "all"} title={t(mockPartial ? "mock.title_partial" : "mock.title")}>{t(mockPartial ? "mock.badge_partial" : "mock.badge")}</span> : null}
-            <a className="mrd-status" href={deskHash("activity")} data-top="status">
-              <i className="mrd-status-dot" data-tone={tone} aria-hidden="true" />
-              <span role="status">{t(pilotOnly ? "status.pilot_unknown" : STATUS_LABEL[tone])}{detail ? <span className="mrd-sr-only"> · {detail}</span> : null}</span>
+        <span className="mrd-lock" data-locked={lock.chip} role="status">{t(lock.chip)}</span>
+      ) : <>
+        {showStop ? <a className="mrd-stoplink" href={deskHash("overview", { focus: "controls" })}>{t("bar.stop")}</a> : null}
+        <nav className="mrd-areas" aria-label={t("shell.nav_label")}>
+          {DESK_AREAS.map(id => (
+            <a key={id} href={deskHash(id)} aria-current={id === area ? "page" : undefined} data-area={id}>
+              {t(`area.${id}`)}
+              {id !== "overview" || todo === 0 ? null : todo === null ? <span className="mrd-sr-only" data-unknown="true">, {t("area.todo_unknown")}</span>
+                : <b className="mrd-count" aria-label={t("area.todo_count", { count: todo })}>{todo}</b>}
             </a>
-            <button type="button" className="mrd-eye" aria-pressed={masked} onClick={onToggleMask} aria-label={amounts} title={amounts}>
-              <Icon name={masked ? "eyeOff" : "eye"} />
-            </button>
-            {showStop ? <a className="mrd-stoplink" href={deskHash("overview", { focus: "controls" })} onClick={onStop}>{t("bar.stop")}</a> : null}
-            <span className="mrd-sr-only" data-mode={modeKnown ?? "unknown"}>{t(modeKnown ? `mode.${modeKnown}` as DeskKey : "mode.unknown_chip")}</span>
-            {freshness && age ? <span className="mrd-sr-only" data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(age.key, { age: age.age ?? "—" })}</span> : null}
-            <span className="mrd-sr-only">{clockText(nowIso, timeZone)}</span>
-            {next ? <span className="mrd-sr-only" data-next-run={next.state}>{next.text}</span> : null}
-          </div>
-        </>
-      )}
+          ))}
+        </nav>
+        <div className="mrd-sr-only">
+          <p role="status" data-tone={tone}>{t(pilotOnly ? "status.pilot_unknown" : STATUS_LABEL[tone])}{detail ? `. ${detail}` : ""}</p>
+          <p data-mode={modeKnown ?? "unknown"}>{t(modeKnown ? `mode.${modeKnown}` as DeskKey : "mode.unknown_chip")}</p>
+          {freshness && age ? <p data-freshness={freshness.kind === "read" ? freshness.data_status : freshness.kind}>{t(age.key, { age: age.age ?? "—" })}</p> : null}
+          <p>{clockText(nowIso, timeZone)}</p>
+          {next ? <p data-next-run={next.state}>{next.text}</p> : null}
+        </div>
+      </>}
     </header>
   );
 }

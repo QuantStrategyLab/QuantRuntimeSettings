@@ -108,8 +108,7 @@ repository in `owner/repository` format. Set the Worker variable
 If no valid value has been read, the link searches GitHub for the workflow.
 Verify the operations repository before opening it. Store a token
 with Actions write access to that repository only in the environment
-secret
-`PILOT_OPS_QIO_DISPATCH_TOKEN`. The Worker uses its existing console
+secret `PILOT_OPS_QIO_DISPATCH_TOKEN`. The Worker uses its existing console
 dispatch token. On `main`, the relay sends stops to `pilot-stop.yml`,
 resume requests to `pilot-decision-open.yml`, PAPER checks to
 `pilot-zero-check.yml` and `reset-paper`, `reconcile-reset` and
@@ -128,7 +127,7 @@ or both, with UTC timestamps. Use reason codes of at most 48 characters,
 with uppercase or lowercase words separated by underscores. Only stop and
 check UUIDs and the verified permit generation and runtime revision are supported for
 correlation. Omit account, order and job identifiers, links, digests and
-amounts.
+account amounts outside the intraday summary.
 
 The v1 extensions are independently optional. Each service may supply
 `current`, up to three `stops` in publication order and up to five `calls`
@@ -152,11 +151,6 @@ read failed, no check was due (including non-trading days), or an older
 record omitted the state. Only checked counts appear as numbers.
 PAPER may report `decisions_complete`. When false, both `awaiting`
 fields are null and resume is unavailable. Readable outcomes stay visible.
-
-Deploy the Worker and Desk before enabling `PILOT_STATUS_UNKNOWNS=1`
-on the monitor. Earlier integer payloads and cached records stay readable.
-For a console rollback, disable the option and verify that each service
-has synced an older-format record first.
 
 PAPER alone can include `controls`. All its fields are required together.
 QIO evaluates the full history before truncating display lists.
@@ -262,11 +256,6 @@ resolves the single configured LIVE account. PAPER skips this interface.
   disabled state and revision each time. Missing evidence prevents
   confirmation. The strict trading read remains separate.
 
-Deploy the Worker and Desk before enabling joint monitor output. QIO
-must read this GET for LIVE drain and resume checks. Keep the older
-monitor output during a QIO-first rollout. Verify both stop paths in
-isolation and leave LIVE disabled.
-
 The Durable Object serializes KV writes per account after each transaction.
 A later stop can commit while an older write is pending. Success requires
 a matching KV readback and a still-current revision. An exact Desk replay of the
@@ -294,9 +283,8 @@ Bearer read token and query parameters `pilot=1`, `platform=ibkr`, `account`
 (exact key) and `target_id` (exact Desk ID). Ordinary requests without the
 pilot parameter retain the compatibility resolver.
 
-The strict permit endpoint supports only the designated LIVE account. A Stage A
-PAPER path uses its own simulated identity and isolated permit, and until that
-wiring is complete a LIVE permit must not be substituted.
+The strict permit endpoint supports only the designated LIVE account.
+PAPER requires its own isolated permit. Never substitute the LIVE permit.
 
 This observation covers one account, its latest durable transition, its
 current instance and risk binding, and one per-account KV record. It uses

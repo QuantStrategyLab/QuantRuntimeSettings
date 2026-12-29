@@ -5,14 +5,23 @@ import { resolveSession } from "../market_sessions/xnys_calendar.js";
 const PREFIX = "pilot_closes:v1:";
 const MAX_DAYS = 400;
 const KEYS = ["date", "flow", "held", "start", "value"];
+const TICKER = /^[A-Z][A-Z0-9.]{0,14}$/;
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
+/** Optional shares per holding, for exactly the held symbols. */
+function validShares(shares, held) {
+  return shares === undefined || (object(shares) && Object.keys(shares).sort().join() === [...held].sort().join()
+    && Object.values(shares).every(count => Number.isFinite(count) && count > 0));
+}
+
 function validClose(row) {
-  return object(row) && Object.keys(row).sort().join() === KEYS.join()
+  const { shares, ...rest } = object(row) ? row : {};
+  return Object.keys(rest).sort().join() === KEYS.join()
     && validDate(row.date) && validDate(row.start) && Number.isFinite(row.flow)
     && Number.isFinite(row.value) && row.value > 0
     && Array.isArray(row.held) && row.held.length <= 64 && new Set(row.held).size === row.held.length
-    && row.held.every(symbol => typeof symbol === "string" && /^[A-Z][A-Z0-9.]{0,14}$/.test(symbol));
+    && row.held.every(symbol => typeof symbol === "string" && TICKER.test(symbol))
+    && validShares(shares, row.held);
 }
 
 /** Take the closes out of the summary. The status record stays free of balances, and a bad close never costs the status. */
@@ -68,7 +77,7 @@ export async function programMembers(store, service) {
       ({ date, value, observed_at: resolveSession("XNYS", date).close_utc })) }],
     windows: [{ currency: "USD", coverage: "final", time_precision: "date",
       period_start: days[0].date, period_end: days.at(-1).date, records }],
-    positions: days.map(({ date, held }) => ({ observation_date: date, positions_complete: true,
-      positions: held.map(symbol => ({ symbol, quantity: "1" })) })),
+    positions: days.map(({ date, held, shares }) => ({ observation_date: date, positions_complete: true,
+      positions: held.map(symbol => ({ symbol, quantity: "1" })), shares })),
   }];
 }

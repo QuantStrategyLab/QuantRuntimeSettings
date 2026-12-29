@@ -1,4 +1,5 @@
 import { pilotFixture, pilotScenarios } from './pilot-synthetic.mjs';
+import { deskPilot, deskVariant, deskVariants, withHoldings } from './desk-synthetic.mjs';
 import { consoleApiFixture } from './console-api-synthetic.mjs';
 import { createServer } from 'vite';
 import { readFile } from 'node:fs/promises';
@@ -31,13 +32,19 @@ const deskScenario = name => ['source-stale', 'api-stale', 'degraded'].includes(
 const syntheticServerClock = Date.parse('2026-11-02T14:32:07Z') - Date.now();
 const serverTime = () => new Date(Date.now() + syntheticServerClock).toISOString();
 async function deskFixture(vite, pathname, name) {
+  if (deskVariants.includes(name)) {
+    if (pathname === '/api/desk/pilot/status') return { body: deskPilot(name, serverTime()) };
+    const { status, body } = await deskFixture(vite, pathname, 'ready');
+    const changed = deskVariant(name, pathname, body);
+    return changed === null ? { status: 503, body: { ok: false, error: 'store_unavailable' } } : { status, body: changed };
+  }
   const load = file => vite.ssrLoadModule(`/src/desk/api/fixtures/${file}.ts`);
   const n1 = await vite.ssrLoadModule('/src/desk/api/n1.ts');
   const kind = deskScenario(name);
   if (kind === 'fail') return { status: 503, body: { ok: false, error: 'store_unavailable', reason_code: 'store_unavailable', reason: 'Synthetic failure scenario.' } };
   const pick = async file => (await load(file))[kind];
   if (pathname === '/api/desk/ribbon') return { body: n1.ribbonFromMock(await pick('ribbon')) };
-  if (pathname === '/api/desk/overview') return { body: n1.overviewFromMock(await pick('overview')) };
+  if (pathname === '/api/desk/overview') return { body: withHoldings(n1.overviewFromMock(await pick('overview'))) };
   if (pathname === '/api/desk/accounts') return { body: n1.accountsFromMock(await pick('accounts')) };
   if (pathname === '/api/desk/portfolio') return { body: await pick('portfolio') };
   if (pathname === '/api/desk/performance') return { body: n1.performanceFromMock(await pick('performance')) };
@@ -124,7 +131,6 @@ const vite = await createServer({ root, envDir: false, server: { host: '127.0.0.
         '/api/config': scenario.startsWith('control-demo') ? { ...config, accountOptions:{ibkr:[{...account,key:'synthetic-alpha',target_name:'synthetic-alpha'},{...account,key:'synthetic-beta',target_name:'synthetic-beta'}]}, platformMeta:{ibkr:{label:'IBKR',console_visible:true}}, currentStrategies:{} } : scenario === 'declaration-demo' ? { ...config, accountOptions:{longbridge:[{key:'synthetic-alpha',label:'Synthetic alpha'}]}, currentStrategies:{} } : scenario === 'no-accounts' ? { ...config, accountOptions: {} } : config,
         '/api/runtime-target-lifecycle': { data_status: 'unavailable', targets: [] },
         '/api/control-plane': { data_status: 'ready', candidates: [] },
-        '/api/ux1/draft': { revision: 0, draft: {} },
         '/api/owner-decisions': { data_status: scenario === 'source-stale' ? 'stale' : 'ready', candidates: [] },
         '/api/reconciliation-recovery': { data_status: 'ready', recoveries: [] },
         '/api/research-promotion-tickets': { data_status: 'ready', tickets: scenario === 'many-decisions' ? Array.from({length: 12}, (_, i) => ticket(i + 1)) : [], applications: [] },

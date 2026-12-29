@@ -583,3 +583,4 @@ for (const seeded of [false, true]) {
   assert.equal(getDo("runtime-instances").storageInitialized, false, "all rerouted desk reads must keep RuntimeInstances cold");
 }
 console.log("desk_read_routing_validation: PASS (cold + seeded RuntimeInstances DO zero-DDL)");
+await import("./kv_directory_pruning.mjs");

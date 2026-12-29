@@ -143,7 +143,7 @@ export function NativeCredentialRotation({ onRotated }: {
       {op ? (
         <p className="mrd-v5note">
           {`Current state: ${op.state}`}
-          {op.requested_expires_at ? ` · New expiry ${op.requested_expires_at}` : ""}
+          {op.requested_expires_at ? `, New expiry ${op.requested_expires_at}` : ""}
         </p>
       ) : null}
       {error ? <p className="mrd-v5note mrd-v5dn" role="alert">{error}</p> : null}

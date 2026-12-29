@@ -10,6 +10,7 @@
 // as "nothing to do" or "no accounts".
 import { RUNTIME_DAILY_TIMEZONE } from "../../runtime_daily_contract.js";
 import { dormantRoster, dormantSummary, driftNeed, isPausedTarget, isQuietPausedTarget, optionsForTargets, portfolioScope } from "./dormant.js";
+import { accountHoldings, holdingGroups } from "./holdings.js";
 import { AMOUNT_TEXT, bookNav, overviewTotals } from "./overview-totals.js";
 export { bookNav, overviewTotals };
 import { displayName } from "../../display_names.js";
@@ -273,6 +274,7 @@ function bookRow(target, configured, inputs) {
     // only ready producer observations from runtimeLifecycle populate them.
     ...bookRuntime(target, configured, runtimeLifecycle, now, inputs.runtimeTargets ?? inputs.scope?.registry),
     nav,
+    holdings: accountHoldings(row, inputs.groups ?? holdingGroups({})),
     day_change: rowDayChange,
     sparkline_30d: bookSparkline(member, nav, historyEnd),
     drawdown: { ratio: null, limit_ratio: null, state: "unknown" },
@@ -360,7 +362,7 @@ export async function deskOverviewResponse(request, env, deps) {
       time_basis: timeBasis("UTC", [
         ["account_facts", "UTC"], ["account_facts_history", "Asia/Shanghai"], ["runtime_daily", RUNTIME_DAILY_TIMEZONE],
       ]),
-      ...overviewProjection({ config, scope, facts, credential, summary, businessDate, performance, now, members, historyEnd: end, ...auxiliary, pilot }),
+      ...overviewProjection({ config, scope, facts, credential, summary, businessDate, performance, now, members, historyEnd: end, ...auxiliary, pilot, groups: holdingGroups(env) }),
     }, { now });
   });
 }

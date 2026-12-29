@@ -14,8 +14,8 @@ const text = (html, area) => plain(part(html, area).replace(/<\/(p|li|h\d|small|
   const page = session({ overview });
   globalThis.__deskResults.accounts.data.brokers.value[0].data_freshness = { data_status: "stale", age_seconds: 864000 };
   const html = await page.render();
-  assert.match(text(html, "accounts"), /Firstrade, account 1 of 3 +Not traded, not connected, as of Dec 29.*\$7,000.*account 2 of 3.*\$1,000.*account 3 of 3.*No balance has been read yet.*No value/);
-  assert.match(text(html, "overview"), /All accounts +\$9,000 +4 real accounts.*1 account has no usable value and is not included/);
+  assert.match(text(html, "accounts"), /Firstrade, account 1 of 3 +\$7,000 +Not connected, as of 14:58 UTC on 29 December.*account 2 of 3 +\$1,000 +Not connected.*account 3 of 3 +No value Not connected ?No balance has been read yet/);
+  assert.match(text(html, "accounts"), /^\$9,000\.00 in four accounts\..*1 account has no usable value and is not included/);
   assert.deepEqual(page.state.freshness.map(read => read.data_status), ["ready", "ready"]);
   const active = session({ overview });
   const broker = globalThis.__deskResults.accounts.data.brokers.value[0];
@@ -36,29 +36,30 @@ const withNavs = (navs, extra = {}) => {
     nav: amount === null ? { status: "unknown", reason: "never_read", observed_at: null } : { ...row.nav, amount, currency, usd: null }, ...over }));
   return Object.assign(overview, extra);
 };
-const total = async options => (await session(options).render()).match(/<section class="mrd-total"[\s\S]*?<\/section>/)[0];
+const total = async options => part(await session(options).render(), "accounts").match(/<header class="mrd-head">[\s\S]*?<\/header>/)[0];
 {
   const mixed = withNavs([["780.00", "HKD"], ["50.00", "USD"]]);
-  assert.match(await total({ overview: mixed, fx: { HKD: "0.1282051282" } }), /mrd-total-value">\$150\.00</, "780 HKD and 50 USD at 1 USD = 7.8 HKD");
+  assert.match(await total({ overview: mixed, fx: { HKD: "0.1282051282" } }), /<h1>\$150\.00 in two accounts\.</, "780 HKD and 50 USD at 1 USD = 7.8 HKD");
   const noRates = await total({ overview: mixed });
-  assert.match(noRates, /mrd-total-value">\$50\.00</);
+  assert.match(noRates, /<h1>\$50\.00 in two accounts\.</);
   assert.match(plain(noRates), /1 account has no usable value and is not included/, "an account without a rate is named, never counted as zero");
   const inEuro = await total({ overview: withNavs([["100.00", "USD"]], { reporting_currency: "EUR" }), fx: { EUR: "1.25" } });
-  assert.match(inEuro, /mrd-total-value">[^<]*80\.00/, "the base currency comes from the server");
-  assert.match(await total({ overview: withNavs([["-100.00", "USD"], ["50.00", "USD"]]) }), /mrd-total-value">−\$50\.00</, "a negative total keeps its sign");
+  assert.match(inEuro, /<h1>[^<]*80\.00/, "the base currency comes from the server");
+  assert.match(await total({ overview: withNavs([["-100.00", "USD"], ["50.00", "USD"]]) }), /<h1>−\$50\.00 in two accounts\.</, "a negative total keeps its sign");
   const none = await total({ overview: withNavs([[null]]) });
-  assert.match(none, /mrd-total-none" data-unknown="true">No account value is available right now</);
+  assert.match(none, /<h1>No account value is available right now\.?</);
   const unknownBook = await total({ overview: { ...structuredClone(base), book: { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } } } });
-  assert.match(unknownBook, /mrd-total-none" data-unknown="true">The account list could not be read, so there is no total\.</);
+  assert.match(unknownBook, /<h1>The account list could not be read[^<]*</);
   assert.doesNotMatch(unknownBook, /\$/, "an unknown list shows no number at all");
 }
 // PAPER sits in its own block and never in the sum.
 {
   const html = await session({ overview: withNavs([["100.00", "USD"], ["9000.00", "USD", { account_ref: "paper" }]]) }).render();
-  assert.match(html.match(/<section class="mrd-total"[\s\S]*?<\/section>/)[0], /mrd-total-value">\$100\.00</);
   const accounts = part(html, "accounts");
-  assert.match(plain(accounts.slice(accounts.indexOf('class="mrd-panel mrd-paper"'))), /Practice money \(PAPER\)Not real and never part of the total\..*\$9,000/);
-  assert.doesNotMatch(accounts.slice(0, accounts.indexOf('class="mrd-panel mrd-paper"')), /9,000/);
+  assert.match(accounts, /<h1>\$100\.00 in one account\.</);
+  const paper = accounts.indexOf('<li data-paper="true">');
+  assert.match(plain(accounts.slice(paper)), /\$9,000.*Practice money/);
+  assert.doesNotMatch(accounts.slice(0, paper), /9,000/);
 }
 
 // Find the actual button, including its selected-state click guard, before HomePage posts.
@@ -73,11 +74,11 @@ function findElement(node, matches) {
 }
 const modeButton = label => findElement(globalThis.__captured.modeTree, el => el.type === "button" && el.props.children === label);
 for (const [role, stop, selected, listed, label] of [
-  ["paused", null, false, "Stop unconfirmed", "Stop unconfirmed"],
+  ["paused", null, false, "Stop not confirmed, it may still be trading", "Stop unconfirmed"],
   // Both the stale KV and transient read failure cases in pilot_stop_validation produce this row.
-  ["paused", { halted: false, reason: "resume", stop_revision: 2 }, false, "Stop unconfirmed", "A stop is no longer on (revision 2)"],
-  ["active", { halted: true, reason: "paused", stop_revision: 3 }, false, "Stop unconfirmed", "Stop unconfirmed · A stop is on (revision 3)"],
-  ["paused", { halted: true, reason: "snapshot_only", stop_revision: 4 }, false, "Stop unconfirmed", "Stop unconfirmed · A stop is on (revision 4)"],
+  ["paused", { halted: false, reason: "resume", stop_revision: 2 }, false, "Stop not confirmed, it may still be trading", "A stop is no longer on (revision 2)"],
+  ["active", { halted: true, reason: "paused", stop_revision: 3 }, false, "Stop not confirmed, it may still be trading", "Stop unconfirmed. A stop is on (revision 3)"],
+  ["paused", { halted: true, reason: "snapshot_only", stop_revision: 4 }, false, "Stop not confirmed, it may still be trading", "Stop unconfirmed. A stop is on (revision 4)"],
   ["paused", { halted: true, reason: "paused", stop_revision: 3 }, true, "Stopped", "A stop is on (revision 3)"],
 ]) {
   const overview = structuredClone(base);
@@ -209,23 +210,25 @@ for (const stop_revision of [undefined, 0, -1, 1.5]) {
   const last = page => page.state.todo.at(-1);
   const needs = value => ({ ...structuredClone(base), needs_you: { ...structuredClone(base.needs_you), status: "known", value } });
   const unknown = { ...structuredClone(base), needs_you: { status: "unknown", reason: "read_failed", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["read_failed"] } } };
-  const page = session({ overview: unknown });
-  assert.match(text(await page.render(), "overview"), /Could not check whether anything needs your decision/);
+  const page = session({ portfolio: live(portfolioFixture()), overview: unknown });
+  assert.match(text(await page.render(), "overview"), /Not everything could be checked\./);
   assert.equal(last(page), null);
-  const stop = session({ overview: unknown, stopOpen: true });
-  assert.match(text(await stop.render(), "overview"), /1 thing needs your decision.*Could not check.*A stop is not finished/);
+  // The stop has the headline and its own number in the bar; the list below it stays honest about what it could not read.
+  const stop = session({ portfolio: live(portfolioFixture()), overview: unknown, stopOpen: true });
+  const stopped = text(await stop.render(), "overview");
+  assert.match(stopped, /^ ?Stop not confirmed\. It may still be trading\..*cancel all orders in the broker app.*Could not check whether anything needs your decision/);
   assert.equal(last(stop), 1);
-  const clear = session({ overview: needs([]) });
-  assert.match(text(await clear.render(), "overview"), /Nothing to do here\. Decisions reach you as Telegram cards/);
+  const clear = session({ portfolio: live(portfolioFixture()), overview: needs([]) });
+  const quiet = text(await clear.render(), "overview");
+  assert.doesNotMatch(quiet, /could be checked|Could not check|need/, "nothing to do shows no empty list");
   assert.equal(last(clear), 0);
-  const permanent = session({ overview: { ...needs([]), needs_you: { status: "partial", value: [], observed_at: needs([]).generated_at,
+  const permanent = session({ portfolio: live(portfolioFixture()), overview: { ...needs([]), needs_you: { status: "partial", value: [], observed_at: needs([]).generated_at,
     coverage: { state: "partial", included: 1, total: null, reasons: ["not_supported"] } } } });
-  assert.match(text(await permanent.render(), "overview"), /Nothing to do here/, "a source that never existed is no failed check");
-  const failed = session({ overview: needs([]) });
+  assert.doesNotMatch(text(await permanent.render(), "overview"), /could be checked|Could not check/, "a source that never existed is no failed check");
+  const failed = session({ portfolio: live(portfolioFixture()), overview: needs([]) });
   globalThis.__deskResults.credentials = "failed";
-  const html = text(await failed.render(), "overview");
-  assert.match(html, /Nothing found, but not every source could be checked/);
-  assert.doesNotMatch(html, /Nothing to do here/);
+  assert.match(text(await failed.render(), "overview"), /Not everything could be checked\./);
+  for (const html of [await page.render(), stopped]) assert.doesNotMatch(html, /Nothing for you to do/);
 }
 
 console.log("console_desk_home_wiring_validation: PASS (total, FX, PAPER, unknown book; role changes; paused save; to-do count; synthetic only)");

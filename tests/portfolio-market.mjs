@@ -117,9 +117,9 @@ async function publish(t, fail) {
 
 test("a missed run catches up the entire range in stable bounded batches", async t => {
   const { batches, get } = await publish(t, "none");
-  assert.deepEqual(batches.map(b => b.length), [16, 63, 63, 6]);
+  assert.deepEqual(batches.map(b => b.length), [16, 63, 63, 30]);
   const report = batches.slice(1).flat();
-  assert.deepEqual(report.map(p => p.observationDate), dates.flatMap(d => Array(33).fill(d)));
+  assert.deepEqual(report.map(p => p.observationDate), dates.flatMap(d => Array(REPORT_FUNDS.length * 3).fill(d)));
   for (const symbol of REPORT_FUNDS) assert.equal(get("raw." + symbol, dates[2]), "102");
 });
 

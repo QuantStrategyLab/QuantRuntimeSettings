@@ -4,37 +4,36 @@ import { HttpError, postJson } from "../../api/client";
 import type { DeskApi, DeskResult } from "../api/endpoints.ts";
 import type { N1Accounts, N1BookRow, N1Overview, N1Ribbon } from "../contract/n1";
 import type { AlertDelivery, Credentials } from "../contract/types";
-import type { PortfolioReport as Report } from "../contract/portfolio";
+import type { PortfolioReport, PortfolioSeries } from "../contract/portfolio";
 import { readValue } from "../api/n1.ts";
 import type { DeskTranslate } from "../i18n/index.ts";
-import type { TimeSource } from "../../lib/prefs";
-import { zoneName } from "../format.ts";
+import type { ThemePreference, TimeSource } from "../../lib/prefs";
 import type { FreshnessChipState } from "../components/stateModel.ts";
 import { useDeskLoad, type Loadable } from "../components/useDeskLoad.ts";
-import { useNarrow } from "../components/useNarrow.ts";
 import { DESK_AREAS, type DeskArea, type DeskFocus, type DeskRoute } from "../router.ts";
 import { isPlatformRetired } from "../../../../platform_adapters.js";
 import { AccountDrawer } from "./AccountDrawer";
 import type { AccountModeId } from "./AccountMode";
 import { Accounts } from "./Accounts";
 import { Activity } from "./Activity";
-import { asOfFrom } from "./asOf.ts";
 import { effectiveCredentialItems } from "./calendar.ts";
 import type { CashFlowEntryInput, CashFlowsReadResult, StoredCashFlow } from "./CashFlowsSection";
-import { accountsFreshness, overviewFreshness, readFreshness } from "./freshnessModel.ts";
+import { accountsFreshness, effectiveRibbonFreshness, needsRefreshPrompt, overviewFreshness } from "./freshnessModel.ts";
 import { todoPlace } from "./links.ts";
-import { CaseLoading } from "./Loading";
-import { LoginTokens } from "./LoginTokens";
+import { Connections } from "./Connections";
+import { Display } from "./Display";
+import { Drawer } from "./Drawer";
+import { Headline } from "./Headline";
+import { headlineId, type HeadlineFacts, type TradingBrief } from "./headlineModel.ts";
+import { CaseLoading, Sample } from "./Loading";
 import { LossSetting } from "./LossSetting";
 import { accountName, accountRoleBadge, attentionCredentials, RISK_TIERS, type RiskTierId } from "./model.ts";
 import { Parts } from "./Parts";
-import type { IntradayBrief } from "./pilot-cards";
-import { PortfolioReport } from "./PortfolioReport";
-import { accountLines } from "./portfolioModel.ts";
+import { Overview } from "./Overview";
+import { accountLines, shownSeries } from "./portfolioModel.ts";
 import { EMPTY_RISK, loadRiskState, riskBlockedReason, saveRiskTierSafely, type RiskState } from "./risk";
 import { RiskChangeDrawer } from "./RiskChangeDrawer";
-import { Todo, todoCount } from "./Todo";
-import { Total } from "./Total";
+import { Todo, todoCount, todoUnchecked } from "./Todo";
 import { useHomeSync } from "./useHomeSync.ts";
 
 async function fetchAccountCashFlows(targetId: string): Promise<CashFlowsReadResult> {
@@ -54,18 +53,18 @@ export function modeErrorText(error: unknown, next: AccountModeId, pilotRow: boo
   const version = receipt?.stop_revision;
   const validVersion = version !== undefined && Number.isSafeInteger(version) && version > 0;
   const pilot = pilotRow || code.startsWith("pilot_");
-  if (next === "active" && pilot) return "Trading here starts again only through an approved request. Use the stop controls on the Overview page.";
+  if (next === "active" && pilot) return "Trading here starts again only through an approved request. Use “Stop trading” at the top of the page.";
   if (code === "pilot_role_write_unconfirmed" && !validVersion) {
     return next === "active"
       ? "It is not known whether the change was saved. Refresh the page and verify the account before you go on."
-      : "It is not known whether the stop was saved. Use the emergency stop on the Overview page. Verify the account in the broker app.";
+      : "It is not known whether the stop was saved. Use the emergency stop under “Stop trading”. Verify the account in the broker app.";
   }
   if (code === "pilot_role_write_unconfirmed") {
     return receipt?.halted
       ? `Stop saved (revision ${version}), but the new setting is not confirmed. Refresh the page and verify the account.`
       : `Resume recorded (revision ${version}), but the new setting is not confirmed. Refresh the page and verify the account before you go on.`;
   }
-  if (next === "paused" || (pilot && next === "snapshot_only")) return `Stop unconfirmed (${code}). Use the emergency stop on the Overview page and check the broker app.`;
+  if (next === "paused" || (pilot && next === "snapshot_only")) return `Stop unconfirmed (${code}). Use the emergency stop under “Stop trading” and check the broker app.`;
   return `The change is not confirmed (${code}). Refresh the page, then try again.`;
 }
 
@@ -85,11 +84,10 @@ export interface HomePageProps {
   api: DeskApi;
   t: DeskTranslate;
   route: DeskRoute;
-  /** Changes when a link to the place already on screen is pressed again. */
-  jump?: number;
   onRoute: (area: DeskArea, options?: { focus?: DeskFocus | null; account?: string | null }) => void;
   masked: boolean;
-  theme: "light" | "dark";
+  /** The chosen theme, not the one the device resolves it to. */
+  theme: ThemePreference;
   /** The configured zone, and whose clock the user chose. */
   consoleZone?: string;
   timeSource?: TimeSource;
@@ -103,10 +101,12 @@ export interface HomePageProps {
   /** The pause and stop controls. They stay mounted in one place, whatever else loads or fails. */
   controls?: ReactNode;
   stopOpen?: boolean;
-  /** What the stop controls know about the intraday part; absent when they are not shown. */
-  intraday?: IntradayBrief | null;
+  /** What the stop controls know about the programs; null when this sign-in does not see them. */
+  trading?: TradingBrief | null;
   onToggleMask: () => void;
-  onTheme: (theme: "light" | "dark") => void;
+  onTheme: (theme: ThemePreference) => void;
+  /** Reads every source of the console again, the trading status included. */
+  onRefresh?: () => void;
   onTodo: (count: number | null) => void;
   /** The freshness of this page's own reads, for the shell's status dot. */
   onFreshness?: (reads: readonly FreshnessChipState[]) => void;
@@ -116,9 +116,9 @@ export interface HomePageProps {
 }
 
 /** Owns the reads and writes of the console and lays them out in four areas; only the chosen one is visible. */
-export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, timeZone, consoleZone = timeZone, timeSource = "console", onTimeSource, nowIso, refreshToken = 0, quotaShown = false, controls = null, stopOpen = false, intraday = null, onToggleMask, onTheme, onTodo, onFreshness, onSignOut, userLogin = null }: HomePageProps) {
+export function HomePage({ api, t, route, onRoute, masked, theme, timeZone, consoleZone = timeZone, timeSource = "console", onTimeSource, nowIso, refreshToken = 0, quotaShown = false, controls = null, stopOpen = false, trading = null, onRefresh, onToggleMask, onTheme, onTodo, onFreshness, onSignOut, userLogin = null }: HomePageProps) {
   const overview = useDeskLoad<DeskResult<N1Overview>>(() => api.overview(), [api]);
-  const portfolio = useDeskLoad<DeskResult<Report>>(() => api.portfolio(), [api]);
+  const portfolio = useDeskLoad<DeskResult<PortfolioReport>>(() => api.portfolio(), [api]);
   const credentials = useDeskLoad<DeskResult<Credentials>>(() => api.credentials(), [api]);
   const ribbon = useDeskLoad<DeskResult<N1Ribbon>>(() => api.ribbon(), [api]);
   const accounts = useDeskLoad<DeskResult<N1Accounts>>(() => api.accounts(), [api]);
@@ -132,7 +132,7 @@ export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, time
     refreshToken, reads: [overviewFreshness(overview.load), accountsRead], onFreshness,
   });
 
-  const wide = !useNarrow(860);
+  const [wanted, setWanted] = useState<PortfolioSeries["source"] | null>(null);
   const [hiddenNeeds, setHiddenNeeds] = useState<ReadonlySet<string>>(new Set());
   const [risk, setRisk] = useState<RiskState>(EMPTY_RISK);
   const [lossAccount, setLossAccount] = useState<string | null>(route.focus === "loss" ? route.account : null);
@@ -157,7 +157,8 @@ export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, time
   const tokensReadAt = credentialsData?.generated_at ?? "";
   const listed = data ? readValue(data.needs_you) ?? [] : [];
   const dueTokens = listed.some(item => todoPlace(item, book)?.kind === "credentials") ? 0 : attentionCredentials(tokens, tokensReadAt).length;
-  const count = data ? todoCount({ needs: data.needs_you, hidden: hiddenNeeds, dueTokens, stopOpen }) : stopOpen ? 1 : null;
+  const todo = data ? todoCount({ needs: data.needs_you, hidden: hiddenNeeds, dueTokens }) : null;
+  const count = stopOpen ? (todo ?? 0) + 1 : todo;
   useEffect(() => { onTodo(count); }, [count, onTodo]);
 
   // Each account's saved level comes from its own settings, never inferred from the page.
@@ -174,13 +175,13 @@ export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, time
   const ready = overview.load.state !== "loading";
   const shownArea = useRef(route.area);
   useEffect(() => {
-    const place = route.focus ? document.getElementById(`desk-${route.focus}`) : null;
+    const place = route.focus && route.focus !== "controls" ? document.getElementById(`desk-${route.focus}`) : null;
     if (place) {
       place.scrollIntoView({ block: "start" });
       place.focus({ preventScroll: true });
     } else if (shownArea.current !== route.area) window.scrollTo(0, 0);
     shownArea.current = route.area;
-  }, [route.area, route.focus, jump, ready]);
+  }, [route.area, route.focus, ready]);
 
   const openRow = route.area === "accounts" && route.account ? book.find(row => row.target_id === route.account) ?? null : null;
   const drawerOpen = route.area === "accounts" && route.account !== null && data !== null;
@@ -246,8 +247,14 @@ export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, time
 
   const base = data?.reporting_currency ?? report?.currency ?? "USD";
   const lines = data ? accountLines(book, data.dormant ?? [], base, usdRates, { name: accountName, isPaper: row => accountRoleBadge(row).kind === "paper" }) : [];
-  const accountsFresh = readFreshness(accountsRead);
-  const common = { t, base, hidden: masked, timeZone };
+  const tokensFailed = credentials.load.state === "failed";
+  const facts: HeadlineFacts = {
+    overview: overview.load.state === "failed" && overview.load.kind === "contract" ? "contract" : overview.load.state,
+    report: portfolio.load.state, series: report ? shownSeries(report, wanted).series : null, trading, stopOpen, todo,
+    unchecked: tokensFailed || [accounts, ribbon, alertDelivery].some(({ load }) => load.state === "failed") || (data !== null && todoUnchecked(data.needs_you, tokensFailed)),
+    late: [overviewFreshness(overview.load), accountsRead, effectiveRibbonFreshness(ribbon.load)].some(needsRefreshPrompt),
+  };
+  const refresh = onRefresh ?? (() => { for (const read of [overview, portfolio, accounts, credentials, ribbon, alertDelivery, fx]) read.reload(); });
   // Until the overview is read, the areas that need it say so with one retry each; the rest works on.
   const waiting = data ? null : <CaseLoading t={t} label={t("area.overview")} failed={overview.load.state === "failed"}
     contract={overview.load.state === "failed" && overview.load.kind === "contract"} message={t("area.unread")}
@@ -257,68 +264,45 @@ export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, time
 
   const areas: Record<DeskArea, ReactNode> = {
     overview: <>
-      <div className="mrd-lead">
-        {waiting ?? (data ? <>
-          <Total {...common} lines={lines} sample={mock} unread={data.book.status === "unknown"} asOf={asOfFrom(data.freshness, nowIso)} />
-          <Todo t={t} needs={data.needs_you} hidden={hiddenNeeds} onHide={id => setHiddenNeeds(prev => new Set(prev).add(id))} book={book}
-            dueTokens={dueTokens} tokensUnread={credentials.load.state === "failed"} stopOpen={stopOpen} decision={route.decision} expanded={wide || route.focus === "todo"} onSavePaused={mock ? undefined : savePaused} />
-        </> : null)}
-      </div>
-      <PortfolioReport load={portfolio.load} onRetry={portfolio.reload} hidden={masked} t={t} />
-      {controls ? (
-        <section className="mrd-panel mrd-controls" id="desk-controls" tabIndex={-1} aria-labelledby="desk-controls-title">
-          <div className="mrd-panel-head"><h2 id="desk-controls-title">{t("controls.title")}</h2></div>
-          <p className="mrd-v5note">{t("controls.note")}</p>
-          {controls}
-        </section>
-      ) : null}
+      <Headline t={t} facts={facts} currency={base} hidden={masked} sample={mock ? <Sample /> : null} nowIso={nowIso} timeZone={timeZone} onRefresh={refresh} />
+      {data ? <Todo t={t} needs={data.needs_you} hidden={hiddenNeeds} onHide={id => setHiddenNeeds(prev => new Set(prev).add(id))} book={book}
+        dueTokens={dueTokens} tokensUnread={tokensFailed} said={headlineId(facts) === "unchecked"} decision={route.decision} onSavePaused={mock ? undefined : savePaused} /> : null}
+      <Overview load={portfolio.load} onRetry={portfolio.reload} wanted={wanted} onWanted={setWanted} hidden={masked} ribbon={ribbonData} book={book} nowIso={nowIso} timeZone={timeZone} t={t} />
     </>,
-    accounts: <>
-      {waiting ?? <Accounts {...common} lines={lines} credentials={tokens} credentialsReadAt={tokensReadAt} asOf={accountsFresh ? asOfFrom(accountsFresh, nowIso) : null} nowIso={nowIso} />}
-      <LoginTokens t={t} items={tokens} readAt={tokensReadAt} timeZone={timeZone} unknown={credentials.load.state !== "ready"} sample={isMock(credentials.load)}
-        expanded={route.focus === "tokens"} onRotated={credentials.reload} />
-    </>,
+    accounts: waiting ? <><h1>{t("area.accounts")}</h1>{waiting}</> : (
+      <Accounts t={t} lines={lines} unread={data?.book.status === "unknown"} base={base} credentials={tokens} credentialsReadAt={tokensReadAt} hidden={masked}
+        stale={needsRefreshPrompt(accountsRead)} sample={mock ? <Sample /> : null} nowIso={nowIso} timeZone={timeZone} />
+    ),
     settings: <>
-      <section className="mrd-panel" id="desk-loss" tabIndex={-1} aria-labelledby="desk-loss-title">
-        <div className="mrd-panel-head"><h2 id="desk-loss-title">{t("set.loss_title")}</h2></div>
-        <p className="mrd-lede">{t("set.loss_body")}</p>
-        {waiting ?? <LossSetting t={t} book={book} account={lossAccount} onAccount={setLossAccount} risk={risk} mock={mock} report={report} hidden={masked}
-          onReview={review} />}
+      <section id="desk-loss" tabIndex={-1} aria-labelledby="desk-loss-title">
+        <header className="mrd-head"><h1 id="desk-loss-title">{t("set.loss_title")}</h1><div><p>{t("set.loss_body")}</p></div></header>
+        {waiting ?? <LossSetting t={t} book={book} account={lossAccount} onAccount={setLossAccount} risk={risk} mock={mock} report={report} hidden={masked} onReview={review} />}
       </section>
-      <section className="mrd-panel" aria-labelledby="desk-parts-title">
-        <div className="mrd-panel-head"><h2 id="desk-parts-title">{t("set.parts_title")}</h2></div>
-        <p className="mrd-v5note">{t("set.parts_note")}</p>
-        <Parts t={t} report={report} intraday={intraday} />
+      <section className="mrd-set" aria-labelledby="desk-parts-title">
+        <h2 id="desk-parts-title">{t("set.parts_title")}</h2>
+        <Parts t={t} report={report} intraday={trading?.intraday ?? null} />
       </section>
-      <section className="mrd-panel" aria-labelledby="desk-display-title">
-        <div className="mrd-panel-head"><h2 id="desk-display-title">{t("set.display_title")}</h2></div>
-        <div className="mrd-v5setting"><span>{t("set.theme")}</span>
-          <span className="mrd-v5seg" role="group" aria-label={t("set.theme")}>
-            {(["light", "dark"] as const).map(item => <button key={item} type="button" aria-pressed={theme === item} onClick={() => onTheme(item)}>{t(`set.${item}`)}</button>)}
-          </span></div>
-        <div className="mrd-v5setting"><span>{t("set.times")}</span>
-          <span className="mrd-v5seg" role="group" aria-label={t("set.times")}>
-            {(["console", "device"] as const).map(item => <button key={item} type="button" aria-pressed={timeSource === item} onClick={() => onTimeSource?.(item)}>{item === "device" ? t("set.times_device") : zoneName(consoleZone)}</button>)}
-          </span></div>
-        <div className="mrd-v5setting"><span>{t("set.amounts")}</span>
-          <button type="button" className="mrd-v5pill" aria-pressed={masked} onClick={onToggleMask}>{t(masked ? "overview.privacy.show" : "overview.privacy.hide")}</button></div>
-        {onSignOut ? <div className="mrd-v5setting"><span>{userLogin ? t("set.signed_in_as", { login: userLogin }) : t("set.signed_in")}</span><button type="button" className="mrd-v5pill" onClick={onSignOut}>{t("set.signout")}</button></div> : null}
-      </section>
+      <Connections t={t} items={tokens} readAt={tokensReadAt} timeZone={timeZone} unknown={credentials.load.state !== "ready"} sample={isMock(credentials.load)}
+        expanded={route.focus === "tokens"} delivery={dataOf(alertDelivery.load)} onRotated={credentials.reload} />
+      <Display t={t} theme={theme} onTheme={onTheme} masked={masked} onToggleMask={onToggleMask} consoleZone={consoleZone} timeSource={timeSource} onTimeSource={onTimeSource}
+        onSignOut={onSignOut} userLogin={userLogin} />
     </>,
-    activity: <Activity t={t} ribbon={ribbonData} totals={data?.totals ?? null} book={book} delivery={dataOf(alertDelivery.load)}
+    activity: <Activity t={t} ribbon={ribbonData} totals={data?.totals ?? null} book={book} delivery={dataOf(alertDelivery.load)} report={report} hidden={masked}
       sample={isMock(ribbon.load) || isMock(alertDelivery.load)} nowIso={nowIso} timeZone={timeZone} />,
   };
 
   return (
-    <div className="mrd-page">
+    <>
       {quota ? <p role="alert">{t("read.reason.kv_daily_limit")}</p> : null}
       {reloading ? <p className="mrd-updating" role="status">{t("states.updating")}</p> : null}
       {DESK_AREAS.map(id => (
-        <div key={id} className="mrd-area" data-area={id} hidden={route.area !== id}>
-          <h1 className={id === "overview" ? "mrd-sr-only" : undefined}>{t(`area.${id}`)}</h1>
-          {areas[id]}
-        </div>
+        <div key={id} className="mrd-area" data-area={id} hidden={route.area !== id}>{areas[id]}</div>
       ))}
+      {controls ? (
+        <Drawer id="desk-controls" open={route.area === "overview" && route.focus === "controls"} title={t("controls.title")} subtitle={t("controls.note")} onClose={() => onRoute("overview")}>
+          {controls}
+        </Drawer>
+      ) : null}
       <AccountDrawer t={t} open={drawerOpen} row={openRow ?? (drawerOpen ? null : lastRow.current)} base={base} usdRates={usdRates} hidden={masked} timeZone={timeZone}
         mode={{ busy: modeBusy || reloading, error: modeError?.target === route.account ? modeError?.text ?? null : null, onChange: mock ? undefined : changeMode }}
         onLoadCashFlows={mock ? undefined : fetchAccountCashFlows} onRecordCashFlow={mock ? undefined : recordCashFlow} onDeleteCashFlow={mock ? undefined : deleteCashFlow}
@@ -326,6 +310,6 @@ export function HomePage({ api, t, route, jump = 0, onRoute, masked, theme, time
       <RiskChangeDrawer open={pending !== null && data !== null} targetName={tierRow ? accountName(tierRow) : pending?.target ?? "—"}
         from={pending ? risk.saved[pending.target] ?? null : null} to={pending?.tier ?? null} busy={saving} error={risk.error}
         blockedReason={riskBlockedReason({ mock, target: pending?.target ?? null, allowed: risk.allowed, loading: risk.loading })} onClose={() => setPending(null)} onConfirm={saveTier} />
-    </div>
+    </>
   );
 }

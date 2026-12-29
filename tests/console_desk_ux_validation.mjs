@@ -8,8 +8,8 @@ import { DESK_SOURCES, DeskContractError, DeskNotConnectedError, createDeskApi }
 import { mockRibbonFreshness, ribbonFromMock } from "../web/strategy-switch-console/frontend/src/desk/api/n1.ts";
 import { resolveMockScenario } from "../web/strategy-switch-console/frontend/src/desk/api/mock.ts";
 import * as ribbonFixtures from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/ribbon.ts";
-import { accountsFreshness, brokersFreshness, effectiveRibbonFreshness, needsRefreshPrompt, shouldRefreshOnVisible, readFreshness } from "../web/strategy-switch-console/frontend/src/desk/home/freshnessModel.ts";
-import { asOfFrom, asOfText } from "../web/strategy-switch-console/frontend/src/desk/home/asOf.ts";
+import { accountsFreshness, brokersFreshness, effectiveRibbonFreshness, needsRefreshPrompt, shouldRefreshOnVisible } from "../web/strategy-switch-console/frontend/src/desk/home/freshnessModel.ts";
+import { nextText, whenText } from "../web/strategy-switch-console/frontend/src/desk/home/asOf.ts";
 import { liveHref } from "../web/strategy-switch-console/frontend/src/desk/shell/liveHref.ts";
 
 const frontend = new URL("../web/strategy-switch-console/frontend/src/", import.meta.url);
@@ -65,7 +65,6 @@ assert.equal(
   "unavailable",
   "ribbon with active scheduled targets (total>0) still reports unavailable",
 );
-assert.equal(readFreshness({ kind: "loading" }), null);
 
 // 2. The mock ribbon carries real freshness: degraded is stale, a fully observed ribbon is ready.
 assert.equal(mockRibbonFreshness(ribbonFixtures.ok).data_status, "ready");
@@ -73,11 +72,13 @@ assert.equal(mockRibbonFreshness(ribbonFixtures.degraded).data_status, "stale");
 assert.equal(ribbonFromMock(ribbonFixtures.degraded).freshness.data_status, "stale");
 assert.ok(ribbonFromMock(ribbonFixtures.degraded).freshness.age_seconds > 0);
 
-// 3. Each block has one "data as of"; an unknown time is said, never guessed.
-const asOf = asOfFrom({ data_status: "stale", age_seconds: 140_400 }, "2026-11-02T14:32:07Z");
-assert.equal(asOf.at, "2026-10-31T23:32:07Z");
-assert.equal(asOfText(asOfFrom({ data_status: "ready", age_seconds: 367 }, "2026-11-02T14:32:07Z"), "America/New_York"), "Data as of Nov 2, 09:26 ET · 6 min ago");
-assert.equal(asOfText({ at: null, ageSeconds: null, status: "unavailable" }), "Data time unknown");
+// 3. A time is given in the console zone, with its day unless that is today; an unknown time is said, never guessed.
+assert.equal(whenText("2026-11-02T14:26:00Z", "2026-11-02T14:32:07Z", "America/New_York"), "09:26 ET");
+assert.equal(whenText("2026-11-01T02:26:00Z", "2026-11-02T14:32:07Z", "America/New_York"), "22:26 ET on 31 October");
+assert.equal(whenText(null, "2026-11-02T14:32:07Z"), "an unknown time");
+assert.equal(whenText("yesterday", "2026-11-02T14:32:07Z"), "an unknown time");
+assert.equal(nextText("2026-11-02T20:55:00Z", "2026-11-02T14:32:07Z", "America/New_York"), "Today, 15:55 ET");
+assert.equal(nextText("2026-11-05T14:30:00Z", "2026-11-02T14:32:07Z", "America/New_York"), "Thursday 5 November, 09:30 ET");
 
 // 4. Contract errors are neither a sign-in problem nor a network problem.
 assert.equal(classifySessionFailure(new DeskContractError("session")), "contract");
@@ -118,16 +119,20 @@ assert.match(src("desk/home/RiskChangeDrawer.tsx"), /confirmClass="mrd-v5act-tie
 assert.match(src("desk/home/RiskChangeDrawer.tsx"), /This does not change trading weights or place orders\./, "the last step states the consequences");
 assert.match(src("desk/home/AccountMode.tsx"), /confirmClass="mrd-v5act-resume"/);
 const css = src("desk/home/home.css");
-for (const rule of [/\.mrd-v5act-stop \{ background: var\(--qsl-block\)/, /\.mrd-v5act-resume \{ background: var\(--qsl-ok\)/, /\.mrd-v5act-tier \{ background: var\(--mrd-violet\)/,
-  /data-mode="paused"\]\[aria-pressed="true"\] \{ background: var\(--mrd-coral-soft\)/, /data-mode="active"\]\[aria-pressed="true"\] \{ background: var\(--mrd-mint-soft\)/]) assert.match(css, rule);
-assert.match(src("desk/styles/desk.css"), /\.mrd :focus-visible \{ outline: 2px solid var\(--mrd-violet\)/, "one visible focus ring");
+const frame = src("desk/styles/desk.css");
+assert.match(frame, /\.mrd-v5act-stop \{[^}]*background: var\(--mrd-stop\)/, "stopping has the stop colour");
+assert.match(frame, /\.mrd-v5act-tier, \.mrd-v5act-resume \{[^}]*background: var\(--mrd-a\)/, "resuming and saving never do");
+assert.match(css, /data-mode="paused"\]\[aria-pressed="true"\] \{[^}]*var\(--mrd-stop\)/);
+assert.match(css, /data-mode="active"\]\[aria-pressed="true"\] \{ background: var\(--mrd-a\)/);
+assert.match(src("desk/styles/desk.css"), /\.mrd :focus-visible \{ outline: 2px solid var\(--mrd-a\)/, "one visible focus ring");
 
-// 8. Phone layout: the four areas sit at the bottom edge, and everything to press is at least 44 px high.
-const phone = text => text.slice(text.indexOf("@media (max-width: 860px)"));
-assert.match(phone(src("desk/styles/desk.css")), /\.mrd-areas \{[^}]*position: fixed; inset: auto 0 0 0;/);
-assert.match(phone(css), /\.mrd-v5pill, \.mrd-v5seg button \{ min-height: 44px; \}/);
-assert.match(phone(src("desk/styles/desk.css")), /\.mrd-status, \.mrd-stoplink, \.mrd-eye \{ min-height: 44px; \}/);
-assert.doesNotMatch(phone(src("desk/styles/desk.css")), /\.mrd-(status|stoplink)[^{]*\{ display: none/, "the status and the stop link stay on a phone");
+// 8. A phone is the base layout: the areas and the stop link are always there, and everything to press is at least 44 px high.
+for (const name of ["mrd-areas a", "mrd-stoplink", "mrd-v5pill", "mrd-link", "mrd-fold > summary"]) {
+  const height = Number(frame.match(new RegExp(`\\.${name} \\{[^}]*min-height: (\\d+)px`))?.[1]);
+  assert.ok(height >= 44, `${name} is ${height}px high`);
+}
+assert.doesNotMatch(frame, /\.mrd-(areas|stoplink)[^{]*\{[^}]*display: none/);
+assert.doesNotMatch(frame + css, /max-width: 860px/, "no second phone layout");
 
 // 9. The mock-data banner and its way back to live data.
 assert.equal(liveHref("?mock=degraded&drawer=risk", "/v2/", "#/desk"), "/v2/?drawer=risk#/desk");

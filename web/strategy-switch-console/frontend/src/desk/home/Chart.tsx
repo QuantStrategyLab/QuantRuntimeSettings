@@ -1,267 +1,137 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useNarrow } from "../components/useNarrow.ts";
+import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useWidth } from "../components/useWidth.ts";
+import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
+import { daySteps, monthStarts, percentScale, placeLabels, runs, type Growth, type LineId } from "./chartModel.ts";
+import { dayText, percentText } from "./portfolioModel.ts";
 
-export interface ChartPoint {
-  date: string;
-  value: number;
-  /** Running high of the line; the space below it is shaded. */
-  peak?: number;
-  /** Values are missing just before this point: the link to it is dotted. */
-  gap?: boolean;
-}
-export interface ChartSeries {
-  id: string;
-  label: string;
-  color: string;
-  dash?: string;
-  points: ChartPoint[];
-}
+const COLOR: Record<LineId, string> = { me: "var(--mrd-a)", qqq: "var(--mrd-bm-1)", spy: "var(--mrd-bm-2)", dia: "var(--mrd-bm-3)", iwm: "var(--mrd-bm-4)" };
+const name = (id: LineId, t: DeskTranslate) => t(`chart.${id}` as DeskKey);
+const month = (date: string, long: boolean) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { month: long ? "long" : "short", timeZone: "UTC" });
 
-interface ChartProps {
-  series: readonly ChartSeries[];
-  ariaLabel: string;
-  hint: string;
-  emptyText: string;
-  formatDate: (iso: string) => string;
-  formatHoverDate?: (iso: string) => string;
-  formatPct: (value: number) => string;
-  /** Text for a point below its running high, as a fraction. */
-  formatBelow: (fraction: number) => string;
+/** Sizes of the drawing: a phone and a wide screen differ in more than scale. */
+function layout(W: number, texts: readonly string[], ticks: readonly string[]) {
+  const wide = W >= 700;
+  const own = wide ? 52 : texts[0].length > 7 ? 24 : 31;
+  // Room for the longest number and the longest name at the end of the lines.
+  const label = Math.max(wide ? 170 : 90, texts[0].length * own * 0.6, ...texts.slice(1).map(text => text.length * (wide ? 12.5 : 10.2)));
+  const lead = wide ? 56 : 32;
+  return { wide, own, height: wide ? 360 : 330, left: Math.max(wide ? 46 : 33, 7 * Math.max(...ticks.map(text => text.length)) + 11), right: Math.round(W - lead - label), lead };
 }
 
-// Measure the host width so the SVG fills 100% of the card cleanly at every viewport
-// without horizontal letterboxing; compact end labels trigger only below 540px.
-const WIDE_H = 300;
-const NARROW_H = 248;
-
-function shortDayLabel(iso: string): string {
-  const parts = iso.split("-");
-  if (parts.length !== 3) return iso;
-  return `${Number(parts[1])}/${Number(parts[2])}`;
-}
-
-type Scale = { x: (date: string) => number; y: (value: number) => number };
-const at = ({ x, y }: Scale, date: string, value: number) => `${x(date).toFixed(1)} ${y(value).toFixed(1)}`;
-
-/** The drawn line and the dotted links across missing days. */
-function linePaths(points: readonly ChartPoint[], scale: Scale) {
-  let line = "", gaps = "";
-  points.forEach((point, index) => {
-    const here = at(scale, point.date, point.value);
-    const previous = points[index - 1];
-    line += `${previous && !point.gap ? "L" : "M"}${here}`;
-    if (previous && point.gap) gaps += `M${at(scale, previous.date, previous.value)}L${here}`;
+function Labels({ growth, values, box, y, t }: { growth: Growth; values: (number | null)[]; box: ReturnType<typeof layout>; y: (value: number) => number; t: DeskTranslate }) {
+  const { wide, own, right, lead, height } = box;
+  const size = (id: LineId) => id === "me" ? { up: wide ? 28 : 23, down: wide ? 50 : 34 } : { up: wide ? 16 : 14, down: wide ? 30 : 27 };
+  // A benchmark without a last value is named below the chart and has no line, so every line here has an end.
+  const ends = growth.lines.map(line => line.end!);
+  const at = placeLabels(growth.lines.map((line, i) => ({ y: y(ends[i]), size: size(line.id) })), height + 14);
+  return growth.lines.map((line, i) => {
+    const me = line.id === "me";
+    const x = right + lead;
+    return (
+      <g key={line.id} className={me ? "mrd-end mrd-end-me" : "mrd-end"} data-series={line.id}>
+        <path d={`M${right + 3} ${y(ends[i])}L${right + (wide ? 26 : 15)} ${at[i]}H${x - (wide ? 12 : 8)}`} stroke={COLOR[line.id]} />
+        <text x={x} y={at[i] + (me ? own * 0.34 : 6)} style={{ fontSize: me ? values[i] === null ? 20 : own : wide ? 21 : 17 }}>{values[i] === null ? t("chart.no_value") : percentText(values[i], true)}</text>
+        <text x={x} y={at[i] + (me ? own * 0.34 : 6) + (wide ? 21 : 18)} className="mrd-end-name">{name(line.id, t)}</text>
+      </g>
+    );
   });
-  return { line, gaps };
 }
 
-/** The area between a line and its running high. */
-function belowPath(points: readonly ChartPoint[], scale: Scale) {
-  const highs = points.map((point, index) => {
-    const high = at(scale, point.date, point.peak ?? point.value);
-    return index ? `H${scale.x(point.date).toFixed(1)}L${high}` : `M${high}`;
-  });
-  const back = [...points].reverse().map(point => `L${at(scale, point.date, point.value)}`);
-  return `${highs.join("")}${back.join("")}Z`;
+function Months({ dates, x, box }: { dates: readonly string[]; x: (i: number) => number; box: ReturnType<typeof layout> }) {
+  const room = box.wide ? 92 : 40;
+  const starts = monthStarts(dates);
+  // The first month gives way when the second starts right behind it.
+  const kept = starts.length > 1 && x(starts[1]) - x(0) < room ? starts.slice(1) : starts;
+  const every = Math.max(1, Math.ceil(kept.length / Math.max(1, Math.floor((box.right - box.left) / room))));
+  return kept.filter((_, i) => i % every === 0).map(i => (
+    <g key={dates[i]}>
+      <path d={`M${x(i)} ${box.height + 8}v8`} className="mrd-tick" />
+      <text x={x(i) + 6} y={box.height + 24}>{month(dates[i], box.wide)}</text>
+    </g>
+  ));
 }
 
-/** Dependency-free indexed performance chart with one readout for pointer, touch and arrow keys. */
-export function Chart({ series, ariaLabel, hint, emptyText, formatDate, formatHoverDate, formatPct, formatBelow }: ChartProps) {
+/** The return in percent since the start. One readout for pointer, touch and arrow keys. */
+export function Chart({ growth, t }: { growth: Growth; t: DeskTranslate }) {
   const host = useRef<HTMLDivElement>(null);
+  const hatch = useId();
   const [active, setActive] = useState<number | null>(null);
-  const narrow = useNarrow();
-  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
-  // Without a curve there is no element to measure, so measuring starts once one is drawn.
-  const drawable = series.some(line => line.points.length > 1);
-  useEffect(() => {
-    const node = host.current;
-    if (!node) return;
-    const sync = () => {
-      const next = Math.round(node.getBoundingClientRect().width);
-      if (next >= 240) setMeasuredWidth(prev => (prev === next ? prev : next));
-    };
-    sync();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(sync);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [drawable]);
-  const W = measuredWidth ?? (narrow ? 360 : 960);
-  const compact = W < 540;
-  const H = narrow ? NARROW_H : WIDE_H;
-  const PAD = compact
-    ? { top: 14, right: 64, bottom: 24, left: 50 }
-    : { top: 14, right: 138, bottom: 26, left: 54 };
-  const visible = series.filter(line => line.points.length > 1);
-  if (!visible.length) return <p className="mrd-v5note" role="status">{emptyText}</p>;
-
-  const allValues = visible.flatMap(line => line.points.flatMap(point => point.peak === undefined ? [point.value] : [point.value, point.peak]));
-  const min = Math.min(...allValues, 100);
-  const max = Math.max(...allValues, 100);
-  const span = max - min || 1;
-  const dates = [...new Set(visible.flatMap(line => line.points.map(point => point.date)))].sort();
-  const start = dates[0];
-  const end = dates[dates.length - 1];
-  const startMs = Date.parse(`${start}T00:00:00Z`);
-  const endMs = Date.parse(`${end}T00:00:00Z`);
-  const spanDays = Math.max(1, Math.round((endMs - startMs) / 86_400_000));
-  const plotRight = W - PAD.right;
-  const x = (date: string) => PAD.left + ((Date.parse(`${date}T00:00:00Z`) - startMs) / (endMs - startMs || 1)) * (plotRight - PAD.left);
-  // Four evenly spaced labels with a rounded step: at most 4-5, never crowded.
-  const ticks = (() => {
-    const rawStep = span / 3;
-    const magnitude = 10 ** Math.floor(Math.log10(rawStep || 1));
-    const step = [1, 2, 2.5, 5, 10].map(multiplier => multiplier * magnitude).find(candidate => candidate >= rawStep) ?? rawStep;
-    const low = Math.floor(min / step) * step;
-    const high = Math.ceil(max / step) * step;
-    const count = Math.max(2, Math.min(5, Math.round((high - low) / step) + 1));
-    return Array.from({ length: count }, (_, index) => low + ((high - low) * index) / (count - 1));
-  })();
-  const scaleMin = ticks[0];
-  const scaleMax = ticks[ticks.length - 1];
-  const scaleSpan = scaleMax - scaleMin || 1;
-  const y = (value: number) => PAD.top + (1 - (value - scaleMin) / scaleSpan) * (H - PAD.top - PAD.bottom);
-  const xTicks: { date: string; text: string }[] = (() => {
-    if (spanDays <= 60) {
-      const targetCount = narrow ? 4 : 5;
-      if (dates.length <= targetCount) {
-        return dates.map(date => ({ date, text: shortDayLabel(date) }));
-      }
-      const picked: string[] = [];
-      for (let i = 0; i < targetCount; i += 1) {
-        const idx = Math.round((i * (dates.length - 1)) / (targetCount - 1));
-        const d = dates[idx];
-        if (!picked.includes(d)) picked.push(d);
-      }
-      return picked.map(date => ({ date, text: shortDayLabel(date) }));
-    }
-    const result: string[] = [];
-    const startDate = new Date(startMs);
-    const months = (new Date(endMs).getUTCFullYear() - startDate.getUTCFullYear()) * 12
-      + (new Date(endMs).getUTCMonth() - startDate.getUTCMonth());
-    const step = Math.max(1, Math.ceil(months / 6));
-    const cursor = new Date(startMs);
-    cursor.setUTCDate(1);
-    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
-    while (cursor.getTime() <= endMs) {
-      result.push(cursor.toISOString().slice(0, 10));
-      cursor.setUTCMonth(cursor.getUTCMonth() + step);
-    }
-    return result.slice(0, 8).map(date => ({ date, text: formatDate(date) }));
-  })();
-  const activeDate = active === null ? null : dates[Math.max(0, Math.min(dates.length - 1, active))];
-  const readout = activeDate ? visible.map(line => ({ line, point: line.points.find(point => point.date === activeDate) })) : [];
-  const hoverSide = active !== null && dates.length > 1 && active / (dates.length - 1) < 0.45 ? "right" : "left";
-  const move = (clientX: number) => {
-    const rect = host.current?.getBoundingClientRect();
-    if (!rect) return;
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    setActive(Math.round(ratio * (dates.length - 1)));
+  const W = useWidth(host, 354);
+  const { dates, lines, breaks } = growth;
+  const last = dates.length - 1;
+  const steps = daySteps(dates);
+  const scale = percentScale(lines);
+  const tickText = (tick: number) => percentText(tick, true, scale.step < 0.01 ? 1 : 0);
+  const box = layout(W, lines.map(line => percentText(line.end, true)), scale.ticks.map(tickText));
+  const x = (i: number) => box.left + (steps[i] / Math.max(1, steps[last])) * (box.right - box.left);
+  const y = (value: number) => 12 + ((scale.high - value) / (scale.high - scale.low)) * (box.height - 24);
+  const at = (i: number, value: number) => `${x(i).toFixed(1)} ${y(value).toFixed(1)}`;
+  const shown = active ?? last;
+  const values = lines.map(line => line.values[shown]);
+  const move = (event: PointerEvent) => {
+    const left = event.currentTarget.getBoundingClientRect().left;
+    const want = event.clientX - left;
+    setActive(steps.reduce((best, _, i) => Math.abs(x(i) - want) < Math.abs(x(best) - want) ? i : best, 0));
   };
-  const step = (event: KeyboardEvent) => {
-    const last = dates.length - 1;
-    const from = active ?? last;
-    const next = { ArrowLeft: from - 1, ArrowDown: from - 1, ArrowRight: from + 1, ArrowUp: from + 1, Home: 0, End: last }[event.key];
+  const press = (event: KeyboardEvent) => {
+    const next = { ArrowLeft: shown - 1, ArrowDown: shown - 1, ArrowRight: shown + 1, ArrowUp: shown + 1, Home: 0, End: last }[event.key];
     if (event.key === "Escape") setActive(null);
     if (next === undefined) return;
     event.preventDefault();
     setActive(Math.max(0, Math.min(last, next)));
   };
-  const readingText = (point: ChartPoint) => {
-    const below = point.peak ? 1 - point.value / point.peak : 0;
-    return `${formatPct(point.value - 100)}${below >= 0.0005 ? `, ${formatBelow(below)}` : ""}`;
-  };
-  const labelDate = formatHoverDate ?? formatDate;
-  const spoken = `${labelDate(activeDate ?? end)}: ${visible.flatMap(line => {
-    const point = line.points.find(item => item.date === (activeDate ?? end));
-    return point ? [`${line.label} ${readingText(point)}`] : [];
-  }).join("; ")}`;
-  const labels = (() => {
-    const minGap = 18;
-    const top = PAD.top + 8;
-    const bottom = H - PAD.bottom - 4;
-    const placed: { line: ChartSeries; last: ChartPoint; ly: number }[] = [];
-    for (const line of visible) {
-      const last = line.points[line.points.length - 1];
-      placed.push({ line, last, ly: Math.max(top, Math.min(bottom, y(last.value))) });
-    }
-    placed.sort((a, b) => a.ly - b.ly);
-    for (let index = 1; index < placed.length; index += 1) {
-      if (placed[index].ly - placed[index - 1].ly < minGap) placed[index].ly = placed[index - 1].ly + minGap;
-    }
-    for (let index = placed.length - 1; index >= 0; index -= 1) {
-      const ceiling = index === placed.length - 1 ? bottom : placed[index + 1].ly - minGap;
-      if (placed[index].ly > ceiling) placed[index].ly = ceiling;
-    }
-    return placed;
-  })();
-  const labelX = plotRight + 12;
-
-  return (
-    <div className="mrd-v5chart" ref={host} tabIndex={0} role="slider" aria-label={`${ariaLabel}. ${hint}`}
-      aria-valuemin={0} aria-valuemax={dates.length - 1} aria-valuenow={active ?? dates.length - 1} aria-valuetext={spoken}
-      onKeyDown={step} onBlur={() => setActive(null)}>
-      <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true"
-        onPointerDown={event => move(event.clientX)} onPointerMove={event => move(event.clientX)} onPointerLeave={() => setActive(null)}>
-        {ticks.map(tick => (
+  const spoken = `${dayText(dates[shown], "year")}: ${lines.map((line, i) => `${name(line.id, t)} ${values[i] === null ? t("chart.no_value") : percentText(values[i], true)}`).join(", ")}`;
+  return <>
+    <div className="mrd-chart" ref={host} tabIndex={0} role="slider" aria-label={t("chart.label")} aria-valuemin={0} aria-valuemax={last} aria-valuenow={shown} aria-valuetext={spoken}
+      onKeyDown={press} onBlur={() => setActive(null)}>
+      <svg width={W} height={box.height + 32} aria-hidden="true"
+        onPointerDown={move} onPointerMove={move} onPointerLeave={event => { if (event.pointerType === "mouse") setActive(null); }}>
+        <defs><pattern id={hatch} width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M.5 0v9" className="mrd-hatch" /></pattern></defs>
+        {breaks.map(([from, to]) => <rect key={from} x={x(from)} y={0} width={x(to) - x(from)} height={box.height} fill={`url(#${hatch})`} data-gap="true" />)}
+        {scale.ticks.map(tick => (
           <g key={tick}>
-            <line x1={PAD.left} x2={plotRight + 6} y1={y(tick)} y2={y(tick)} className={Math.abs(tick - 100) < 0.01 ? "mrd-v5zero" : "mrd-v5grid"} />
-            <text x={PAD.left - 8} y={y(tick) + 4} textAnchor="end" className="mrd-v5axis">{formatPct(tick - 100)}</text>
+            <path d={`M${box.left} ${y(tick)}H${box.right}`} className={Math.abs(tick) < 1e-9 ? "mrd-zero" : "mrd-grid"} />
+            <text x="0" y={y(tick) + 4}>{tickText(tick)}</text>
           </g>
         ))}
-        {xTicks.map(tick => (
-          <text key={tick.date} x={x(tick.date)} y={H - 4} textAnchor="middle" className="mrd-v5axis">{tick.text}</text>
+        {[...lines].reverse().map(line => (
+          <path key={line.id} data-line={line.id} className={line.id === "me" ? "mrd-line mrd-line-me" : "mrd-line"} stroke={COLOR[line.id]}
+            d={runs(line.values, breaks).map(run => run.length === 1 ? `M${at(run[0], line.values[run[0]]!)}h.01` : run.map((i, k) => `${k ? "L" : "M"}${at(i, line.values[i]!)}`).join("")).join("")} />
         ))}
-        {visible.map(line => {
-          const isPrimary = line.id === "me";
-          const { line: path, gaps } = linePaths(line.points, { x, y });
-          return (
-            <g key={line.id} data-series={line.id}>
-              {line.points.some(point => point.peak !== undefined) ? (
-                <path d={belowPath(line.points, { x, y })} fill={`var(${line.color})`} className="mrd-v5below" />
-              ) : null}
-              {gaps ? <path d={gaps} fill="none" stroke={`var(${line.color})`} strokeWidth={1.4} strokeDasharray="1 5" strokeLinecap="round" /> : null}
-              <path d={path}
-                fill="none" stroke={`var(${line.color})`} strokeWidth={isPrimary ? 2.6 : 1.6} strokeDasharray={line.dash || undefined} strokeLinejoin="round" strokeLinecap="round" />
-              <circle cx={x(line.points[line.points.length - 1].date)} cy={y(line.points[line.points.length - 1].value)} r={isPrimary ? 4.5 : 3} fill={`var(${line.color})`} className="mrd-v5dot" />
-            </g>
-          );
-        })}
-        {labels.map(({ line, last, ly }) => {
-          const isPrimary = line.id === "me";
-          const dotX = x(last.date);
-          const dotY = y(last.value);
-          const separated = labelX - dotX > 14 || Math.abs(ly - dotY) > 6;
-          return (
-            <g key={`label-${line.id}`}>
-              {labelX - dotX > 14 ? <line x1={dotX + 5} y1={dotY} x2={compact ? labelX - 8 : labelX - 4} y2={ly} className="mrd-v5leader" /> : null}
-              {compact && separated ? <circle cx={labelX - 3} cy={ly} r={2.8} fill={`var(${line.color})`} /> : null}
-              <text x={compact ? labelX + 3 : labelX} y={ly + 4} className={isPrimary ? "mrd-v5end mrd-v5end-me" : "mrd-v5end"}>
-                {compact ? "" : `${line.label} `}{formatPct(last.value - 100)}
-              </text>
-            </g>
-          );
-        })}
-        {activeDate ? (
+        <Labels growth={growth} values={values} box={box} y={y} t={t} />
+        {active === null ? <Months dates={dates} x={x} box={box} /> : (
           <g>
-            <line x1={x(activeDate)} x2={x(activeDate)} y1={PAD.top} y2={H - PAD.bottom} className="mrd-v5cross" />
-            {readout.map(({ line, point }) => point ? (
-              <circle key={`hover-${line.id}`} cx={x(point.date)} cy={y(point.value)} r={line.id === "me" ? 5 : 3.5} fill={`var(${line.color})`} className="mrd-v5dot" />
-            ) : null)}
+            <path d={`M${x(active)} 0V${box.height + 6}`} className="mrd-zero" />
+            {lines.map((line, i) => values[i] === null ? null : <circle key={line.id} cx={x(active)} cy={y(values[i]!)} r={line.id === "me" ? 6 : 4} fill={COLOR[line.id]} />)}
+            <text x={Math.max(box.left + 60, Math.min(box.right, x(active)))} y={box.height + 25} textAnchor="middle" className="mrd-day">{dayText(dates[active], "year")}</text>
           </g>
-        ) : null}
+        )}
       </svg>
-      {activeDate ? (
-        <div className="mrd-v5hover" data-side={hoverSide} aria-hidden="true"
-          style={hoverSide === "right"
-            ? { right: `${(((PAD.right + 4) / W) * 100).toFixed(2)}%`, left: "auto" }
-            : { left: `${(((PAD.left + 6) / W) * 100).toFixed(2)}%` }}>
-          <b>{labelDate(activeDate)}</b>
-          {readout.map(({ line, point }) => point ? (
-            <span key={line.id}><i style={{ background: `var(${line.color})` }} />{line.label}<em>{readingText(point)}</em></span>
-          ) : null)}
-        </div>
-      ) : null}
+    </div>
+    <ReturnTable growth={growth} t={t} />
+  </>;
+}
+
+/** The same picture as text: the last close of each month. */
+function ReturnTable({ growth: { dates, lines }, t }: { growth: Growth; t: DeskTranslate }) {
+  const rows = [...monthStarts(dates).slice(1).map(i => i - 1), dates.length - 1];
+  return (
+    <div className="mrd-sr-only"><table>
+      <caption>{t("chart.label")}</caption>
+      <thead><tr><th scope="col">{t("chart.day")}</th>{lines.map(line => <th key={line.id} scope="col">{name(line.id, t)}</th>)}</tr></thead>
+      <tbody>{rows.map(i => <tr key={dates[i]}><th scope="row">{dayText(dates[i], "year")}</th>
+        {lines.map(line => <td key={line.id}>{line.values[i] === null ? t("chart.no_value") : percentText(line.values[i], true)}</td>)}</tr>)}</tbody>
+    </table></div>
+  );
+}
+
+/** Before the second close there is no return to draw: the zero line, and the first close when it is in. */
+export function ChartStart({ first, text }: { first: string | null; text: string }) {
+  return (
+    <div className="mrd-chart-start">
+      <p>{text}</p>
+      <div aria-hidden="true"><span>0%</span>{first ? <i /> : null}</div>
+      {first ? <small>{dayText(first)}</small> : null}
     </div>
   );
 }

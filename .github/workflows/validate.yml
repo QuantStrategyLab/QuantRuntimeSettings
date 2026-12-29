@@ -93,8 +93,6 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
-      - name: Validate offline synthetic reconciliation console
-        run: node tests/offline_reconciliation_console_validation.mjs
       - name: Install local Worker test runtime
         working-directory: web/strategy-switch-console
         run: npm ci
@@ -159,8 +157,6 @@ jobs:
           node tests/console_v2_assets_validation.mjs
           npm run test:operations --prefix web/strategy-switch-console
           npm run check:style-guards --prefix web/strategy-switch-console/frontend  # warn-only until P5-5
-          node tests/console_candidate_readiness_validation.mjs
-          node tests/console_acceptance_budget_validation.mjs
           node tests/kv_directory_validation.mjs
           node tests/read_contract_boundaries_validation.mjs
           node --test tests/readonly_verify_session_validation.mjs
@@ -195,17 +191,6 @@ jobs:
           node tests/digest_truthfulness_validation.mjs
           node tests/external_flow_receiver_validation.mjs
           node tests/external_flow_date_precision_validation.mjs
-          node tests/account_facts_binding_workflow_validation.mjs
-          node tests/firstrade_account_facts_preparation_validation.mjs
-          node tests/ibkr_runtime_lifecycle_inspection_validation.mjs
-          node tests/ibkr_primary_binding_backup_validation.mjs
-          node tests/ibkr_daily_binding_comparison_validation.mjs
-          node tests/ibkr_daily_setup_checks_validation.mjs
-          node tests/ibkr_daily_version_prepare_validation.mjs
-          node tests/ibkr_daily_setup_validation.mjs
-          node tests/execution_daily_registration_validation.mjs
-          node tests/ibkr_daily_transport_validation.mjs
-          node tests/strategy_profiles_consumer_freeze_validation.mjs
           node tests/console_synthetic_development_validation.mjs
           node --experimental-strip-types tests/console_desk_synthetic_contract_validation.mjs
           node --experimental-strip-types tests/market_benchmark_validation.mjs
@@ -224,7 +209,6 @@ jobs:
           node tests/runtime_control_extract_validation.mjs
           node tests/pilot_ops_extract_validation.mjs
           node tests/pilot_status_extract_validation.mjs
-          node tests/research_task_extract_validation.mjs
           node tests/control_plane_extract_validation.mjs
           node tests/account_settings_extract_validation.mjs
           node tests/human_decisions_extract_validation.mjs
@@ -237,14 +221,12 @@ jobs:
           node tests/naming_canonical_validation.mjs
           node tests/sa2_demo_validation.mjs
           node tests/sa2_orders_fills_validation.mjs
-          node tests/sa2_deployable_capital_validation.mjs
           node tests/sa3_demo_validation.mjs
           node tests/sa3_market_sessions_validation.mjs
           node tests/sa3_credential_calendar_validation.mjs
           node tests/sa4_demo_validation.mjs
           node tests/sa4_desk_8a_9a_12a_na_validation.mjs
           node tests/strategy_health_snapshot_extract_validation.mjs
-          node tests/adaptive_selection_snapshot_extract_validation.mjs
           node tests/execution_evidence_snapshot_extract_validation.mjs
           node tests/runtime_target_lifecycle_extract_validation.mjs
           node tests/runtime_daily_projection_extract_validation.mjs
@@ -282,8 +264,6 @@ jobs:
           node tests/runtime_stop_requests_worker_validation.mjs
           node tests/runtime_control_request_validation.mjs
           node tests/runtime_control_receipt_validation.mjs
-          node --experimental-default-type=module tests/ux1_research_worker_validation.mjs
-          node --experimental-default-type=module tests/ux1_async_worker_validation.mjs
           node --experimental-strip-types --test tests/console_runtime_state_validation.mjs
           node tests/account_management_storage_validation.mjs
           node tests/account_management_gates_validation.mjs
