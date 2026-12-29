@@ -52,6 +52,14 @@ assert.equal(
 assert.equal(
   effectiveRibbonFreshness({
     state: "ready",
+    result: { data: { freshness: { data_status: "stale", age_seconds: 27683 }, tape: { status: "unknown", reason: "coverage_incomplete", coverage: { state: "unavailable", included: 0, total: 0, reasons: ["coverage_incomplete", "time_basis_unavailable"] } } } },
+  }).data_status,
+  "ready",
+  "old rows of paused accounts do not make the page late",
+);
+assert.equal(
+  effectiveRibbonFreshness({
+    state: "ready",
     result: { data: { freshness: { data_status: "unavailable", age_seconds: null }, tape: { status: "unknown", reason: "read_failed", coverage: { state: "unavailable", included: 0, total: 0, reasons: ["read_failed"] } } } },
   }).data_status,
   "unavailable",
