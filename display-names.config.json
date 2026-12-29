@@ -1,6 +1,5 @@
 {
-  "accounts": {
-  },
+  "accounts": {},
   "lanes": {
     "live": {
       "en": "live",
@@ -29,14 +28,6 @@
     "bitcoin_etf_smart_dca": "ibit_smart_dca"
   },
   "legacy_strategies": {
-    "cn_csi500_multi_factor_snapshot": {
-      "zh": "A股中证500多因子",
-      "en": "CN CSI 500 Multi-Factor Snapshot"
-    },
-    "cn_stock_momentum_rotation": {
-      "zh": "A股股票动量轮动",
-      "en": "CN Stock Momentum Rotation"
-    },
     "global_etf_confidence_vol_gate": {
       "zh": "全球 ETF 置信波动门控",
       "en": "Global ETF Confidence Vol Gate"

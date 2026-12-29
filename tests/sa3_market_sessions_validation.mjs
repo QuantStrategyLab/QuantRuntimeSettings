@@ -333,7 +333,7 @@ const handlers = {
       next_change_at: "2025-01-10T14:30:00Z",
       holiday: "National Day of Mourning - President Jimmy Carter",
     });
-    assert.equal(jan9Ribbon.find((s) => s.market === "CN").state, "unknown");
+    assert.deepEqual(jan9Ribbon.map((s) => s.market), ["US"]);
     const nov28Ribbon = ribbonSessions("2025-11-28", Date.parse("2025-11-28T16:00:00Z"));
     assert.deepEqual(nov28Ribbon.find((s) => s.market === "US"), {
       market: "US",

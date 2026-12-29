@@ -57,7 +57,6 @@ class RuntimeSettingsTest(unittest.TestCase):
     # Restored live lanes (tqqq/soxl/ibit/russell) are intentionally runtime_enabled.
     NOT_EVIDENCED_PROFILES = (
         "nasdaq_sp500_smart_dca",
-        "cn_industry_etf_rotation",
     )
 
     def setUp(self):
@@ -198,7 +197,6 @@ class RuntimeSettingsTest(unittest.TestCase):
         self.assertIn("codex-repair-ready", workflow)
         self.assertIn("Do not enable live switching", workflow)
 
-
     def test_manual_switch_platform_choices_cover_supported_platforms(self):
         workflow = (ROOT / ".github/workflows/manual-strategy-switch.yml").read_text(encoding="utf-8")
         platform_choices: list[str] = []
@@ -229,12 +227,6 @@ class RuntimeSettingsTest(unittest.TestCase):
             self.assertEqual(deployment["runtime_model"], "cloud_run")
             self.assertEqual(deployment["settings_activation"], "cloud_run_sync_workflow")
             self.assertTrue(deployment["live_configured"])
-
-
-        qmt = config["platforms"]["qmt"]["deployment"]
-        self.assertEqual(qmt["runtime_model"], "not_configured")
-        self.assertEqual(qmt["settings_activation"], "not_wired")
-        self.assertFalse(qmt["live_configured"])
 
     def test_runtime_authority_status_does_not_grant_p0_p6_runtime_authority(self):
         config = build_config.load_config()
@@ -345,8 +337,6 @@ class RuntimeSettingsTest(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "manual-strategy-switch.yml").read_text(encoding="utf-8")
 
         self.assertIn('runtime_settings.py settings-activation "${PLATFORM}"', workflow)
-        self.assertIn("Oracle/VPS runtime activates settings on its next externally scheduled", workflow)
-        self.assertIn("QMT has no live runtime configuration", workflow)
         self.assertLess(
             workflow.index('runtime_settings.py settings-activation "${PLATFORM}"'),
             workflow.index("Apply GitHub variable updates"),
@@ -497,7 +487,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             )
 
     def test_settings_activation_comes_from_platform_config(self):
-        self.assertEqual(runtime_settings.platform_settings_activation("qmt"), "not_wired")
+        self.assertEqual(runtime_settings.platform_settings_activation("ibkr"), "cloud_run_sync_workflow")
 
     def test_manual_switch_reads_ibkr_targets_from_selected_environment_scope(self):
         workflow = (ROOT / ".github/workflows/manual-strategy-switch.yml").read_text(encoding="utf-8")
@@ -517,7 +507,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             {
                 "profile": "ready_next",
                 "label_zh": "候选",
-                "domain": "cn_equity",
+                "domain": "other_equity",
                 "lifecycle_stage": "live_candidate",
                 "can_switch_live": False,
                 "allowed_execution_modes": ["paper", "dry_run"],
@@ -575,7 +565,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
                     },
                     "candidate": {
                         "label": "Candidate",
-                        "domain": "cn_equity",
+                        "domain": "other_equity",
                         "runtime_enabled": False,
                         "lifecycle_stage": "live_candidate",
                         "can_switch_live": False,
@@ -643,7 +633,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
 
         report = build_config.build_platform_health_report(config, catalog)
 
-        self.assertEqual(report["status"], "attention_required")
+        self.assertEqual(report["status"], "healthy")
         self.assertEqual(report["schema_version"], "platform_health_report.v1")
         self.assertEqual(report["summary"]["runtime_enabled_switchable_count"], 7)
         self.assertIn("codex_repair_context", report)
@@ -661,19 +651,19 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             item for item in report["checks"] if item["name"] == "strategy_platform_dry_run_coverage"
         )
         self.assertEqual(coverage_check["status"], "pass")
-        self.assertEqual(report["recommended_action"], "review_candidates")
+        self.assertEqual(report["recommended_action"], "continue")
         self.assertFalse(report["codex_repair_context"]["safe_to_attempt"])
         self.assertIn("python3 python/scripts/build_config.py --check", report["codex_repair_context"]["suggested_commands"])
 
     def test_strategy_platform_dry_run_coverage_fails_closed_when_domain_route_is_removed(self):
         config = build_config.load_config()
-        config["platforms"]["qmt"]["supported_domains"] = []
-        config["strategies"]["cn_industry_etf_rotation"]["frozen"] = False
+        for platform in config["platforms"].values():
+            platform["supported_domains"] = []
 
         coverage = build_config.build_strategy_platform_dry_run_coverage(config)
         report = build_config.build_platform_health_report(config, [])
 
-        self.assertIn("cn_industry_etf_rotation", coverage["uncovered_profiles"])
+        self.assertIn("global_etf_rotation", coverage["uncovered_profiles"])
         coverage_check = next(
             item for item in report["checks"] if item["name"] == "strategy_platform_dry_run_coverage"
         )
@@ -703,18 +693,17 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         self.assertEqual(json.loads(printed.call_args.args[0])["schema_version"], "platform_health_report.v1")
 
     def test_runtime_target_rejects_live_switch_for_non_runtime_profile(self):
-        _, target = self.load_target("python/tests/fixtures/retired_cn_combo_target.json")
-        target["runtime_target"]["execution_mode"] = "live"
-        target["runtime_target"]["dry_run_only"] = False
+        _, target = self.load_target("examples/targets/schwab/live.example.json")
+        target["runtime_target"]["strategy_profile"] = "tecl_xlk_trend_income"
 
         errors = runtime_settings.validate_target(target)
 
         self.assertIn(
-            "runtime_target.strategy_profile cn_equity_combo is not runtime_enabled",
+            "runtime_target.strategy_profile tecl_xlk_trend_income is not runtime_enabled",
             errors,
         )
         self.assertIn(
-            "runtime_target.strategy_profile cn_equity_combo cannot switch live",
+            "runtime_target.strategy_profile tecl_xlk_trend_income cannot switch live",
             errors,
         )
 
@@ -1046,10 +1035,6 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             )
         }
 
-        platform_by_domain = {
-            "us_equity": "ibkr",
-            "cn_equity": "qmt",
-        }
         actual_config = build_config.load_config()
         for profile in self.NOT_EVIDENCED_PROFILES:
             with self.subTest(profile=profile):
@@ -1059,7 +1044,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
                 with patch.object(runtime_settings, "load_platform_config", return_value=actual_config):
                     runtime_settings.validate_runtime_target_strategy_policy(
                         {
-                            "platform_id": platform_by_domain[config[profile]["domain"]],
+                            "platform_id": "ibkr",
                             "strategy_profile": profile,
                             "execution_mode": "live",
                         },
@@ -1073,7 +1058,7 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
                 with patch.object(runtime_settings, "load_platform_config", return_value=actual_config):
                     runtime_settings.validate_runtime_target_strategy_policy(
                         {
-                            "platform_id": platform_by_domain[config[profile]["domain"]],
+                            "platform_id": "ibkr",
                             "strategy_profile": profile,
                             "execution_mode": "paper",
                             "dry_run_only": True,
@@ -1883,53 +1868,8 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         plugin_payload = json.loads(assignments["FIRSTRADE_STRATEGY_PLUGIN_MOUNTS_JSON"])
         self.assertEqual(plugin_payload["strategy_plugins"], [])
 
-    def test_build_switch_target_defaults_qmt_repository_scope(self):
-        parser = build_runtime_switch.build_parser()
-        args = parser.parse_args(
-            [
-                "--platform",
-                "qmt",
-                "--target-name",
-                "industry-etf-dry-run",
-                "--strategy-profile",
-                "cn_industry_etf_rotation",
-                "--execution-mode",
-                "dry_run",
-            ]
-        )
-
-        target = build_runtime_switch.build_switch_target(args)
-        assignments = {item.name: item.value for item in runtime_settings.build_assignments(target)}
-
-        self.assertEqual(target["github"]["repository"], "QuantStrategyLab/QmtPlatform")
-        self.assertEqual(target["github"]["variable_scope"], "repository")
-        self.assertEqual(target["runtime_target"]["platform_id"], "qmt")
-        self.assertEqual(target["runtime_target"]["deployment_selector"], "qmt")
-        self.assertEqual(target["runtime_target"]["account_selector"], ["qmt"])
-        self.assertEqual(target["runtime_target"]["account_scope"], "CN")
-        self.assertEqual(target["runtime_target"]["service_name"], "qmt-quant-service")
-        self.assertEqual(target["runtime_target"]["dry_run_only"], True)
-        self.assertEqual(target["runtime_target"]["execution_mode"], "paper")
-        self.assertEqual(target["runtime_target"]["market"], "CN")
-        self.assertEqual(target["runtime_target"]["market_calendar"], "SSE")
-        self.assertEqual(target["runtime_target"]["market_timezone"], "Asia/Shanghai")
-        self.assertEqual(assignments["QMT_DRY_RUN_ONLY"], "true")
-        self.assertEqual(assignments["STRATEGY_PROFILE"], "cn_industry_etf_rotation")
-        self.assertEqual(
-            target["runtime_target"]["scheduler"],
-            {
-                "timezone": "Asia/Shanghai",
-                "main_time": "45 15 * * *",
-                "probe_time": "35 9,15 * * *",
-                "precheck_time": "45 9 * * *",
-            },
-        )
-
     def test_build_switch_target_preserves_dry_run_semantics_for_all_profile_domains(self):
-        cases = (
-            ("ibkr", "coverage-us", "global_etf_rotation"),
-            ("qmt", "coverage-cn", "cn_industry_etf_rotation"),
-        )
+        cases = (("ibkr", "coverage-us", "global_etf_rotation"),)
         parser = build_runtime_switch.build_parser()
         for platform, target_name, profile in cases:
             with self.subTest(platform=platform, profile=profile):
@@ -1987,26 +1927,6 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             "platform schwab does not support paper control execution",
             runtime_settings.validate_target(target),
         )
-
-    def test_build_switch_target_rejects_live_qmt_without_live_runtime_configuration(self):
-        args = build_runtime_switch.build_parser().parse_args(
-            [
-                "--platform",
-                "qmt",
-                "--target-name",
-                "industry-etf",
-                "--strategy-profile",
-                "cn_industry_etf_rotation",
-                "--execution-mode",
-                "live",
-            ]
-        )
-
-        with self.assertRaisesRegex(
-            ValueError,
-            "platform qmt has no live runtime configuration",
-        ):
-            build_runtime_switch.build_switch_target(args)
 
     def test_build_switch_target_uses_weekday_trigger_for_monthly_dca(self):
         parser = build_runtime_switch.build_parser()
@@ -2667,7 +2587,6 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
             build_config.validate(config),
         )
 
-
     def test_build_config_requires_required_snapshot_freshness_budget(self):
         config = build_config.load_config()
         config["strategies"]["global_etf_rotation"]["runtime_artifacts"][
@@ -2690,10 +2609,10 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
 
     def test_build_config_rejects_invalid_deployment_topology(self):
         config = build_config.load_config()
-        config["platforms"]["qmt"]["deployment"]["settings_activation"] = "cloud_run_sync_workflow"
+        config["platforms"]["ibkr"]["deployment"]["runtime_model"] = "not_configured"
 
         self.assertIn(
-            "platform qmt: settings_activation 'cloud_run_sync_workflow' "
+            "platform ibkr: settings_activation 'cloud_run_sync_workflow' "
             "requires runtime_model 'cloud_run'",
             build_config.validate(config),
         )
@@ -2719,10 +2638,12 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
 
     def test_build_config_rejects_strategy_scheduler_market_timezone_mismatch(self):
         config = build_config.load_config()
-        config["strategies"]["global_etf_rotation"]["scheduler_profile"] = "cn_daily"
+        profiles = config["scheduling"]["profiles"]
+        profiles["tokyo"] = {**profiles["us_daily"], "timezone": "Asia/Tokyo"}
+        config["strategies"]["global_etf_rotation"]["scheduler_profile"] = "tokyo"
 
         self.assertIn(
-            "strategy global_etf_rotation: scheduler timezone 'Asia/Shanghai' "
+            "strategy global_etf_rotation: scheduler timezone 'Asia/Tokyo' "
             "must match market_timezone 'America/New_York'",
             build_config.validate(config),
         )
@@ -2730,12 +2651,14 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
     def test_build_config_rejects_plugin_scheduler_market_timezone_mismatch(self):
         config = build_config.load_config()
         config["strategies"]["ibit_smart_dca"]["scheduler_profile_by_plugin"] = {
-            "ibit_zscore_exit": "cn_daily"
+            "ibit_zscore_exit": "tokyo"
         }
+        profiles = config["scheduling"]["profiles"]
+        profiles["tokyo"] = {**profiles["us_daily"], "timezone": "Asia/Tokyo"}
 
         self.assertIn(
             "strategy ibit_smart_dca: plugin ibit_zscore_exit scheduler timezone "
-            "'Asia/Shanghai' must match market_timezone 'America/New_York'",
+            "'Asia/Tokyo' must match market_timezone 'America/New_York'",
             build_config.validate(config),
         )
 
@@ -2791,7 +2714,8 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         )
 
     def test_runtime_target_scheduler_rejects_extra_fields(self):
-        _, target = self.load_target("python/tests/fixtures/retired_cn_combo_target.json")
+        _, target = self.load_target("examples/targets/schwab/live.example.json")
+        target["runtime_target"]["scheduler"] = dict(build_config.load_config()["scheduling"]["profiles"]["us_daily"])
         target["runtime_target"]["scheduler"]["offset_minutes"] = 10
 
         self.assertIn(
@@ -2800,7 +2724,8 @@ print('{"candidate_inventory":"must-not-be-forwarded"}')
         )
 
     def test_runtime_target_scheduler_requires_timezone(self):
-        _, target = self.load_target("python/tests/fixtures/retired_cn_combo_target.json")
+        _, target = self.load_target("examples/targets/schwab/live.example.json")
+        target["runtime_target"]["scheduler"] = dict(build_config.load_config()["scheduling"]["profiles"]["us_daily"])
         target["runtime_target"]["scheduler"].pop("timezone")
 
         self.assertIn(

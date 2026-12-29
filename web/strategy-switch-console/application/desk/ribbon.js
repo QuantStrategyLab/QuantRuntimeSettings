@@ -235,10 +235,7 @@ export function ribbonDate(url, now) {
 
 export function ribbonSessions(date, now) {
   const usDate = date === utcDay(now) ? zonedDate(now, RUNTIME_DAILY_TIMEZONE) : date;
-  const resolveVenue = (market) => {
-    if (market !== "US") {
-      return { market, state: "unknown", open_utc: null, close_utc: null, next_change_at: null, holiday: null };
-    }
+  const resolveUsSession = () => {
     const session = resolveSession("XNYS", usDate);
     if (session.session_state === "unknown") {
       return { market: "US", state: "unknown", open_utc: null, close_utc: null, next_change_at: null, holiday: null };
@@ -281,7 +278,7 @@ export function ribbonSessions(date, now) {
       holiday: session.holiday_name,
     };
   };
-  return ["US", "CN"].map(resolveVenue);
+  return [resolveUsSession()];
 }
 
 export function projectFleetExecutionMode({ accounts, voters, snapshot, now = Date.now() } = {}) {

@@ -142,7 +142,7 @@ test("the deploy renderer pins account-facts, runtime-daily and external-flow fl
     const config = parsedConfig(toml);
     assert.equal(config.vars.ACCOUNT_FACTS_READ_MODEL_ENABLED, expected);
     assert.equal(config.vars.RUNTIME_DAILY_READ_MODEL_ENABLED, "false");
-    assert.equal(config.vars.STRATEGY_SWITCH_HIDDEN_PLATFORMS, "qmt");
+    assert.equal(config.vars.STRATEGY_SWITCH_HIDDEN_PLATFORMS, "");
     assert.doesNotMatch(toml, /synthetic-account-facts-token-sentinel/);
     assert.equal(config.kv_namespaces[0].binding, "STRATEGY_SWITCH_CONFIG");
     assert.equal(config.kv_namespaces[0].id, "synthetic-kv-id");

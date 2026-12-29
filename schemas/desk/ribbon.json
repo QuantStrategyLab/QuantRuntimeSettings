@@ -37,7 +37,7 @@
       "items": {
         "type": "object",
         "properties": {
-          "market": {"type": "string", "enum": ["US", "CN"]},
+          "market": {"type": "string", "enum": ["US"]},
           "state": {"type": "string", "enum": ["open", "closed", "pre", "post", "unknown"]},
           "open_utc": {
             "anyOf": [{"$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Clock"}, {"type": "null"}]

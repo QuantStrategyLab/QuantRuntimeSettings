@@ -40,7 +40,6 @@ PLATFORM_DRY_RUN_VARIABLES = {
     "longbridge": "LONGBRIDGE_DRY_RUN_ONLY",
     "ibkr": "IBKR_DRY_RUN_ONLY",
     "firstrade": "FIRSTRADE_DRY_RUN_ONLY",
-    "qmt": "QMT_DRY_RUN_ONLY",
 }
 PLATFORM_RESERVED_CASH_RATIO_VARIABLES = {
     "schwab": "SCHWAB_RESERVED_CASH_RATIO",
@@ -91,7 +90,6 @@ PLATFORM_MARKET_SIGNAL_PREFIXES = {
     "longbridge": "LONGBRIDGE",
     "ibkr": "IBKR",
     "firstrade": "FIRSTRADE",
-    "qmt": "QMT",
 }
 MARKET_SIGNAL_RUNTIME_VARIABLES = tuple(MARKET_SIGNAL_RUNTIME_SUFFIXES) + tuple(
     f"{prefix}_{suffix}"
@@ -170,7 +168,6 @@ DEFAULT_VARIABLE_SCOPE = {
     "ibkr": "repository",
     "schwab": "repository",
     "firstrade": "repository",
-    "qmt": "repository",
 }
 REPOSITORY_SCOPED_SERVICE_INVENTORY_PLATFORMS = frozenset(
     {"longbridge", "schwab", "firstrade"}
@@ -178,7 +175,6 @@ REPOSITORY_SCOPED_SERVICE_INVENTORY_PLATFORMS = frozenset(
 DEFAULT_SERVICE_NAME = {
     "schwab": "charles-schwab-quant-service",
     "firstrade": "firstrade-quant-service",
-    "qmt": "qmt-quant-service",
 }
 PLATFORM_ALIASES = {
     "firsttrade": "firstrade",
@@ -202,7 +198,7 @@ def _normalize_target_name(value: str) -> str:
 
 
 def _deployment_selector_default(platform: str, target_name: str) -> str:
-    if platform in {"firstrade", "qmt"}:
+    if platform == "firstrade":
         return platform
     return target_name.upper() if target_name.lower() in {"sg", "hk", "paper"} else target_name
 
@@ -210,13 +206,11 @@ def _deployment_selector_default(platform: str, target_name: str) -> str:
 def _account_scope_default(platform: str, deployment_selector: str) -> str:
     if platform == "firstrade":
         return "US"
-    if platform == "qmt":
-        return "CN"
     return deployment_selector
 
 
 def _account_selector_default(platform: str, account_scope: str) -> list[str]:
-    if platform in {"firstrade", "qmt"}:
+    if platform == "firstrade":
         return [platform]
     return [account_scope]
 

@@ -49,7 +49,7 @@ const isTapeEntry = (value: unknown) => isObject(value) && isString(value.id) &&
   isString(value.label) && oneOf("done", "running", "scheduled", "missed", "unknown")(value.state) &&
   (value.outcome === null || oneOf("filled", "orders_submitted", "no_op", "drift", "error", "skipped")(value.outcome));
 
-const isMarketSession = (value: unknown) => isObject(value) && oneOf("US", "CN")(value.market) &&
+const isMarketSession = (value: unknown) => isObject(value) && oneOf("US")(value.market) &&
   oneOf("open", "closed", "pre", "post", "unknown")(value.state) && nullable(isClock)(value.open_utc) && nullable(isClock)(value.close_utc) && nullable(isIso)(value.next_change_at);
 
 export function isRibbon(value: unknown): value is Ribbon {

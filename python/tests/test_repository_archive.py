@@ -83,7 +83,7 @@ class RepositoryArchiveTest(unittest.TestCase):
 
             # Both consumers must work from the extracted tree alone, without
             # a host checkout, installed package, or node_modules target.
-            for platform in ("qmt",):
+            for platform in ("schwab",):
                 with self.subTest(platform=platform):
                     subprocess.run(
                         [sys.executable, "-I", str(lifecycle_script),

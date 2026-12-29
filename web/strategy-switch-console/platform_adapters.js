@@ -147,7 +147,7 @@ export function platformDefaultObservationRole(platform) {
 /** True when a platform has been retired and should be excluded from active Desk views. */
 export function isPlatformRetired(platform) {
   // Previously saved rosters and cached responses may still contain this account.
-  return normalizePlatformKey(platform) === "binance";
+  return ["binance", "qmt"].includes(normalizePlatformKey(platform));
 }
 
 /** True when a platform names accounts by validated broker account IDs (e.g., IBKR U/DU IDs). */

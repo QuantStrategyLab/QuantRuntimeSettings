@@ -8,7 +8,7 @@ export function githubVariableListMock(variableResponse) {
     'RUNTIME_TARGET_ENABLED', 'INCOME_LAYER_ENABLED', 'INCOME_LAYER_START_USD',
     'INCOME_LAYER_MAX_RATIO', 'OPTION_OVERLAY_ENABLED', 'DCA_MODE',
     'DCA_BASE_INVESTMENT_USD', 'IBIT_ZSCORE_EXIT_ENABLED', 'CASH_ONLY_EXECUTION',
-    ...['LONGBRIDGE', 'IBKR', 'SCHWAB', 'FIRSTRADE', 'QMT'].flatMap(p =>
+    ...['LONGBRIDGE', 'IBKR', 'SCHWAB', 'FIRSTRADE'].flatMap(p =>
       [`${p}_MIN_RESERVED_CASH_USD`, `${p}_RESERVED_CASH_RATIO`, `${p}_CASH_ONLY_EXECUTION`]),
   ];
   return async url => {

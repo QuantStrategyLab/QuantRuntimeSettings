@@ -3,9 +3,9 @@ import worker, { __test } from '../web/strategy-switch-console/worker.js';
 import { DEFAULT_STRATEGY_PROFILES } from '../web/strategy-switch-console/strategy_profiles_asset.js';
 
 const frozen = DEFAULT_STRATEGY_PROFILES.filter(p => p.frozen === true);
-assert.equal(frozen.length, 10);
+assert.deepEqual(frozen.map(p => p.profile), ['tecl_xlk_trend_income']);
 for (const item of frozen) {
-  const platform = item.domain === 'cn_equity' ? 'qmt' : 'ibkr';
+  const platform = 'ibkr';
   const account = {key:'synthetic', supported_domains:[item.domain]};
   const stale = __test.normalizeStrategyProfilesPayload([{...item, frozen:false}]);
   assert.equal(stale[0].frozen, true);
@@ -28,8 +28,8 @@ for (const platform of ['ibkr', 'longbridge', 'schwab', 'firstrade']) {
   }
 }
 assert.throws(() => __test.assertStrategyAllowedForAccount(
-  {platform:'qmt', strategy_profile:'global_etf_rotation', execution_mode:'live'},
-  {key:'synthetic-cn', supported_domains:['cn_equity']}, restored), /domain/);
+  {platform:'ibkr', strategy_profile:'global_etf_rotation', execution_mode:'live'},
+  {key:'synthetic-retired-market', supported_domains:['cn_equity']}, restored), /domain/);
 
 // A synthetic freeze retains the independent stale-catalog and continuity tests.
 const originalGlobalFrozen = globalPolicy.frozen;
@@ -94,7 +94,7 @@ for (const [canonical, platform, alias] of [
   ['global_etf_rotation', 'ibkr', 'global-etf-rotation'],
   ['global_etf_rotation', 'ibkr', 'global-macro-etf-rotation'],
   ['global_etf_rotation', 'ibkr', 'global-etf-confidence-vol-gate'],
-  ['cn_industry_etf_rotation', 'qmt', 'cn-industry-etf-rotation'],
+  ['tecl_xlk_trend_income', 'ibkr', 'tecl-xlk-trend-income'],
 ]) {
   const original = DEFAULT_STRATEGY_PROFILES.find(item => item.profile === canonical);
   const staleProfile = {...original, profile:alias, frozen:false, lifecycle_stage:'runtime_enabled',

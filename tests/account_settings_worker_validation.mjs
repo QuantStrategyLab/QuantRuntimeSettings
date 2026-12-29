@@ -58,22 +58,22 @@ assert.deepEqual(__test.accountSettingsAuditChanges({
 }, { overrides: { strategy_profile: "b" } }), ["strategy_draft"]);
 const normalizedCatalog = __test.normalizeStrategyProfilesPayload([
   { profile: "nasdaq_sp500_smart_dca", label: "dca", domain: "cn_equity", allowed_execution_modes: ["paper", "live"] },
-  { profile: "cn_ok", label: "ok", label_zh: "好", label_en: "OK", domain: "cn_equity", allowed_execution_modes: ["paper"], option_overlay_enabled: true },
-  { profile: "dry_only", label: "dry", domain: "cn_equity", allowed_execution_modes: ["dry_run"] },
-  { profile: "frozen_one", label: "frozen", domain: "cn_equity", allowed_execution_modes: ["live"], frozen: true },
+  { profile: "with_overlay", label: "ok", label_zh: "好", label_en: "OK", domain: "us_equity", allowed_execution_modes: ["paper"], option_overlay_enabled: true },
+  { profile: "dry_only", label: "dry", domain: "us_equity", allowed_execution_modes: ["dry_run"] },
+  { profile: "frozen_one", label: "frozen", domain: "us_equity", allowed_execution_modes: ["live"], frozen: true },
   { profile: "us_only", label: "us", domain: "us_equity", allowed_execution_modes: ["paper", "live"] },
-  { profile: "blank_modes", label: "blank", domain: "cn_equity", allowed_execution_modes: [] },
+  { profile: "blank_modes", label: "blank", domain: "us_equity", allowed_execution_modes: [] },
   { profile: "missing_domain", label: "missing", allowed_execution_modes: ["paper", "live"] },
   { profile: "forged_domain", label: "forged", domain_explicit: true, allowed_execution_modes: ["paper", "live"] },
 ]);
 assert.equal(normalizedCatalog.find((item) => item.profile === "missing_domain").domain, "us_equity");
 assert.equal(normalizedCatalog.find((item) => item.profile === "missing_domain").domain_explicit, false);
 assert.equal(normalizedCatalog.find((item) => item.profile === "forged_domain").domain_explicit, false);
-assert.equal(Object.prototype.propertyIsEnumerable.call(normalizedCatalog.find((item) => item.profile === "cn_ok"), "domain_explicit"), false);
-assert.equal(normalizedCatalog.find((item) => item.profile === "cn_ok").domain_explicit, true);
+assert.equal(Object.prototype.propertyIsEnumerable.call(normalizedCatalog.find((item) => item.profile === "with_overlay"), "domain_explicit"), false);
+assert.equal(normalizedCatalog.find((item) => item.profile === "with_overlay").domain_explicit, true);
 assert.equal(normalizedCatalog.find((item) => item.profile === "frozen_one").frozen, true);
-const draftChoices = __test.accountDraftStrategyChoices("qmt", { supported_domains: ["cn_equity"] }, normalizedCatalog);
-assert.deepEqual(draftChoices.map((item) => item.profile), ["cn_ok"]);
+const draftChoices = __test.accountDraftStrategyChoices("longbridge", { supported_domains: ["us_equity"] }, normalizedCatalog);
+assert.deepEqual(draftChoices.map((item) => item.profile), ["with_overlay", "us_only"]);
 assert.equal(draftChoices[0].option_overlay_enabled, true);
 assert.equal(Object.hasOwn(draftChoices[0], "allocations"), false);
 const explicitUsChoices = __test.accountDraftStrategyChoices("longbridge", { supported_domains: ["us_equity"] }, normalizedCatalog);
@@ -86,21 +86,11 @@ const draftProfiles = __test.normalizeStrategyProfilesPayload([
 ]);
 assert.doesNotThrow(() => __test.assertAccountDraftPatch(draftProfiles, draftObserved, { strategy_profile: "supported" }, ""));
 assert.throws(() => __test.assertAccountDraftPatch(draftProfiles, draftObserved, { strategy_profile: "missing" }, ""), /account_settings_strategy_rejected/);
-assert.throws(() => __test.assertAccountDraftPatch(__test.normalizeStrategyProfilesPayload([{ profile: "cn_paper", label: "CN", domain: "cn_equity", allowed_execution_modes: ["paper", "live"], option_overlay_enabled: true }]), draftObserved, { strategy_profile: "cn_paper" }, ""), /account_settings_strategy_rejected/);
+assert.throws(() => __test.assertAccountDraftPatch(__test.normalizeStrategyProfilesPayload([{ profile: "other_market", label: "Other", domain: "cn_equity", allowed_execution_modes: ["paper", "live"], option_overlay_enabled: true }]), draftObserved, { strategy_profile: "other_market" }, ""), /account_settings_strategy_rejected/);
 assert.throws(() => __test.assertAccountDraftPatch(draftProfiles, draftObserved, { option_overlay_enabled: true }, ""), /account_settings_option_rejected/);
 assert.throws(() => __test.assertAccountDraftPatch(draftProfiles, { ...draftObserved, draft: { overrides: { strategy_profile: "supported" } } }, { option_overlay_enabled: false }, ""), /account_settings_option_rejected/);
 assert.throws(() => __test.assertAccountDraftPatch(draftProfiles, { ...draftObserved, draft: { overrides: { strategy_profile: "supported", option_overlay_enabled: false } } }, { strategy_profile: "plain" }, ""), /account_settings_option_strategy_conflict/);
 assert.doesNotThrow(() => __test.assertAccountDraftPatch(draftProfiles, { ...draftObserved, draft: { overrides: { option_overlay_enabled: false } } }, { strategy_profile: "plain", option_overlay_enabled: null }, ""));
-const qmtProfiles = __test.normalizeStrategyProfilesPayload([
-  { profile: "with_options", label: "With", domain: "cn_equity", allowed_execution_modes: ["paper", "live"], option_overlay_enabled: true },
-]);
-for (const [platform, profiles, config] of [
-  ["qmt", qmtProfiles, { supported_domains: ["cn_equity"] }],
-]) {
-  const bound = { platform, config, draft: { status: "current", overrides: { strategy_profile: "with_options" } } };
-  assert.throws(() => __test.assertAccountDraftPatch(profiles, bound, { option_overlay_enabled: true }, ""), /account_settings_option_rejected/, platform);
-  assert.doesNotThrow(() => __test.assertAccountDraftPatch(profiles, { ...bound, draft: { status: "current", overrides: { strategy_profile: "with_options", option_overlay_enabled: true } } }, { option_overlay_enabled: null }, ""));
-}
 const conflictProfiles = __test.normalizeStrategyProfilesPayload([
   { profile: "with_options", label: "With", domain: "us_equity", allowed_execution_modes: ["paper", "live"], option_overlay_enabled: true },
   { profile: "plain", label: "Plain", domain: "us_equity", allowed_execution_modes: ["paper"], option_overlay_enabled: false },
@@ -123,8 +113,6 @@ const dcaProfiles = __test.normalizeStrategyProfilesPayload([
 ]);
 const dcaObserved = { platform: "longbridge", config: { supported_domains: ["us_equity"] }, draft: { status: "current", overrides: {} } };
 assert.equal(__test.accountDraftStrategyChoices("longbridge", dcaObserved.config, dcaProfiles).find((item) => item.profile === dcaProfileA).dca_supported, true);
-assert.equal(__test.accountDraftStrategyChoices("qmt", { supported_domains: ["us_equity"] }, dcaProfiles).some((item) => item.dca_supported), false,
-  "DCA capability is scoped to supported platforms and does not trust a candidate label");
 const dcaCurrentOnly = __test.normalizeStrategyProfilesPayload([
   { profile: dcaProfileA, label: "DCA A", domain: "us_equity", allowed_execution_modes: ["dry_run"] },
 ]);
@@ -1075,16 +1063,6 @@ const unknownStrategy = await call("/api/account-settings", {
   },
 });
 assert.equal(unknownStrategy.status, 400);
-const crossMarket = await call("/api/account-settings", {
-  method: "POST",
-  body: {
-    platform: "longbridge", key: "sg",
-    expected_draft_revision: missedRead.body.draft.revision,
-    identity: missedRead.body.identity,
-    overrides: { strategy_profile: "cn_industry_etf_rotation" },
-  },
-});
-assert.equal(crossMarket.status, 400);
 assert.equal(outbound, outboundBeforeStrategy);
 const plainStrategy = await call("/api/account-settings", {
   method: "POST",

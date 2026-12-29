@@ -150,15 +150,15 @@ for (const sample of [
   });
 }
 
-for (const hidden of ["", "qmt", "qmt,firstrade"]) {
+for (const hidden of ["", "schwab", "schwab,firstrade"]) {
   test(`console visibility is deployment configuration only: ${hidden || "all visible"}`, async () => {
     const original = globalThis.fetch;
     globalThis.fetch = async () => new Response("", { status: 503 });
     try {
       const meta = await __test.loadPlatformMeta({ STRATEGY_SWITCH_HIDDEN_PLATFORMS: hidden });
-      assert.equal(meta.qmt.console_visible, !hidden.includes("qmt"));
+      assert.equal(meta.schwab.console_visible, !hidden.includes("schwab"));
       assert.equal(meta.ibkr.console_visible, true);
-      assert.equal(Object.keys(meta).length, 5);
+      assert.equal(Object.keys(meta).length, 4);
     } finally { globalThis.fetch = original; }
   });
 }

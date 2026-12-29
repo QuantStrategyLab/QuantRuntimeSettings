@@ -33,7 +33,7 @@ const OTHER_TOKEN_NAMES = [
   "RUNTIME_SETTINGS_DISPATCH_TOKEN",
 ];
 
-const ALLOWED_PLATFORMS = new Set(["ibkr", "schwab", "firstrade", "longbridge", "qmt"]);
+const ALLOWED_PLATFORMS = new Set(["ibkr", "schwab", "firstrade", "longbridge"]);
 const ACCOUNT_PARAM_PATTERN = /^[A-Za-z0-9._:/-]{1,128}$/;
 const OBSERVATION_ROLES = new Set(["active", "paused", "snapshot_only", "archived"]);
 const RISK_TIERS = new Set(["CAPITAL_PRESERVATION", "BALANCED_COMPOUNDING", "GROWTH_COMPOUNDING"]);
