@@ -97,7 +97,7 @@
       "path": "pyproject.toml",
       "package": "quant-research",
       "source_repo": "QuantResearch",
-      "ref": "c93be2a9c56392e56bf30e83edf06bbfaf2a3a1d"
+      "ref": "4efb978e9392d814db8c091c87e90a34a3953697"
     },
     {
       "consumer_repo": "LongBridgePlatform",
@@ -118,7 +118,7 @@
       "path": "uv.lock",
       "package": "quant-research",
       "source_repo": "QuantResearch",
-      "ref": "c93be2a9c56392e56bf30e83edf06bbfaf2a3a1d"
+      "ref": "4efb978e9392d814db8c091c87e90a34a3953697"
     },
     {
       "consumer_repo": "LongBridgePlatform",
