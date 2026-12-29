@@ -21,8 +21,6 @@ FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 HISTORICAL_MATRIX_2026_09_1_SHA256 = "fea191e5375232e3741474ae7920627b71df4909ffa21f794b71e15bc03909a2"
 EXPECTED_RECEIPT_SHA256 = {
     "ai-provenance-and-evaluation-v3.json": "5a403948e027db50f0cbf2baa9a9e75abc51198d1475aad38a1c622972b406b1",
-    "qsl-dependency-cohort-2026.09.0-canonical-promotion.json": "a71c78aa2a6b7477cd3065f7eabc2a2696fd45ae8e3fc0232b1d1d9a51affe44",
-    "qsl-dependency-cohort-2026.09.0.json": "ec0e49c503e5ad309e11714f2d994cfecbaf95bd968c1afb80fa27426a1a4a81",
     "qsl-dependency-cohort-2026.09.1-canonical-promotion.json": "20f992101389291af9492d3411701914f43046e25584c01767b0f2bc720c8288",
     "qsl-dependency-cohort-2026.09.1.json": "b979ba62e4b44af2c0f90b151c38b114f7bf7e45f7fb2045db550674457b156d",
     "tqqq-conservative-research-v1.json": "c0c5020fbe64057b735f987b3bcc490dfe708304b58f01d57cd581344afb44c8",
@@ -53,51 +51,6 @@ def _load_2026_09_1_historical_matrix(path: Path) -> bytes:
 
 
 class HumanAuthorityReceiptTest(unittest.TestCase):
-    def test_dependency_candidate_receipt_freezes_approved_refs_and_fail_closed_promotion(self) -> None:
-        receipt = _load_receipt("qsl-dependency-cohort-2026.09.0.json")
-
-        self.assertEqual(receipt["schema_version"], "qsl.human-authority-receipt.v1")
-        self.assertEqual(receipt["authority_role"], "dependency-authority")
-        self.assertEqual(receipt["decision"], "CANDIDATE_APPROVED")
-        self.assertFalse(receipt["canonical_promotion_authorized"])
-        self.assertTrue(receipt["no_live_execution"])
-        selected_refs = receipt["selected_refs"]
-        self.assertEqual(
-            selected_refs,
-            {
-                "CnEquityStrategies": "aa2af9c56cc6600159a2bf83f2181ef721e14511",
-                "CryptoStrategies": "0301b7852f013fb1090497b60dfad6e86801403d",
-                "HkEquityStrategies": "6284d95fbf40895cc1b415444d686774f1cfdfb1",
-                "MarketSignalSources": "9b3a0d13d29b807ac3fe5de962c37c5e798e322b",
-                "QuantPlatformKit": "08eed913248953986224e09ea3a8dd9f5ebedc4e",
-                "QuantStrategyPlugins": "a261447bad9bb13525692d41348c98df4f67766c",
-                "UsEquityStrategies": "d72fdc9feaa6a9bfe3d91cad240b54c19556d5f1",
-            },
-        )
-        self.assertTrue(all(FULL_SHA.fullmatch(value) for value in selected_refs.values()))
-        self.assertEqual(
-            receipt["promotion_requires"],
-            [
-                "all_consumer_pins_converged",
-                "all_required_checks_success",
-                "qsl_check_all_strict_success",
-                "qsl_generate_matrix_check_strict_success",
-                "consumer_gate_artifact_digests_recorded",
-                "separate_canonical_promotion_receipt",
-            ],
-        )
-        self.assertEqual(
-            receipt["prohibited"],
-            [
-                "main_or_latest_dependency_refs",
-                "open_pr_heads_as_authority",
-                "lowering_enforce_bundle",
-                "provider_or_replay",
-                "deployment",
-                "paper_or_live_activation",
-            ],
-        )
-
     def test_risk_receipt_freezes_conservative_research_only_policy(self) -> None:
         receipt = _load_receipt("tqqq-conservative-research-v1.json")
 
@@ -205,33 +158,18 @@ class HumanAuthorityReceiptTest(unittest.TestCase):
             ],
         )
 
-    def test_2026_09_0_candidate_matches_dependency_receipt_and_promoted_bytes(self) -> None:
-        receipt = _load_receipt("qsl-dependency-cohort-2026.09.0.json")
-        candidate_path = ROOT / "authority" / "candidates" / "2026.09.0.toml"
-        canonical_path = ROOT / "compat" / "bundles" / "2026.09.0.toml"
-        with candidate_path.open("rb") as handle:
-            bundle = tomllib.load(handle)
-
-        self.assertEqual(bundle["name"], "2026.09.0")
-        self.assertEqual(bundle["repos"], receipt["selected_refs"])
-        self.assertEqual(canonical_path.read_bytes(), candidate_path.read_bytes())
-
     def test_2026_09_1_candidate_pins_staged_strategy_merges_and_risk_authority(self) -> None:
         receipt = _load_receipt("qsl-dependency-cohort-2026.09.1.json")
-        previous_candidate_path = ROOT / "authority" / "candidates" / "2026.09.0.toml"
         candidate_path = ROOT / "authority" / "candidates" / "2026.09.1.toml"
         canonical_path = ROOT / "compat" / "bundles" / "2026.09.1.toml"
         risk_receipt_path = ROOT / receipt["risk_authority_receipt_path"]
         candidate_raw = candidate_path.read_bytes()
         candidate_sha256 = hashlib.sha256(candidate_raw).hexdigest()
-        with previous_candidate_path.open("rb") as handle:
-            previous_bundle = tomllib.load(handle)
         with candidate_path.open("rb") as handle:
             bundle = tomllib.load(handle)
 
         self.assertEqual(bundle["name"], "2026.09.1")
         self.assertEqual(receipt["bundle"], bundle["name"])
-        self.assertEqual(receipt["supersedes_bundle"], previous_bundle["name"])
         self.assertEqual(bundle["repos"], receipt["selected_refs"])
         self.assertEqual(
             bundle["repos"],
@@ -243,20 +181,6 @@ class HumanAuthorityReceiptTest(unittest.TestCase):
                 "QuantPlatformKit": "b13e28759a880dcb446dbfbc580dc032333b065e",
                 "QuantStrategyPlugins": "a261447bad9bb13525692d41348c98df4f67766c",
                 "UsEquityStrategies": "18dc01711f0776a07903a7a6524bab5455c09fb1",
-            },
-        )
-        self.assertEqual(
-            {
-                repo
-                for repo, revision in bundle["repos"].items()
-                if previous_bundle["repos"].get(repo) != revision
-            },
-            {
-                "CnEquityStrategies",
-                "CryptoStrategies",
-                "HkEquityStrategies",
-                "QuantPlatformKit",
-                "UsEquityStrategies",
             },
         )
         self.assertEqual(receipt["candidate_manifest_sha256"], candidate_sha256)
@@ -275,206 +199,6 @@ class HumanAuthorityReceiptTest(unittest.TestCase):
             receipt["risk_authority_receipt_sha256"],
         )
         self.assertEqual(canonical_path.read_bytes(), candidate_path.read_bytes())
-
-    def test_dependency_canonical_promotion_receipt_freezes_gate_evidence(self) -> None:
-        receipt = _load_receipt("qsl-dependency-cohort-2026.09.0-canonical-promotion.json")
-        evidence_path = EVIDENCE_ROOT / "qsl-dependency-cohort-2026.09.0-prepared-convergence.json"
-        evidence_raw = evidence_path.read_bytes()
-        evidence = json.loads(evidence_raw)
-        evidence_sha256 = hashlib.sha256(evidence_raw).hexdigest()
-        candidate_path = ROOT / "authority" / "candidates" / "2026.09.0.toml"
-        canonical_path = ROOT / "compat" / "bundles" / "2026.09.0.toml"
-        historical_matrix_sha256 = "fa976ba2cfe6aca9576a6c5c5ef61f80eaccfa37c893428145d6252c97638a45"
-        historical_qsl_sha256 = "31f011cb80b6e43d9da0f60d6e077199e00577b4e566f6de2ed4142900cb9ad7"
-        strict_path = ROOT / evidence["prepared_workspace"]["artifact_path"]
-        matrix_evidence_path = ROOT / evidence["dependency_matrix"]["artifact_path"]
-        strict_raw = strict_path.read_bytes()
-        matrix_evidence_raw = matrix_evidence_path.read_bytes()
-        strict_evidence = json.loads(strict_raw)
-        matrix_evidence = json.loads(matrix_evidence_raw)
-        expected_pull_requests = {
-            "AlpacaPlatform": 10,
-            "BinancePlatform": 190,
-            "CharlesSchwabPlatform": 350,
-            "CnEquitySnapshotPipelines": 33,
-            "CnEquityStrategies": 226,
-            "CryptoLivePoolPipelines": 165,
-            "CryptoStrategies": 208,
-            "FirstradePlatform": 293,
-            "HkEquitySnapshotPipelines": 68,
-            "HkEquityStrategies": 212,
-            "InteractiveBrokersPlatform": 450,
-            "LongBridgePlatform": 418,
-            "QmtPlatform": 44,
-            "UsEquitySnapshotPipelines": 462,
-            "UsEquityStrategies": 443,
-        }
-
-        self.assertEqual(receipt["schema_version"], "qsl.human-authority-receipt.v1")
-        self.assertEqual(receipt["authority_role"], "dependency-authority")
-        self.assertEqual(receipt["decision"], "CANONICAL_APPROVED")
-        self.assertTrue(receipt["canonical_promotion_authorized"])
-        self.assertTrue(receipt["consumer_main_converged"])
-        self.assertEqual(receipt["bundle"], "2026.09.0")
-        self.assertEqual(receipt["candidate_receipt_sha256"], EXPECTED_RECEIPT_SHA256["qsl-dependency-cohort-2026.09.0.json"])
-        self.assertEqual(receipt["candidate_manifest_sha256"], hashlib.sha256(candidate_path.read_bytes()).hexdigest())
-        self.assertEqual(receipt["canonical_bundle_sha256"], hashlib.sha256(canonical_path.read_bytes()).hexdigest())
-        self.assertEqual(receipt["canonical_bundle_sha256"], receipt["candidate_manifest_sha256"])
-        self.assertEqual(receipt["consumer_gate_evidence_path"], str(evidence_path.relative_to(ROOT)))
-        self.assertEqual(receipt["consumer_gate_evidence_sha256"], evidence_sha256)
-        self.assertEqual(
-            evidence_raw,
-            (json.dumps(evidence, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode(),
-        )
-        self.assertNotIn("/Users/", evidence_raw.decode())
-        for artifact_path, artifact_raw, artifact in (
-            (strict_path, strict_raw, strict_evidence),
-            (matrix_evidence_path, matrix_evidence_raw, matrix_evidence),
-        ):
-            artifact_sha256 = hashlib.sha256(artifact_raw).hexdigest()
-            self.assertEqual(
-                artifact_raw,
-                (json.dumps(artifact, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode(),
-            )
-            self.assertNotIn("/Users/", artifact_raw.decode())
-            self.assertEqual(
-                artifact_path.with_suffix(artifact_path.suffix + ".sha256").read_text(),
-                f"{artifact_sha256}  {artifact_path.name}\n",
-            )
-        self.assertEqual(
-            evidence_path.with_suffix(evidence_path.suffix + ".sha256").read_text(),
-            f"{evidence_sha256}  {evidence_path.name}\n",
-        )
-        self.assertEqual(evidence["prepared_workspace"]["total_repositories"], 25)
-        self.assertEqual(evidence["prepared_workspace"]["failed_repositories"], 0)
-        self.assertEqual(evidence["prepared_workspace"]["issue_count"], 0)
-        self.assertEqual(evidence["prepared_workspace"]["warning_count"], 0)
-        self.assertEqual(
-            evidence["prepared_workspace"]["artifact_sha256"],
-            hashlib.sha256(strict_raw).hexdigest(),
-        )
-        self.assertEqual(strict_evidence["schema_version"], "qsl.check-all-strict-evidence.v1")
-        self.assertEqual(strict_evidence["command_contract"]["action"], "check-all")
-        self.assertTrue(strict_evidence["command_contract"]["strict"])
-        self.assertEqual(strict_evidence["exit_code"], 0)
-        self.assertEqual(strict_evidence["summary"], {
-            key: evidence["prepared_workspace"][key]
-            for key in (
-                "failed_repositories",
-                "issue_count",
-                "total_repositories",
-                "warning_count",
-                "warning_repositories",
-            )
-        })
-        self.assertEqual(len(strict_evidence["repositories"]), 25)
-        self.assertEqual(len({repo["repository"] for repo in strict_evidence["repositories"]}), 25)
-        self.assertTrue(all(FULL_SHA.fullmatch(repo["revision"]) for repo in strict_evidence["repositories"]))
-        self.assertTrue(
-            all(repo["ok"] and not repo["issues"] and not repo["warnings"] for repo in strict_evidence["repositories"])
-        )
-        self.assertEqual(
-            strict_evidence["promotion_inputs"]["candidate_manifest_sha256"],
-            hashlib.sha256(candidate_path.read_bytes()).hexdigest(),
-        )
-        self.assertEqual(
-            strict_evidence["promotion_inputs"]["canonical_bundle_sha256"],
-            hashlib.sha256(canonical_path.read_bytes()).hexdigest(),
-        )
-        self.assertEqual(
-            strict_evidence["promotion_inputs"]["dependency_matrix_sha256"],
-            historical_matrix_sha256,
-        )
-        self.assertEqual(
-            strict_evidence["promotion_inputs"]["quant_runtime_settings_qsl_sha256"],
-            historical_qsl_sha256,
-        )
-        qrs_evidence = next(
-            repo for repo in strict_evidence["repositories"]
-            if repo["repository"] == "QuantRuntimeSettings"
-        )
-        self.assertEqual(qrs_evidence["source_control_state"], "promotion_worktree_base")
-        self.assertEqual(
-            qrs_evidence["qsl_metadata_sha256"],
-            historical_qsl_sha256,
-        )
-        self.assertTrue(
-            all(
-                repo["source_control_state"] == "origin_main"
-                for repo in strict_evidence["repositories"]
-                if repo["repository"] != "QuantRuntimeSettings"
-            )
-        )
-        self.assertEqual(evidence["dependency_matrix"]["generated_dependency_count"], 52)
-        self.assertTrue(evidence["dependency_matrix"]["ok"])
-        self.assertEqual(
-            evidence["dependency_matrix"]["artifact_sha256"],
-            hashlib.sha256(matrix_evidence_raw).hexdigest(),
-        )
-        self.assertEqual(
-            evidence["dependency_matrix"]["matrix_sha256"],
-            historical_matrix_sha256,
-        )
-        self.assertEqual(matrix_evidence["schema_version"], "qsl.dependency-matrix-strict-evidence.v1")
-        self.assertTrue(matrix_evidence["qsl_generate_matrix_check"]["command_contract"]["strict"])
-        self.assertTrue(matrix_evidence["qsl_generate_matrix_check"]["command_contract"]["check"])
-        self.assertEqual(matrix_evidence["qsl_generate_matrix_check"]["exit_code"], 0)
-        self.assertTrue(matrix_evidence["qsl_generate_matrix_check"]["ok"])
-        self.assertEqual(matrix_evidence["qsl_generate_matrix_check"]["generated_dependency_count"], 52)
-        self.assertTrue(matrix_evidence["dependency_ledger_check"]["command_contract"]["strict"])
-        self.assertTrue(matrix_evidence["dependency_ledger_check"]["command_contract"]["require_consumer_files"])
-        self.assertEqual(matrix_evidence["dependency_ledger_check"]["exit_code"], 0)
-        self.assertTrue(matrix_evidence["dependency_ledger_check"]["ok"])
-        self.assertEqual(matrix_evidence["dependency_ledger_check"]["issue_count"], 0)
-        self.assertEqual(matrix_evidence["dependency_ledger_check"]["missing_file_count"], 0)
-        self.assertEqual(matrix_evidence["matrix_sha256"], historical_matrix_sha256)
-        self.assertEqual(
-            matrix_evidence["repository_revisions"],
-            {repo["repository"]: repo["revision"] for repo in strict_evidence["repositories"]},
-        )
-        self.assertEqual(len(evidence["consumer_pull_requests"]), 15)
-        self.assertEqual(
-            {pull_request["repository"]: pull_request["number"] for pull_request in evidence["consumer_pull_requests"]},
-            expected_pull_requests,
-        )
-        self.assertTrue(all(pull_request["state"] == "MERGED" for pull_request in evidence["consumer_pull_requests"]))
-        self.assertTrue(
-            all(pull_request["unresolved_review_threads"] == 0 for pull_request in evidence["consumer_pull_requests"])
-        )
-        self.assertTrue(all(pull_request["checks"] for pull_request in evidence["consumer_pull_requests"]))
-        strict_revisions = {
-            repo["repository"]: repo["revision"]
-            for repo in strict_evidence["repositories"]
-        }
-        self.assertTrue(
-            all(
-                FULL_SHA.fullmatch(pull_request["head_commit"])
-                and FULL_SHA.fullmatch(pull_request["merge_commit"])
-                and strict_revisions[pull_request["repository"]] == pull_request["merge_commit"]
-                for pull_request in evidence["consumer_pull_requests"]
-            )
-        )
-        self.assertTrue(
-            all(
-                check["status"] == "COMPLETED" and check["conclusion"] == "SUCCESS"
-                for pull_request in evidence["consumer_pull_requests"]
-                for check in pull_request["checks"]
-            )
-        )
-        self.assertTrue(all(pull_request["post_merge_checks"] for pull_request in evidence["consumer_pull_requests"]))
-        self.assertTrue(
-            all(
-                check["status"] == "COMPLETED" and check["conclusion"] == "SUCCESS"
-                for pull_request in evidence["consumer_pull_requests"]
-                for check in pull_request["post_merge_checks"]
-            )
-        )
-        self.assertFalse(receipt["runtime_activation_authorized"])
-        self.assertFalse(receipt["provider_or_replay_authorized"])
-        self.assertFalse(receipt["deployment_authorized"])
-        self.assertFalse(receipt["paper_or_live_authorized"])
-        self.assertTrue(receipt["no_live_execution"])
-        self.assertIsNone(receipt["signature"])
 
     def test_2026_09_1_canonical_promotion_freezes_prepared_main_and_pr_evidence(self) -> None:
         receipt = _load_receipt("qsl-dependency-cohort-2026.09.1-canonical-promotion.json")

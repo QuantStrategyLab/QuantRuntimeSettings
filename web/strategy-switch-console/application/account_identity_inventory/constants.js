@@ -120,9 +120,6 @@ export const TABLE_SPECS = Object.freeze([
     "result_json", "stopped_at"],
   { copy: ["target_id", "source_revision", "action", "requested_at", "phase", "dispatch_result", "workflow_run_id", "workflow_run_attempt",
     "updated_at", "source_identity_sha256", "runtime_identity_sha256", "stopped_at"], json: ["identity_json", "result_json"] }),
-  // Keyed by a console login: rows are located by digest, the login is not exported.
-  c("ux1_research_slot", 14, ["login"], ["login", "revision", "draft_json", "fingerprint", "preview_json", "intent_json", "job_json"],
-    { copy: ["revision", "fingerprint"], json: ["job_json"], opaque: ["draft_json", "preview_json", "intent_json"], actorKey: true }),
   c("runtime_cycle_health_source", 14, ["source_id"], ["source_id", "target_id", "binding_fingerprint", "configuration_sha256",
     "authority_revision", "required_from", "observed_at", "observation_json", "observation_sha256", "received_at", "checkpoint_revision"],
   { copy: ["target_id", "binding_fingerprint", "configuration_sha256", "authority_revision", "required_from", "observed_at",

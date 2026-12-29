@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 """Cross-platform daily digest aggregator (evidence in → render out).
 
-Collects only platforms/strategies that actually ran from:
-  1) candidates JSON file / DIGEST_CANDIDATES_JSON (preferred; producer-authored)
-  2) optional GitHub Actions workflow conclusions (allowlisted; existence only —
-     fill/order counts stay unknown unless a candidate row supplies them)
-
 Does not trade, does not embed tokens, does not invent missing platforms.
 Aggregation keys include account/target identity. Source read failures are
 recorded in coverage/receipt and must not render as “link healthy / no runs”.
@@ -21,7 +16,6 @@ import sys
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
@@ -222,52 +216,6 @@ def candidate_store_failures() -> list[dict[str, str]]:
     if state != "failed" or reason not in CANDIDATE_STORE_FAILURE_REASONS:
         reason = "candidate_store_outcome_missing" if not state else "candidate_store_outcome_invalid"
     return [{"source_kind": "candidate_store", "reason_code": reason}]
-
-
-def _gh_api_get(url: str, token: str) -> Any:
-    from digest_github_collector import _gh_api_get as _collector_gh_api_get
-
-    return _collector_gh_api_get(url, token)
-
-
-def business_day_utc_window(business_day: str) -> tuple[datetime, datetime]:
-    from digest_github_collector import business_day_utc_window as _business_day_utc_window
-
-    return _business_day_utc_window(business_day)
-
-
-def default_workflow_allowlist(config: Mapping[str, Any]) -> list[dict[str, str]]:
-    from digest_github_collector import default_workflow_allowlist as _default_workflow_allowlist
-
-    return _default_workflow_allowlist(config)
-
-
-def collect_from_github_workflows(
-    *,
-    business_day: str,
-    config: Mapping[str, Any],
-    token: str | None = None,
-    allowlist: Sequence[Mapping[str, str]] | None = None,
-):
-    import digest_github_collector
-
-    return digest_github_collector.collect_from_github_workflows(
-        business_day=business_day,
-        config=config,
-        token=token,
-        allowlist=allowlist,
-        gh_api_get=_gh_api_get,
-        allowlist_loader=default_workflow_allowlist,
-        utc_window=business_day_utc_window,
-    )
-
-
-def __getattr__(name: str) -> Any:
-    if name == "GithubEvidenceResult":
-        from digest_github_collector import GithubEvidenceResult
-
-        return GithubEvidenceResult
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _merge_count_field(
@@ -539,7 +487,6 @@ def collect_digest_runs(
     business_day: str,
     config: Mapping[str, Any],
     candidates_path: Path | None = None,
-    include_github: bool = True,
     locale: str = "zh",
     candidate_failures: Sequence[Mapping[str, str]] | None = None,
 ) -> CollectResult:
@@ -596,19 +543,11 @@ def collect_digest_runs(
                 "strategy_label": str(row.get("strategy_label") or ""), "target_key": key,
                 "account_hint": str(row.get("account_hint") or ""), "reason_code": reason,
             })
-    if include_github:
-        github_result = collect_from_github_workflows(
-            business_day=business_day, config=config
-        )
-    else:
-        github_result = SimpleNamespace(
-            rows=[], failures=[], sources_queried=0, sources_matched=0
-        )
     notification_summary = None
     if consolidation_enabled():
         merged, notification_summary = adapter.aggregate(file_rows, expected)
     else:
-        merged = merge_candidates(file_rows, github_result.rows)
+        merged = merge_candidates(file_rows)
     enriched = enrich_candidate_labels(merged, config, locale=locale)
     # Approved private bindings may supply the broker identity independently of
     # producer rows. Match all binding axes; never borrow another target's label.
@@ -636,10 +575,6 @@ def collect_digest_runs(
         candidates_configured=candidates_configured,
         candidates_loaded=candidates_loaded,
         candidates_count=len(file_rows),
-        github_enabled=include_github,
-        github_sources_queried=github_result.sources_queried,
-        github_sources_matched=github_result.sources_matched,
-        github_failures=tuple(github_result.failures),
         candidate_failures=tuple(store_failures),
         stale_candidates=tuple(stale_notes),
         missing_targets=tuple(missing_targets),
@@ -698,7 +633,6 @@ def build_digest_payload(
     business_day: str | None = None,
     locale: str | None = None,
     candidates_path: Path | None = None,
-    include_github: bool = True,
     config_path: Path | None = None,
     layout: str | None = None,
     config: Mapping[str, Any] | None = None,
@@ -713,7 +647,6 @@ def build_digest_payload(
         business_day=day,
         config=config,
         candidates_path=candidates_path,
-        include_github=include_github,
         locale=loc,
         candidate_failures=candidate_failures,
     )
@@ -773,9 +706,7 @@ def build_receipt(
         receipt["notification_summary"] = dict(collected.notification_summary or {})
         if receipt["notification_summary"].get("run_count_unknown"):
             receipt["run_count"] = None
-    # B11-b: additive dual-write of delivery axes (projection only).
-    # Legacy Actions receipt path only; the Cloud Run digest runtime calls
-    # build_digest_payload(..., render_text=False) and never invoke build_receipt().
+    # Only the local receipt projection uses delivery axes.
     import daily_digest_delivery_axes as delivery_axes
 
     return delivery_axes.attach_delivery_axes(receipt)
@@ -788,11 +719,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--business-day", default=os.environ.get("DIGEST_BUSINESS_DAY"))
     parser.add_argument("--locale", default=None)
     parser.add_argument("--candidates", type=Path, default=None)
-    parser.add_argument(
-        "--no-github",
-        action="store_true",
-        help="Do not query GitHub Actions workflow conclusions.",
-    )
     parser.add_argument(
         "--platform-config",
         type=Path,
@@ -817,7 +743,6 @@ def main(argv: list[str] | None = None) -> int:
         business_day=args.business_day,
         locale=args.locale,
         candidates_path=args.candidates,
-        include_github=not args.no_github,
         config_path=args.platform_config,
     )
     if args.write_text:

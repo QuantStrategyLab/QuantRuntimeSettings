@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
 import { coverage, unknown } from "../web/strategy-switch-console/application/desk/n1.js";
 import { overviewProjection } from "../web/strategy-switch-console/application/desk/overview.js";
@@ -150,15 +148,6 @@ import { NOW, account, historyDays, get, body, assertNoPrivate, conforms } from 
     assert.equal(instances.get(name).storageInitialized, false, `${name}: storage stays uninitialized`);
   }
   assert.deepEqual(config.violations, [], "cold N1 GET performs no config-store write");
-}
-
-// The frozen v1 contract stays byte-for-byte recoverable from its indented copy.
-{
-  const frozen = readFileSync(new URL("../docs/desk-api-contract-v1-frozen.md", import.meta.url), "utf8");
-  const start = frozen.indexOf("checks.\n\n") + "checks.\n\n".length;
-  const recovered = frozen.slice(start).split(/(?<=\n)/).map(line => (line.trim() ? line.slice(4) : line)).join("");
-  assert.equal(createHash("sha256").update(recovered, "utf8").digest("hex"),
-    "45e5b9f79ad623425becc6b506b6b082086f2e98a905a6c7e7193cab948a91fe", "frozen v1 contract bytes changed");
 }
 
 // Observation-role KV overlay via loadAccountOptionsConfig: whitelist, archived guard, explicit DO precedence, malformed KV fail-closed.

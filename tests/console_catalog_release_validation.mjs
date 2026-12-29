@@ -105,11 +105,7 @@ test("the deploy renderer pins account-facts, runtime-daily and external-flow fl
       if (example === undefined) copyFileSync(template, join(directory, "wrangler.toml.example"));
       else writeFileSync(join(directory, "wrangler.toml.example"), example, "utf8");
       const env = { ...process.env, WORKER_DIR: directory, STRATEGY_SWITCH_CONFIG_KV_NAMESPACE_ID: "synthetic-kv-id", CLOUDFLARE_ACCOUNT_ID: "synthetic-account-id" };
-      for (const key of ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_WRANGLER_CONFIG_TOML", "UX1_RESEARCH_JOB_TOKEN"]) delete env[key];
-      env.UX1_PREVIEW_MODE = "";
-      env.UX1_UES_REVISION = "";
-      env.UX1_RUNTIME_EPOCH = "";
-      env.UX1_EXPECTED_EVIDENCE_HASHES = "";
+      for (const key of ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_WRANGLER_CONFIG_TOML"]) delete env[key];
       if (flag === undefined) delete env.ACCOUNT_FACTS_READ_MODEL_ENABLED;
       else env.ACCOUNT_FACTS_READ_MODEL_ENABLED = flag;
       if (token === undefined) delete env.ACCOUNT_FACTS_SYNC_TOKEN;

@@ -4,10 +4,11 @@ import * as constants from "../web/strategy-switch-console/application/strategy_
 import * as helpers from "../web/strategy-switch-console/application/strategy_health_snapshot/helpers.js";
 import { loadWorkerSurface, stripComments, surfaceImportsModule } from "./helpers/worker_surface.mjs";
 
-const surface = await loadWorkerSurface();
+const surface = await loadWorkerSurface({ applicationModules: ["application/execution_evidence_snapshot/helpers.js"] });
+assert.ok(surfaceImportsModule(surface, "execution_evidence_snapshot/helpers.js"));
 for (const layer of ["constants.js", "helpers.js"]) {
   assert.equal(
-    surfaceImportsModule(surface, `strategy_health_snapshot/${layer}`),
+    surface.extraSource.includes(`../strategy_health_snapshot/${layer}`),
     true,
     `Worker stack imports strategy_health_snapshot/${layer}`,
   );

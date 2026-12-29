@@ -164,33 +164,6 @@ class SchwabDigestWordingTests(unittest.TestCase):
         self.assertIn("未接入统计", text)
         self.assertIsNone(aggregator.digest.global_total_fills(payload))
 
-    def test_dry_run_never_resolves_credentials_or_sends(self):
-        import send_daily_digest_telegram as sender
-        from test_daily_digest_ux import config
-        for mode in ("immediate", "daily_digest"):
-            for locale in ("zh", "en"):
-                with self.subTest(mode=mode, locale=locale), tempfile.TemporaryDirectory() as tmp:
-                    candidates, receipt_path = Path(tmp) / "candidates.json", Path(tmp) / "receipt.json"
-                    row = dict(schwab_row(), block_reason={"reason_code": "consecutive_loss_limit_exceeded",
-                        "observed_value": 6, "limit": 5, "order_submitted_this_run": False})
-                    candidates.write_text(json.dumps({"runs": [row]}))
-                    with mock.patch.dict(os.environ, {"QSL_ROUTINE_NOTIFICATION_MODE": mode}, clear=True), \
-                         mock.patch.object(sender.aggregator, "load_platform_config", return_value=config([schwab_row()])), \
-                         mock.patch.object(sender, "resolve_telegram_token") as token, \
-                         mock.patch.object(sender, "resolve_telegram_chat_id") as chat, \
-                         mock.patch.object(sender, "send_telegram_message") as send, \
-                         mock.patch.object(sender.maintenance, "send_strict_telegram") as strict_send, \
-                         mock.patch("urllib.request.urlopen") as network, redirect_stdout(io.StringIO()):
-                        result = sender.main(["--dry-run", "--no-github", "--business-day", DAY,
-                                              "--locale", locale, "--candidates", str(candidates),
-                                              "--write-receipt", str(receipt_path)])
-                    self.assertEqual(result, 0)
-                    receipt = json.loads(receipt_path.read_text())
-                    self.assertFalse(receipt["delivered"])
-                    self.assertTrue(receipt["dry_run"])
-                    self.assertIsNone(receipt["total_fills"])
-                    for boundary in (token, chat, send, strict_send, network):
-                        boundary.assert_not_called()
 
     def test_genuine_missing_stale_and_failed_sources_keep_their_warnings(self):
         for mode in ("immediate", "daily_digest"):

@@ -4,7 +4,6 @@
  */
 
 import { HttpError } from "../http_error.js";
-import { readLimitedUtf8Body } from "../ux1/research.js";
 import {
   ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_AUDIENCE,
   ACCOUNT_SETTINGS_PROFILE_APPLICATION_OIDC_JWKS_URL,
@@ -140,12 +139,63 @@ export async function readGitHubProfileApplicationRequestBody(request) {
     try { return JSON.parse(text); } catch { throw new HttpError("request body must be valid JSON", 400); }
   } catch (error) {
     if (error instanceof HttpError) throw error;
-    if (String(error?.message || "") === "ux1_calculator_body_limit") {
+    if (String(error?.message || "") === "body_limit") {
       throw new HttpError("account_settings_profile_application_body_too_large", 413);
     }
     throw new HttpError("account_settings_profile_application_body_invalid", 400);
   } finally {
     clearTimeout(timeout);
+    controller.signal.removeEventListener("abort", onAbort);
+  }
+}
+
+function abortError() {
+  return new DOMException("The operation was aborted", "AbortError");
+}
+
+function abandonReader(reader) {
+  if (!reader) return;
+  try {
+    const canceling = reader.cancel();
+    if (canceling && typeof canceling.catch === "function") canceling.catch(() => {});
+  } catch {
+    /* cancel failed before returning a promise */
+  }
+}
+
+async function readLimitedUtf8Body(response, maxBytes, controller, abortPromise) {
+  if (!response?.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let received = 0;
+  let text = "";
+  const stopReader = () => {
+    if (!controller.signal.aborted) controller.abort();
+    abandonReader(reader);
+  };
+  const onAbort = () => { abandonReader(reader); };
+  controller.signal.addEventListener("abort", onAbort);
+  try {
+    while (true) {
+      if (controller.signal.aborted) throw abortError();
+      const readPromise = reader.read();
+      readPromise.catch(() => {});
+      const next = await Promise.race([readPromise, abortPromise]);
+      if (next.done) break;
+      const bytes = next.value?.byteLength ?? 0;
+      received += bytes;
+      if (received > maxBytes) {
+        stopReader();
+        throw new Error("body_limit");
+      }
+      text += decoder.decode(next.value, { stream: true });
+    }
+    text += decoder.decode();
+    return text;
+  } catch (error) {
+    stopReader();
+    throw error;
+  } finally {
     controller.signal.removeEventListener("abort", onAbort);
   }
 }

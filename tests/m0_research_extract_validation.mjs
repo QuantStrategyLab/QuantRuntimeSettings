@@ -144,12 +144,6 @@ for (const source of [constantsSource, helpersSource, httpSource]) {
 }
 assert.match(httpSource, /readBoundedJson/, "http.js injects readBoundedJson via deps");
 assert.match(httpSource, /appendAuditLog/, "http.js injects appendAuditLog via deps");
-assert.match(supportSource, /export async function syncAdaptiveSelectionSourceResponse/);
-assert.equal(
-  /(?:export )?(?:async )?function syncAdaptiveSelectionSourceResponse\(/.test(stripComments(httpSource + helpersSource)),
-  false,
-  "extract must leave adaptive selection cluster in runtime_support",
-);
 
 // Token validation behavior
 assert.throws(

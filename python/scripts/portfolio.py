@@ -96,7 +96,7 @@ def _payload(config, expected, rows, outcomes, day, locale):
         path.write_text(json.dumps({'runs': rows}), encoding='utf-8')
         payload, _, _ = aggregator.build_digest_payload(
             business_day=day, locale=locale, candidates_path=path,
-            include_github=False, config=config, candidate_failures=failures, render_text=False,
+            config=config, candidate_failures=failures, render_text=False,
         )
     return payload
 

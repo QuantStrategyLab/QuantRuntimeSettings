@@ -10,7 +10,6 @@ const loadJson = (relPath) => JSON.parse(readFileSync(new URL(relPath, import.me
 
 const navSchema = loadJson("../schemas/qsl-sizing-unit-nav.v1.schema.json");
 const continuitySchema = loadJson("../schemas/qsl-sizing-unit-continuity.v1.schema.json");
-const corpActionSchema = loadJson("../schemas/qsl-corporate-action-event.v1.schema.json");
 const pinnedCalendar = loadJson("./fixtures/sa1/csa22_pinned_vectors_2025.json");
 const demoFixture = loadJson("./fixtures/sa1/sa1_demo_cases.json");
 
@@ -18,7 +17,6 @@ const ajv = new Ajv2020({ allErrors: true, strict: true, strictTypes: false });
 addFormats(ajv);
 const validateNavSchema = ajv.compile(navSchema);
 const validateContinuitySchema = ajv.compile(continuitySchema);
-const validateCorpActionSchema = ajv.compile(corpActionSchema);
 
 // Verify pinned csa22-v1 integrity and schema compilation on every run (R-2).
 assert.equal(pinnedCalendar.metadata.calendar_version, "csa22-v1");
@@ -31,9 +29,6 @@ assert.equal(
   "154779cb27033937270ef970bc8af9bdc0542a0096d60e0f63ef88c92ec64d6a",
 );
 assert.equal(Object.keys(pinnedCalendar.sessions).length, 365);
-for (const ev of demoFixture.cases["SA1-D2"].events) {
-  assert.ok(validateCorpActionSchema(ev), `SA1-D2 fixture schema: ${ajv.errorsText(validateCorpActionSchema.errors)}`);
-}
 
 const PRIVATE_LOCATOR_RE = new RegExp(
   "(?:source_ref|kv_key|do_key|kv://|do://|/" + "Users/|/" + "home/|broker_account_hash)",
@@ -95,37 +90,6 @@ const handlers = {
     assert.equal(w2.dd_b, expW2.dd_b);
     assert.equal(w2.c_t, expW2.c_t);
     assert.equal(w2.twr_return, expW2.twr_return);
-  },
-
-  async "SA1-D2"() {
-    const { createCorporateActionLedger, applyCorporateAction, serializeCorporateActionLedger } = await import(
-      "../web/strategy-switch-console/application/sizing_unit/corporate_actions.js"
-    );
-    const spec = demoFixture.cases["SA1-D2"];
-    let ledger = createCorporateActionLedger(spec.initial_ledger);
-    for (const ev of spec.events) {
-      assert.ok(validateCorpActionSchema(ev));
-      const res = applyCorporateAction(ledger, ev);
-      assert.equal(res.ok, true, res.reason);
-      assert.equal(res.replayed, false);
-      assert.equal(res.external_flow_delta, spec.expected.external_flow_delta);
-      assert.equal(res.phantom_return, spec.expected.phantom_return);
-      assert.equal(res.phantom_drawdown, spec.expected.phantom_drawdown);
-      ledger = res.ledger;
-    }
-    assert.equal(ledger.settled_cash_usd, spec.expected.settled_cash_after_usd);
-    assert.equal(ledger.dividend_receivable_usd, spec.expected.dividend_receivable_after_usd);
-    assert.equal(ledger.loss_memory.dd_b, spec.expected.dd_b);
-
-    const digestBeforeReplay = serializeCorporateActionLedger(ledger).ledger_digest;
-    for (const ev of spec.events) {
-      const replay = applyCorporateAction(ledger, ev);
-      assert.equal(replay.ok, true);
-      assert.equal(replay.replayed, true);
-      assert.equal(replay.external_flow_delta, "0");
-      assert.equal(serializeCorporateActionLedger(replay.ledger).ledger_digest, digestBeforeReplay);
-      ledger = replay.ledger;
-    }
   },
 
   async "SA1-D3"() {

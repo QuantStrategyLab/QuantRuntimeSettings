@@ -19,7 +19,7 @@ const SQL_GROUPS = {
   6: ["account_period_return", "account_daily_native_return"], 7: ["account_external_flow"],
   8: ["account_executions", "account_execution_reports"], 9: ["binance_detail_daily"], 10: ["account_diagnosis_tasks"],
   11: ["research_promotion_applications"], 12: ["human_decision_record", "human_decision_material", "human_decision_source_material"],
-  13: ["hk_stop_request"], 14: ["ux1_research_slot", "runtime_cycle_health_source", "runtime_cycle_health_checkpoint",
+  13: ["hk_stop_request"], 14: ["runtime_cycle_health_source", "runtime_cycle_health_checkpoint",
     "runtime_cycle_health_incident", "runtime_cycle_health_attempt", "credential_maintenance_metadata", "credential_maintenance_delivery",
     "credential_rotation_operations", "credential_rotation_requests", "credential_rotation_factors", "credential_rotation_throttle",
     "credential_rotation_audit"],
@@ -58,7 +58,6 @@ const PENDING_FAMILIES = {
   research_promotion_applications: family(["applied_paused", "rejected"], ["approved", "claimed"]),
   // Record `rejected` and resolve `applied`/`protected` leave every open query.
   hk_stop_request: family(["applied", "rejected", "protected"], ["intent", "hold", "reserved", "accepted", "partial", "stopped"]),
-  ux1_research_slot: family(["succeeded", "failed"], ["queued", "running"]),
   // secretRotation.js: `*_unknown` states stay unknown until reconciled.
   credential_rotation_operations: family(["finalized", "canceled", "failed"], ["staged"]),
   credential_maintenance_delivery: family(["delivered"], ["reserved"]),
@@ -801,12 +800,6 @@ function pendingFrom(objects, kv) {
       for (const row of result.tables[table]?.rows || []) {
         push(table, row.projection_error ? { unreadable: row.projection_error } : read(row), { object: result.object, table, pk: row.pk });
       }
-    }
-    // A UX1 slot without stored job state holds no operation.
-    for (const row of result.tables.ux1_research_slot?.rows || []) {
-      const job = row.columns?.job_json;
-      if (!row.projection_error && (job?.state === "null" || job?.column_absent)) continue;
-      push("ux1_research_slot", row.projection_error ? { unreadable: row.projection_error } : jsonStatus(job), { object: result.object, table: "ux1_research_slot", pk: row.pk });
     }
     // Decision material stays pending until a decision record names it.
     const decided = new Set((result.tables.human_decision_record?.rows || []).map(row => JSON.stringify([row.columns?.kind, row.columns?.subject_id, row.columns?.material_key ?? null])));

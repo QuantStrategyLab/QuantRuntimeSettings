@@ -42,7 +42,7 @@ def render(rows, *, layout="v1", contents=None, failed=False, locale="zh"):
             os.environ["DIGEST_CANDIDATES_STORE_STATUS"] = "failed"
             os.environ["DIGEST_CANDIDATES_STORE_REASON"] = "candidate_store_copy_failed"
         return aggregator.build_digest_payload(
-            business_day=DAY, candidates_path=path, include_github=False,
+            business_day=DAY, candidates_path=path,
             locale=locale, layout=layout,
         )
 
@@ -109,32 +109,6 @@ class DailyDigestFillEvidenceTests(unittest.TestCase):
         self.assertIn("未知", text)
         self.assertIsNone(aggregator.digest.global_total_fills(payload))
 
-    def test_absent_unreadable_and_stale_counts_with_run_existence_stay_unknown(self):
-        stubs = five_accounts()
-        for row in stubs:
-            row.update(fill_count=None, order_count=None, field_status={},
-                       evidence_provenance="github_workflow_stub")
-        github = aggregator.GithubEvidenceResult(rows=stubs, sources_queried=5, sources_matched=5)
-        for kind in ("absent", "unreadable", "stale"):
-            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {}, clear=True):
-                path = Path(tmp) / "synthetic.json"
-                if kind == "absent":
-                    path = None
-                elif kind == "unreadable":
-                    path.write_text("{invalid")
-                    os.environ["DIGEST_CANDIDATES_STORE_STATUS"] = "failed"
-                else:
-                    rows = five_accounts()
-                    for row in rows:
-                        row["business_day"] = "2026-10-13"
-                    path.write_text(json.dumps({"runs": rows}))
-                with mock.patch.object(aggregator, "collect_from_github_workflows", return_value=github):
-                    payload, text, _ = aggregator.build_digest_payload(
-                        business_day=DAY, candidates_path=path, include_github=True, locale="zh",
-                    )
-                self.assertEqual(text.count("数据缺失："), 10 if kind == "stale" else 5)
-                self.assertIn("证据未覆盖", text)
-                self.assertIsNone(aggregator.digest.global_total_fills(payload))
 
     def test_legacy_explicit_zero_and_thin_rows_remain_supported(self):
         rows = five_accounts()[:1]

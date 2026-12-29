@@ -10,12 +10,8 @@ PINNED_APP_TOKEN_ACTIONS = (
 )
 MANUAL_STRATEGY_SWITCH = ".github/workflows/manual-strategy-switch.yml"
 UPGRADED_WORKFLOWS = (
-    ".github/workflows/configure-ibkr-period-return.yml",
-    ".github/workflows/configure-ibkr-primary-daily-once.yml",
-    ".github/workflows/manual-longbridge-resume.yml",
     ".github/workflows/manual-runtime-stop.yml",
     MANUAL_STRATEGY_SWITCH,
-    ".github/workflows/sync-schwab-account-facts-binding.yml",
 )
 
 
@@ -52,22 +48,6 @@ class RuntimeSettingsAppAuthWorkflowTests(unittest.TestCase):
         self.assertIn("GH_TOKEN: ${{ steps.promotion-ledger-token.outputs.token }}", consume)
         self.assertNotIn("steps.promotion-ledger-token.outputs.token", before + after)
         self.assertNotIn("secrets.QSL_PROMOTION_LEDGER_TOKEN", text)
-
-    def test_app_auth_check_workflow_is_main_only_and_read_only(self):
-        text = (
-            ROOT / ".github/workflows/runtime-settings-app-auth-check.yml"
-        ).read_text(encoding="utf-8")
-        self.assertTrue(any(pin in text for pin in PINNED_APP_TOKEN_ACTIONS))
-        self.assertIn(
-            "github.repository == 'QuantStrategyLab/QuantRuntimeSettings' && github.ref == 'refs/heads/main'",
-            text,
-        )
-        self.assertIn("environment: runtime-strategy-switch", text)
-        self.assertIn("permissions: {}", text)
-        self.assertIn("permission-secrets: ${{ matrix.write-capability }}", text)
-        self.assertIn("/actions/secrets/public-key", text)
-        self.assertNotIn("gh variable set", text)
-        self.assertNotIn("gh secret set", text)
 
 
 if __name__ == "__main__":

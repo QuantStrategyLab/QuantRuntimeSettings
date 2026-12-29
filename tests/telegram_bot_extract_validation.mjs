@@ -66,7 +66,7 @@ const FORBIDDEN_NAME = new RegExp(`^(?:${[
   "WebSocket", "EventSource", "importScripts", "eval", "Function", "require", "process", "globalThis",
   "(?:save|record|sync|dispatch|approve|claim|accept|revise|apply|confirm|stop|resume|rotate|delete|put|write|append)[A-Z_]\\w*",
   "\\w*(?:Switch|RuntimeStop|OwnerDecision|ResearchPromotion|Reconciliation|RiskProfile|AccountSettings|AdminConfig|ObservationRole|CashFlow|CredentialRotation)\\w*",
-  "ux1\\w*", "readonlyVerify\\w*", "readonly_verify\\w*", "isReadonlyVerify\\w*", "\\w*[Tt]oken\\w*", "KV", "DurableObject",
+  "readonlyVerify\\w*", "readonly_verify\\w*", "isReadonlyVerify\\w*", "\\w*[Tt]oken\\w*", "KV", "DurableObject",
 ].join("|")})$`);
 const ALLOWED_NAMED = new Set(["deskSwitchTargetsResponse"]); // contains "Switch" but is the read-only targets projection.
 
