@@ -179,6 +179,11 @@ function pilotPower({ record, ops, service, available, controls }: Facts): "on" 
   return current?.permit === "disabled" && current.jobs_paused === true && ops?.runtime?.enabled !== true ? "off" : null;
 }
 
+/** No practice run was approved at the last report, and nobody asked for anything since. Real money needs current evidence. */
+function practiceNotStarted({ service, record, pending }: Facts): boolean {
+  return service === "paper" && !pending && record?.status.run.registered === false;
+}
+
 /** The same evidence as one word for the headline of the page. */
 export function programState(facts: Facts, warned: boolean): ProgramBrief["state"] {
   const { record, controls, state } = facts;
@@ -190,6 +195,7 @@ export function programState(facts: Facts, warned: boolean): ProgramBrief["state
   if (record === undefined) return "loading";
   if (!facts.pending && pilotNotStarted(facts)) return "not_started";
   const power = pilotPower(facts);
+  if (power !== "on" && practiceNotStarted(facts)) return "not_started";
   if (power === "off") return controls?.awaiting === "registration" || record?.status.run.registered === false ? "not_started" : "stopped";
   return power === "on" ? warned ? "warned" : "running" : "unknown";
 }
@@ -204,6 +210,7 @@ export function pilotSentence(facts: Facts, warned: boolean): Sentence {
   if (record === undefined) return { text: "Reading the trading status…", tone: "quiet" };
   if (!facts.pending && pilotNotStarted(facts)) return { text: "Not started yet. No trading program has ever reported here.", tone: "quiet" };
   const power = pilotPower(facts);
+  if (power !== "on" && practiceNotStarted(facts)) return { text: "Not started yet.", tone: "quiet" };
   if (power === "on") return warned ? { text: "Running, but something needs a look.", tone: "warn" } : { text: "Running normally.", tone: "good" };
   if (power === "off") return { text: "Paused.", tone: "quiet" };
   return { text: "State unknown. It may still be trading.", tone: "warn" };

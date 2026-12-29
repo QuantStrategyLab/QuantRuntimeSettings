@@ -170,9 +170,14 @@ def _weekly_mark(report):
     return [f'Weekly check · {verdict} vs mix since start · USD {dollars:+,.2f} · {pp:+.2f} pp']
 
 
+def _never_started(report):
+    """The console knows the members of the LIVE book, and there are none."""
+    return type(report.get('accounts')) is int and report['accounts'] == 0 and report.get('value') is None
+
+
 def portfolio_headlines(context, business_day):
     report = context.get('report') if isinstance(context, Mapping) else None
-    if not isinstance(report, Mapping):
+    if not isinstance(report, Mapping) or _never_started(report):
         return []
     date = report.get('as_of')
     value = report.get('value')

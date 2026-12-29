@@ -163,7 +163,7 @@ async function reports(env, deps, { scope, facts, now, day, review, sources }) {
 export async function digestReport(env, deps, inputs) {
   const { session, portfolios: [live] } = await reports(env, deps, { ...inputs, sources: ["LIVE"] });
   const latest = live.points.at(-1);
-  return { session, as_of: live.as_of, start: live.start, restarts: live.restarts,
+  return { session, accounts: live.accounts, as_of: live.as_of, start: live.start, restarts: live.restarts,
     value: latest?.value ?? null, index: latest?.index ?? null, earned: latest?.earned ?? null,
     drawdown: latest?.drawdown ?? null, mix: latest?.mix?.index ?? null, weight: live.weight,
     ...live.pilot, deposit: live.booked?.deposit ?? null, withdrawal: live.booked?.withdrawal ?? null,
