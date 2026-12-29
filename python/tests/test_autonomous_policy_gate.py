@@ -105,7 +105,7 @@ class AutonomousPolicyGateTest(unittest.TestCase):
             "digest_algorithm": "sha256",
             "strategy": {
                 "id": "soxl-signal",
-                "source_id": "us-equity-strategies",
+                "source_id": "quant-strategies",
                 "revision": self._revision("a"),
                 "artifact_sha256": self._sha("b"),
             },
@@ -115,8 +115,8 @@ class AutonomousPolicyGateTest(unittest.TestCase):
             "target": {"id": "ibkr-us", "platform_id": "interactive-brokers"},
             "dependencies": {
                 "qpk": {"id": "quant-platform-kit", "revision": self._revision("3"), "artifact_sha256": self._sha("4")},
-                "strategy": {"id": "us-equity-strategies", "revision": self._revision("a"), "artifact_sha256": self._sha("5")},
-                "pipeline": {"id": "us-equity-snapshot-pipelines", "revision": self._revision("6"), "artifact_sha256": self._sha("7")},
+                "strategy": {"id": "quant-strategies", "revision": self._revision("a"), "artifact_sha256": self._sha("5")},
+                "pipeline": {"id": "quant-research", "revision": self._revision("6"), "artifact_sha256": self._sha("7")},
                 "platform": {"id": "interactive-brokers", "revision": self._revision("8"), "artifact_sha256": self._sha("9")},
             },
         }

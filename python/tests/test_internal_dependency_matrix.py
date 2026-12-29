@@ -22,13 +22,13 @@ class InternalDependencyMatrixTest(unittest.TestCase):
     def test_parse_dependency_pins_from_requirements_and_pyproject_text(self):
         text = """
 quant-platform-kit @ git+https://github.com/QuantStrategyLab/QuantPlatformKit.git@v0.7.35
-  "us-equity-strategies @ git+https://github.com/QuantStrategyLab/UsEquityStrategies.git@abc123",
+  "quant-strategies @ git+https://github.com/QuantStrategyLab/QuantStrategies.git@abc123",
 """
 
         pins = check_internal_dependency_matrix.parse_dependency_pins("ExamplePlatform", "requirements.txt", text)
 
-        self.assertEqual([pin.package for pin in pins], ["quant-platform-kit", "us-equity-strategies"])
-        self.assertEqual([pin.source_repo for pin in pins], ["QuantPlatformKit", "UsEquityStrategies"])
+        self.assertEqual([pin.package for pin in pins], ["quant-platform-kit", "quant-strategies"])
+        self.assertEqual([pin.source_repo for pin in pins], ["QuantPlatformKit", "QuantStrategies"])
         self.assertEqual([pin.ref for pin in pins], ["v0.7.35", "abc123"])
 
     def test_parse_dependency_pins_from_uv_lock_text(self):
@@ -153,8 +153,8 @@ dependencies = [
             "FirstradePlatform",
             "InteractiveBrokersPlatform",
             "LongBridgePlatform",
-            "UsEquityStrategies",
-            "UsEquitySnapshotPipelines",
+            "QuantStrategies",
+            "QuantResearch",
         }
         matrix_pins = check_internal_dependency_matrix.load_matrix(ROOT / "internal_dependency_matrix.json")
         refs = {
@@ -180,12 +180,12 @@ dependencies = [
         uesp_strategy_refs = {
             (pin.consumer_repo, pin.path): pin.ref
             for pin in matrix_pins
-            if pin.consumer_repo == "UsEquitySnapshotPipelines"
-            and pin.source_repo == "UsEquityStrategies"
+            if pin.consumer_repo == "QuantResearch"
+            and pin.source_repo == "QuantStrategies"
         }
         self.assertEqual(
             set(uesp_strategy_refs),
-            {("UsEquitySnapshotPipelines", path) for path in ("pyproject.toml", "uv.lock")},
+            {("QuantResearch", path) for path in ("pyproject.toml", "uv.lock")},
         )
         self.assertEqual(len(set(uesp_strategy_refs.values())), 1)
         self.assertRegex(next(iter(uesp_strategy_refs.values())), r"^[0-9a-f]{40}$")
@@ -248,7 +248,7 @@ dependencies = [
         projects_root = self._make_projects_root(
             {
                 "ExampleA/pyproject.toml": "quant-platform-kit @ git+https://github.com/QuantStrategyLab/QuantPlatformKit.git@a11",
-                "ExampleB/requirements.txt": "us-equity-strategies @ git+https://github.com/QuantStrategyLab/UsEquityStrategies.git@b22",
+                "ExampleB/requirements.txt": "quant-strategies @ git+https://github.com/QuantStrategyLab/QuantStrategies.git@b22",
                 "ExampleB/requirements-lock.txt": "cn-equity-strategies @ git+https://github.com/QuantStrategyLab/CnEquityStrategies.git@c33",
             }
         )
@@ -259,13 +259,13 @@ dependencies = [
         self.assertEqual(rows, [
             ("ExampleA", "pyproject.toml", "quant-platform-kit", "QuantPlatformKit", "a11"),
             ("ExampleB", "requirements-lock.txt", "cn-equity-strategies", "CnEquityStrategies", "c33"),
-            ("ExampleB", "requirements.txt", "us-equity-strategies", "UsEquityStrategies", "b22"),
+            ("ExampleB", "requirements.txt", "quant-strategies", "QuantStrategies", "b22"),
         ])
 
     def test_sync_rewrites_matrix_with_stable_order(self):
         projects_root = self._make_projects_root(
             {
-                "ExampleB/requirements.txt": "us-equity-strategies @ git+https://github.com/QuantStrategyLab/UsEquityStrategies.git@b22",
+                "ExampleB/requirements.txt": "quant-strategies @ git+https://github.com/QuantStrategyLab/QuantStrategies.git@b22",
                 "ExampleA/pyproject.toml": "quant-platform-kit @ git+https://github.com/QuantStrategyLab/QuantPlatformKit.git@a11",
             }
         )
@@ -278,8 +278,8 @@ dependencies = [
                 '    {\n'
                 '      "consumer_repo": "ExampleB",\n'
                 '      "path": "requirements.txt",\n'
-                '      "package": "us-equity-strategies",\n'
-                '      "source_repo": "UsEquityStrategies",\n'
+                '      "package": "quant-strategies",\n'
+                '      "source_repo": "QuantStrategies",\n'
                 '      "ref": "b22"\n'
                 "    }\n"
                 "  ]\n"
