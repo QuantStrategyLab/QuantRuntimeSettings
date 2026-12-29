@@ -29,13 +29,12 @@ export function RiskChangeDrawer({ open, targetName, from, to, busy, error, bloc
   return (
     <>
       <Drawer open={open} title={toTier ? `Save ${toTier.en} preference` : "Risk level"}
-        subtitle={`${targetName} · Account preference`} onClose={onClose}
+        subtitle={`${targetName}`} onClose={onClose}
         footer={<><button type="button" className="mrd-v5pill" onClick={onClose}>Cancel</button><button type="button" className="mrd-v5pill mrd-v5solid" disabled={!checked || busy || blockedReason !== null} onClick={() => setConfirm(true)}>Next</button></>}>
-        <p className="mrd-v5steps"><span className="mrd-v5step-on"><i>1</i>Review</span><span><i>2</i>Confirm</span></p>
         <table className="mrd-v5diff"><thead><tr><th /><th>Now</th><th>After</th></tr></thead>
           <tbody>
-            <tr><td>Risk level</td><td className="mrd-v5was">{fromTier ? fromTier.en : "—"}</td><td className="mrd-v5now">{toTier ? toTier.en : "—"}</td></tr>
-            <tr><td>Drawdown budget</td><td className="mrd-v5was">{fromTier?.budget ?? "—"}</td><td className="mrd-v5now">{toTier?.budget ?? "—"}</td></tr>
+            <tr><td>Risk level</td><td>{fromTier ? fromTier.en : "—"}</td><td className="mrd-v5now">{toTier ? toTier.en : "—"}</td></tr>
+            <tr><td>Drawdown budget</td><td>{fromTier?.budget ?? "—"}</td><td className="mrd-v5now">{toTier?.budget ?? "—"}</td></tr>
           </tbody></table>
         <label className="mrd-v5check"><input type="checkbox" checked={checked} disabled={blockedReason !== null} onChange={event => setChecked(event.target.checked)} /><span>I understand this saves a preference. The signed trading tier stays in effect.</span></label>
         {blockedReason ? <p className="mrd-v5note" role="status" data-blocked="true">{blockedReason}</p> : null}

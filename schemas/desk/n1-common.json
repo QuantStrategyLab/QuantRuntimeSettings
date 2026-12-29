@@ -322,6 +322,29 @@
       ],
       "additionalProperties": false
     },
+    "Holdings": {
+      "type": ["object", "null"],
+      "properties": {
+        "date": {"$ref": "https://schemas.example.invalid/qsl/desk/common.json#/$defs/Date"},
+        "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "label": {"type": "string", "minLength": 1},
+              "tone": {"enum": ["a", "b", "c", "open", "hatched"]},
+              "value": {"type": "number", "exclusiveMinimum": 0}
+            },
+            "required": ["id", "label", "tone", "value"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["date", "currency", "groups"],
+      "additionalProperties": false
+    },
     "Fingerprint": {
       "type": "object",
       "properties": {

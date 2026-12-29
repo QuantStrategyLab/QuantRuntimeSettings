@@ -115,7 +115,7 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
         </button>
       </div>
       {flowsState === "ready" && flows.length > 0 ? (
-        <ul className="mrd-v5list" data-testid="cash-flow-list" style={{ listStyle: "none", padding: 0, margin: "8px 0" }}>
+        <ul data-testid="cash-flow-list">
           {flows.map(flow => {
             const unpinnedCross = isCrossCurrencyUnpinned(flow, accountCurrency);
             const liveRate = unpinnedCross ? livePairRate(flow.currency, accountCurrency, usdRates) : null;
@@ -125,17 +125,17 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
             const editingFx = fxEdit?.id === flow.id;
             const suggestedRate = liveRate !== null ? String(liveRate) : "";
             return (
-              <li key={flow.id} className="mrd-v5setting" style={{ flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+              <li key={flow.id} className="mrd-v5setting">
                 <span>
-                  {flow.date} · {flow.type === "deposit" ? "Deposit" : "Withdrawal"} · {hideAmounts ? "••••" : signed}
+                  {flow.date}, {flow.type === "deposit" ? "Deposit" : "Withdrawal"}, {hideAmounts ? "••••" : signed}
                   {" "}
                   <span className="mrd-v5tag">{flow.origin}</span>
                   {flow.fx_conversion ? <> <span className="mrd-v5tag">{`FX ${flow.fx_conversion.rate} → ${flow.fx_conversion.to}`}</span></> : null}
                   {autoLiveFx ? <> <span className="mrd-v5tag">{`Auto FX ${liveRate} → ${accountCurrency}`}</span></> : null}
-                  {mismatch ? <> <span className="mrd-v5tag mrd-v5attn">Currency mismatch · not applied</span></> : null}
-                  {flow.note ? <> · {flow.note}</> : null}
+                  {mismatch ? <> <span className="mrd-v5tag mrd-v5attn">Currency mismatch, not applied</span></> : null}
+                  {flow.note ? <>, {flow.note}</> : null}
                 </span>
-                <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                <span className="mrd-acts">
                   {unpinnedCross && !editingFx ? (
                     <button
                       type="button"
@@ -195,8 +195,8 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
                   ) : null}
                 </span>
                 {editingFx ? (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", width: "100%" }}>
-                    <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: "0.85em" }}>
+                  <div className="mrd-acts">
+                    <label className="mrd-acts">
                       <span>{`1 ${flow.currency} =`}</span>
                       <input
                         type="number"
@@ -206,7 +206,6 @@ export function CashFlowsSection({ open, targetId, accountCurrency, hideAmounts,
                         disabled={cfBusy}
                         onChange={e => setFxEdit({ id: flow.id, rate: e.target.value })}
                         placeholder="0.1285"
-                        style={{ width: 96 }}
                       />
                       <span>{accountCurrency}</span>
                     </label>

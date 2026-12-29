@@ -1,6 +1,7 @@
 // Each part gets one plain sentence. Whatever needs a person stays in sight; the evidence behind it folds.
 import type { ReactNode } from "react";
 import { formatAge, formatAgo } from "../format";
+import type { ProgramBrief } from "./headlineModel.ts";
 import { explainReason, monitorText } from "./pilot-reasons";
 import {
   display, pilotFreshness, pilotNotStarted, sampleFields,
@@ -167,22 +168,44 @@ const STOPS: Record<StopState, string> = {
 
 export type Sentence = { text: string; tone: "good" | "quiet" | "warn" | "block" };
 
+/** On or off, but only when the permission, the planned runs and the server's switch all say so. */
+function pilotPower({ record, ops, service, available, controls }: Facts): "on" | "off" | null {
+  if (!available) return null;
+  const { current } = record?.status ?? {};
+  if (service === "paper") {
+    return controls?.permit === "enabled" && controls.jobs === "enabled" ? "on" : controls?.permit === "disabled" && controls.jobs === "paused" ? "off" : null;
+  }
+  if (current?.permit === "enabled" && current.jobs_paused === false && ops?.runtime?.enabled === true) return "on";
+  return current?.permit === "disabled" && current.jobs_paused === true && ops?.runtime?.enabled !== true ? "off" : null;
+}
+
+/** The same evidence as one word for the headline of the page. */
+export function programState(facts: Facts, warned: boolean): ProgramBrief["state"] {
+  const { record, controls, state } = facts;
+  if (state === "not_confirmed") return "unconfirmed";
+  // Also from an older report: only newer evidence closes an emergency.
+  const steps = record?.status.controls;
+  if (steps?.open_emergency || steps?.zero_check_pending) return "emergency";
+  if (state) return state === "stopped" ? "stopped" : "stopping";
+  if (record === undefined) return "loading";
+  if (!facts.pending && pilotNotStarted(facts)) return "not_started";
+  const power = pilotPower(facts);
+  if (power === "off") return controls?.awaiting === "registration" || record?.status.run.registered === false ? "not_started" : "stopped";
+  return power === "on" ? warned ? "warned" : "running" : "unknown";
+}
+
 /** One sentence. Only complete, current and matching evidence may say that trading is on or off. */
 export function pilotSentence(facts: Facts, warned: boolean): Sentence {
-  const { record, ops, service, available, controls, state } = facts;
+  const { record, ops, state } = facts;
   if (state) {
     const kind = ops?.stops[0]?.kind ?? record?.status.stops?.[0]?.kind;
     return { text: state === "stopped" && kind === "pause" ? "Paused." : STOPS[state], tone: state === "stopped" ? "quiet" : state === "not_confirmed" ? "block" : "warn" };
   }
   if (record === undefined) return { text: "Reading the trading status…", tone: "quiet" };
   if (!facts.pending && pilotNotStarted(facts)) return { text: "Not started yet. No trading program has ever reported here.", tone: "quiet" };
-  const { current } = record?.status ?? {};
-  const on = service === "paper" ? controls?.permit === "enabled" && controls.jobs === "enabled"
-    : current?.permit === "enabled" && current.jobs_paused === false && ops?.runtime?.enabled === true;
-  const off = service === "paper" ? controls?.permit === "disabled" && controls.jobs === "paused"
-    : current?.permit === "disabled" && current.jobs_paused === true && ops?.runtime?.enabled !== true;
-  if (available && on) return warned ? { text: "Running, but something needs a look.", tone: "warn" } : { text: "Running normally.", tone: "good" };
-  if (available && off) return { text: "Paused.", tone: "quiet" };
+  const power = pilotPower(facts);
+  if (power === "on") return warned ? { text: "Running, but something needs a look.", tone: "warn" } : { text: "Running normally.", tone: "good" };
+  if (power === "off") return { text: "Paused.", tone: "quiet" };
   return { text: "State unknown. It may still be trading.", tone: "warn" };
 }
 
@@ -200,42 +223,42 @@ export function Warnings({ texts }: { texts: string[] }) {
 function DeliveryHealth({ value }: { value?: Delivery }) {
   if (!value) return <div>Alert delivery unknown</div>;
   return <div>
-    Alert delivery · {value.pending} pending · {value.failed} failed · {value.overdue} overdue at start
-    {value.pending > 0 && ` · Oldest pending ${formatAge(value.oldest_pending_seconds) ?? "age unknown"}`}
+    Alert delivery: {value.pending} pending, {value.failed} failed, {value.overdue} overdue at start
+    {value.pending > 0 && `, Oldest pending ${formatAge(value.oldest_pending_seconds) ?? "age unknown"}`}
   </div>;
 }
 
 function CallRow({ call }: { call: Call }) {
   return <div>
-    <time dateTime={call.at}>{call.at}</time> · {call.outcome.replaceAll("_", " ")} · Orders {call.orders.join(", ")}
+    <time dateTime={call.at}>{call.at}</time>, {call.outcome.replaceAll("_", " ")}, Orders {call.orders.join(", ")}
     {call.reasons.map(code => {
       const { owner, text } = explainReason(code);
-      return <div key={code}>{owner ? "Needs you" : "Retries by itself"} · {text} ({code})</div>;
+      return <div key={code}>{owner ? "Needs you" : "Retries by itself"}, {text} ({code})</div>;
     })}
   </div>;
 }
 
 function DecisionRow({ item: { action, result, reason, at } }: { item: Decision }) {
-  return <div>{action} · {result} · {reason} · <time dateTime={at}>{at}</time></div>;
+  return <div>{action}, {result}, {reason}, <time dateTime={at}>{at}</time></div>;
 }
 
 function readback({ permit_disabled, jobs_paused }: StopResult) {
-  return `Permit disabled ${display(permit_disabled)} · Jobs paused ${display(jobs_paused)}`;
+  return `Permit disabled ${display(permit_disabled)}, Jobs paused ${display(jobs_paused)}`;
 }
 
 function StopEvidence({ row: { stop, result, historical } }: { row: StopRow }) {
   const { requested_at, confirmed_at, check, kind, phase } = stop;
   const evidence = result?.check;
   return <div>
-    <strong>{kind === "emergency" ? "Emergency stop" : "Pause"} · Relay {phase === "rejected" ? "refused" : phase}{historical && " · History"}</strong>
-    <div>Requested {requested_at}{confirmed_at && ` · Cancel All confirmed ${confirmed_at}`}</div>
-    {check && <div>Zero check · Relay {check.phase === "rejected" ? "refused" : check.phase} · {check.requested_at}</div>}
-    {result && <div>Readback {result.at} · {readback(result)}</div>}
+    <strong>{kind === "emergency" ? "Emergency stop" : "Pause"}, Relay {phase === "rejected" ? "refused" : phase}{historical && ", History"}</strong>
+    <div>Requested {requested_at}{confirmed_at && `, Cancel All confirmed ${confirmed_at}`}</div>
+    {check && <div>Zero check: Relay {check.phase === "rejected" ? "refused" : check.phase}, {check.requested_at}</div>}
+    {result && <div>Readback {result.at}, {readback(result)}</div>}
     {evidence && <div>
-      {!evidence.check_id ? "Automatic samples" : evidence.check_id === check?.request_id ? "Requested samples" : "Other check · historical"}
-      {evidence.samples.map((sample, index) => <div key={index}>Sample {index + 1} · {sample.sampled_at}
+      {!evidence.check_id ? "Automatic samples" : evidence.check_id === check?.request_id ? "Requested samples" : "Other check, historical"}
+      {evidence.samples.map((sample, index) => <div key={index}>Sample {index + 1}, {sample.sampled_at}
         <dl>{sampleFields.map(key => <div key={key}><dt>{key.replaceAll("_", " ")}</dt>
-          <dd>{display(sample[key])} · {sample.reasons[key] ?? "no reason"}</dd></div>)}</dl>
+          <dd>{display(sample[key])}, {sample.reasons[key] ?? "no reason"}</dd></div>)}</dl>
       </div>)}
     </div>}
   </div>;
@@ -244,10 +267,10 @@ function StopEvidence({ row: { stop, result, historical } }: { row: StopRow }) {
 function Requests({ ops, stops }: { ops?: Operations; stops: StopRow[] }) {
   return <>
     {stops.map(row => <StopEvidence key={row.stop.request_id} row={row} />)}
-    {ops && !ops.complete && <div>Recent stops only · Older requests omitted</div>}
+    {ops && !ops.complete && <div>Recent stops only, Older requests omitted</div>}
     {!!ops?.decisions?.length && <div>
       <strong>Recent decision requests ({ops.decisions.length})</strong>
-      {ops.decisions.map(row => <div key={row.request_id}>{row.operation} · Relay {row.phase === "rejected" ? "refused" : row.phase} · {row.requested_at}</div>)}
+      {ops.decisions.map(row => <div key={row.request_id}>{row.operation}, Relay {row.phase === "rejected" ? "refused" : row.phase}, {row.requested_at}</div>)}
       {approvalSteps} Check PR expiry (up to 24 hours, or session close for registration).
     </div>}
   </>;
@@ -264,23 +287,23 @@ export function PilotDetails({ stops, children, ...facts }: Facts & { stops: Sto
   const historical = !available || !current || current.snapshot_historical;
   return <details className="mrd-pilot-evidence mrd-pilot-status">
     <summary>Details</summary>
-    {service === "paper" ? <div>Permit {(controls?.permit ?? "unknown").replaceAll("_", " ")} · Jobs {controls?.jobs ?? "unknown"}{controls?.awaiting && ` · Awaiting ${controls.awaiting}`}</div>
-      : <div>Permit {(available && current?.permit || "unknown").replaceAll("_", " ")} · Scheduler paused {display(available ? current?.jobs_paused : null)}</div>}
-    <div>As of {record.status.controls?.as_of ?? record.generated_at} · Source {display(current?.source)} · {display(current?.at)}</div>
-    <div>Generated {record.generated_at} · Sampled {display(snapshot.sampled_at)} · Scheduler read {display(current?.jobs_at)}{session === "unknown" && " · Session unknown"}</div>
+    {service === "paper" ? <div>Permit {(controls?.permit ?? "unknown").replaceAll("_", " ")}, Jobs {controls?.jobs ?? "unknown"}{controls?.awaiting && `, Awaiting ${controls.awaiting}`}</div>
+      : <div>Permit {(available && current?.permit || "unknown").replaceAll("_", " ")}, Scheduler paused {display(available ? current?.jobs_paused : null)}</div>}
+    <div>As of {record.status.controls?.as_of ?? record.generated_at}, Source {display(current?.source)}, {display(current?.at)}</div>
+    <div>Generated {record.generated_at}, Sampled {display(snapshot.sampled_at)}, Scheduler read {display(current?.jobs_at)}{session === "unknown" && ", Session unknown"}</div>
     <DeliveryHealth value={delivery} />
     {record.heartbeat && <div>Heartbeat {record.heartbeat.checked_at}{monitor.delivery && record.heartbeat.delivery && <DeliveryHealth value={record.heartbeat.delivery} />}</div>}
-    <div>Monitor {monitor.last_run_at} · {monitorText(monitor)}</div>
-    <div>Registration at sync · {display(run.registered)}</div>
-    <div>Approval valid until · {display(approval.valid_until)}</div>
-    <div>Stop history · {display(stop.last_kind)} · {display(stop.last_result)} · {display(stop.at)}</div>
+    <div>Monitor {monitor.last_run_at}, {monitorText(monitor)}</div>
+    <div>Registration at sync: {display(run.registered)}</div>
+    <div>Approval valid until: {display(approval.valid_until)}</div>
+    <div>Stop history: {display(stop.last_kind)}, {display(stop.last_result)}, {display(stop.at)}</div>
     {controls?.open_emergency && !controls.zero_check_pending && <div>No pending zero check reported by QIO.</div>}
     <Requests ops={ops} stops={stops} />
     <strong>Recent calls ({calls?.length ?? 0})</strong>
     {calls?.length ? calls.map((call, index) => <CallRow key={index} call={call} />) : <div>Call history unavailable or empty</div>}
     {service === "paper" && <><strong>Recent decisions ({decisions.length})</strong>
       {decisions.length ? decisions.map((item, index) => <DecisionRow key={index} item={item} />) : <div>Decision history unavailable or empty</div>}</>}
-    <strong>{historical ? "Historical snapshot" : "Snapshot"} · {display(snapshot.sampled_at)}</strong>
+    <strong>{historical ? "Historical snapshot" : "Snapshot"}: {display(snapshot.sampled_at)}</strong>
     <dl>{fields.filter(([key]) => Object.hasOwn(snapshot.fields, key)).map(([key, label]) => <div key={key}><dt>{label}</dt>
       <dd>{display(snapshot.fields[key])}{snapshot.fields[key] === null && snapshot.reasons[key] && ` (${snapshot.reasons[key]})`}</dd></div>)}</dl>
     {children}

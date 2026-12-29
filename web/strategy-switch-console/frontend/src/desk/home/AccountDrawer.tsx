@@ -8,6 +8,7 @@ import { accountUse } from "./accountState.ts";
 import { CashFlowsSection, type CashFlowEntryInput, type CashFlowsReadResult } from "./CashFlowsSection";
 import { Drawer } from "./Drawer";
 import { accountIdentifier, accountName, accountRoleBadge, accountRunStateLabel, strategyDisplayName } from "./model.ts";
+import { Legend } from "./Money";
 import { moneyText, wholeDigits } from "./portfolioModel.ts";
 import { convertToBase } from "../fx.ts";
 
@@ -57,6 +58,7 @@ export function AccountDrawer({ t, open, row, base, usdRates, hidden, timeZone, 
         {own === null ? <span className="mrd-v5unk">{t("acct.no_value")}</span> : converted === null ? own : moneyText(converted, base, { hidden, digits: wholeDigits(converted) })}
         {converted !== null ? <small>{own}</small> : null}
       </p>
+      <Legend groups={row.holdings?.groups ?? []} amount={group => moneyText(group.value, row.holdings?.currency ?? base, { hidden, digits: 0 })} />
       {paper ? <p className="mrd-v5note">{t("acct.paper_note")}</p> : <AccountMode key={row.target_id} row={row} t={t} {...mode} />}
       {onRecordCashFlow && nav && !paper ? (
         <CashFlowsSection open={open} targetId={row.target_id} accountCurrency={nav.currency} hideAmounts={hidden} usdRates={usdRates}
@@ -64,7 +66,7 @@ export function AccountDrawer({ t, open, row, base, usdRates, hidden, timeZone, 
       ) : null}
       <details className="mrd-fold">
         <summary>{t("acct.details")}</summary>
-        <dl className="mrd-v5kv">{facts.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+        <dl className="mrd-facts">{facts.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
         <RuntimeObservation row={row} />
         <p className="mrd-v5note">{t("acct.times", { zone: zoneLabel(zone) })}</p>
       </details>

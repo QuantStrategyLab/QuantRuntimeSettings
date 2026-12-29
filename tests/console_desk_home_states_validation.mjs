@@ -62,7 +62,7 @@ const page = ({ results = {}, route = {}, stopOpen = false } = {}) => {
 };
 /** One area of the page; every area is rendered, only the chosen one is visible. */
 const area = (html, id) => html.split(/(?=<div class="mrd-area"|<dialog)/).find(part => part.includes(`data-area="${id}"`)) ?? "";
-const tokens = html => { const part = area(html, "accounts"); return part.slice(part.indexOf('id="desk-tokens"')); };
+const tokens = html => { const part = area(html, "settings"); return part.slice(part.indexOf('id="desk-tokens"')); };
 
 // 1. A failed credentials read is unknown in the token section and in the to-do list, never an empty list.
 {
@@ -70,7 +70,7 @@ const tokens = html => { const part = area(html, "accounts"); return part.slice(
   const failed = page({ results: { credentials: "failed" } });
   assert.ok(tokens(failed).includes(unknown) && tokens(failed).includes('data-unknown="true"'), "the token section says unknown");
   assert.equal(tokens(failed).includes("No login tokens to show"), false, "it is not an empty list");
-  assert.ok(area(failed, "overview").includes("1 thing needs your decision") && area(failed, "overview").includes("not every source could be checked"), "the to-do list says it is incomplete");
+  assert.ok(area(failed, "overview").includes(DESK_EN["head.todo"]) && area(failed, "overview").includes(DESK_EN["todo.partial_more"]), "the to-do list says it is incomplete");
   const ok = page();
   assert.equal(ok.includes(unknown), false, "a good read shows no unknown state");
   assert.ok(tokens(ok).includes("IBKR Flex"));
@@ -85,7 +85,8 @@ const tokens = html => { const part = area(html, "accounts"); return part.slice(
   }
   const failed = page({ results: { overview: "failed" } });
   for (const id of ["overview", "accounts", "settings"]) assert.equal(area(failed, id).split("Retry").length - 1, 1, `${id} offers one retry`);
-  assert.match(area(failed, "overview"), /How it is going/, "the result still shows");
+  assert.match(area(failed, "overview"), /data-line="me"/, "the result still shows");
+  assert.doesNotMatch(area(failed, "overview"), /Nothing for you to do|Running\./, "and the headline does not call that good");
   assert.match(area(failed, "settings"), /Sign out/, "signing out still works");
 }
 
@@ -206,7 +207,7 @@ const leakedKeys = (html) => {
   }
 }
 {
-  const literals = ["All accounts", "How it is going", "Login tokens", "How much may it fall for a while?", "Recent"];
+  const literals = ["Every bar uses the same scale", "Where the money is", "Connections", "How much may it fall for a while?", "What the system did."];
   const target = overviewData.book.value[0].target_id;
   const html = page();
   for (const text of literals) assert.ok(html.includes(text), `the page shows "${text}"`);

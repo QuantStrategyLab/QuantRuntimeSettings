@@ -60,7 +60,7 @@ export function normalizeMarketBenchmarkClose(raw) {
 }
 
 // Independent statement inputs. Never mix these with the legacy price-return curves.
-export const REPORT_FUNDS = Object.freeze("QQQ SHY SPY QLD SCHD GLD IEF XLK DBMF TQQQ SQQQ".split(" "));
+export const REPORT_FUNDS = Object.freeze("QQQ SHY SPY DIA IWM QLD SCHD GLD IEF XLK DBMF TQQQ SQQQ".split(" "));
 export const REPORT_SERIES = new RegExp(`^(raw|split|dividend|volume)\\.(${REPORT_FUNDS.join("|")})$`);
 
 function pointClose(field, close) {

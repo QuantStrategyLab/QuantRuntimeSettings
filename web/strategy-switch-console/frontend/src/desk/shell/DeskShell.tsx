@@ -24,23 +24,20 @@ export interface DeskShellProps {
   /** Offer a refresh while data is not current. */
   onRefresh?: (() => void) | null;
   lock?: ShellLock | null;
-  masked?: boolean;
   area?: DeskArea;
   todo?: number | null;
   showStop?: boolean;
-  onStop?: () => void;
-  onToggleMask?: () => void;
   children: ReactNode;
 }
 
 /** The frame around the one page: the bar with the four areas, notices and the content. */
 export function DeskShell(props: DeskShellProps) {
-  const { lock, nextRun = null, children, mockExitHref = null, onRefresh = null, ...bar } = props;
+  const { lock, nextRun = null, children, mockExitHref = null, onRefresh = null, mock, mockPartial = false, ...bar } = props;
   return (
     <div className="mrd" data-access={lock ? "locked" : "open"}>
       <a className="mrd-skip-link" href="#mrd-main">{props.t("shell.skip_to_main")}</a>
       <div className="mrd-shell-bar"><TopBar {...bar} lock={lock} nextRun={lock ? null : nextRun} /></div>
-      {!lock && props.mock ? <MockBanner t={props.t} scenario={props.mock} partial={Boolean(props.mockPartial)} exitHref={mockExitHref} /> : null}
+      {!lock && mock ? <MockBanner t={props.t} scenario={mock} partial={mockPartial} exitHref={mockExitHref} /> : null}
       <main className="mrd-main" id="mrd-main" tabIndex={-1}>
         {!lock && onRefresh ? <RefreshPrompt t={props.t} onRefresh={onRefresh} /> : null}
         {children}

@@ -25,7 +25,7 @@ const PLACES: Record<string, Place> = {
   decisions: ["overview", "todo"], alerts: ["overview", "todo"], alert: ["overview", "todo"], appr: ["overview", "todo"], todo: ["overview", "todo"],
   controls: ["overview", "controls"],
   accounts: ["accounts"], account: ["accounts"], acct: ["accounts"],
-  health: ["accounts", "tokens"], cred: ["accounts", "tokens"], tokens: ["accounts", "tokens"],
+  health: ["settings", "tokens"], cred: ["settings", "tokens"], tokens: ["settings", "tokens"],
   settings: ["settings"], switch: ["settings"], strategies: ["settings"], strategy: ["settings"], pref: ["settings"],
   risk: ["settings", "loss"], loss: ["settings", "loss"],
   activity: ["activity"], logs: ["activity"], log: ["activity"], run: ["activity"],
@@ -59,10 +59,12 @@ export function parseRoute(hash: string, search = ""): DeskRoute {
   const inSearch = new URLSearchParams(search);
   const fromHash = placeOf(inHash, path.split("/")[0].toLowerCase());
   const params = fromHash ? inHash : inSearch;
-  const [area, focus = null] = fromHash ?? placeOf(inSearch) ?? PLACES.overview;
+  // A named place inside an area also names the area, so an old link still leads to a place that has moved.
+  const inside = PLACES[text(params, "focus") ?? ""];
+  const [area, focus = null] = (inside?.[1] ? inside : null) ?? fromHash ?? placeOf(inSearch) ?? PLACES.overview;
   return {
     area,
-    focus: (text(params, "focus") && PLACES[text(params, "focus")!]?.[1]) || focus,
+    focus,
     account: text(params, "target", "acctd", "acct"),
     decision: text(params, "decision"),
   };

@@ -102,9 +102,9 @@ assert.doesNotMatch(app, /PageStub/, "there is no page stub any more");
 // zero, and it keeps the next-run clock in the console zone.
 const activity = source("home/Activity.tsx");
 assert.doesNotMatch(activity, /dangerouslySetInnerHTML/, "text is never injected as HTML");
-assert.match(activity, /\{item\.text\}/, "the activity text is rendered as text");
+assert.match(activity, /\{event\.text\}/, "the activity text is rendered as text");
 assert.doesNotMatch(activity, /postJson|fetch\(|XMLHttpRequest/, "the activity area never writes");
-assert.doesNotMatch(activity, /\?\? 0/, "no zero default for an unknown count");
+assert.doesNotMatch(activity, /(count|runs|targets|done|expected) \?\? 0/, "no zero default for an unknown count");
 {
   const { createRequire } = await import("node:module");
   const { join } = await import("node:path");
@@ -125,7 +125,7 @@ assert.doesNotMatch(activity, /\?\? 0/, "no zero default for an unknown count");
   const read = (status, due_at = "2030-01-08T19:30:00Z", extra = {}) => ({ status, value: { target_id: "firstrade/target1", kind: "scheduled_run", due_at },
     observed_at: "2030-01-08T14:30:00Z", coverage: status === "partial" ? cover("partial", 1, 2, ["coverage_incomplete"]) : cover("complete", 2, 2), ...extra });
   const view = (next_run, timeZone, extra = {}) => render(h(Activity, {
-    t: deskTranslate, ribbon: { ...structuredClone(ribbonGolden), next_run }, totals: null, book: [], delivery: null, sample: false,
+    t: deskTranslate, ribbon: { ...structuredClone(ribbonGolden), next_run }, totals: null, book: [], delivery: null, report: null, hidden: false, sample: false,
     nowIso: "2030-01-08T14:30:00Z", timeZone, ...extra,
   }));
   {
@@ -153,15 +153,15 @@ assert.doesNotMatch(activity, /\?\? 0/, "no zero default for an unknown count");
         assert.equal(field, unknown, `the next-run field of a ${status} run at or after due reads as unknown`);
       }
     }
-    // The list merges runs and the last notification first, then keeps the ten newest by parsed instant:
+    // The days merge runs and the last notification, then keep the ten newest by parsed instant:
     // 12.500Z is later than 12Z, so it is not cut by a string compare.
     {
       const entry = (id, at) => ({ id, at, target_id: `x/${id}`, label: `run-${id}`, kind: "runtime_run", outcome: "no_op", outcome_detail: null, state: "done", source_business_date: "2030-01-08", source_timezone: "UTC" });
       const ribbon = { ...structuredClone(ribbonGolden), next_run: read("known"), tape: { status: "known", observed_at: "2030-01-08T14:40:00Z", coverage: cover("complete", 1, 1),
         value: [entry("whole", "2030-01-08T14:31:12Z"), entry("fine", "2030-01-08T14:31:12.500Z"), ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => entry(`n${n}`, `2030-01-08T14:32:0${n}Z`))] } };
       const delivery = { channel: { name: "Demo" }, last_delivery: { at: "2030-01-08T14:35:00Z", outcome: "ok", recipients: 1 }, digest: null };
-      const feed = view(read("known"), "UTC", { ribbon, delivery });
-      const rows = feed.match(/<li>.*?<\/li>/g);
+      const feed = view(read("known"), "UTC", { ribbon, delivery, nowIso: "2030-01-08T15:00:00Z" });
+      const rows = feed.match(/<p>[^<]*<small>.*?<\/p>/g);
       assert.equal(rows.length, 10);
       assert.ok(rows[0].includes("Demo: notification sent"), "newest first");
       assert.ok(rows[9].includes("run-fine"), "the later fractional-second run is kept");

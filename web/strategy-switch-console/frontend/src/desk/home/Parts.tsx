@@ -1,6 +1,6 @@
 import type { PortfolioReport } from "../contract/portfolio";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
-import type { IntradayBrief } from "./pilot-cards";
+import type { IntradayBrief } from "./headlineModel.ts";
 
 const PARTS = ["core", "intraday", "trend"] as const;
 
@@ -19,7 +19,7 @@ function intradayTag({ phase, shadow }: IntradayBrief): DeskKey {
 export function Parts({ t, report, intraday }: { t: DeskTranslate; report: PortfolioReport | null; intraday: IntradayBrief | null }) {
   const accounts = (source: "LIVE" | "PAPER") => report?.portfolios.find(item => item.source === source)?.accounts ?? null;
   const live = accounts("LIVE"), paper = accounts("PAPER");
-  const where = [live ? t("set.part.live") : null, paper ? t("set.part.paper") : null].filter(Boolean).join(", ");
+  const where = live && paper ? t("set.part.both") : live ? t("set.part.live") : paper ? t("set.part.paper") : null;
   const core = where ? t("set.part.on", { where }) : t(live === null || paper === null ? "set.part.unread" : "set.part.off");
   const boost = intraday ? intradayTag(intraday) : "set.part.unread";
   const tags = { core, intraday: t(boost, { where: t("set.part.paper") }), trend: t("set.part.unread") };
@@ -27,10 +27,11 @@ export function Parts({ t, report, intraday }: { t: DeskTranslate; report: Portf
   return (
     <ul className="mrd-rows">
       {PARTS.map(part => (
-        <li key={part}><div className="mrd-row">
-          <span className="mrd-row-main"><b>{t(`set.part.${part}`)}</b><small>{t(`set.part.${part}_note`)}</small></span>
-          <span className="mrd-tag" data-unknown={proven[part] ? undefined : "true"}>{tags[part]}</span>
-        </div></li>
+        <li key={part} className="mrd-row">
+          <b>{t(`set.part.${part}`)}</b>
+          <span data-unknown={proven[part] ? undefined : "true"}>{tags[part]}</span>
+          <small>{t(`set.part.${part}_note`)}</small>
+        </li>
       ))}
     </ul>
   );

@@ -1,31 +1,18 @@
 import { useEffect, useState } from "react";
-import type { CSSProperties } from "react";
 import type { DeskTranslate } from "../i18n/index.ts";
-import { freshnessView, isReadExpired, readGeneration, readTimedOut, READ_TIMEOUT_MS } from "./stateModel.ts";
-import type { FreshnessChipState } from "./stateModel.ts";
-
-const col: CSSProperties = { display: "flex", flexDirection: "column", gap: 10, minWidth: 0 };
-const row: CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 };
-const note: CSSProperties = { margin: 0, color: "var(--mrd-ink-3)", fontSize: 12 };
-
-export function SkeletonBlock({ width = "100%", height = 16 }: { width?: number | string; height?: number | string }) {
-  return <span className="mrd-skeleton" style={{ width, height }} aria-hidden="true" />;
-}
+import { isReadExpired, readGeneration, readTimedOut, READ_TIMEOUT_MS } from "./stateModel.ts";
 
 export interface LoadingStateProps {
   t: DeskTranslate;
   /** Accessible label for the busy region. */
   label?: string;
-  /** When the read started; the skeleton becomes a read failure after 10 s. */
+  /** When the read started; after the timeout it becomes a read failure. */
   startedAt?: number;
   timeoutMs?: number;
   onRetry?: () => void;
 }
 
-/**
- * Skeleton loading never shows 0, $0 or an old number: it only draws placeholder
- * bars. After the timeout it becomes an honest, recoverable read failure.
- */
+/** A read under way never shows 0 or an old number. After the timeout it becomes an honest failure with a retry. */
 export function LoadingState({ t, label, startedAt = Date.now(), timeoutMs = READ_TIMEOUT_MS, onRetry }: LoadingStateProps) {
   const generation = readGeneration(startedAt, timeoutMs);
   const [expiredGeneration, setExpiredGeneration] = useState<string | null>(() =>
@@ -41,73 +28,14 @@ export function LoadingState({ t, label, startedAt = Date.now(), timeoutMs = REA
   }, [startedAt, timeoutMs, generation, timedOut]);
 
   if (timedOut) return <RecoverableErrorState t={t} message={t("states.read_failed_after")} onRetry={onRetry} />;
-
-  return (
-    <section className="mrd-card" style={{ ...col, gap: 12 }} aria-busy="true" aria-label={label ?? t("states.loading_skeleton")} data-state="loading">
-      <span className="mrd-label">{t("states.loading")}</span>
-      <SkeletonBlock width={140} height={12} />
-      <SkeletonBlock width="72%" height={22} />
-      <SkeletonBlock width="100%" height={12} />
-      <SkeletonBlock width="88%" height={12} />
-      <SkeletonBlock width="54%" height={12} />
-    </section>
-  );
-}
-
-export function EmptyState({ t, title, body }: { t: DeskTranslate; title?: string; body?: string }) {
-  return (
-    <section className="mrd-card" style={col} data-state="empty" role="status">
-      <span className="mrd-label">{t("states.empty_title")}</span>
-      <p style={{ margin: 0 }}>{title ?? t("states.empty")}</p>
-      {body ? <p style={note}>{body}</p> : null}
-    </section>
-  );
+  return <section className="mrd-state" aria-busy="true" aria-label={label ?? t("states.loading")} data-state="loading"><p>{t("states.loading")}</p></section>;
 }
 
 export function RecoverableErrorState({ t, title, message, onRetry }: { t: DeskTranslate; title?: string; message?: string; onRetry?: () => void }) {
   return (
-    <section className="mrd-card" style={col} data-state="error" role="alert">
-      <span className="mrd-label">{title ?? t("states.error_title")}</span>
-      <p style={{ margin: 0 }}>{message ?? t("states.error")}</p>
-      {onRetry ? (
-        <div style={row}>
-          <button type="button" className="mrd-button" onClick={onRetry}>{t("states.retry")}</button>
-        </div>
-      ) : null}
+    <section className="mrd-state" data-state="error" role="alert">
+      <p>{title ? <b>{title}. </b> : null}{message ?? t("states.error")}</p>
+      {onRetry ? <p><button type="button" className="mrd-v5pill" onClick={onRetry}>{t("states.retry")}</button></p> : null}
     </section>
-  );
-}
-
-export interface StalePartialBannerProps {
-  t: DeskTranslate;
-  ageSeconds?: number | null;
-  included?: number | null;
-  total?: number | null;
-}
-
-/** Stale or partial data keeps its own wording; it never turns green. */
-export function StalePartialBanner({ t, ageSeconds, included, total }: StalePartialBannerProps) {
-  const age = freshnessView({ kind: "read", data_status: "stale", age_seconds: ageSeconds ?? null }).age;
-  const partial = typeof included === "number" && typeof total === "number" && included < total
-    ? t("states.partial_detail", { included, total })
-    : null;
-  return (
-    <div className="mrd-chip" data-tone="unknown" role="status" style={{ whiteSpace: "normal", alignItems: "flex-start" }}>
-      <i aria-hidden="true" />
-      <span>
-        {age ? t("states.stale", { age }) : t("states.stale_no_age")}
-        {partial ? ` · ${partial}` : ""}
-      </span>
-    </div>
-  );
-}
-
-export function FreshnessChip({ state, t }: { state: FreshnessChipState; t: DeskTranslate }) {
-  const view = freshnessView(state);
-  return (
-    <span className="mrd-chip" data-tone={view.tone} role="status" data-freshness={state.kind === "read" ? state.data_status : state.kind}>
-      <i aria-hidden="true" />
-      {t(view.key, { age: view.age ?? "—" })}
-    </span>
   );
 }

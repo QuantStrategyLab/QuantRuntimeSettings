@@ -12,7 +12,7 @@ const [outArg, ...only] = process.argv.slice(2);
 if (!outArg) throw new Error("usage: node scripts/shoot-desk.mjs <outDir> [page...]");
 const out = resolve(outArg);
 mkdirSync(out, { recursive: true });
-const pages = only.length ? only : ["overview", "accounts", "switch", "performance", "alerts", "logs"];
+const pages = only.length ? only : ["overview", "accounts", "settings", "activity"];
 const chrome = process.env.CHROME || "google-chrome";
 
 const server = await preview({ root: new URL("../", import.meta.url).pathname, envDir: false, logLevel: "error", preview: { host: "127.0.0.1", port: 0, strictPort: false, open: false } });

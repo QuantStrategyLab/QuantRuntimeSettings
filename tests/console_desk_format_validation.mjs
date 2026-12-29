@@ -70,8 +70,8 @@ assert.equal(secondsBetween("2026-11-02T14:26:00Z", null), null);
 
 assert.equal(readReasonKey("read_failed"), "read.reason.read_failed");
 assert.equal(readReasonKey("brand_new_reason"), "read.reason.other", "new codes never show raw");
-assert.equal(deskTranslate("config.drift", { count: 2 }), "Drift · 2");
-assert.equal(deskTranslate("freshness.ready", { age: "6 min" }), "All feeds fresh · 6 min ago");
+assert.equal(deskTranslate("states.freshness.stale", { age: "6 min" }), "Data is stale, 6 min ago");
+assert.equal(deskTranslate("head.todo_many", { count: 2 }), "2 things need you.");
 
 // Copy table: no CJK, no forbidden wording.
 const LANGUAGE_NEUTRAL = new Set([
@@ -91,12 +91,12 @@ for (const key of Object.keys(en)) {
     ["not_checked", "No call check was due."], [undefined, "The monitor did not report whether it checked calls."]]) {
     for (const value of [null, 0, 2]) {
       assert.equal(monitorQuiet(counts(state, value)), false);
-      assert.equal(monitorText(counts(state, value)), `Unknown · ${reason}`);
+      assert.equal(monitorText(counts(state, value)), `Unknown. ${reason}`);
     }
   }
   assert.equal(monitorQuiet(counts("checked", null)), false);
   assert.equal(monitorQuiet(counts("checked", 0)), true);
-  assert.equal(monitorText(counts("checked", 0)), "Missing calls 0 · Failed calls 0 · Alerts today 0");
+  assert.equal(monitorText(counts("checked", 0)), "Missing calls 0, Failed calls 0, Alerts today 0");
 }
 // Zoned absolute times use a short month name.
 {

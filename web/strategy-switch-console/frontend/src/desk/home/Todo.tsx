@@ -17,103 +17,96 @@ export interface TodoProps {
   hidden: ReadonlySet<string>;
   onHide: (id: string) => void;
   book: readonly { target_id: string }[];
-  /** Login tokens that need renewal and have no item of their own in `needs`. */
+  /** Broker logins that need renewal and have no item of their own in `needs`. */
   dueTokens: number;
-  /** The login tokens could not be read, so an empty list proves nothing about them. */
+  /** The logins could not be read, so an empty list proves nothing about them. */
   tokensUnread?: boolean;
-  /** A stop on file is not finished; it leads the list. */
-  stopOpen: boolean;
+  /** The headline says already that not everything could be checked. */
+  said?: boolean;
+  /** The decision a link asks for. */
   decision: string | null;
-  /** The list starts open on a wide screen, or when a link leads here. */
-  expanded: boolean;
   /** Clears a dormant account's stored active role; absent when nothing may be written. */
   onSavePaused?: (targetId: string) => Promise<void>;
 }
 
 /** How many entries the list shows; null when the read failed. */
-export function todoCount({ needs, hidden, dueTokens, stopOpen }: Pick<TodoProps, "needs" | "hidden" | "dueTokens" | "stopOpen">): number | null {
+export function todoCount({ needs, hidden, dueTokens }: Pick<TodoProps, "needs" | "hidden" | "dueTokens">): number | null {
   const items = readValue(needs);
-  const extra = (dueTokens ? 1 : 0) + (stopOpen ? 1 : 0);
+  const extra = dueTokens ? 1 : 0;
   return items === null ? extra || null : items.filter(item => !hidden.has(item.id)).length + extra;
 }
 
-export function Todo(props: TodoProps) {
-  const { t, needs, hidden, onHide, book, dueTokens, tokensUnread = false, stopOpen, decision, expanded, onSavePaused } = props;
-  const [toggled, setToggled] = useState<boolean | null>(null);
-  const [saving, setSaving] = useState<{ id: string | null; error: { id: string; reason: string } | null }>({ id: null, error: null });
-  const read = readValue(needs);
-  const linked = (item: NeedsYouItem) => decision !== null && (decisionIdOf(item) === decision || item.id === decision);
-  const items = (read ?? []).filter(item => !hidden.has(item.id)).sort((a, b) => Number(linked(b)) - Number(linked(a)));
-  const count = todoCount(props);
-  const gone = decision !== null && read !== null && !items.some(linked);
-  // A failed or partial read is never "nothing to do".
-  // "not_supported" is permanent: decisions are asked for in Telegram and never listed here. It is no failed check.
-  const missed = tokensUnread || (needs.status !== "known" && needs.coverage.reasons.some(reason => reason !== "not_supported"));
-  const incomplete = read === null ? t("todo.unknown") : missed ? t(count ? "todo.partial_more" : "todo.partial") : null;
-  const critical = items.some(item => item.severity === "critical");
-  const open = toggled ?? (expanded || stopOpen || items.some(linked));
+/** A failed or partial read is never "nothing to do". "not_supported" is permanent: decisions are asked for in Telegram. */
+export const todoUnchecked = (needs: TodoProps["needs"], tokensUnread: boolean) => readValue(needs) === null || tokensUnread
+  || (needs.status !== "known" && needs.coverage.reasons.some(reason => reason !== "not_supported"));
 
-  const savePaused = async (item: NeedsYouItem) => {
+const SHOWN = 3;
+
+function Item({ item, book, linked, onHide, onSavePaused, t }: Pick<TodoProps, "book" | "onHide" | "onSavePaused" | "t"> & { item: NeedsYouItem; linked: boolean }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const place = todoPlace(item, book);
+  const copy = todoCopy(item, t);
+  const settle = Boolean(onSavePaused) && canSavePaused(item);
+  const savePaused = async () => {
     if (!onSavePaused || !item.target_id) return;
-    setSaving({ id: item.id, error: null });
+    setSaving(true);
+    setError(null);
     try {
       await onSavePaused(item.target_id);
-      setSaving({ id: null, error: null });
-    } catch (error) {
-      setSaving({ id: null, error: { id: item.id, reason: error instanceof Error ? error.message : String(error) } });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setSaving(false);
     }
   };
-
   return (
-    <section className="mrd-todo" id="desk-todo" tabIndex={-1} data-count={count ?? "unknown"}>
-      {gone ? <p className="mrd-v5note" role="status" data-decision-missing="true">{t("todo.missing", { id: decision })}</p> : null}
-      {!count ? (
-        <h2 className="mrd-todo-line" data-unknown={incomplete ? "true" : undefined}>{incomplete ?? t("todo.clear")}</h2>
-      ) : (
-        <details open={open} onToggle={event => { if (event.currentTarget.open !== open) setToggled(event.currentTarget.open); }}>
-          <summary><h2>{count === 1 ? t("todo.one") : t("todo.many", { count })}</h2>{critical ? <span className="mrd-tag" data-tone="block">{t("todo.critical")}</span> : null}</summary>
-          {incomplete ? <p className="mrd-v5note" data-unknown="true">{incomplete}</p> : null}
-          <ul>
-            {stopOpen ? (
-              <li data-kind="stop">
-                <div><b>{t("todo.stop_title")}</b><p>{t("todo.stop_detail")}</p></div>
-                <p className="mrd-acts"><a className="mrd-v5pill mrd-v5solid" href={deskHash("overview", { focus: "controls" })}>{t("todo.stop_open")}</a></p>
-              </li>
-            ) : null}
-            {items.map(item => {
-              const place = todoPlace(item, book);
-              const copy = todoCopy(item, t);
-              const settle = Boolean(onSavePaused) && canSavePaused(item);
-              const error = saving.error?.id === item.id ? saving.error.reason : null;
-              return (
-                <li key={item.id} data-kind={item.kind} data-selected-decision={linked(item) ? "true" : undefined}>
-                  <div>
-                    <b>{copy.title}</b>{item.severity === "critical" ? <span className="mrd-tag" data-tone="block">{t("todo.critical")}</span> : null}
-                    <p>{copy.detail}</p>
-                    {settle ? <p className="mrd-v5note">{t("todo.role_note")}</p> : !place ? <p className="mrd-v5note">{t("todo.no_place")}</p> : null}
-                    {error ? <p className="mrd-v5dn" role="alert">{t("todo.role_failed", { reason: error })}</p> : null}
-                    {copy.raw ? <details className="mrd-todo-raw"><summary>{t("todo.details")}</summary>{copy.raw.map(text => <p key={text}>{text}</p>)}</details> : null}
-                  </div>
-                  <p className="mrd-acts">
-                    {settle ? (
-                      <button type="button" className="mrd-v5pill mrd-v5solid" disabled={saving.id === item.id} onClick={() => void savePaused(item)}>{t(saving.id === item.id ? "todo.saving" : "todo.role_action")}</button>
-                    ) : place ? (
-                      <a className="mrd-v5pill mrd-v5solid" href={place.kind === "credentials" ? deskHash("accounts", { focus: "tokens" }) : deskHash("accounts", { account: place.target })}>{t("todo.review")}</a>
-                    ) : null}
-                    <button type="button" className="mrd-v5pill mrd-quiet" title={t("todo.hide_title")} onClick={() => onHide(item.id)}>{t("todo.hide")}</button>
-                  </p>
-                </li>
-              );
-            })}
-            {dueTokens ? (
-              <li data-kind="tokens">
-                <div><b>{dueTokens === 1 ? t("todo.tokens_one") : t("todo.tokens", { count: dueTokens })}</b><p>{t("todo.tokens_detail")}</p></div>
-                <p className="mrd-acts"><a className="mrd-v5pill mrd-v5solid" href={deskHash("accounts", { focus: "tokens" })}>{t("todo.review")}</a></p>
-              </li>
-            ) : null}
-          </ul>
-        </details>
-      )}
+    <li data-kind={item.kind} data-selected-decision={linked ? "true" : undefined}>
+      <div>
+        <h3>{copy.title}{item.severity === "critical" ? <span className="mrd-warn"> {t("todo.critical")}</span> : null}</h3>
+        <p>{copy.detail}{settle ? ` ${t("todo.role_note")}` : place ? "" : ` ${t("todo.no_place")}`}</p>
+        {error ? <p className="mrd-warn" role="alert">{t("todo.role_failed", { reason: error })}</p> : null}
+        {copy.raw ? <details className="mrd-todo-raw"><summary>{t("todo.details")}</summary>{copy.raw.map(text => <p key={text}>{text}</p>)}</details> : null}
+      </div>
+      <div className="mrd-acts">
+        {settle ? (
+          <button type="button" className="mrd-v5pill mrd-v5solid" disabled={saving} onClick={() => void savePaused()}>{t(saving ? "todo.saving" : "todo.role_action")}</button>
+        ) : place ? (
+          <a className="mrd-v5pill mrd-v5solid" href={place.kind === "credentials" ? deskHash("settings", { focus: "tokens" }) : deskHash("accounts", { account: place.target })}>{t(place.kind === "credentials" ? "todo.renew" : "todo.review")}</a>
+        ) : null}
+        <button type="button" className="mrd-link" title={t("todo.hide_title")} onClick={() => onHide(item.id)}>{t("todo.hide")}</button>
+      </div>
+    </li>
+  );
+}
+
+/** What waits for the owner, right below the headline. Nothing is drawn when nothing waits. */
+export function Todo({ t, needs, hidden, onHide, book, dueTokens, tokensUnread = false, said = false, decision, onSavePaused }: TodoProps) {
+  const read = readValue(needs);
+  const linked = (item: NeedsYouItem) => decision !== null && (decisionIdOf(item) === decision || item.id === decision);
+  // The linked item leads, then what is urgent, so neither is ever behind the fold.
+  const rank = (item: NeedsYouItem) => Number(linked(item)) * 2 + Number(item.severity === "critical");
+  const items = (read ?? []).filter(item => !hidden.has(item.id)).sort((a, b) => rank(b) - rank(a));
+  const count = todoCount({ needs, hidden, dueTokens });
+  const gone = decision !== null && read !== null && !items.some(linked);
+  const incomplete = said || !todoUnchecked(needs, tokensUnread) ? null : t(read === null ? "todo.unknown" : count ? "todo.partial_more" : "todo.partial");
+  const rows = [
+    ...items.map(item => <Item key={item.id} item={item} linked={linked(item)} book={book} onHide={onHide} onSavePaused={onSavePaused} t={t} />),
+    ...(dueTokens ? [(
+      <li key="tokens" data-kind="tokens">
+        <div><h3>{dueTokens === 1 ? t("todo.tokens_one") : t("todo.tokens", { count: dueTokens })}</h3><p>{t("todo.tokens_detail")}</p></div>
+        <div className="mrd-acts"><a className="mrd-v5pill mrd-v5solid" href={deskHash("settings", { focus: "tokens" })}>{t("todo.renew")}</a></div>
+      </li>
+    )] : []),
+  ];
+  return (
+    <section className="mrd-todo" id="desk-todo" tabIndex={-1} aria-label={t("todo.label")} data-count={count ?? "unknown"}>
+      {gone ? <p className="mrd-small" role="status" data-decision-missing="true">{t("todo.missing", { id: decision })}</p> : null}
+      {rows.length ? <ul>{rows.slice(0, SHOWN)}</ul> : null}
+      {rows.length > SHOWN ? (
+        <details className="mrd-fold"><summary>{t("todo.more", { count: rows.length - SHOWN })}</summary><ul>{rows.slice(SHOWN)}</ul></details>
+      ) : null}
+      {incomplete ? <p className="mrd-small" data-unknown="true">{incomplete}</p> : null}
     </section>
   );
 }

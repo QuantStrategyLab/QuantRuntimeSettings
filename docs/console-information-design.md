@@ -11,7 +11,7 @@ Only two frontend design requirements are mandatory for all plans and implementa
 
 All other visual choices (layout, colour, shadows, gradients, borders, radius, grids, charts, components, and token usage) are flexible. Hardcoded colours are reported only as warnings by `npm run check:style-guards` in `web/strategy-switch-console/frontend`, which never blocks.
 
-Blocking design checks cover only the two mandatory requirements: `tests/console_desk_shell_validation.mjs` for English-only copy, and `tests/console_tokens_css_validation.mjs` plus the theme section of `tests/console_credential_rotation_ui_validation.mjs` for light and dark colour tokens. `tests/console_tokens_css_validation.mjs` also requires `tokens.css` to remain the only stylesheet declaring `:root` tokens and every `var()` in it to resolve.
+Blocking design checks cover only the two mandatory requirements: `tests/console_desk_shell_validation.mjs` for English-only copy, and `tests/console_tokens_css_validation.mjs` for light and dark colour tokens and their contrast. The latter also requires `tokens.css` to remain the only stylesheet declaring `:root` tokens and every `var()` in it to resolve.
 
 The flat design specification adopted on 2026-11-01 was revoked on 2026-11-02 and no longer applies; existing pages do not need migration.
 
@@ -25,33 +25,36 @@ The console is a single page for one owner who does not need to know the technic
 
 | Area | Question it answers | Content |
 | --- | --- | --- |
-| Overview | What is everything worth, how is it going, do I have to do anything? | Total of all real accounts, to-do list, result since the start against the comparison mix, loss state, booked deposits and manual trades, one state sentence per part with its warnings, pause and stop controls |
-| Accounts | Where is the money? | Every account with its own currency and converted value, PAPER accounts in a separate block, account details with the trading mode and cash flows, login tokens |
-| Settings | How much may it fall, and which parts run? | Loss tier as money and percent, parts of the portfolio, theme, hidden amounts, sign out |
-| Activity | What did the system do? | Recent and next runs, alerts, message delivery, data status |
+| Overview | Is everything in order, and how is it going? | One sentence with the state, things to do with their action, the return since the start against four indexes, where the money is, how far it is below the highest value, the next dates, and the pause and stop controls |
+| Accounts | Where is the money? | The total and every account with a bar on one scale; practice accounts in a separate block; per account the trading mode, facts and cash flows |
+| Settings | How much may it fall? | The bearable loss in money, the parts of the portfolio, connections and their renewal, messages, display, sign out |
+| Activity | What did the system do? | A dated list of runs, bookings, manual trades and messages; the next run and data status under it |
 
 Rules for the content:
 
-- Accounts, platforms, currencies and the base currency come from the API. The page has no list of its own and shows an unknown platform like any other.
-- PAPER never enters the total and always carries its own label, frame and colour.
-- A missing value is named as missing with its reason. It is never zero, and an unread source is never reported as "nothing to do" or "normal".
-- The system computes what it can. A setting asks only for what it cannot know and shows the consequence in money and percent. Strategy names, ratios and technical identifiers sit behind one "Details" level.
+- The first sentence is the most serious state that holds; the order is in `home/headlineModel.ts`. "Running" and "Nothing for you to do" never appear while a stop is unconfirmed, a read failed or a decision is open.
+- Accounts, platforms, currencies, funds and the base currency come from the API. The page has no list of its own and shows an unknown platform like any other.
+- PAPER never enters the total and is always called practice money.
+- A missing value is named as missing with its reason. It is never zero, and an unread source is never reported as "nothing to do" or "normal". An amount without a reported split says so.
+- The system computes what it can. A setting asks only for what it cannot know and shows the consequence in money. Strategy names, ratios and technical identifiers sit behind one "Details" level.
 - A to-do says in plain words what is wrong and what to do. An unknown code gets a general sentence and appears only under "Details".
 - A control exists only when a write route exists. Without a route the current value is shown read-only, or as not reported.
-- The trading mode, loss tier, pause, resume and stop keep their own permissions and confirmations. "Stop" in the bar only leads to the controls.
+- The trading mode, loss tier, pause, resume and stop keep their own permissions and confirmations. "Stop trading" in the bar only leads to the controls.
 - Reading, hiding amounts and refreshing never write.
 
 ## Layout and copy
 
-- Phone: the total and the to-do line fit the first screen; the four areas sit at the bottom edge. Desktop: the areas sit in the top bar.
-- No horizontal scroll at 360 px. Primary touch targets are at least 44 px; focus is visible and every action works with the keyboard.
-- One accent colour. Green and red mark results only, amber marks something that needs a look; a colour never carries the meaning alone.
+- Phone: the four areas sit in one row under the bar, then the state in one sentence, then the picture. Desktop: the areas sit in the bar.
+- Large type and thin lines carry the page. There are no cards, shadows or rounded corners; lines separate rows only.
+- No horizontal scroll at 320 px. Touch targets are at least 44 px; focus is visible and every action works with the keyboard.
+- The fills of a money bar differ in tone and pattern and are always named; a colour never carries the meaning alone.
 - Loading, empty, partial, stale and failed states have their own text, and a retry where one helps.
-- Colours come from `src/app/tokens.css`; copy comes from `src/desk/i18n`.
+- Say a thing once, in a full sentence, without metaphors, slogans or decorative labels.
+- Colours come from `src/app/tokens.css`; copy comes from `src/desk/i18n`. Nothing is loaded from another host.
 
 ## Interaction and verification
 
-Check the four areas at 360, 390 and 1440 px in light and dark: first load, slow load, failed read with retry, a missing account, old data, no history yet, PAPER running before real money, every loss level, each drawer, and the keyboard alone. Submission tests run against synthetic fixtures and never trigger live trading. Live checks are read-only.
+Check the four areas at 320, 390 and 1440 px in light and dark: first load, slow load, failed read with retry, an unconfirmed stop, something to do, hidden amounts, long account names, a missing account, old data, no history yet, one close, practice before real money, every loss level, each drawer, and the keyboard alone. `npm run dev:synthetic` in the frontend folder serves these states with made-up data. Submission tests run against synthetic fixtures and never trigger live trading. Live checks are read-only.
 
 ## KV usage and heartbeat audit
 

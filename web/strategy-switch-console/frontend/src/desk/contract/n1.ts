@@ -12,6 +12,7 @@ import type {
   NeedsYouItem, OverviewTotals, PortfolioBasis, RangeId, Read, ReturnBasis, RunOutcome, ScorecardRow, StrategyRef,
   TapeState, TargetId, Currency, Performance,
 } from "./types";
+import type { Holdings } from "./portfolio";
 
 export type N1Reason =
   | "never_read" | "read_failed" | "kv_daily_limit" | "source_unavailable" | "identity_unverified" | "not_supported"
@@ -111,6 +112,8 @@ export interface N1BookRow extends Omit<BookRow, "config" | "last_run"> {
   shared_account?: "duplicate" | "conflict";
   /** Absent for ordinary targets, null when the durable stop cannot be verified. */
   pilot_stop?: { halted: boolean; stop_revision: number; reason: "paused" | "snapshot_only" | "resume" } | null;
+  /** What the account holds; null or absent when the server does not know. */
+  holdings?: Holdings | null;
   observation_role?: "active" | "paused" | "snapshot_only" | "archived" | null;
 }
 

@@ -7,6 +7,12 @@ export interface MixMark {
   pp: number;
   verdict: "ahead" | "behind";
 }
+/** Where the money is. The server's configuration gives the order, the labels and the fills. */
+export interface Holdings {
+  date: string;
+  currency: string;
+  groups: { id: string; label: string; tone: "a" | "b" | "c" | "open" | "hatched"; value: number }[];
+}
 export interface PortfolioPoint {
   date: string;
   value: number;
@@ -20,6 +26,8 @@ export interface PortfolioPoint {
   earned: number | null;
   qqq: Comparison | null;
   spy: Comparison | null;
+  dia?: Comparison | null;
+  iwm?: Comparison | null;
   mix: Comparison | null;
   mark: MixMark | null;
 }
@@ -43,6 +51,7 @@ export interface PortfolioSeries {
     book: "full" | "simplified" | "unavailable";
     manual_trades: number | null;
   };
+  holdings?: Holdings | null;
 }
 export interface PortfolioReport {
   ok: true;

@@ -148,7 +148,7 @@ export function accountRunStateLabel(row: N1BookRow): string {
   if (stop === null) return "Stop unconfirmed";
   if (stop) {
     const status = `A stop is ${stop.halted ? "on" : "no longer on"} (revision ${stop.stop_revision})`;
-    return switchRole(row) ? status : `Stop unconfirmed · ${status}`;
+    return switchRole(row) ? status : `Stop unconfirmed. ${status}`;
   }
   if (isTrading(row)) return "Live";
   return isAccountPaused(row) ? "Paused" : "Snapshot only";

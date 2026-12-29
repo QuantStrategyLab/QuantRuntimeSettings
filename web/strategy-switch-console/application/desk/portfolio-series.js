@@ -4,6 +4,8 @@ import { completeIntervalFlows } from "../console_api/cashflow_performance.js";
 import { resolveNextTradingDate, resolvePreviousTradingDate, resolveSession } from "../market_sessions/xnys_calendar.js";
 import { addDays } from "./n1.js";
 
+// Compared next to QQQ. Only QQQ, SPY and SHY can restart a report; a missing DIA or IWM just has no line.
+const COMPARED = [["spy", "SPY"], ["dia", "DIA"], ["iwm", "IWM"]];
 const MIX_WEIGHTS = new Map([[0.30, 0.35], [0.15, 0.15]]);
 
 // Only dedicated raw prices with verified corporate actions can supply total returns.
@@ -118,7 +120,7 @@ function mixStep(state, qqq, shy, day, weight) {
 function advance(state, day, weight) {
   const qqq = factor(state, day, "QQQ"), shy = factor(state, day, "SHY");
   state.qqq = invest(state.qqq, qqq, day.flow);
-  state.spy = invest(state.spy, factor(state, day, "SPY"), day.flow);
+  for (const [key, symbol] of COMPARED) state[key] = invest(state[key], factor(state, day, symbol), day.flow);
   state.mix = day.month_end && !(day.close?.QQQ && day.close?.SHY)
     ? null : mixStep(state, qqq, shy, day, weight);
   if (day.flow === null) return null;
@@ -137,7 +139,8 @@ function initial(day, weight, start) {
   const base = symbol => day.close?.[symbol] ? { value: day.value, index: 1 } : null;
   if (!day || day.value <= 0 || (start && day.date !== start)) return null;
   return { start: day.date, value: day.value, pending: 0, prices: { ...day.close },
-    index: 1, peak: 1, paid: day.value, qqq: base("QQQ"), spy: base("SPY"),
+    index: 1, peak: 1, paid: day.value, qqq: base("QQQ"),
+    ...Object.fromEntries(COMPARED.map(([key, symbol]) => [key, base(symbol)])),
     mix: weight && base("SHY") ? base("QQQ") : null, risk: day.value * weight };
 }
 
@@ -151,12 +154,12 @@ function pointFor(day, state, gap) {
   const { date, value, flow, deposit, withdrawal } = day;
   const { index = null, peak = null, paid } = state ?? {};
   const qqq = day.close?.QQQ && state?.qqq;
-  const spy = day.close?.SPY && state?.spy;
+  const compared = Object.fromEntries(COMPARED.map(([key, symbol]) => [key, (day.close?.[symbol] && state?.[key]) || null]));
   const mix = day.close?.QQQ && day.close?.SHY && state?.mix;
   const linked_across_gap = Boolean(gap && state && date !== state.start);
   return { date, value, flow, deposit, withdrawal, linked_across_gap, index, peak,
     drawdown: state ? Number((1 - index / peak).toFixed(12)) : null, earned: state ? value - paid : null,
-    qqq: qqq ?? null, spy: spy ?? null, mix: mix ?? null, mark: markFor(state, day, mix) };
+    qqq: qqq ?? null, ...compared, mix: mix ?? null, mark: markFor(state, day, mix) };
 }
 
 function verified(point, close, now) {
