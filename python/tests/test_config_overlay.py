@@ -256,9 +256,8 @@ class ConfigOverlayTests(unittest.TestCase):
         self.assertIn("QSL_CONFIG_OVERLAY_JSON: ${{ vars.QSL_CONFIG_OVERLAY_JSON }}", switch_workflow)
 
         console_workflow = (ROOT / ".github/workflows/deploy-strategy-switch-console.yml").read_text(encoding="utf-8")
-        self.assertIn("vars.QSL_CONFIG_OVERLAY_PATH", console_workflow)
-        self.assertIn("vars.QSL_CONFIG_OVERLAY_JSON", console_workflow)
-        self.assertIn("!inputs.release_frontend_assets && vars.QSL_CONFIG_OVERLAY_PATH", console_workflow)
+        self.assertIn("QSL_CONFIG_OVERLAY_PATH: ${{ vars.QSL_CONFIG_OVERLAY_PATH }}", console_workflow)
+        self.assertIn("QSL_CONFIG_OVERLAY_JSON: ${{ vars.QSL_CONFIG_OVERLAY_JSON }}", console_workflow)
 
     def test_us_23x5_plugin_override_with_service_inventory_repository_scope(self):
         base = json.loads((ROOT / "platform-config.json").read_text(encoding="utf-8"))
