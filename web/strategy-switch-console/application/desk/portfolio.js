@@ -43,7 +43,7 @@ async function pilotState(env, source, date, now) {
 }
 
 /** The account of the live trading program, once that program has reported. */
-async function liveProgram(env, active) {
+export async function liveProgram(env, active) {
   const target = active.find(item => item.platform === "ibkr" && item.key === env.RUNTIME_CONTROL_PILOT_ACCOUNT_KEY);
   const read = target ? await readOnce(() => env.STRATEGY_SWITCH_CONFIG.get(PILOT_STATUS_PREFIX + "live")) : null;
   if (read && !read.ok) throw new Error("live program unread");
