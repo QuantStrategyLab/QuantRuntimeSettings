@@ -156,7 +156,7 @@ for (const stop_revision of [undefined, 0, -1, 1.5]) {
 
 // ---- a save that went through but whose account cannot be re-read keeps its notice on the page after the review closes
 {
-  const good = revision => ({ operations: { save_risk_preference: true }, risk: { preference: "BALANCED_COMPOUNDING", revision }, identity: { k: revision } });
+  const good = revision => ({ operations: { save_risk_preference: true }, risk: { preference: "LOSS_LIMIT_25", revision }, identity: { k: revision } });
   const overview = structuredClone(base);
   const [first, second] = overview.book.value.slice(0, 2).map(row => row.target_id);
   let rereadFails = false;
@@ -167,14 +167,14 @@ for (const stop_revision of [undefined, 0, -1, 1.5]) {
   const loss = () => globalThis.__captured.loss, review = () => globalThis.__captured.review;
   assert.equal(loss().risk.notices[first], undefined, "no notice before the save");
   assert.equal(review().open, false);
-  loss().onReview("GROWTH_COMPOUNDING", first);
+  loss().onReview("LOSS_LIMIT_30", first);
   await ui.render();
-  assert.deepEqual([review().open, review().to, review().from, posts.length], [true, "GROWTH_COMPOUNDING", "BALANCED_COMPOUNDING", 0], "choosing a level only opens the review");
+  assert.deepEqual([review().open, review().to, review().from, posts.length], [true, "LOSS_LIMIT_30", "LOSS_LIMIT_25", 0], "choosing a level only opens the review");
   await review().onConfirm();
   let html = await ui.render();
   const [platform, key] = first.split("/");
   assert.equal(posts.length, 1, "the save was posted once");
-  assert.deepEqual([posts[0].platform, posts[0].key, posts[0].risk_preference], [platform, key, "GROWTH_COMPOUNDING"]);
+  assert.deepEqual([posts[0].platform, posts[0].key, posts[0].risk_preference], [platform, key, "LOSS_LIMIT_30"]);
   assert.equal(review().open, false, "the review closed after the save");
   assert.equal(loss().risk.notices[first], "saved_unread");
   const notice = "Saved, but the account settings could not be re-read; changes are paused";
@@ -184,7 +184,7 @@ for (const stop_revision of [undefined, 0, -1, 1.5]) {
   html = await ui.render();
   assert.equal(html.includes("Saved, but"), false, "the other account shows no notice");
   loss().onAccount(first);
-  loss().onReview("CAPITAL_PRESERVATION", first);
+  loss().onReview("LOSS_LIMIT_20", first);
   await ui.render();
   assert.notEqual(review().blockedReason, null, "the paused account cannot be confirmed");
   await review().onConfirm();
@@ -194,13 +194,19 @@ for (const stop_revision of [undefined, 0, -1, 1.5]) {
 // ---- a link may preselect a level only together with the account it is for, and never saves by itself
 {
   const target = base.book.value[0].target_id;
-  globalThis.window = { location: { search: "?tier=0" }, scrollTo() {} };
+  globalThis.window = { location: { search: "?tier=25" }, scrollTo() {} };
   const posts = [];
   const post = async (...args) => { posts.push(args); };
   await session({ overview: base, post, route: { area: "settings", focus: "loss" } }).render();
   assert.equal(globalThis.__captured.review.open, false, "no account, no review");
   await session({ overview: base, post, route: { area: "settings", focus: "loss", account: target } }).render();
-  assert.deepEqual([globalThis.__captured.review.open, globalThis.__captured.review.to, globalThis.__captured.loss.account], [true, "CAPITAL_PRESERVATION", target]);
+  assert.deepEqual([globalThis.__captured.review.open, globalThis.__captured.review.to, globalThis.__captured.loss.account], [true, "LOSS_LIMIT_25", target]);
+  // Links from before the limits counted the levels 0, 1, 2; they open the setting without choosing one.
+  for (const search of ["?tier=0", "?tier=1", "?tier=2", "?tier=50", "?final=risk"]) {
+    globalThis.window.location.search = search;
+    await session({ overview: base, post, route: { area: "settings", focus: "loss", account: target } }).render();
+    assert.deepEqual([globalThis.__captured.review.open, globalThis.__captured.review.to], [false, null], search);
+  }
   assert.equal(posts.length, 0);
   delete globalThis.window;
 }

@@ -93,7 +93,7 @@
                 "phase": {"enum": ["LIVE", "FREE_TRIAL"]},
                 "account_type": {"enum": ["CASH", "MARGIN", "STANDARD", "SWING"]},
                 "style": {"type": "string", "minLength": 1},
-                "preference": {"enum": ["CAPITAL_PRESERVATION", "BALANCED_COMPOUNDING", "GROWTH_COMPOUNDING"]},
+                "preference": {"enum": ["CAPITAL_PRESERVATION", "BALANCED_COMPOUNDING", "GROWTH_COMPOUNDING", "LOSS_LIMIT_15", "LOSS_LIMIT_20", "LOSS_LIMIT_25", "LOSS_LIMIT_30", "LOSS_LIMIT_35", "LOSS_LIMIT_40"]},
                 "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
                 "source": {"type": "string", "minLength": 1},
                 "effective_at": {"type": "string", "format": "date-time"},

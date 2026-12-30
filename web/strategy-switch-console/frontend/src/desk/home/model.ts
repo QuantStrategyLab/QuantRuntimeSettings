@@ -9,25 +9,6 @@ import {
   platformLabel as canonicalPlatformLabel,
 } from "../../../../platform_adapters.js";
 
-export type RiskTierId = "CAPITAL_PRESERVATION" | "BALANCED_COMPOUNDING" | "GROWTH_COMPOUNDING";
-
-export const RISK_TIERS: readonly {
-  id: RiskTierId;
-  en: string;
-  budget: string;
-  /** Shown as a research level: the current strategy does not use it. */
-  research?: boolean;
-}[] = [
-  { id: "CAPITAL_PRESERVATION", en: "Conservative", budget: "15%" },
-  { id: "BALANCED_COMPOUNDING", en: "Balanced", budget: "30%" },
-  { id: "GROWTH_COMPOUNDING", en: "Growth", budget: "50%", research: true },
-];
-
-export function tierById(id: string | null | undefined) {
-  return RISK_TIERS.find(tier => tier.id === id) ?? null;
-}
-
-
 const LONGBRIDGE_SCOPES: Record<string, string> = {
   sg: "SG",
   hk: "HK",

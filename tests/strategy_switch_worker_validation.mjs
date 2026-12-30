@@ -2692,7 +2692,7 @@ const riskProfileWrite = await worker.fetch(
     method: "POST",
     headers: { ...riskAdminHeaders, Origin: "https://switch.example", "Content-Type": "application/json" },
     body: JSON.stringify({
-      bindings: [{ platform: "longbridge", target_name: "sg", risk_preference: "BALANCED_COMPOUNDING" }],
+      bindings: [{ platform: "longbridge", target_name: "sg", risk_preference: "LOSS_LIMIT_25" }],
     }),
   }),
   riskProfileEnv,
@@ -2710,7 +2710,7 @@ const invalidRiskProfileTarget = await worker.fetch(
     method: "POST",
     headers: { ...riskAdminHeaders, Origin: "https://switch.example", "Content-Type": "application/json" },
     body: JSON.stringify({
-      bindings: [{ platform: "longbridge", target_name: "missing", risk_preference: "BALANCED_COMPOUNDING" }],
+      bindings: [{ platform: "longbridge", target_name: "missing", risk_preference: "LOSS_LIMIT_25" }],
     }),
   }),
   riskProfileEnv,
@@ -2730,11 +2730,11 @@ assert.equal(crossOriginRiskProfileWrite.status, 403);
 assert.equal(riskProfileStore.has("risk_profile_bindings"), false);
 
 const directRiskProfileBindings = await __test.buildRiskProfileBindings(
-  { bindings: [{ platform: "schwab", target_name: "default", risk_preference: "CAPITAL_PRESERVATION" }] },
+  { bindings: [{ platform: "schwab", target_name: "default", risk_preference: "LOSS_LIMIT_25" }] },
   JSON.parse(riskProfileEnv.STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON),
   "risk-admin",
 );
-assert.equal(directRiskProfileBindings[0].profile_selection.profile_id, "capital_preservation_v1");
+assert.equal(directRiskProfileBindings[0].profile_selection.profile_id, "loss_limit_25_v1");
 assert.deepEqual(
   await __test.normalizeRiskProfileBindingRegistry({
     schema_version: "qsl.risk_profile_binding_registry.v1",

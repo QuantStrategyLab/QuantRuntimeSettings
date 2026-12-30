@@ -1,5 +1,6 @@
 import { AccessError, HttpError, getJson, postJson } from "./client";
 import type { Category, InboxItem, InboxResponse, NotificationSendLog, StrategySummary } from "./contracts";
+import { isRiskTier, type RiskTier } from "../lib/riskTiers";
 
 /**
  * Decision-cockpit contracts and adapters.
@@ -9,7 +10,6 @@ import type { Category, InboxItem, InboxResponse, NotificationSendLog, StrategyS
  * session explicitly marked synthetic may render the labeled fixtures below.
  */
 
-export type RiskTier = "CAPITAL_PRESERVATION" | "BALANCED_COMPOUNDING" | "GROWTH_COMPOUNDING";
 export type ProductStage = "research" | "paper" | "small_live" | "full_live";
 export type StageAxis = ProductStage | "unclassified";
 export type DecisionState = "pending" | "approved" | "rejected" | "expired" | "superseded" | "withdrawn" | "unknown";
@@ -237,10 +237,6 @@ export function decisionStateFromRecord(
   }
   if (status === "pending") return expired === true ? "expired" : "pending";
   return "unknown";
-}
-
-export function isRiskTier(value: unknown): value is RiskTier {
-  return value === "CAPITAL_PRESERVATION" || value === "BALANCED_COMPOUNDING" || value === "GROWTH_COMPOUNDING";
 }
 
 export function isProductStage(value: unknown): value is ProductStage {
@@ -827,13 +823,13 @@ function syntheticDecision(item?: ExpandedInboxItem): DecisionDetail {
       decision_state: { status: "pending", action: null, decided_at: null },
       risk_impact: {
         affects_live: false,
-        tier: "BALANCED_COMPOUNDING",
+        tier: "LOSS_LIMIT_25",
         policy: {
           schema_version: "qsl.risk_tier_policy.v1",
-          tier: "BALANCED_COMPOUNDING",
-          policy_id: "balanced_compounding_v1",
-          composer_mdd_multiple: 1.25,
-          promotion_size_scale: 0.75,
+          tier: "LOSS_LIMIT_25",
+          policy_id: "loss_limit_25_v1",
+          composer_mdd_multiple: 1,
+          promotion_size_scale: 0.5,
           executable: false,
           activation_status: "not_connected",
         },
@@ -886,12 +882,12 @@ function syntheticOperation(id: string): OperationRecord {
 function syntheticBinding(scope: string): PolicyBinding {
   return {
     scope,
-    selected_tier: "BALANCED_COMPOUNDING",
+    selected_tier: "LOSS_LIMIT_25",
     selection_revision: 2,
-    approved_tier: "BALANCED_COMPOUNDING",
+    approved_tier: "LOSS_LIMIT_25",
     approved_policy_id: "synthetic-policy",
     approved_policy_revision: "r7",
-    effective_tier: "BALANCED_COMPOUNDING",
+    effective_tier: "LOSS_LIMIT_25",
     effective_policy_id: "synthetic-policy",
     effective_policy_revision: "r7",
     effective_observed_at: "2026-11-01T09:30:00Z",

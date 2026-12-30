@@ -1,3 +1,4 @@
+import { RISK_TIER_POLICY_BINDINGS } from "../console_api/risk_tiers.js";
 import { pilotRoleMatches } from "../runtime_control/helpers.js";
 import { json } from "../http_response.js";
 import { targetObservationRole } from "../desk/readback.js";
@@ -36,7 +37,6 @@ const OTHER_TOKEN_NAMES = [
 const ALLOWED_PLATFORMS = new Set(["ibkr", "schwab", "firstrade", "longbridge"]);
 const ACCOUNT_PARAM_PATTERN = /^[A-Za-z0-9._:/-]{1,128}$/;
 const OBSERVATION_ROLES = new Set(["active", "paused", "snapshot_only", "archived"]);
-const RISK_TIERS = new Set(["CAPITAL_PRESERVATION", "BALANCED_COMPOUNDING", "GROWTH_COMPOUNDING"]);
 const PRIVATE_NO_STORE = Object.freeze({ "Cache-Control": "private, no-store" });
 
 function timingSafeEqualStrings(candidate, expected) {
@@ -97,7 +97,7 @@ function matchRiskTier(bindings, platform, accountEntry, account) {
     const scopeId = cleanString(binding.scope_id).toLowerCase();
     if (keys.has(targetName) || exactScopes.has(scopeId)) {
       const tier = cleanString(binding.profile_selection?.risk_preference).toUpperCase();
-      if (RISK_TIERS.has(tier)) return tier;
+      if (Object.hasOwn(RISK_TIER_POLICY_BINDINGS, tier)) return tier;
     }
   }
   return null;
@@ -257,7 +257,7 @@ async function pilotConfigResponse(env, params, deps) {
   const profile = cleanString(entry.default_strategy_profile);
   if (isPaperAccountEntry(platform, entry) || entry.broker_environment !== "live" || entry.default_execution_mode !== "live"
       || entry.snapshot_only === true || entry.observation_role === "archived" || entry.dry_run_only === true
-      || !profile || profile.toLowerCase() === "snapshot_only" || !RISK_TIERS.has(risk_tier)) return deny("pilot_control_ineligible");
+      || !profile || profile.toLowerCase() === "snapshot_only" || !Object.hasOwn(RISK_TIER_POLICY_BINDINGS, risk_tier)) return deny("pilot_control_ineligible");
   return json({
     ok: true, configured: true, schema_version: PILOT_SCHEMA, platform, account, target_id,
     as_of: new Date(deps.now?.() ?? Date.now()).toISOString(),

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { enrollSyntheticManagement, miniflareRuntimeInstances } from "./helpers/account_management_enrollment.mjs";
+import { namedTierBinding, namedTierIsNotSavable, namedTierIsReplaced } from "./helpers/named_tier_binding.mjs";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
 
 for (const [env, observed, reason] of [
@@ -305,7 +306,7 @@ try {
   const bareRead = await workerCall(bareEnv, "/api/risk-profiles");
   const bareWrite = await workerCall(bareEnv, "/api/risk-profiles", {
     method: "POST",
-    body: { bindings: [{ platform: "longbridge", target_name: "hk", risk_preference: "BALANCED_COMPOUNDING" }] },
+    body: { bindings: [{ platform: "longbridge", target_name: "hk", risk_preference: "LOSS_LIMIT_25" }] },
   });
   const bareSettings = await workerCall(bareEnv, "/api/account-settings", {
     method: "POST",
@@ -323,13 +324,10 @@ try {
 const kv = await mf.getKVNamespace("STRATEGY_SWITCH_CONFIG");
 await kv.put("risk_profile_bindings", "{");
 const blocked = await call("/api/risk-profiles");
-assert.equal(blocked.status, 409);
-assert.equal(blocked.body.reason, "risk_profile_bindings_invalid");
-const validBindings = await __test.buildRiskProfileBindings(
-  { bindings: [{ platform: "longbridge", target_name: "hk", risk_preference: "BALANCED_COMPOUNDING" }] },
-  accountOptions,
-  "settings-admin",
-);
+assert.deepEqual([blocked.status, blocked.body.reason], [409, "risk_profile_bindings_invalid"]);
+// The account "hk" keeps a named tier from before the loss limits through this whole file.
+const validBindings = [await namedTierBinding({ platform: "longbridge", target_name: "hk",
+  risk_preference: "BALANCED_COMPOUNDING", profile_id: "balanced_compounding_v1" }, accountOptions, "settings-admin")];
 await kv.put("risk_profile_bindings", JSON.stringify({
   schema_version: "qsl.risk_profile_binding_registry.v1",
   bindings: validBindings,
@@ -450,11 +448,11 @@ const sgPreference = await call("/api/account-settings", {
     platform: "longbridge", key: "sg",
     identity: sgBeforePreference.body.identity,
     expected_risk_revision: sgBeforePreference.body.risk.revision,
-    risk_preference: "CAPITAL_PRESERVATION",
+    risk_preference: "LOSS_LIMIT_25",
   },
 });
 assert.equal(sgPreference.status, 200);
-assert.equal(sgPreference.body.risk.preference, "CAPITAL_PRESERVATION");
+assert.equal(sgPreference.body.risk.preference, "LOSS_LIMIT_25");
 const hkAfterSg = await call("/api/account-settings?platform=longbridge&key=hk");
 assert.equal(hkAfterSg.body.risk.preference, "BALANCED_COMPOUNDING");
 const staleRisk = await call("/api/account-settings", {
@@ -463,13 +461,14 @@ const staleRisk = await call("/api/account-settings", {
     platform: "longbridge", key: "hk",
     identity: hkAfterSg.body.identity,
     expected_risk_revision: 0,
-    risk_preference: "GROWTH_COMPOUNDING",
+    risk_preference: "LOSS_LIMIT_30",
   },
 });
 assert.equal(staleRisk.status, 409);
 assert.equal(staleRisk.body.error, "risk_profile_revision_conflict");
 assert.equal((await call("/api/account-settings?platform=longbridge&key=hk")).body.risk.preference, "BALANCED_COMPOUNDING");
 
+await namedTierIsNotSavable(call, hkAfterSg.body);
 const flipDeclarationBase = await call("/api/account-settings?platform=longbridge&key=flip");
 assert.equal((await call("/api/account-settings", { method:"POST", body:{ platform:"longbridge", key:"flip", identity:flipDeclarationBase.body.identity, expected_declaration_revision:0, declaration:{environment:"paper",account_type:"margin"} } })).status, 200);
 const flipBefore = await call("/api/account-settings?platform=longbridge&key=flip");
@@ -534,7 +533,7 @@ let replacePending = worker.fetch(new Request("https://switch.example/api/risk-p
   headers: { Cookie: adminCookie, Origin: "https://switch.example", "Content-Type": "application/json" },
   body: JSON.stringify({
     expected_revision: replaceRevision,
-    bindings: [{ platform: "longbridge", target_name: "hk", risk_preference: "GROWTH_COMPOUNDING" }],
+    bindings: [{ platform: "longbridge", target_name: "hk", risk_preference: "LOSS_LIMIT_30" }],
   }),
 }), replaceEnv);
 try {
@@ -545,7 +544,7 @@ try {
       platform: "longbridge", key: "sg",
       identity: sgBeforeReplace.body.identity,
       expected_risk_revision: replaceRevision,
-      risk_preference: "GROWTH_COMPOUNDING",
+      risk_preference: "LOSS_LIMIT_30",
     },
   });
   assert.equal(single.status, 200);
@@ -559,7 +558,7 @@ try {
   if (replacePending) await replacePending.catch(() => {});
 }
 const afterReplaceRace = await call("/api/risk-profiles");
-assert.equal(afterReplaceRace.body.bindings.find((item) => item.scope_id === "longbridge--sg").profile_selection.risk_preference, "GROWTH_COMPOUNDING");
+assert.equal(afterReplaceRace.body.bindings.find((item) => item.scope_id === "longbridge--sg").profile_selection.risk_preference, "LOSS_LIMIT_30");
 assert.equal(afterReplaceRace.body.bindings.find((item) => item.scope_id === "longbridge--hk").profile_selection.risk_preference, "BALANCED_COMPOUNDING");
 
 const draftLatch = openLatch();
@@ -616,7 +615,7 @@ const failingWrite = await workerCall({
   method: "POST",
   body: {
     expected_revision: failingRevision,
-    bindings: [{ platform: "longbridge", target_name: "hk", risk_preference: "GROWTH_COMPOUNDING" }],
+    bindings: [{ platform: "longbridge", target_name: "hk", risk_preference: "LOSS_LIMIT_30" }],
   },
 });
 assert.equal(failingWrite.status, 503);
@@ -639,13 +638,13 @@ const mirrorWrite = await workerCall({
     platform: "longbridge", key: "sg",
     identity: mirrorRead.body.identity,
     expected_risk_revision: mirrorRead.body.risk.revision,
-    risk_preference: "CAPITAL_PRESERVATION",
+    risk_preference: "LOSS_LIMIT_25",
   },
 });
 assert.equal(mirrorWrite.status, 200);
 assert.equal(mirrorWrite.body.adopted, false);
 assert.equal(mirrorStore.has("risk_profile_bindings"), false);
-assert.equal((await call("/api/account-settings?platform=longbridge&key=sg")).body.risk.preference, "CAPITAL_PRESERVATION");
+assert.equal((await call("/api/account-settings?platform=longbridge&key=sg")).body.risk.preference, "LOSS_LIMIT_25");
 assert.equal((await call("/api/account-settings?platform=longbridge&key=hk")).body.risk.preference, "BALANCED_COMPOUNDING");
 assert.equal(outbound, workflowBefore, "preference saves do not dispatch a workflow");
 
@@ -656,7 +655,7 @@ const missingIdentity = await call("/api/account-settings", {
   body: {
     platform: "longbridge", key: "hk",
     expected_risk_revision: hkBound.body.risk.revision,
-    risk_preference: "GROWTH_COMPOUNDING",
+    risk_preference: "LOSS_LIMIT_30",
   },
 });
 assert.equal(missingIdentity.status, 400);
@@ -667,7 +666,7 @@ const wrongDeployment = await call("/api/account-settings", {
     platform: "longbridge", key: "hk",
     identity: { ...hkBound.body.identity, deployment_selector: "other-route" },
     expected_risk_revision: hkBound.body.risk.revision,
-    risk_preference: "GROWTH_COMPOUNDING",
+    risk_preference: "LOSS_LIMIT_30",
   },
 });
 assert.equal(wrongDeployment.status, 409);
@@ -684,7 +683,7 @@ const wrongScope = await call("/api/account-settings", {
 assert.equal(wrongScope.status, 409);
 assert.equal(wrongScope.body.error, "account_settings_identity_conflict");
 assert.equal((await call("/api/account-settings?platform=longbridge&key=hk")).body.risk.preference, "BALANCED_COMPOUNDING");
-assert.equal((await call("/api/account-settings?platform=longbridge&key=sg")).body.risk.preference, "CAPITAL_PRESERVATION");
+assert.equal((await call("/api/account-settings?platform=longbridge&key=sg")).body.risk.preference, "LOSS_LIMIT_25");
 
 async function raceRiskWrite(accountKey, body, nextEnvironment) {
   const latch = openLatch();
@@ -723,7 +722,7 @@ await raceRiskWrite("riskhk", {
   platform: "longbridge", key: "riskhk",
   identity: riskHkBound.body.identity,
   expected_risk_revision: riskHkBound.body.risk.revision,
-  risk_preference: "GROWTH_COMPOUNDING",
+  risk_preference: "LOSS_LIMIT_30",
 }, "live");
 const sgAfterSetRace = await call("/api/account-settings?platform=longbridge&key=risksg");
 await raceRiskWrite("risksg", {
@@ -733,7 +732,7 @@ await raceRiskWrite("risksg", {
   risk_preference: null,
 }, "live");
 assert.equal((await call("/api/account-settings?platform=longbridge&key=hk")).body.risk.preference, "BALANCED_COMPOUNDING");
-assert.equal((await call("/api/account-settings?platform=longbridge&key=sg")).body.risk.preference, "CAPITAL_PRESERVATION");
+assert.equal((await call("/api/account-settings?platform=longbridge&key=sg")).body.risk.preference, "LOSS_LIMIT_25");
 
 const cashAccount = await call("/api/account-settings?platform=longbridge&key=sg");
 assert.equal(cashAccount.body.effective.income_layer_enabled.status, "unknown");
@@ -872,7 +871,7 @@ const riskKeepsRatio = await call("/api/account-settings", {
     platform: "longbridge", key: "sg",
     identity: fraction.body.identity,
     expected_risk_revision: fraction.body.risk.revision,
-    risk_preference: "CAPITAL_PRESERVATION",
+    risk_preference: "LOSS_LIMIT_25",
   },
 });
 assert.equal(riskKeepsRatio.status, 200);
@@ -948,7 +947,7 @@ const riskAudit = await call("/api/account-settings", {
     platform: "longbridge", key: "sg",
     identity: incomeAudit.body.identity,
     expected_risk_revision: incomeAudit.body.risk.revision,
-    risk_preference: "GROWTH_COMPOUNDING",
+    risk_preference: "LOSS_LIMIT_30",
   },
 });
 assert.equal(riskAudit.status, 200);
@@ -1241,6 +1240,7 @@ assert.equal(afterOptionReject.body.draft.status, "identity_conflict");
 assert.equal(afterOptionReject.body.draft.overrides.strategy_profile, "russell_top50_leader_rotation");
 assert.equal(Object.hasOwn(afterOptionReject.body.draft.overrides, "option_overlay_enabled"), false);
 
+await namedTierIsReplaced(call);
 await mf.dispose();
 
 const dcaFetches = [];

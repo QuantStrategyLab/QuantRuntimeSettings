@@ -135,7 +135,7 @@ a.mrd-account:hover .mrd-account-change { text-decoration-thickness: 2px; }
 .mrd-choice:has(:checked) { border-color: var(--mrd-a); box-shadow: inset 0 0 0 1.5px var(--mrd-a); }
 .mrd-choice:has(:disabled) { cursor: not-allowed; }
 .mrd-choice:has(:focus-visible) { outline: 2px solid var(--mrd-a); outline-offset: 3px; }
-.mrd-choice b { font-size: 20px; font-weight: 500; line-height: 26px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.mrd-choice b { font-size: clamp(16px, 5vw, 20px); font-weight: 500; line-height: 26px; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .mrd-choice:has(:checked) b { font-weight: 700; }
 .mrd-choice small { color: var(--mrd-ink-2); font-size: 14px; line-height: 18px; }
 .mrd-means { padding-bottom: 14px; color: var(--mrd-ink-2); font-size: 16px; }
