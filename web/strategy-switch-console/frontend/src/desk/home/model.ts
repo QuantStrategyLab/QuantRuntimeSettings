@@ -26,7 +26,7 @@ const EXPLICIT_LIVE_SCOPES = new Set(["live", "main", "default", "spot"]);
  * - region_or_env (LongBridge): normalized scope token ("SG" | "HK" | "Paper" | "Live"); unrecognized
  *   scopes stay empty rather than defaulting to "Live".
  * - live_or_paper / dormant (Schwab, Firstrade): explicit "Paper" or explicit live scopes
- *   ("Live"); unrecognized/masked inputs never default to "Live".
+ *   ("Live"); an account number is shown in full; anything else stays empty.
  */
 export function accountIdentifier(
   row: Pick<N1BookRow, "platform" | "target_id" | "account_suffix" | "account_ref">,
@@ -35,6 +35,8 @@ export function accountIdentifier(
   const ref = String(row.account_ref ?? "").trim();
   const suffix = String(row.account_suffix ?? "").trim();
   const alias = String(row.target_id ?? "").split("/")[1]?.trim() ?? "";
+
+  const number = /^(?=.*\d)[A-Za-z0-9-]{4,32}$/.test(ref) ? ref : "";
 
   if (descriptor?.identityStyle === "account_id") {
     if (/^(?:DU|U)\d+$/i.test(ref)) return ref.toUpperCase();
@@ -49,15 +51,13 @@ export function accountIdentifier(
       const normalized = LONGBRIDGE_SCOPES[candidate.toLowerCase()];
       if (normalized) return normalized;
     }
-    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
-    return "";
+    return number;
   }
 
   if (descriptor?.identityStyle === "live_or_paper" || descriptor?.identityStyle === "dormant") {
     if (/^paper$/i.test(ref) || /^paper$/i.test(alias)) return "Paper";
     if (EXPLICIT_LIVE_SCOPES.has(ref.toLowerCase()) || EXPLICIT_LIVE_SCOPES.has(alias.toLowerCase())) return "Live";
-    if (ref.includes("•") && /^\d{4}$/.test(suffix)) return suffix;
-    return "";
+    return number;
   }
 
   const configured = alias ? configuredAccountName(alias, row.platform, "") : "";

@@ -217,7 +217,7 @@ def _base_currency(context):
 
 def _account_line(row, business_day, base):
     name = display_name('platforms', row['platform'], 'en', fallback=row['platform'].capitalize())
-    if re.fullmatch('[A-Za-z0-9•]{2,20}', str(row.get('name') or '')):
+    if re.fullmatch('[A-Za-z0-9-]{2,32}', str(row.get('name') or '')):
         name += ' ' + row['name']
     currency, amount, converted = row.get('currency'), row.get('amount'), row.get('base_amount')
     known = _is_number(amount) and re.fullmatch('[A-Z]{3,4}', str(currency))

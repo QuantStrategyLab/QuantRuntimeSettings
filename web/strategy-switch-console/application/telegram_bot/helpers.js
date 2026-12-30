@@ -1,6 +1,6 @@
 // Pure helpers: guards, parsing and fixed English reply rendering for the read-only bot.
 // Replies are built only from fixed strings and projection fields. User input is
-// never echoed, amounts are never printed and account identifiers are never shown.
+// never echoed and amounts are never printed. The bot answers only its owner, so accounts carry their names.
 import {
   COMMANDS, DEFAULT_TIME_ZONE, LIST_LIMIT, MAX_COMMAND_CHARS, NOT_READ, REPLY_MAX_CHARS, timeZoneLabel,
 } from "./constants.js";
@@ -123,10 +123,13 @@ export function finishReply(lines, asOf, timeZone, maxChars = REPLY_MAX_CHARS) {
   return `${body}\n${footer}`;
 }
 
-const platformOrdinals = (rows) => {
+/** The account's own name; a number only tells accounts without one apart. */
+const accountLabels = (rows, nameOf) => {
   const seen = new Map();
   return rows.map((row) => {
     const name = label(row.platform_label ?? row.label, "Account");
+    const own = nameOf(row.account_ref);
+    if (own) return `${name} ${own}`;
     const next = (seen.get(name) || 0) + 1;
     seen.set(name, next);
     return `${name} #${next}`;
@@ -180,10 +183,10 @@ export function renderStatus(overview, ribbon) {
   return { lines, asOf: oldestInstant([overview?.snapshot_at, overview?.generated_at].filter(Boolean)) };
 }
 
-export function renderPositions(overview, targets) {
+export function renderPositions(overview, targets, nameOf = () => "") {
   const rows = readValue(overview?.book) || [];
-  const labels = platformOrdinals(rows);
-  const lines = ["[Accounts] (no amounts or account ids)"];
+  const labels = accountLabels(rows, nameOf);
+  const lines = ["[Accounts] (no amounts)"];
   quotaNotice(lines, overview);
   rows.slice(0, LIST_LIMIT).forEach((row, index) => {
     const mode = readValue(row.mode);

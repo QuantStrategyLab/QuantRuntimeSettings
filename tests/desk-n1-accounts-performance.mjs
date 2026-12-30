@@ -59,7 +59,7 @@ import { NOW, account, world, get, body, assertNoPrivate, conforms, golden } fro
   // Authenticated IBKR account refs are the validated native ID (U live, DU
   // paper), or an explicit bilingual unavailable text when the selector is
   // missing or invalid; target IDs stay platform/target_name and other
-  // selectors stay masked.
+  // accounts show a scope word or their number.
   const ibkrOptions = {
     ibkr: [
       { key: "tqqq", label: "tqqq", target_name: "tqqq", account_scope: "live", account_selector: "U00000001" },
@@ -88,16 +88,16 @@ import { NOW, account, world, get, body, assertNoPrivate, conforms, golden } fro
   const refs = Object.fromEntries(ibkrBody.brokers.value.flatMap(broker => broker.targets.map(row => [row.target_id, row.account_ref])));
   assert.deepEqual(refs, {
     "firstrade/live_scope": "live",
-    "firstrade/target9": "Firstrade ••••0009",
+    "firstrade/target9": "U00000009",
     "ibkr/tqqq": "U00000001",
     "ibkr/soxl": "DU0000002",
     "ibkr/invalid": IBKR_ACCOUNT_ID_UNAVAILABLE,
     "ibkr/unbound": IBKR_ACCOUNT_ID_UNAVAILABLE,
     "longbridge/hk_slot": "hk",
-    "longbridge/raw_lb": "LongBridge ••••3456",
+    "longbridge/raw_lb": "LB123456",
     "schwab/paper_slot": "paper",
-    "schwab/raw_sw": "Schwab ••••6677",
-  }, "IBKR refs are native IDs or explicitly unavailable even with safe scope; non-IBKR safe scopes match overviewAccountRef while raw or unrecognized scopes stay masked");
+    "schwab/raw_sw": "44556677",
+  }, "IBKR refs are native IDs or explicitly unavailable even with safe scope; non-IBKR safe scopes match overviewAccountRef and an account without one shows its number");
   assert.equal(IBKR_ACCOUNT_ID_UNAVAILABLE, refs["ibkr/unbound"]);
   assert.equal(JSON.stringify(ibkrOptions), optionsBefore, "the configured options are not rewritten");
 

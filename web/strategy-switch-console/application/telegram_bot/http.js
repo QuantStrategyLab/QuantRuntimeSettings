@@ -16,6 +16,7 @@ import {
   ASSISTANT_MESSAGES, createRateLimiter, finishReply, firstId, helpText, hintText, ownerMatch, parseCommand,
   readValue, renderAlerts, resolveDisplayTimeZone, renderApprovals, renderPerformance, renderPositions, renderStatus, safeEqual,
 } from "./helpers.js";
+import { shortAccountName } from "../desk/account_name.js";
 import { answerQuestion } from "./assistant.js";
 import { admit, parseAssistantConfig } from "./budget.js";
 import { addCost, budgetStoreAvailable, loadBudget, reserveQuestion } from "./budget_store.js";
@@ -107,7 +108,7 @@ async function commandReply(command, request, env, deps) {
   if (command === "positions") {
     const [overview, targets, accounts] = await Promise.all([read.overview(), read.targets(), read.accounts()]);
     if (!overview) return unavailable("[Accounts]");
-    const view = renderPositions(overview, targets?.targets);
+    const view = renderPositions(overview, targets?.targets, shortAccountName);
     const brokers = readValue(accounts?.brokers);
     const action = Array.isArray(brokers) ? brokers.filter((b) => b.credential?.requires_action === true).length : null;
     if (action) view.lines.push(`Brokers needing credential action: ${action}`);

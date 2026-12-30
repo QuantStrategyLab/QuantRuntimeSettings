@@ -12,6 +12,7 @@ import { managementCohort } from "../account_mapping/management_cohort.js";
 import { credentialItems } from "./credentials.js";
 import { defaultCredentialCalendarProjection } from "../credential_calendar/defaults.js";
 import { DeskError } from "./http.js";
+import { ACCOUNT_NUMBER } from "./account_name.js";
 
 function optionsByPlatform(targets) {
   const options = {};
@@ -35,11 +36,11 @@ export function platformLabel(platform) {
   return canonicalPlatformLabel(platform);
 }
 
-/** A config key is not an account number: only a configured selector yields a suffix. */
-export function maskedAccount(option, label) {
+/** A config key is not an account number: only a configured selector names the account, in full. */
+export function configuredAccount(option, label) {
   const raw = typeof option?.account_selector === "string" ? option.account_selector.trim() : "";
-  const suffix = /^[A-Za-z0-9]{4,}$/.test(raw) ? raw.slice(-4) : "";
-  return { account_ref: `${label} ••••${suffix}`, account_suffix: suffix };
+  return { account_ref: ACCOUNT_NUMBER.test(raw) ? raw : label,
+    account_suffix: /^[A-Za-z0-9]{4,}$/.test(raw) ? raw.slice(-4) : "" };
 }
 
 /** Bilingual (zh-CN first) account reference for an IBKR target without a validated broker ID. */
@@ -48,10 +49,9 @@ export const IBKR_ACCOUNT_ID_UNAVAILABLE = "账户号不可用 / Account ID unav
 const SAFE_NON_IBKR_SCOPE = /^(?:live|paper|main|default|sg|hk|us|eu|uk|jp|spot|margin|crypto|futures|account|primary|secondary)$/i;
 
 /**
- * Authenticated Overview account reference: delegates IBKR to `accountRef` (full
- * validated IBKR ID, single source of truth) and restricts non-IBKR identifiers
- * to validated scope tokens so free-form labels or raw account numbers are never
- * leaked and paper scopes are never shadowed by custom labels.
+ * Overview account reference, for signed-in readers only. IBKR goes through `accountRef`; other platforms
+ * use a known scope word first, then the account number. Free-form labels are never used, so they cannot
+ * hide a paper account.
  */
 export function overviewAccountRef(platform, option, targetKey, label) {
   const isPaperEnv = typeof option?.broker_environment === "string"
@@ -63,26 +63,25 @@ export function overviewAccountRef(platform, option, targetKey, label) {
     }
     return res;
   }
-  const masked = maskedAccount(option, label);
+  const own = configuredAccount(option, label);
   if (isPaperEnv) {
-    return { ...masked, account_ref: "paper" };
+    return { ...own, account_ref: "paper" };
   }
   const clean = [option?.account_scope, option?.account_selector, targetKey]
     .map(v => (typeof v === "string" ? v.trim() : ""))
     .find(v => SAFE_NON_IBKR_SCOPE.test(v));
-  const fallback = masked.account_suffix ? masked.account_ref : label;
-  return { ...masked, account_ref: clean || fallback };
+  return { ...own, account_ref: clean || own.account_ref };
 }
 
 /**
  * Authenticated account reference. IBKR is named only by its full validated ID;
  * a missing or invalid selector is shown as unavailable, never as a suffix-derived
- * name. Other platforms keep the masked form. account_suffix is unchanged.
+ * name. Other platforms show their account number. account_suffix is unchanged.
  */
 export function accountRef(platform, option, label) {
-  const masked = maskedAccount(option, label);
-  if (!platformUsesBrokerAccountId(platform)) return masked;
-  return { ...masked, account_ref: ibkrAccountId(platform, option?.account_selector) ?? IBKR_ACCOUNT_ID_UNAVAILABLE };
+  const own = configuredAccount(option, label);
+  if (!platformUsesBrokerAccountId(platform)) return own;
+  return { ...own, account_ref: ibkrAccountId(platform, option?.account_selector) ?? IBKR_ACCOUNT_ID_UNAVAILABLE };
 }
 
 /** Stored facts row for one configured target, or null when no bound snapshot exists. */

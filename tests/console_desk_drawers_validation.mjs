@@ -382,7 +382,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     { target_id: "longbridge/hk", platform: "longbridge", platform_label: "LongBridge", account_ref: "HK", account_suffix: "HK", expectedId: "HK", expectedName: "LongBridge HK" },
     { target_id: "longbridge/custom", platform: "longbridge", platform_label: "LongBridge", account_ref: "unknown_scope", account_suffix: "", expectedId: "", expectedName: "LongBridge" },
     { target_id: "schwab/live", platform: "schwab", platform_label: "Schwab", account_ref: "live", account_suffix: "live", expectedId: "Live", expectedName: "Schwab Live" },
-    { target_id: "schwab/custom", platform: "schwab", platform_label: "Schwab", account_ref: "Schwab ••••", account_suffix: "", expectedId: "", expectedName: "Schwab" },
+    { target_id: "schwab/custom", platform: "schwab", platform_label: "Schwab", account_ref: "44556677", account_suffix: "6677", expectedId: "44556677", expectedName: "Schwab 44556677" },
     { target_id: "firstrade/live", platform: "firstrade", platform_label: "Firstrade", account_ref: "live", account_suffix: "rade", expectedId: "Live", expectedName: "Firstrade Live" },
   ];
   for (const row of syntheticRows) {
