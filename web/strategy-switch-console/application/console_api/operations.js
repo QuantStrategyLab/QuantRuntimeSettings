@@ -1,4 +1,5 @@
 /** Read-only page projections. Missing observations never imply a successful run. */
+import { hasRetiredRuntime } from "../../platform_registry.js";
 import { kvReadReason } from "../kv-read-error.js";
 import { RUNTIME_DAILY_TIMEZONE, runtimeDailyBusinessDate } from "../../runtime_daily_contract.js";
 import { projectSessionClosureLabel, resolveSession } from "../market_sessions/xnys_calendar.js";
@@ -89,7 +90,7 @@ export async function todaySummary(request, env, deps, accounts, now = Date.now(
   let bindings, bindingError;
   try { bindings = await deps.dailyBindings(env); }
   catch (error) { bindingError = error; }
-  const rows = await Promise.all(accounts.map(async (account) => {
+  const rows = await Promise.all(accounts.filter(account => !hasRetiredRuntime(account)).map(async (account) => {
     const base = { account_alias: account.key, platform: account.platform,
       status: "not_connected", unavailable_reason: "runtime_daily_not_connected",
       as_of: null, activity: null, completeness: null, run_count: null, runs: [],

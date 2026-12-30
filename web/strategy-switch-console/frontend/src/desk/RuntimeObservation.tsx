@@ -1,3 +1,4 @@
+import { hasRetiredRuntime } from "./home/model.ts";
 import type { N1BookRow } from "./contract/n1";
 
 /** Nothing to report: the account is paused and no trading runtime is expected to be observed. */
@@ -9,6 +10,7 @@ export function isPausedWithoutRuntime(row: N1BookRow): boolean {
 export function RuntimeObservation({ row }: { row: N1BookRow }) {
   const { desired_state, observed_state, observed_reason } = row;
   if (!observed_state) return null;
+  if (hasRetiredRuntime(row)) return <small>Balances only. Nothing to monitor here.</small>;
   if (observed_state === "no_runtime") return <small>Dormant. No runtime, so there is nothing to observe</small>;
   if (isPausedWithoutRuntime(row)) {
     return <small>Paused. No active trading runtime</small>;

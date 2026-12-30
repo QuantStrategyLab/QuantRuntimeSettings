@@ -15,6 +15,8 @@ import {
   RUNTIME_TARGET_LIFECYCLE_MAX_SOURCES,
   RUNTIME_TARGET_LIFECYCLE_SOURCE_PREFIX,
 } from "./constants.js";
+import { RETIRED_RUNTIME_TARGETS } from "../../config.js";
+import { hasRetiredRuntime, isRuntimeTargetRetired } from "../../platform_registry.js";
 import { isPlatformRetired } from "../../platform_adapters.js";
 import {
   emptyRuntimeTargetLifecyclePayload,
@@ -26,30 +28,54 @@ import {
   runtimeTargetLifecycleSourceKey,
 } from "./helpers.js";
 
-export async function readRuntimeTargetLifecycleSourcesImpl(env, deps) {
-  const { configStore, directoryList, readConfigJson } = deps;
-  // Records of a retired platform stay in storage. They are not a broken source.
-  const listCurrent = async (...args) => {
-    const listing = await directoryList(...args);
-    const retired = ({ name }) => isPlatformRetired(String(name).slice(RUNTIME_TARGET_LIFECYCLE_SOURCE_PREFIX.length).split(".")[0]);
-    return Array.isArray(listing?.keys) ? { ...listing, keys: listing.keys.filter(entry => !retired(entry ?? {})) } : listing;
+// A shared source can include more than one target. Remove retired items before
+// validation so their obsolete payloads cannot invalidate a current sibling.
+function currentSnapshot(raw, key) {
+  if (isRuntimeTargetRetired(raw?.source_id)) return null;
+  if (!Array.isArray(raw?.targets)) return normalizeRuntimeTargetLifecycleSourceSnapshot(raw, key);
+  const targets = raw.targets.filter(item => !isRuntimeTargetRetired(item?.target_id));
+  if (raw.targets.length && !targets.length) return null;
+  return normalizeRuntimeTargetLifecycleSourceSnapshot({ ...raw, targets }, key);
+}
+
+async function lifecycleSources(env, { configStore, directoryList, readConfigJson }) {
+  let skippedRetired = false;
+  const listCurrent = async (env, prefix, limit) => {
+    // The directory rejects oversized listings before returning any keys.
+    const listing = await directoryList(env, prefix, limit + RETIRED_RUNTIME_TARGETS.length);
+    if (!Array.isArray(listing?.keys)) return listing;
+    const keys = listing.keys.filter(entry => {
+      const id = String(entry?.name).slice(prefix.length);
+      if (isRuntimeTargetRetired(id)) {
+        skippedRetired = true;
+        return false;
+      }
+      return !isPlatformRetired(id.split(".")[0]);
+    });
+    if (keys.length > limit) throw Error("kv_directory_truncated");
+    return { ...listing, keys };
   };
-  return readIndexedSnapshotSources(env, {
+  const sources = await readIndexedSnapshotSources(env, {
     configStore,
     directoryList: listCurrent,
     readConfigJson,
     prefix: RUNTIME_TARGET_LIFECYCLE_SOURCE_PREFIX,
     maxSources: RUNTIME_TARGET_LIFECYCLE_MAX_SOURCES,
-    normalizeSource: normalizeRuntimeTargetLifecycleSourceSnapshot,
+    normalizeSource: currentSnapshot,
     emptySource: emptyRuntimeTargetLifecycleSourceSnapshot,
     listUnavailableCode: "runtime_target_lifecycle_source_list_unavailable",
     invalidSourceCode: "runtime_target_lifecycle_source_invalid",
   });
+  return { sources: sources.filter(Boolean), skippedRetired: skippedRetired || sources.includes(null) };
+}
+
+export async function readRuntimeTargetLifecycleSourcesImpl(env, deps) {
+  return (await lifecycleSources(env, deps)).sources;
 }
 
 export async function aggregateRuntimeTargetLifecycleSourcesImpl(env, deps) {
-  const sources = await readRuntimeTargetLifecycleSourcesImpl(env, deps);
-  if (!sources.length) return emptyRuntimeTargetLifecyclePayload("snapshot_unavailable");
+  const { sources, skippedRetired } = await lifecycleSources(env, deps);
+  if (!sources.length && !skippedRetired) return emptyRuntimeTargetLifecyclePayload("snapshot_unavailable");
   const ttlSeconds = executionEvidenceStaleTtlSeconds(env);
   const now = Date.now();
   const targets = [];
@@ -191,6 +217,7 @@ export async function runtimeReadbackResponseImpl(request, env, url, deps) {
     const matches = accounts.filter((row) => `${row.platform}:${row.key}` === scope);
     if (!matches.length) return json({ ok: false, error: "runtime_scope_not_found" }, 404);
     if (matches.length !== 1) return json({ ok: false, error: "runtime_binding_conflict" }, 409);
+    if (hasRetiredRuntime(matches[0])) return json(runtimeReadbackProjection(matches[0], accounts, null));
     if (!hasConfigStore(env)) return json({ ok: false, error: "runtime_readback_unavailable" }, 503);
     const snapshot = await aggregateRuntimeTargetLifecycleSourcesImpl(env, deps);
     if (snapshot.errors?.some((code) => /source_list_unavailable|source_invalid/.test(code))) {

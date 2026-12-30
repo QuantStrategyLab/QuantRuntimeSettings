@@ -192,12 +192,14 @@ export function renderPositions(overview, targets, nameOf = () => "") {
     const mode = readValue(row.mode);
     const strategy = readValue(row.strategy);
     const outcome = readValue(row.last_run)?.outcome;
-    const parts = [
-      `mode ${MODE[mode] || "unknown"}`,
-      `strategy ${strategyLabel(strategy)}`,
-      `day ${percent(row.day_change?.ratio)}`,
-      `last run ${OUTCOME[outcome] || "unknown"}`,
-    ];
+    const parts = row.observed_reason === "runtime_target_retired"
+      ? ["balances only", `day ${percent(row.day_change?.ratio)}`]
+      : [
+        `mode ${MODE[mode] || "unknown"}`,
+        `strategy ${strategyLabel(strategy)}`,
+        `day ${percent(row.day_change?.ratio)}`,
+        `last run ${OUTCOME[outcome] || "unknown"}`,
+      ];
     lines.push(`${labels[index]}: ${parts.join(", ")}`);
   });
   if (rows.length > LIST_LIMIT) lines.push(`${rows.length - LIST_LIMIT} more accounts not listed`);

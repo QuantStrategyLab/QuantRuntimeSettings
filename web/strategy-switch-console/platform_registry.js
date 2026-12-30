@@ -2,6 +2,7 @@
 // Keep Worker platform lists/maps here instead of duplicating literals in worker.js.
 
 import {
+  RETIRED_RUNTIME_TARGETS,
   PLATFORM_CONFIG,
   PLATFORM_REPOSITORIES,
   PLATFORM_REPOSITORY_ENV_KEYS,
@@ -11,6 +12,15 @@ import {
   OBSERVABILITY_PLATFORMS,
   DCA_SUPPORTED_PLATFORMS,
 } from "./config.js";
+
+// Runtime retirement applies to an exact lifecycle binding, never a broker or account alias.
+export function isRuntimeTargetRetired(id) {
+  return typeof id === "string" && RETIRED_RUNTIME_TARGETS.includes(id.trim());
+}
+
+export function hasRetiredRuntime(account) {
+  return isRuntimeTargetRetired(account?.runtime_status_target_id);
+}
 
 export const SUPPORTED_PLATFORMS = Object.keys(PLATFORM_CONFIG);
 

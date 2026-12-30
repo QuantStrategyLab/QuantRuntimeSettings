@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { N1BookRow } from "../contract/n1";
 import type { DeskTranslate } from "../i18n/index.ts";
 import { ConfirmDialog } from "./Drawer";
-import { accountName, accountRunStateLabel, switchRole } from "./model.ts";
+import { accountName, accountRunStateLabel, hasRetiredRuntime, switchRole } from "./model.ts";
 
 export type AccountModeId = "snapshot_only" | "paused" | "active";
 const MODES: readonly AccountModeId[] = ["snapshot_only", "paused", "active"];
@@ -31,6 +31,9 @@ export function AccountMode({ row, t, busy, error, onChange }: {
 }) {
   const [confirm, setConfirm] = useState(false);
   const pilot = row.pilot_stop !== undefined;
+  if (!pilot && hasRetiredRuntime(row)) {
+    return <section className="mrd-mode"><h3>{t("acct.mode_title")}</h3><p>{t("acct.mode.retired")}</p></section>;
+  }
   // An ordinary account without a stored role runs as paused; a pilot stop that cannot be confirmed stays unknown.
   const role = switchRole(row) ?? (pilot ? null : "paused");
   const archived = role === "archived";

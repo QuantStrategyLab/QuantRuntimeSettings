@@ -51,6 +51,9 @@ the build, routes and storage boundaries.
 ## Change settings
 
 Edit `platform-config.json` for public catalog and target settings.
+To retire a legacy scheduler, add its lifecycle ID to
+[`retired_runtime_targets`](docs/runtime-target-lifecycle.md). Keep the
+account and its balance reporting configured.
 `display-names.config.json` supplies display overrides. Regenerate the
 projections and review the diff.
 

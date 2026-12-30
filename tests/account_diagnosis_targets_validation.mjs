@@ -10,4 +10,4 @@ assert.match(diagnosisTargetsSource, /"firstrade\.primary": Object\.freeze\(/);
 assert.match(diagnosisTargetsSource, /recheckRepository: "QuantStrategyLab\/CharlesSchwabPlatform"/);
 assert.match(diagnosisTargetsSource, /recheckRepository: "QuantStrategyLab\/FirstradePlatform"/);
 assert.match(diagnosisTargetsSource, /recheckWorkflow: "runtime-target-lifecycle\.yml"/);
-console.log("account_diagnosis_targets_validation: PASS (schwab.primary + firstrade.primary admitted)");
+console.log("account_diagnosis_targets_validation: PASS (registered diagnosis workflows)");

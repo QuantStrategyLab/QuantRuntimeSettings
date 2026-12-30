@@ -15,6 +15,7 @@ import { runtimeDailyRunIssue, RUNTIME_DAILY_TIMEZONE } from "../../runtime_dail
 import { runtimeReadbackProjection } from "../console_api/runtime_readback.js";
 import { projectSessionClosureLabel, resolveNextTradingDate, resolveSession } from "../market_sessions/xnys_calendar.js";
 import { DeskError } from "./http.js";
+import { hasRetiredRuntime } from "../../platform_registry.js";
 import { isScheduledControlTarget, readbackTargets } from "./readback.js";
 import { platformLabel as canonicalPlatformLabel } from "../../platform_adapters.js";
 import {
@@ -76,6 +77,7 @@ export function runRowReadIncomplete(row) {
  * still contribute their stored runs to the timeline.
  */
 export function ribbonTape({ days, accounts, date, readAt }) {
+  accounts = accounts.filter(account => !hasRetiredRuntime(account));
   if (accounts.length === 0) return { tape: known([], readAt, coverage("verified_empty", 0, 0)), observed: [], stale: false };
   // Observation-only targets still render their stored runs, but they own no
   // runtime-daily slot: only active control targets enter the coverage denominator.
@@ -289,13 +291,14 @@ export function projectFleetExecutionMode({ accounts, voters, snapshot, now = Da
   const cohortBasis = list.length === all.length ? "all_configured_targets" : "scheduled_control_targets";
   const modes = { dry_run: 0, paper: 0, live: 0 };
   const semantics = { monitoring_only: true, not_trading_or_books: true };
+  if (all.length && all.every(hasRetiredRuntime)) snapshot = { targets: [], errors: [] };
   const snapshotErrors = Array.isArray(snapshot?.errors) ? snapshot.errors.filter(Boolean) : [];
   // Binding uniqueness spans every configured target (active and observation alike),
   // independent of snapshot availability or whether conflicting targets vote.
   const bindingCounts = new Map();
   for (const account of all) {
     const id = account?.runtime_status_target_id;
-    if (id) bindingCounts.set(id, (bindingCounts.get(id) || 0) + 1);
+    if (id && !hasRetiredRuntime(account)) bindingCounts.set(id, (bindingCounts.get(id) || 0) + 1);
   }
   const allConflictCount = [...bindingCounts.values()].reduce((sum, count) => sum + (count > 1 ? count : 0), 0);
   if (list.length === 0) {

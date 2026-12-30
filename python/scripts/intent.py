@@ -27,11 +27,28 @@ def dormant_inventory():
     }
 
 
+def _published_lifecycle_ids():
+    # Some public lifecycle bindings have no managed runtime intent.
+    path = CONFIG.parent / "web" / "strategy-switch-console" / "account-options.example.json"
+    if not path.is_file():
+        return set()
+    options = json.loads(path.read_text(encoding="utf-8"))
+    return {row["runtime_status_target_id"] for rows in options.values() for row in rows
+            if row.get("runtime_status_target_id")}
+
+
 def intent_errors(config):
     targets = config.get("targets")
     if not isinstance(targets, dict):
         return ["targets required: runtime target inventory missing"]
     errors = []
+    retired = config.get("retired_runtime_targets", [])
+    if not isinstance(retired, list) or not all(isinstance(key, str) for key in retired):
+        errors.append("retired_runtime_targets must be a list of target IDs")
+    elif len(set(retired)) != len(retired):
+        errors.append("retired_runtime_targets must contain unique target IDs")
+    elif (unmanaged := set(retired) - targets.keys()) and unmanaged - _published_lifecycle_ids():
+        errors.append("retired_runtime_targets contains an unknown target ID")
     for key in DORMANT:
         row = targets.get(key)
         if not isinstance(row, dict) or row.get("desired_state") not in ALLOWED_DESIRED_STATES:

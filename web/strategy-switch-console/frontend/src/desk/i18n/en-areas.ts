@@ -122,6 +122,8 @@ export const enAreas = {
   "acct.paper": "Practice money",
   "acct.paper_note": "Not real and never part of the total.",
   "acct.numbered": "{name}, account {index} of {count}",
+  "acct.retired": "Balances only",
+  "acct.mode.retired": "Read for balances only. The portfolio run is separate.",
   "acct.traded": "Trades",
   "acct.paused": "Paused",
   "acct.watched": "Read-only",
@@ -307,6 +309,7 @@ export const enAreas = {
   "act.role.managed": "{count} managed",
   "act.role.paused": "{count} paused",
   "act.role.observe": "{count} read-only",
+  "act.role.retired": "{count} balances only",
   "act.role.unknown": "{count} stop unconfirmed",
   "act.role.paper": "{count} paper",
 } as const;

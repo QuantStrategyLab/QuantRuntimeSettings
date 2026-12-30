@@ -184,6 +184,7 @@ jobs:
           node tests/strategy_health_snapshot_extract_validation.mjs
           node tests/execution_evidence_snapshot_extract_validation.mjs
           node tests/runtime_target_lifecycle_extract_validation.mjs
+          node tests/retired-runtime-targets.mjs
           node tests/runtime_daily_projection_extract_validation.mjs
           node tests/risk_profile_bindings_extract_validation.mjs
           node tests/strategy_and_account_normalizers_extract_validation.mjs

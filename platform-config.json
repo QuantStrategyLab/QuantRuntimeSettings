@@ -15,9 +15,7 @@
       "p4_p6_definition": "UNDEFINED"
     },
     "console_observability": {
-      "extra_platforms": [
-        "alpaca"
-      ]
+      "extra_platforms": ["alpaca"]
     }
   },
   "notifications": {
@@ -153,6 +151,7 @@
       }
     }
   },
+  "retired_runtime_targets": ["schwab.primary"],
   "targets": {
     "schwab.primary": {"desired_state": "managed"},
     "firstrade.primary": {"desired_state": "managed"},

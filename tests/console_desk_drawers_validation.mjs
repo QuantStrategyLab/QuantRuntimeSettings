@@ -412,7 +412,6 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.deepEqual([proj.book.value[0].strategy.status, proj.book.value[0].strategy.value.profile, proj.book.value[0].strategy.observed_at], ["known", "tqqq_growth_income", observed]);
   assert.deepEqual([proj.book.value[0].mode.status, proj.book.value[0].mode.value, proj.book.value[0].mode.observed_at], ["known", "live", observed]);
 
-  // Shared fleet-mode fallback promotes only complete single_mode cohorts with observed_at.
   const unknownMode = { status: "unknown", reason: "not_supported", observed_at: null, coverage: { state: "unavailable", included: 0, total: null, reasons: ["not_supported"] } };
   const completeFleet = { console_state: { mode: unknownMode }, fleet_mode_summary: { status: "single_mode", mode: "live", observed_at: observed, cohort_count: 3, observed_count: 3 } };
   const partialFleet = { console_state: { mode: unknownMode }, fleet_mode_summary: { status: "single_mode", mode: "live", observed_at: observed, cohort_count: 3, observed_count: 2 } };
@@ -445,9 +444,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(drawerHtml.includes("IBKR U00000001") && drawerHtml.includes("<dt>Program mode</dt><dd>Unknown</dd>") && !drawerHtml.includes("<dd>Live</dd>"), "unobserved execution_mode is not presented as known mode");
   assert.ok(accounts([unobsRow], { credentials: [unreadItem] }).includes("Login status unknown"));
 
-  // Retired platform metadata, conversion into the base currency, account roles, masking.
-  assert.equal(isPlatformRetired("binance"), true);
-  assert.equal(isPlatformRetired("longbridge"), false);
+  assert.deepEqual(["binance", "longbridge"].map(isPlatformRetired), [true, false]);
   const sgdRow = {
     ...unobsRow,
     target_id: "longbridge/sg",
@@ -641,7 +638,6 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     "the token section renders the native renewal button without jumping to legacy ?page=health",
   );
 
-  // Trading mode in the account details: exactly three modes, the current one pressed, a missing role is paused.
   const switchRow = (targetId, over = {}) => ({ ...sgdRow, target_id: targetId, platform: targetId.split("/")[0], runtime_enabled: true, ...over });
   const modeHtml = (row, extra = {}) => render(h(AccountMode, { row, t, busy: false, error: null, onChange: async () => {}, ...extra }));
   const pressedMode = html => html.match(/<button[^>]*aria-pressed="true"[^>]*>([^<]*)<\/button>/)?.[1] ?? null;
@@ -656,6 +652,10 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     assert.doesNotMatch(html.split("<dialog")[0], /disabled=""/, "every mode stays clickable");
     assert.equal(html.includes(hint), targetId.startsWith("longbridge/"), "only LongBridge carries its read-only hint");
   }
+  const retired = switchRow("schwab/live", { observed_state: "no_runtime", observed_reason: "runtime_target_retired", observation_role: "active" });
+  assert.match(accounts([retired]), /Balances only/);
+  assert.match(activity({ book: [retired] }), /1 balances only/);
+  assert.doesNotMatch(accountDrawer(retired, { mode: { onChange() {} } }), /data-mode=|Dormant|unconfirmed|>Unknown<|>Last run</);
   const archived = modeHtml(switchRow("ibkr/archived", { observation_role: "archived", runtime_enabled: false }));
   assert.ok(archived.includes("Archived. The account can only be looked at.") && !archived.includes('role="group"'), "an archived account has no mode buttons");
   const pilotMode = modeHtml(switchRow("ibkr/pilot", { observation_role: "paused", pilot_stop: { halted: true, reason: "paused", stop_revision: 3 } }));

@@ -14,7 +14,7 @@ import {
   accountDiagnosisChecks,
   accountDiagnosisHasConfirmedAttention,
   accountDiagnosisStateFingerprint,
-  accountDiagnosisTargetSpec,
+  requireDiagnosisTarget,
   accountDiagnosisNativeContext,
   accountDiagnosisNativeRequest,
   accountDiagnosisAutoEnabled,
@@ -209,6 +209,7 @@ export async function dispatchAccountDiagnosis(env, requestId, deps) {
   } = deps;
   const context = accountDiagnosisNativeContext(env);
   const current = await runtimeInstanceCommand(env, { action: "diagnosis_read", actor: "native-diagnosis-caller", request_id: requestId });
+  requireDiagnosisTarget(current.task.platform, current.task.target_id);
   const request = accountDiagnosisNativeRequest(current.task, context.binding);
   const native = { version: "qrs.native-diagnosis.v1", binding: context.binding, request,
     input_sha256: await sha256Hex(canonicalResearchTaskJson(request.materials)),
@@ -231,8 +232,7 @@ export async function dispatchAccountDiagnosisRecheck(env, task, deps) {
   } = deps;
   const token = String(env.RUNTIME_SETTINGS_DISPATCH_TOKEN || "");
   if (!token) throw new HttpError("account_diagnosis_recheck_unavailable", 503);
-  const spec = accountDiagnosisTargetSpec(task?.platform, task?.target_id);
-  if (!spec) throw accountDiagnosisConflict("account_diagnosis_target_not_admitted");
+  const spec = requireDiagnosisTarget(task?.platform, task?.target_id);
   const url = `https://api.github.com/repos/${spec.recheckRepository}/actions/workflows/${spec.recheckWorkflow}/dispatches`;
   const body = task.platform === "longbridge"
     ? { ref: "main", inputs: { target: task.target_id.slice("longbridge.".length) } }

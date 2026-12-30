@@ -8,7 +8,7 @@ import { upcomingRun } from "../components/stateModel.ts";
 import { zonedDate } from "./asOf.ts";
 import { Sample } from "./Loading";
 import { channelName } from "./Connections";
-import { accountName, accountRoleBadge, resolvedFleetMode, switchRole } from "./model.ts";
+import { accountName, accountRoleBadge, hasRetiredRuntime, resolvedFleetMode, switchRole } from "./model.ts";
 import { dayText, moneyText, recentBookings, wholeDigits } from "./portfolioModel.ts";
 
 interface ActivityProps {
@@ -102,9 +102,13 @@ function notifications({ t, delivery, timeZone }: ActivityProps): string {
 }
 
 function roles({ t, book, ribbon }: ActivityProps): string {
-  const counts = { managed: 0, paused: 0, observe: 0, unknown: 0, paper: 0 };
+  const counts = { managed: 0, paused: 0, observe: 0, retired: 0, unknown: 0, paper: 0 };
   for (const row of book) {
     const kind = accountRoleBadge(row).kind;
+    if (hasRetiredRuntime(row) && row.pilot_stop === undefined && kind !== "paper") {
+      counts.retired++;
+      continue;
+    }
     const role = switchRole(row);
     counts[kind === "paper" ? "paper" : row.pilot_stop !== undefined && !role ? "unknown"
       : role === "paused" ? "paused" : role === "snapshot_only" || role === "archived" ? "observe" : kind] += 1;

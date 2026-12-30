@@ -39,6 +39,7 @@ export const ACCOUNT_DIAGNOSIS_DO_ACTIONS = new Set([
 ]);
 /** Stable 409/qualification reason codes for /api/account-diagnosis (P0-08). */
 export const ACCOUNT_DIAGNOSIS_CONFLICT_REASON_TEXT = Object.freeze({
+  runtime_target_retired: "The legacy trading program has been retired.",
   account_diagnosis_config_unavailable: "账户选项配置不可用，无法绑定诊断身份。",
   account_diagnosis_account_not_found: "未找到匹配的账户选项。",
   account_diagnosis_account_not_unique: "账户选项不唯一，无法安全绑定诊断身份。",

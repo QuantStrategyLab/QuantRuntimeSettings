@@ -173,7 +173,8 @@ const schwabDormantRegistry = { "schwab.primary": { desired_state: "dormant" } }
 for (const variant of ["bound", "unbound", "existing", "legacy", "instance"]) {
   const row = { ...fixture.schwab[0], default_execution_mode: "live", default_strategy_profile: "schd_dividend",
     observation_role: variant === "legacy" ? undefined : "paused" };
-  if (variant !== "bound") delete row.runtime_status_target_id;
+  if (variant === "bound") row.runtime_status_target_id = "schwab.synthetic";
+  else delete row.runtime_status_target_id;
   const kv = new Map([["account_options", JSON.stringify({ schwab: fixture.schwab })]]);
   const roleKey = "account_observation_role:schwab/live";
   const env = { RUNTIME_CONTROL_CONFIG_READ_TOKEN: crypto.randomUUID(), STRATEGY_SWITCH_ADMIN_LOGINS: "example",

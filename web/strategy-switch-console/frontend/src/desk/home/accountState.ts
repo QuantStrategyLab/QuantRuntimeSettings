@@ -3,13 +3,14 @@ import type { N1BookRow } from "../contract/n1";
 import type { CredentialItem } from "../contract/types";
 import type { DeskKey, DeskTranslate } from "../i18n/index.ts";
 import { signedDaysLeft } from "../credentials/table.ts";
-import { accountName, attentionCredentials, isAccountPaused, isTrading, switchRole, unreadCredentials } from "./model.ts";
+import { accountName, attentionCredentials, hasRetiredRuntime, isAccountPaused, isTrading, switchRole, unreadCredentials } from "./model.ts";
 
 /** A stop that cannot be confirmed is never shown as a plain pause. */
 export function accountUse(row: N1BookRow): { key: DeskKey; tone: "ok" | "muted" | "block" } {
   const stop = row.pilot_stop;
   if (stop === null || (stop && !switchRole(row))) return { key: "acct.stop_unconfirmed", tone: "block" };
   if (stop?.halted) return { key: "acct.stopped", tone: "muted" };
+  if (hasRetiredRuntime(row)) return { key: "acct.retired", tone: "muted" };
   if (isTrading(row)) return { key: "acct.traded", tone: "ok" };
   return { key: isAccountPaused(row) ? "acct.paused" : "acct.watched", tone: "muted" };
 }

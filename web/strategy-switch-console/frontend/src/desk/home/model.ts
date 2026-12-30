@@ -92,12 +92,16 @@ export function strategyDisplayName(profile: string | null | undefined, fallback
   return mapped && mapped !== key ? mapped : fallback;
 }
 
+export function hasRetiredRuntime(row: N1BookRow): boolean {
+  return row.observed_state === "no_runtime" && row.observed_reason === "runtime_target_retired";
+}
+
 export type BookGroup = "trading" | "observe";
 
 /** Explicit N1 evidence of observe-only or paused. Unknown values are never guessed into this group. */
 export function bookGroup(row: N1BookRow): BookGroup {
   if (row.observation_role === "paused" || row.observation_role === "snapshot_only" || row.observation_role === "archived") return "observe";
-  if (row.runtime_enabled === false) return "observe";
+  if (hasRetiredRuntime(row) || row.runtime_enabled === false) return "observe";
   const scheduler = String(row.scheduler_state ?? "").toLowerCase();
   if (scheduler === "paused" || scheduler === "not_applicable" || scheduler === "missing") return "observe";
   const extra = row as N1BookRow & { management_state?: string | null; observation_state?: string | null };

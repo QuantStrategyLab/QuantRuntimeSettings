@@ -11,6 +11,7 @@ import {
   sanitizeCashFlowForRead,
 } from "./helpers.js";
 import { PLATFORM_CONFIG } from "../../config.js";
+import { hasRetiredRuntime } from "../../platform_registry.js";
 import { isPlatformPaperAccountId } from "../../platform_adapters.js";
 
 export const RUNTIME_CONTROL_CONFIG_PATH = "/api/internal/runtime-control-config";
@@ -427,9 +428,8 @@ export async function saveAccountObservationRoleResponse(request, env, deps = {}
       || (isPilot && body.target_id !== `ibkr/${accountKey}`) || (body.action === "resume" && !isPilot)) {
     return json({ ok: false, error: "pilot_identity_conflict" }, 409, PRIVATE_NO_STORE);
   }
-  if (!entry) {
-    return json({ ok: false, error: "unknown_target_id" }, 404, PRIVATE_NO_STORE);
-  }
+  if (!entry) return json({ ok: false, error: "unknown_target_id" }, 404, PRIVATE_NO_STORE);
+  if (!isPilot && hasRetiredRuntime(entry)) return json({ ok: false, error: "runtime_target_retired" }, 409, PRIVATE_NO_STORE);
   const effectiveRole = targetObservationRole({ platform, key: entry.key, config: entry });
   if (isPaperAccountEntry(platform, entry)) {
     return json({ ok: false, error: "paper_target_cannot_toggle" }, 409, PRIVATE_NO_STORE);

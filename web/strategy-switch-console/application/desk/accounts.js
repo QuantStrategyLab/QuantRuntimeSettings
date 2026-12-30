@@ -8,6 +8,7 @@
 // source and stay unknown/not_supported; config drift stays unknown unless
 // verified current-revision stored readbacks (`readback_9a`) prove synced/drift.
 import { accountFactsReadModelEnabled, buildAccountFactsReadModel } from "../../account_facts.js";
+import { hasRetiredRuntime } from "../../platform_registry.js";
 import { managementCohort } from "../account_mapping/management_cohort.js";
 import { credentialItems } from "./credentials.js";
 import { defaultCredentialCalendarProjection } from "../credential_calendar/defaults.js";
@@ -228,6 +229,7 @@ export function targetConfigFromReadback9a(target, readbacks9a, now) {
  */
 export function overviewConfigDriftFromReadbacks9a(targets, readbacks9a, now) {
   if (!readbacks9a || typeof readbacks9a !== "object") return null;
+  targets = targets.filter(target => !hasRetiredRuntime(target.config));
   if (!targets.length) {
     return known({ count: 0, target_ids: [] }, now, coverage("verified_empty", 0, 0));
   }
@@ -262,6 +264,7 @@ export function overviewConfigDriftFromReadbacks9a(targets, readbacks9a, now) {
 }
 
 function brokerReadback9aSummary(ownTargets, readbacks9a, now) {
+  ownTargets = ownTargets.filter(target => !hasRetiredRuntime(target.config));
   if (!readbacks9a || typeof readbacks9a !== "object") {
     return { readback9a: undefined, config: brokerConfigFromReadback9a(ownTargets, undefined, 0) };
   }
