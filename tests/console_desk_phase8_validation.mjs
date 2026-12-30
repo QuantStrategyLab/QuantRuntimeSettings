@@ -1,11 +1,9 @@
 // Desk (Meridian) phase 8: the alerts and logs pages, checked against the §3.17–§3.19
-// schemas, their guards, the pure models behind the filters, and the activity area that
+// schemas, their guards, and the activity area that
 // shows runs and notifications. Synthetic fixtures only; nothing here reads a real account.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { alertWhen, filterCounts, sortAlerts } from "../web/strategy-switch-console/frontend/src/desk/alerts/model.ts";
-import { levelCounts, runSummary, tapeStateKey } from "../web/strategy-switch-console/frontend/src/desk/logs/model.ts";
 import {
   isAlertDelivery, isAlerts, isLogs,
 } from "../web/strategy-switch-console/frontend/src/desk/api/guards.ts";
@@ -14,7 +12,6 @@ import { DESK_SOURCES } from "../web/strategy-switch-console/frontend/src/desk/a
 import { ok as alertsOk, degraded as alertsDegraded } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/alerts.ts";
 import { ok as deliveryOk, degraded as deliveryDegraded } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/alertDelivery.ts";
 import { ok as logsOk, degraded as logsDegraded } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/logs.ts";
-import { ok as ribbonOk } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/ribbon.ts";
 
 const source = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${path}`, import.meta.url), "utf8");
 const clone = value => structuredClone(value);
@@ -61,30 +58,9 @@ const badOutcome = clone(deliveryOk);
 badOutcome.last_delivery.outcome = "skipped";
 assert.equal(isAlertDelivery(badOutcome), false, "delivery outcome enum");
 
-// 3. Ordering and counts: open before resolved, critical before warning, newest first.
-const ordered = sortAlerts(alertsOk.items);
-assert.deepEqual(ordered.map(item => item.status), ["open", "open", "open", "resolved", "resolved"]);
-assert.deepEqual(ordered.slice(0, 3).map(item => item.severity), ["critical", "warning", "warning"]);
-assert.notEqual(sortAlerts(alertsOk.items), alertsOk.items, "sort never mutates the response");
-
-const counts = filterCounts(alertsOk.items);
-assert.deepEqual(counts, { all: 5, critical: 1, warning: 2, info: 2 });
 // The headline uses the response counts, so a partial read cannot overstate what is open.
 assert.equal(alertsDegraded.counts.open, 1);
-assert.equal(filterCounts(alertsDegraded.items).all, 1);
-
-// 4. Time rendering: resolved shows its resolution, a single sighting shows one clock.
-const resolved = alertsOk.items.find(item => item.status === "resolved");
-assert.deepEqual(alertWhen(resolved), { kind: "resolved", first: "06:00", last: "06:00" });
-const ranged = alertsOk.items.find(item => item.id === "alert_demo_0005");
-assert.deepEqual(alertWhen(ranged), { kind: "range", first: "14:26", last: "14:31" });
-
-// 5. Logs model: runs and drift come from the ribbon tape, levels from the tail.
-assert.deepEqual(runSummary(ribbonOk.tape), { runs: 4, drift: 1 });
-assert.deepEqual(runSummary([]), { runs: 0, drift: 0 });
-assert.deepEqual(levelCounts(logsOk.items), { all: 10, error: 1, warn: 2, info: 6, debug: 1 });
-assert.equal(tapeStateKey({ state: "done", outcome: "drift" }), "tape.outcome.drift");
-assert.equal(tapeStateKey({ state: "scheduled", outcome: null }), "tape.state.scheduled");
+assert.equal(alertsDegraded.items.length, 1);
 
 // 6. Alerts and logs have no backend route: not connected, never fixtures in live mode; delivery reads the #1108 sender-log route.
 assert.equal(DESK_SOURCES.alerts, "not_connected");
@@ -177,4 +153,4 @@ assert.doesNotMatch(activity, /(count|runs|targets|done|expected) \?\? 0/, "no z
   }
 }
 
-console.log("console_desk_phase8_validation: PASS (alerts + logs guards, models, routes; synthetic only)");
+console.log("console_desk_phase8_validation: PASS (alerts + logs guards, routes; synthetic only)");

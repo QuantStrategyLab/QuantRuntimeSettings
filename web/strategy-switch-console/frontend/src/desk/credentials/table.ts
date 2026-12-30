@@ -1,6 +1,5 @@
 /**
- * The Credentials table model: urgency ordering, summary chips and the per-row
- * action set. Pure, so the rules are testable without a DOM.
+ * The Credentials table model: urgency ordering.
  *
  * Ordering is "most urgent first" and never hides an item: credentials with a
  * readable expiry sort by the instant they expire (earliest first), then the ones
@@ -40,56 +39,10 @@ export function sortCredentials(items: readonly CredentialItem[]): CredentialIte
     .map(entry => entry.item);
 }
 
-export interface CredentialSummary {
-  brokers: number;
-  total: number;
-  /** 7, 1 and expired: the phases that raise a Needs-you item. */
-  due: number;
-  known: number;
-  none: number;
-  unknown: number;
-}
-
 /** Signed whole days between the read instant and expiry: 0 or negative is expired; null when either instant cannot be parsed. */
 export function signedDaysLeft(at: string, readAt: string): number | null {
   const expiry = Date.parse(at);
   const read = Date.parse(readAt);
   if (!Number.isFinite(expiry) || !Number.isFinite(read)) return null;
   return Math.floor((expiry - read) / 86_400_000);
-}
-
-export function credentialSummary(items: readonly CredentialItem[]): CredentialSummary {
-  const platforms = new Set<string>();
-  const summary: CredentialSummary = { brokers: 0, total: items.length, due: 0, known: 0, none: 0, unknown: 0 };
-  for (const item of items) {
-    platforms.add(item.platform);
-    if (item.phase === "7" || item.phase === "1" || item.phase === "expired") summary.due += 1;
-    if (item.expiry.status === "known") summary.known += 1;
-    else if (item.expiry.status === "none") summary.none += 1;
-    else summary.unknown += 1;
-  }
-  summary.brokers = platforms.size;
-  return summary;
-}
-
-/** Why a row has no usable rotation action. */
-export type RotationBlock = "nothing_to_rotate" | "no_route";
-
-export type CredentialAction =
-  | { kind: "rotate"; label: "credentials.action.rotate" }
-  | { kind: "blocked"; reason: RotationBlock };
-
-/**
- * C5: an offered rotation route, or the reason the row cannot be rotated. A credential
- * the platform says never expires has nothing to rotate; anything else without a route
- * reports a blocked reason rather than silently showing no control.
- */
-export function credentialAction(item: CredentialItem): CredentialAction {
-  if (item.rotation.supported && item.rotation.route) return { kind: "rotate", label: "credentials.action.rotate" };
-  return { kind: "blocked", reason: item.expiry.status === "none" ? "nothing_to_rotate" : "no_route" };
-}
-
-/** The Flex credential the embedded rotation panel belongs to, or null when this read has none. */
-export function flexCredential(items: readonly CredentialItem[]): CredentialItem | null {
-  return items.find(item => item.kind === "flex_token") ?? null;
 }

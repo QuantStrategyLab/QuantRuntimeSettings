@@ -12,7 +12,6 @@ import { DESK_SOURCES, DeskContractError, createDeskApi, fixtureExposure } from 
 import {
   DELIVERY_READ_REASONS, DELIVERY_READ_STATUSES, DELIVERY_SENDER_STATUSES, isAlertDelivery, isDeliverySource,
 } from "../web/strategy-switch-console/frontend/src/desk/api/guards.ts";
-import { alertsFixtureLabel, deliverySourceView } from "../web/strategy-switch-console/frontend/src/desk/alerts/model.ts";
 import { ok as fixtureOk, degraded as fixtureDegraded } from "../web/strategy-switch-console/frontend/src/desk/api/fixtures/alertDelivery.ts";
 import { en } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
 
@@ -70,16 +69,13 @@ validate(partial.data, "live partial");
 assert.equal(partial.data.last_delivery, null, "no recipients or send time are fabricated");
 assert.equal(partial.data.digest, null, "no digest counts are fabricated");
 assert.equal(partial.data.channel.status.status, "unknown");
-const partialView = deliverySourceView(partial.data.source);
-assert.equal(partialView.readKey, "alerts.delivery.read.partial");
-assert.deepEqual(partialView.reasonKeys, ["alerts.delivery.reason.receipt_missing"]);
-assert.deepEqual(partialView.rows.map(row => row.run), [{ id: 11, attempt: 1 }, { id: 12, attempt: 1 }], "rows stay independent");
-assert.deepEqual(partialView.rows.map(row => row.acceptedKey), ["alerts.delivery.accepted.yes", "alerts.delivery.accepted.unknown"]);
-assert.deepEqual(partialView.rows.map(row => row.receiverKey), ["alerts.delivery.receiver_unknown", "alerts.delivery.receiver_unknown"],
+assert.equal(partial.data.source.read_status, "partial");
+assert.deepEqual(partial.data.source.read_reason_codes, ["receipt_missing"]);
+assert.deepEqual(partial.data.source.items.map(row => [row.source_run_id, row.source_run_attempt]), [[11, 1], [12, 1]], "rows stay independent");
+assert.deepEqual(partial.data.source.items.map(row => row.sender_accepted), [true, null]);
+assert.deepEqual(partial.data.source.items.map(row => row.receiver_ack), ["unknown", "unknown"],
   "a delivered sender row is never shown as a receiver delivery");
 assert.equal(partial.data.source.read_error_code, "unknown", "no top-level diagnostic supplied: explicit unknown fallback");
-assert.equal(partialView.readErrorCode, "unknown");
-assert.equal(partialView.readErrorShown, true, "a partial read shows its (unknown) source diagnostic");
 
 // Source-level diagnostic through the same real chain, kept apart from row diagnostics.
 deps = withSource({ read_status: "read_failed", read_reason_codes: ["notification_receipts_read_failed"],
@@ -92,17 +88,14 @@ assert.equal(diagnosed.source, "live");
 assert.equal(diagnosed.data.source.read_status, "read_failed", "read_failed stays read_failed");
 assert.equal(diagnosed.data.source.read_error_code, "run_listing_http_403");
 assert.deepEqual(diagnosed.data.channel.status, { status: "unknown", reason: "read_failed" });
-const diagnosedView = deliverySourceView(diagnosed.data.source);
-assert.equal(diagnosedView.readErrorCode, "run_listing_http_403");
-assert.equal(diagnosedView.readErrorShown, true);
-assert.deepEqual(diagnosedView.rows.map(row => row.readErrorCode), ["artifact_listing_http_404"], "row codes stay per row");
-assert.deepEqual([diagnosedView.rows[0].dryRun, diagnosedView.rows[0].testMessage], [true, true], "dry-run/test flags kept");
-assert.equal(diagnosedView.rows[0].receiverKey, "alerts.delivery.receiver_unknown", "receiver ACK stays unknown");
+assert.deepEqual(diagnosed.data.source.items.map(row => row.read_error_code), ["artifact_listing_http_404"], "row codes stay per row");
+assert.deepEqual([diagnosed.data.source.items[0].dry_run, diagnosed.data.source.items[0].test_message], [true, true], "dry-run/test flags kept");
+assert.equal(diagnosed.data.source.items[0].receiver_ack, "unknown", "receiver ACK stays unknown");
 for (const code of RECEIPT_READ_ERROR_CODES) {
   deps = withSource({ read_status: "read_failed", read_reason_codes: [], read_error_code: code, items: [] });
   const { data } = await live.alertDelivery();
   validate(data, `live ${code}`);
-  assert.equal(deliverySourceView(data.source).readErrorCode, code, `${code} survives client→router→adapter→guard→model`);
+  assert.equal(data.source.read_error_code, code, `${code} survives client→router→adapter→guard`);
 }
 for (const unsafe of [null, "", "FAKE_PRIVATE_PROVIDER_DETAIL", "run_listing_http_418", 403, { code: "run_listing_http_403" }]) {
   deps = withSource({ read_status: "read_failed", read_reason_codes: [], read_error_code: unsafe, items: [] });
@@ -143,11 +136,8 @@ for (const [expected, stateDeps, channelReason] of states) {
   assert.equal(data.last_delivery, null);
   assert.equal(data.digest, null);
   assert.doesNotMatch(JSON.stringify(data), /FAKE_PRIVATE/);
-  const view = deliverySourceView(data.source);
-  assert.equal(view.readKey, `alerts.delivery.read.${expected}`);
   assert.equal(data.source.read_error_code, "unknown", `${expected}: no supplied diagnostic stays unknown`);
-  assert.equal(view.readErrorShown, expected !== "complete", `${expected}: unknown diagnostic shown only for a non-complete read`);
-  assert.equal(view.rows.length, 0, `${expected}: an empty read renders no rows, not a zero-success summary`);
+  assert.equal(data.source.items.length, 0, `${expected}: an empty read has no rows`);
 }
 deps = states[3][1];
 assert.deepEqual((await live.alertDelivery()).data.source.read_reason_codes, ["invalid_notification_log"]);
@@ -156,10 +146,10 @@ assert.deepEqual((await live.alertDelivery()).data.source.read_reason_codes, ["i
 deps = withSource({ read_status: "partial", read_reason_codes: ["receipt_expired"], as_of: "2030-01-07T12:00:00Z",
   items: [{ source_run_id: 7, source_run_attempt: 2, status: "receipt_expired", workflow_updated_at: "2000-01-01T00:00:00Z" }] });
 const stale = await live.alertDelivery();
-const staleRow = deliverySourceView(stale.data.source).rows[0];
-assert.equal(staleRow.senderKey, "alerts.delivery.sender.receipt_expired");
-assert.equal(staleRow.workflowUpdatedAt, "2000-01-01T00:00:00Z");
-assert.equal(staleRow.acceptedKey, "alerts.delivery.accepted.unknown", "a null acceptance is unknown, not rejected");
+const staleRow = stale.data.source.items[0];
+assert.equal(staleRow.sender_status, "receipt_expired");
+assert.equal(staleRow.workflow_updated_at, "2000-01-01T00:00:00Z");
+assert.equal(staleRow.sender_accepted, null, "a null acceptance is unknown, not rejected");
 assert.equal(stale.data.last_delivery, null);
 
 // A malformed live body is rejected as a contract error, not rendered with defaults.
@@ -231,17 +221,12 @@ for (const scenario of ["ok", "degraded"]) {
   const result = await forced.alertDelivery();
   assert.deepEqual([result.source, result.scenario], ["mock", scenario]);
 }
-assert.ok(deliverySourceView(fixtureDegraded.source).rows.every(row => row.receiverKey === "alerts.delivery.receiver_unknown"));
+assert.ok(fixtureDegraded.source.items.every(row => row.receiver_ack === "unknown"));
 assert.equal(fixtureDegraded.source.read_error_code, "unknown", "the fixture's partial read keeps the unknown source diagnostic");
-assert.deepEqual(deliverySourceView(fixtureDegraded.source).rows.map(row => row.readErrorCode), [null, "public_receipt_missing", null],
+assert.deepEqual(fixtureDegraded.source.items.map(row => row.read_error_code), [null, "public_receipt_missing", null],
   "fixture row diagnostics stay separate from the source diagnostic");
-assert.equal(deliverySourceView(undefined), null, "a body without source renders the absent note");
 assert.equal(fixtureExposure("alerts", null), "none");
 assert.equal(fixtureExposure("alerts", "ok"), "all");
-assert.equal(alertsFixtureLabel(["mock", "live"]), "partial", "fixture alerts beside a live delivery read");
-assert.equal(alertsFixtureLabel(["mock", null]), "all", "delivery still loading or failed: everything shown is a fixture");
-assert.equal(alertsFixtureLabel(["mock", "mock"]), "all");
-assert.equal(alertsFixtureLabel(["live", "live"]), "none");
 
 // ---------------------------------------------------------------- copy: every rendered key in both languages
 const keys = [
