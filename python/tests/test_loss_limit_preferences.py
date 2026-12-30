@@ -1,9 +1,8 @@
 """The account contract knows the six loss limits and the three earlier names, nothing else."""
 import json
 import sys
+import unittest
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'python' / 'scripts'))
@@ -26,17 +25,20 @@ def errors_for(preference):
     return errors
 
 
-def test_published_preferences():
-    schema = json.loads((ROOT / 'schemas/runtime-target.schema.json').read_text())['properties']['runtime_target']
-    policy = schema['properties']['account_domain']['properties']['policy']
-    assert policy['properties']['preference']['enum'] == PREFERENCES
+class LossLimitPreferences(unittest.TestCase):
+    def test_published(self):
+        schema = json.loads((ROOT / 'schemas/runtime-target.schema.json').read_text())['properties']['runtime_target']
+        policy = schema['properties']['account_domain']['properties']['policy']
+        self.assertEqual(policy['properties']['preference']['enum'], PREFERENCES)
+
+    def test_known(self):
+        for preference in PREFERENCES:
+            self.assertEqual(errors_for(preference), [], preference)
+
+    def test_unknown(self):
+        for preference in ('LOSS_LIMIT_50', 'LOSS_LIMIT_5', 'LOSS_LIMIT_', 'LOSS_LIMIT_250', 'COMPOUNDING'):
+            self.assertEqual(errors_for(preference), ['runtime_target.account_domain preference is invalid'], preference)
 
 
-@pytest.mark.parametrize('preference', PREFERENCES)
-def test_known_preference(preference):
-    assert errors_for(preference) == []
-
-
-@pytest.mark.parametrize('preference', ['LOSS_LIMIT_50', 'LOSS_LIMIT_5', 'LOSS_LIMIT_', 'LOSS_LIMIT_250', 'COMPOUNDING'])
-def test_unknown_preference(preference):
-    assert errors_for(preference) == ['runtime_target.account_domain preference is invalid']
+if __name__ == '__main__':
+    unittest.main()
