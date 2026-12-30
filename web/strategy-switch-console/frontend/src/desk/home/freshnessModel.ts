@@ -38,7 +38,8 @@ export function effectiveRibbonFreshness(
   const data = load.result.data;
   const tape = data.tape;
   const idleNoScheduled = tape.coverage.total === 0
-    && (tape.status === "known" || (tape.status === "unknown" && IDLE_REASONS.includes(tape.reason)));
+    && (tape.status === "known" || (tape.status === "unknown" && IDLE_REASONS.includes(tape.reason))
+      || (tape.status === "partial" && tape.coverage.reasons.every(reason => IDLE_REASONS.includes(reason))));
   if (idleNoScheduled) return { kind: "read", data_status: "ready", age_seconds: null };
   return read(data.freshness);
 }
