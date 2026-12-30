@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from account_daily_digest import render_portfolio_daily
-from portfolio_digest_text import fit_report
+from portfolio_digest_text import account_lines, fit_report
 from unified_daily_digest import _units
 
 
@@ -52,6 +52,15 @@ class PortfolioReportTests(unittest.TestCase):
                                       portfolio_context=context)
         self.assertIn('All accounts: USD 50.00\n• Schwab USD 50.00 · not traded', text)
         self.assertIn('LIVE $130.00 USD', text)
+
+    def test_accounts_of_one_broker_are_told_apart(self):
+        row = dict(platform='longbridge', kind='idle', currency='USD', amount=5, base_amount=5, date='2026-03-27')
+        text = '\n'.join(account_lines(dict(accounts=[
+            dict(row, name='SG'), dict(row, name='HK'), dict(row, name='x\n<b>')]), '2026-03-27'))
+        self.assertIn('• LongBridge SG USD 5.00', text)
+        self.assertIn('• LongBridge HK USD 5.00', text)
+        self.assertIn('• LongBridge USD 5.00', text)
+        self.assertNotIn('<b>', text)
 
     def test_weekly_check_only_on_the_mark_date(self):
         weekly = dict(date='2026-03-27', dollars=-3.5, pp=-1.5)
