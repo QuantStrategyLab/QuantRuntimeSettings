@@ -58,6 +58,10 @@ function observation(entry, readback, now, intent) {
 }
 
 export function runtimeObservation(account, entry, readback, now, registry = RUNTIME_TARGETS) {
+  if (readback.reason === "runtime_target_retired") {
+    return { desired_state: null, observation_ttl_seconds: RUNTIME_OBSERVATION_TTL_SECONDS,
+      observed_state: "no_runtime", observed_reason: readback.reason };
+  }
   const id = account.runtime_status_target_id;
   const intent = id?.startsWith(account.platform + ".") ? registry[id] : undefined;
   const dormant = dormantAccount(account.platform, account.key, registry);

@@ -1,3 +1,4 @@
+import { hasRetiredRuntime } from "../../platform_registry.js";
 import { known, unknown } from "./read.js";
 import { DeskError, deskResponse, deskJson, deskErrorResponse } from "./http.js";
 import { withIdempotency } from "./idempotency.js";
@@ -26,8 +27,7 @@ const OBSERVATION_ROLE_SET = new Set(OBSERVATION_ROLES);
 
 /**
  * Control-plane role of one configured target. An explicit, recognized
- * `config.observation_role` wins; a target without one keeps the V2 Option A
- * dormant default (`snapshot_only: true`)
+ * `config.observation_role` wins, followed by `snapshot_only: true`,
  * and everything else is an active control target.
  */
 export function targetObservationRole(target) {
@@ -47,7 +47,7 @@ export function targetObservationRole(target) {
 
 /** True only for targets that own a runtime-daily schedule and control-plane slot. */
 export function isScheduledControlTarget(target) {
-  return targetObservationRole(target) === "active";
+  return !hasRetiredRuntime(target?.config) && targetObservationRole(target) === "active";
 }
 
 /** The validated broker account ID shown on authenticated surfaces, or null. Presentation only. */
@@ -238,7 +238,7 @@ export function buildReadback({ target, observed, platform = {}, platformReason 
     source_as_of: typeof platformMeta?.source_as_of === "string" ? platformMeta.source_as_of : null,
     values: platformValues,
   };
-  const observedDeployment = normalizeObservedDeployment(deployment);
+  const observedDeployment = normalizeObservedDeployment(hasRetiredRuntime(config) ? { reason: "runtime_target_retired" } : deployment);
   const savedVsPlatformCompared = fields.filter(f => f.state !== "unknown").map(f => f.key);
   const savedVsPlatformMismatched = fields.filter(f => f.state === "drift").map(f => f.key);
   const savedVsPlatformSkipped = fields.filter(f => f.state === "unknown").map(f => f.key);
@@ -369,7 +369,7 @@ export function createDeskTargetReadback(deps) {
     }
     const nowMs = Date.now();
     let deployment = null;
-    if (typeof readLifecycleSnapshot === "function") {
+    if (!hasRetiredRuntime(config) && typeof readLifecycleSnapshot === "function") {
       try {
         const snapshot = await readLifecycleSnapshot(env);
         if (snapshot && Array.isArray(snapshot.targets)) {

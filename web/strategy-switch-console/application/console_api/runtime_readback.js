@@ -1,3 +1,4 @@
+import { hasRetiredRuntime } from "../../platform_registry.js";
 import { runtimeObservation } from "./runtime-observation.js";
 
 // A read-only projection of producer observations. Configuration is not evidence.
@@ -32,6 +33,7 @@ function emptyReadback(account, now) {
 
 function boundDeployment(account, accounts, snapshot) {
   const targetId = account.runtime_status_target_id;
+  if (hasRetiredRuntime(account)) return { reason: "runtime_target_retired" };
   if (!targetId) return { reason: "runtime_binding_missing" };
   const bindings = accounts.filter(row => row.runtime_status_target_id === targetId);
   if (bindings.length !== 1 || bindings[0].platform !== account.platform || bindings[0].key !== account.key

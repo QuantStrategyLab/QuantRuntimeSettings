@@ -3105,7 +3105,7 @@ const runtimeTargetLifecycleSourcePayload = {
     disposition: { code: "continue_disabled_validation", reason_code: "target_intentionally_disabled" },
     no_order: true,
   }, {
-    target_id: "schwab.primary",
+    target_id: "schwab.synthetic",
     target: { platform: "schwab", configured_state: "enabled", execution_mode: "live" },
     monitoring: { runtime_guard: "pass", execution_heartbeat: "pass" },
     disposition: { code: "continue_enabled_monitoring", reason_code: "none" },
@@ -3158,7 +3158,7 @@ assert.deepEqual(disabledLifecycleTarget.execution_observation, {
   code: "not_applicable",
   order_or_fill_evidence: "not_collected",
 });
-const monitoredLifecycleTarget = runtimeTargetLifecyclePayload.targets.find((entry) => entry.target.target_id === "schwab.primary");
+const monitoredLifecycleTarget = runtimeTargetLifecyclePayload.targets.find((entry) => entry.target.target_id === "schwab.synthetic");
 assert.deepEqual(monitoredLifecycleTarget.execution_observation, {
   code: "monitoring_only",
   order_or_fill_evidence: "not_collected",

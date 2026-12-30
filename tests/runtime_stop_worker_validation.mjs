@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { RETIRED_RUNTIME_TARGETS } from "../web/strategy-switch-console/config.js";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
 
 const account = {
@@ -69,6 +70,16 @@ try {
   assert.equal(chain.status, 0, chain.stderr.includes("TimeoutExpired") ? "repository configuration probe timed out" : "repository configuration probe failed");
   assert.match(chain.stdout, /configuration only, no platform dispatch/);
   env.STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON = JSON.stringify({ ibkr: [account] });
+
+  env.STRATEGY_SWITCH_ACCOUNT_OPTIONS_JSON = JSON.stringify({
+    schwab: [{ ...account, runtime_status_target_id: "schwab.primary" }],
+  });
+  const beforeRetired = calls.length;
+  const disabled = RETIRED_RUNTIME_TARGETS.includes("schwab.primary");
+  const retired = await request({ ...body, platform: "schwab" });
+  assert.equal(retired.status, disabled ? 409 : 200);
+  if (disabled) assert.equal((await retired.json()).error, "runtime_target_retired");
+  assert.equal(calls.length, beforeRetired + (disabled ? 0 : 1));
 
   const hkAccount = { ...account, key: "hk", target_name: "hk", account_scope: "HK",
     github_environment: "longbridge-hk", service_name: "longbridge-quant-hk-service" };

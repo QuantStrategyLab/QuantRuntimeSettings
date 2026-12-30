@@ -1,3 +1,5 @@
+import { hasRetiredRuntime } from "../../platform_registry.js";
+
 /** Backend preflight for display only; existing POST handlers recheck every guard. */
 export async function runControls(account, session, deps) {
   const blocked = reason => ({ enabled: false, reason, requires_confirmation: true });
@@ -12,6 +14,10 @@ export async function runControls(account, session, deps) {
     as_of: new Date().toISOString(), actions, no_order: true, execution_authority_granted: false };
   if (!session.admin) {
     for (const name of Object.keys(actions)) actions[name] = blocked("admin_required");
+    return result;
+  }
+  if (hasRetiredRuntime(account)) {
+    for (const name of Object.keys(actions)) actions[name] = blocked("runtime_target_retired");
     return result;
   }
   if (deps.dispatchAvailable) {

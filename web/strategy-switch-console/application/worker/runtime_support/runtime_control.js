@@ -1,4 +1,5 @@
 // Runtime control, stop and switch dispatch helpers extracted from runtime_support.js.
+import { hasRetiredRuntime } from "../../../platform_registry.js";
 import { sameStrategyProfile } from "../../../strategy_identity.js";
 import { accountSettingsIdentity } from "../../account_settings/helpers.js";
 import { SESSION_COOKIE } from "../../auth/constants.js";
@@ -237,6 +238,7 @@ export async function dispatchRuntimeStop(request, env) {
   const accountConfig = await loadAccountOptionsConfig(env);
   const matches = (accountConfig.options?.[platform] || []).filter((item) => item.target_name === targetName);
   if (matches.length !== 1) throw new HttpError("stop requires one configured target", 400);
+  if (hasRetiredRuntime(matches[0])) throw new HttpError("runtime_target_retired", 409);
   // Derive routing only from protected account configuration, not form edits.
   // The workflow independently checks this identity against current variables.
   const inputs = { ...matches[0], platform, target_name: targetName };

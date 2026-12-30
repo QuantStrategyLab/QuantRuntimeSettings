@@ -5,6 +5,7 @@
  * so this module never imports runtime_support and cannot form a cycle.
  */
 
+import { hasRetiredRuntime } from "../../platform_registry.js";
 import { HttpError } from "../http_error.js";
 import { hasRuntimeInstanceStore, runtimeInstanceCommand } from "../runtime_instances/command.js";
 import {
@@ -60,6 +61,7 @@ export async function loadHkStopAccount(env, deps) {
   }
   const matches = (loaded.options?.longbridge || []).filter((item) => item.key === "hk" && item.target_name === "hk");
   if (matches.length !== 1) throw new HttpError("stop requires one configured target", 400);
+  if (hasRetiredRuntime(matches[0])) throw new HttpError("runtime_target_retired", 409);
   const identity = hkStopSourceIdentity(matches[0], { key: "hk" });
   if (!hkStopIdentityComplete(identity)) throw new HttpError("hk_stop_identity_incomplete", 400);
   return { revision: loaded.revision, identity };

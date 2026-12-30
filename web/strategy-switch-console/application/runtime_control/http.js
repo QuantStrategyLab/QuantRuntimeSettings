@@ -5,6 +5,7 @@
  * so this module never imports runtime_support and cannot form a cycle.
  */
 
+import { hasRetiredRuntime } from "../../platform_registry.js";
 import { HttpError } from "../http_error.js";
 import { fetchWithTimeout } from "../auth/fetch.js";
 import { githubHeaders } from "../auth/github.js";
@@ -39,6 +40,7 @@ export async function runtimeControlSource(env, platform, targetName, deps) {
   const matches = (source.options?.[platform] || []).filter((item) => item.target_name === targetName);
   if (matches.length !== 1) throw new HttpError("runtime_control_identity_incomplete", 409);
   const item = matches[0];
+  if (hasRetiredRuntime(item)) throw new HttpError("runtime_target_retired", 409);
   const identity = accountSettingsIdentity({ platform, key: item.key, config: item });
   if (!runtimeControlIdentityIsComplete(identity)) {
     throw new HttpError("runtime_control_identity_incomplete", 409);

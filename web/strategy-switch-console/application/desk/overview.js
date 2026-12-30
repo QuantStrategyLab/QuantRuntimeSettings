@@ -13,6 +13,7 @@ import { dormantRoster, dormantSummary, driftNeed, isPausedTarget, isQuietPaused
 import { accountHoldings, holdingGroups } from "./holdings.js";
 import { AMOUNT_TEXT, bookNav, overviewTotals } from "./overview-totals.js";
 export { bookNav, overviewTotals };
+import { hasRetiredRuntime } from "../../platform_registry.js";
 import { displayName } from "../../display_names.js";
 import {
   FACTS_STALE_SECONDS, factsObservedAt, factsRowFor, overviewAccountRef, overviewConfigDriftFromReadbacks9a,
@@ -125,6 +126,7 @@ const targetForRole = (target) => (target?.config && typeof target.config === "o
  */
 export function runsToday({ targets, summary, businessDate, now }) {
   const source = { source_business_date: businessDate, source_timezone: RUNTIME_DAILY_TIMEZONE };
+  targets = targets.filter(target => !hasRetiredRuntime(targetForRole(target).config));
   if (!targets.length) return known({ done: 0, expected: 0, pending: [], ...source }, now, coverage("verified_empty", 0, 0));
   const scheduled = targets.filter(target => isScheduledControlTarget(targetForRole(target)));
   const observation = targets.filter(target => !isScheduledControlTarget(targetForRole(target)));
@@ -212,7 +214,7 @@ function overviewFreshness(targets, facts, now) {
 }
 
 function bookRuntime(target, configured, runtimeLifecycle, now, runtimeTargets) {
-  const rt = runtimeLifecycle === undefined ? null : runtimeReadbackProjection(
+  const rt = runtimeLifecycle === undefined && !hasRetiredRuntime(target.config) ? null : runtimeReadbackProjection(
     { ...target.config, platform: target.platform, key: target.key },
     configured, runtimeLifecycle, now, runtimeTargets,
   );
@@ -281,7 +283,7 @@ function bookRow(target, configured, inputs) {
     config: readbacks9a
       ? targetConfigFromReadback9a(target, readbacks9a, now)
       : { state: "unknown", drift_count: unknown("not_supported", coverage("unavailable", 0, 1, ["not_supported"])), checked_at: null },
-    last_run: lastRun(summary, summaryRowFor(summary, target), now),
+    last_run: hasRetiredRuntime(target.config) ? notSupported() : lastRun(summary, summaryRowFor(summary, target), now),
     return_basis: rowReturnBasis,
     ...(target.platform === "ibkr" && target.key === pilot?.key ? { pilot_stop: pilot.stop } : {}),
     ...(explicitObservationRole !== null ? { observation_role: explicitObservationRole } : {}),

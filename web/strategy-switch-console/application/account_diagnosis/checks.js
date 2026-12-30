@@ -3,6 +3,8 @@
  * No runtime_support imports (avoids circular Strangler edges).
  */
 
+import { isRuntimeTargetRetired } from "../../platform_registry.js";
+import { accountDiagnosisConflict } from "./helpers.js";
 import { HttpError } from "../http_error.js";
 import {
   ACCOUNT_DIAGNOSIS_TARGETS,
@@ -55,8 +57,18 @@ export function accountDiagnosisStateFingerprint(targetId, checks) {
 }
 
 export function accountDiagnosisTargetSpec(platform, targetId) {
+  if (isRuntimeTargetRetired(targetId)) return null;
   const spec = ACCOUNT_DIAGNOSIS_TARGETS[String(targetId || "").trim()];
   return spec && (platform == null || spec.platform === platform) ? spec : null;
+}
+
+export function requireDiagnosisTarget(platform, targetId) {
+  const spec = accountDiagnosisTargetSpec(platform, targetId);
+  if (!spec) {
+    throw accountDiagnosisConflict(isRuntimeTargetRetired(targetId)
+      ? "runtime_target_retired" : "account_diagnosis_target_not_admitted");
+  }
+  return spec;
 }
 
 export function accountDiagnosisPublicTask(task, recheckStatus = task?.recheck_dispatch_state) {

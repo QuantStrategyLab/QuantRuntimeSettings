@@ -9,6 +9,7 @@ import {
   accountDiagnosisHasConfirmedAttention,
   accountDiagnosisStateFingerprint,
   accountDiagnosisTargetSpec,
+  requireDiagnosisTarget,
 } from "./checks.js";
 
 export async function accountDiagnosisAccount(env, platform, key, deps) {
@@ -27,7 +28,7 @@ export async function accountDiagnosisAccount(env, platform, key, deps) {
   if (options.length !== 1) throw accountDiagnosisConflict("account_diagnosis_account_not_unique");
   const account = options[0];
   const targetId = String(account.runtime_status_target_id || "").trim();
-  if (!accountDiagnosisTargetSpec(platform, targetId)) throw accountDiagnosisConflict("account_diagnosis_target_not_admitted");
+  requireDiagnosisTarget(platform, targetId);
   const allIdentityMatches = Object.entries(config.options || {}).flatMap(([itemPlatform, items]) =>
     (Array.isArray(items) ? items : []).filter(item => String(item?.runtime_status_target_id || "").trim() === targetId)
       .map(item => ({ platform: itemPlatform, key: item.key })));

@@ -22,6 +22,14 @@ import runtime_settings
 
 
 class ConfigOverlayTests(unittest.TestCase):
+    def test_retired_runtime_targets(self):
+        config = build_config.load_config()
+        for value in ([], ["schwab.primary"], ["longbridge.hk", "firstrade.primary"], ["ibkr.soxl", "ibkr.tqqq"]):
+            self.assertEqual(build_config.validate(dict(config, retired_runtime_targets=value)), [])
+        for value in (None, "schwab.primary", ["schwab.other"], ["ibkr.unknown"], [{}], ["schwab.primary"] * 2):
+            errors = build_config.validate(dict(config, retired_runtime_targets=value))
+            self.assertTrue(any("retired_runtime_targets" in error for error in errors), value)
+
     def test_default_load_without_overlay_matches_base_file(self):
         base = json.loads((ROOT / "platform-config.json").read_text(encoding="utf-8"))
         with patch.dict(os.environ, {}, clear=False):
