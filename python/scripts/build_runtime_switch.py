@@ -35,41 +35,25 @@ from runtime_settings import (  # noqa: E402
 DEFAULT_ARTIFACT_BUCKET_URI = os.environ.get("QSL_ARTIFACT_BUCKET_URI", "").strip()
 PLATFORM_CONFIG_PATH = ROOT / "platform-config.json"
 IBIT_ZSCORE_EXIT_STRATEGY_PROFILE = "ibit_smart_dca"
-PLATFORM_DRY_RUN_VARIABLES = {
-    "schwab": "SCHWAB_DRY_RUN_ONLY",
-    "longbridge": "LONGBRIDGE_DRY_RUN_ONLY",
-    "ibkr": "IBKR_DRY_RUN_ONLY",
-    "firstrade": "FIRSTRADE_DRY_RUN_ONLY",
+PLATFORM_MARKET_SIGNAL_PREFIXES = {
+    "schwab": "SCHWAB",
+    "longbridge": "LONGBRIDGE",
+    "ibkr": "IBKR",
+    "firstrade": "FIRSTRADE",
 }
-PLATFORM_RESERVED_CASH_RATIO_VARIABLES = {
-    "schwab": "SCHWAB_RESERVED_CASH_RATIO",
-    "longbridge": "LONGBRIDGE_RESERVED_CASH_RATIO",
-    "ibkr": "IBKR_RESERVED_CASH_RATIO",
-    "firstrade": "FIRSTRADE_RESERVED_CASH_RATIO",
-}
-PLATFORM_MIN_RESERVED_CASH_VARIABLES = {
-    "schwab": "SCHWAB_MIN_RESERVED_CASH_USD",
-    "longbridge": "LONGBRIDGE_MIN_RESERVED_CASH_USD",
-    "ibkr": "IBKR_MIN_RESERVED_CASH_USD",
-    "firstrade": "FIRSTRADE_MIN_RESERVED_CASH_USD",
-}
-PLATFORM_CASH_ONLY_EXECUTION_VARIABLES = {
-    "schwab": "SCHWAB_CASH_ONLY_EXECUTION",
-    "longbridge": "LONGBRIDGE_CASH_ONLY_EXECUTION",
-    "ibkr": "IBKR_CASH_ONLY_EXECUTION",
-    "firstrade": "FIRSTRADE_CASH_ONLY_EXECUTION",
-}
+
+
+def _platform_variables(suffix: str) -> dict[str, str]:
+    return {platform: f"{prefix}_{suffix}" for platform, prefix in PLATFORM_MARKET_SIGNAL_PREFIXES.items()}
+
+
+PLATFORM_DRY_RUN_VARIABLES = _platform_variables("DRY_RUN_ONLY")
+PLATFORM_RESERVED_CASH_RATIO_VARIABLES = _platform_variables("RESERVED_CASH_RATIO")
+PLATFORM_MIN_RESERVED_CASH_VARIABLES = _platform_variables("MIN_RESERVED_CASH_USD")
+PLATFORM_CASH_ONLY_EXECUTION_VARIABLES = _platform_variables("CASH_ONLY_EXECUTION")
 PLATFORM_FEATURE_SNAPSHOT_VARIABLES = {
-    "schwab": ("SCHWAB_FEATURE_SNAPSHOT_PATH", "SCHWAB_FEATURE_SNAPSHOT_MANIFEST_PATH"),
-    "longbridge": (
-        "LONGBRIDGE_FEATURE_SNAPSHOT_PATH",
-        "LONGBRIDGE_FEATURE_SNAPSHOT_MANIFEST_PATH",
-    ),
-    "ibkr": ("IBKR_FEATURE_SNAPSHOT_PATH", "IBKR_FEATURE_SNAPSHOT_MANIFEST_PATH"),
-    "firstrade": (
-        "FIRSTRADE_FEATURE_SNAPSHOT_PATH",
-        "FIRSTRADE_FEATURE_SNAPSHOT_MANIFEST_PATH",
-    ),
+    platform: (f"{prefix}_FEATURE_SNAPSHOT_PATH", f"{prefix}_FEATURE_SNAPSHOT_MANIFEST_PATH")
+    for platform, prefix in PLATFORM_MARKET_SIGNAL_PREFIXES.items()
 }
 INCOME_LAYER_VARIABLES = (
     "INCOME_LAYER_ENABLED",
@@ -85,13 +69,7 @@ MARKET_SIGNAL_RUNTIME_SUFFIXES = (
     "MARKET_SIGNAL_FALLBACK_MODE",
     "MARKET_SIGNAL_MAX_STALE_DAYS",
 )
-PLATFORM_MARKET_SIGNAL_PREFIXES = {
-    "schwab": "SCHWAB",
-    "longbridge": "LONGBRIDGE",
-    "ibkr": "IBKR",
-    "firstrade": "FIRSTRADE",
-}
-MARKET_SIGNAL_RUNTIME_VARIABLES = tuple(MARKET_SIGNAL_RUNTIME_SUFFIXES) + tuple(
+MARKET_SIGNAL_RUNTIME_VARIABLES = MARKET_SIGNAL_RUNTIME_SUFFIXES + tuple(
     f"{prefix}_{suffix}"
     for prefix in PLATFORM_MARKET_SIGNAL_PREFIXES.values()
     for suffix in MARKET_SIGNAL_RUNTIME_SUFFIXES
@@ -105,12 +83,7 @@ LEGACY_INCOME_LAYER_VARIABLES = (
     "INCOME_LAYER_QQQI_WEIGHT",
     "INCOME_LAYER_SPYI_WEIGHT",
 )
-LEGACY_INCOME_LAYER_CONTROL_FIELDS = (
-    "income_threshold_usd",
-    "qqqi_income_ratio",
-    "income_layer_qqqi_weight",
-    "income_layer_spyi_weight",
-)
+LEGACY_INCOME_LAYER_CONTROL_FIELDS = tuple(name.lower() for name in LEGACY_INCOME_LAYER_VARIABLES)
 OPTION_OVERLAY_CONTROL_FIELDS = (
     "option_overlay_enabled",
     "option_growth_overlay_enabled",
@@ -124,14 +97,8 @@ OPTION_OVERLAY_CONTROL_FIELDS = (
 )
 OPTION_OVERLAY_VARIABLES = tuple(field.upper() for field in OPTION_OVERLAY_CONTROL_FIELDS)
 OPTION_OVERLAY_MODES = frozenset({"current", "enabled", "disabled"})
-OPTION_OVERLAY_PROFILE_PATH = ROOT / "web" / "strategy-switch-console" / "strategy-profiles.example.json"
 RUNTIME_TARGET_VARIABLES = ("RUNTIME_TARGET_ENABLED",)
-DCA_PROFILES = frozenset(
-    {
-        "nasdaq_sp500_smart_dca",
-        "ibit_smart_dca",
-    }
-)
+DCA_PROFILES = frozenset({"nasdaq_sp500_smart_dca", "ibit_smart_dca"})
 DCA_SUPPORTED_PLATFORMS = frozenset({"longbridge", "ibkr", "schwab", "firstrade"})
 DCA_MODES = frozenset({"fixed", "smart"})
 DCA_MODE_VARIABLE = "DCA_MODE"
@@ -156,12 +123,8 @@ IBIT_ZSCORE_EXIT_RUNTIME_VARIABLES = (
     IBIT_ZSCORE_EXIT_RISK_OFF_EXPOSURE_VARIABLE,
     IBIT_ZSCORE_EXIT_ALLOW_OUTSIDE_WINDOW_VARIABLE,
 )
-IBIT_ZSCORE_EXIT_CONTROL_FIELDS = (
-    "ibit_zscore_exit_mode",
-    "ibit_zscore_exit_parking_symbol",
-    "ibit_zscore_exit_risk_reduced_exposure",
-    "ibit_zscore_exit_risk_off_exposure",
-    "ibit_zscore_exit_allow_outside_execution_window",
+IBIT_ZSCORE_EXIT_CONTROL_FIELDS = tuple(
+    name.lower() for name in IBIT_ZSCORE_EXIT_RUNTIME_VARIABLES if name != IBIT_ZSCORE_EXIT_ENABLED_VARIABLE
 )
 DEFAULT_VARIABLE_SCOPE = {
     "longbridge": "environment",
@@ -201,18 +164,6 @@ def _deployment_selector_default(platform: str, target_name: str) -> str:
     if platform == "firstrade":
         return platform
     return target_name.upper() if target_name.lower() in {"sg", "hk", "paper"} else target_name
-
-
-def _account_scope_default(platform: str, deployment_selector: str) -> str:
-    if platform == "firstrade":
-        return "US"
-    return deployment_selector
-
-
-def _account_selector_default(platform: str, account_scope: str) -> list[str]:
-    if platform == "firstrade":
-        return [platform]
-    return [account_scope]
 
 
 def _default_service_name(platform: str, target_name: str) -> str:
@@ -309,16 +260,6 @@ def _normalize_positive_decimal(value: str, *, field_name: str) -> str:
     return text
 
 
-def _normalize_nonnegative_decimal(value: str, *, field_name: str) -> str:
-    text = str(value or "").strip()
-    if not text or not re.fullmatch(r"(?:\d+|\d*\.\d+)", text):
-        raise ValueError(f"{field_name} must be a non-negative decimal number")
-    numeric = float(text)
-    if numeric < 0:
-        raise ValueError(f"{field_name} must be non-negative")
-    return text
-
-
 def _normalize_ratio_decimal(value: str, *, field_name: str) -> str:
     text = str(value or "").strip()
     if not text or not re.fullmatch(r"(?:\d+|\d*\.\d+)", text):
@@ -336,20 +277,6 @@ def _normalize_optional_bool_text(value: str, *, field_name: str) -> str:
     if text in {"0", "false", "no", "n", "off"}:
         return "false"
     raise ValueError(f"{field_name} must be true or false")
-
-
-def _normalize_option_overlay_mode(value: str) -> str:
-    mode = str(value or "current").strip().lower()
-    if mode not in OPTION_OVERLAY_MODES:
-        raise ValueError("option_overlay_mode must be current, enabled, or disabled")
-    return mode
-
-
-def _normalize_option_recipe(value: str, *, field_name: str) -> str:
-    text = str(value or "").strip()
-    if not text or not re.fullmatch(r"[A-Za-z0-9._=-]{1,120}", text):
-        raise ValueError(f"{field_name} must be a recipe slug")
-    return text
 
 
 def _normalize_symbol_text(value: str, *, field_name: str) -> str:
@@ -371,105 +298,14 @@ def _cash_only_extra_variables(args: argparse.Namespace, platform: str) -> dict[
     return {variable: env_string(mode == "enabled")}
 
 
-def _extract_cash_only_control_fields(extra_variables: dict[str, Any]) -> dict[str, Any]:
-    controls: dict[str, Any] = {}
-    if CASH_ONLY_EXECUTION_CONTROL_FIELD in extra_variables:
-        controls[CASH_ONLY_EXECUTION_CONTROL_FIELD] = extra_variables.pop(CASH_ONLY_EXECUTION_CONTROL_FIELD)
-    return controls
-
-
-def _extract_dca_control_fields(extra_variables: dict[str, Any]) -> dict[str, Any]:
-    controls: dict[str, Any] = {}
-    for field_name in (DCA_MODE_CONTROL_FIELD, DCA_BASE_INVESTMENT_CONTROL_FIELD):
-        if field_name in extra_variables:
-            controls[field_name] = extra_variables.pop(field_name)
-    return controls
-
-
-def _extract_ibit_zscore_exit_control_fields(extra_variables: dict[str, Any]) -> dict[str, Any]:
-    controls: dict[str, Any] = {}
-    for field_name in IBIT_ZSCORE_EXIT_CONTROL_FIELDS:
-        if field_name in extra_variables:
-            controls[field_name] = extra_variables.pop(field_name)
-    return controls
-
-
 def _disabled_option_overlay_extra_variables() -> dict[str, str]:
-    values = {variable: "" for variable in OPTION_OVERLAY_VARIABLES}
-    values["OPTION_OVERLAY_ENABLED"] = "false"
-    values["OPTION_GROWTH_OVERLAY_ENABLED"] = "false"
-    values["OPTION_INCOME_OVERLAY_ENABLED"] = "false"
-    return values
-
-
-def _profile_bool(item: dict[str, Any], field_name: str, *, default: bool = False) -> bool:
-    if item.get(field_name) is None or str(item.get(field_name)).strip() == "":
-        return default
-    return _normalize_optional_bool_text(item[field_name], field_name=field_name) == "true"
-
-
-def _option_family_defaults(item: dict[str, Any], family: str) -> dict[str, str]:
-    control_prefix = f"option_{family}_overlay"
-    env_prefix = f"OPTION_{family.upper()}_OVERLAY"
-    enabled = _profile_bool(item, f"{control_prefix}_enabled", default=False)
-    values = {
-        f"{env_prefix}_ENABLED": "true" if enabled else "false",
-        f"{env_prefix}_RECIPE": "",
-        f"{env_prefix}_START_USD": "",
-    }
-    if family == "growth":
-        ratio_field = "option_growth_overlay_nav_budget_ratio"
-        ratio_variable = "OPTION_GROWTH_OVERLAY_NAV_BUDGET_RATIO"
-    else:
-        ratio_field = "option_income_overlay_nav_risk_ratio"
-        ratio_variable = "OPTION_INCOME_OVERLAY_NAV_RISK_RATIO"
-    values[ratio_variable] = ""
-    if not enabled:
-        return values
-
-    values[f"{env_prefix}_RECIPE"] = _normalize_option_recipe(
-        item.get(f"{control_prefix}_recipe"),
-        field_name=f"{control_prefix}_recipe",
-    )
-    values[f"{env_prefix}_START_USD"] = _normalize_nonnegative_decimal(
-        item.get(f"{control_prefix}_start_usd"),
-        field_name=f"{control_prefix}_start_usd",
-    )
-    values[ratio_variable] = _normalize_ratio_decimal(item.get(ratio_field), field_name=ratio_field)
-    return values
-
-
-def _load_option_overlay_profile_defaults() -> dict[str, dict[str, str]]:
-    try:
-        payload = json.loads(OPTION_OVERLAY_PROFILE_PATH.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise ValueError(f"cannot read {OPTION_OVERLAY_PROFILE_PATH}") from exc
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{OPTION_OVERLAY_PROFILE_PATH} must be valid JSON") from exc
-    if not isinstance(payload, list):
-        raise ValueError(f"{OPTION_OVERLAY_PROFILE_PATH} must contain a strategy profile list")
-
-    defaults: dict[str, dict[str, str]] = {}
-    for item in payload:
-        if not isinstance(item, dict):
-            continue
-        profile = str(item.get("profile") or item.get("strategy_profile") or "").strip().lower()
-        if not profile:
-            continue
-        if not _profile_bool(item, "option_overlay_enabled", default=False):
-            continue
-        values = _disabled_option_overlay_extra_variables()
-        values["OPTION_OVERLAY_ENABLED"] = "true"
-        values.update(_option_family_defaults(item, "growth"))
-        values.update(_option_family_defaults(item, "income"))
-        if values["OPTION_GROWTH_OVERLAY_ENABLED"] != "true" and values["OPTION_INCOME_OVERLAY_ENABLED"] != "true":
-            raise ValueError(f"{profile} option overlay is enabled without a growth or income family")
-        defaults[profile] = values
-    return defaults
+    return {name: "false" if name.endswith("_ENABLED") else "" for name in OPTION_OVERLAY_VARIABLES}
 
 
 def _option_overlay_extra_variables(args: argparse.Namespace, strategy_profile: str) -> dict[str, str]:
-    mode = _normalize_option_overlay_mode(getattr(args, "option_overlay_mode", "current"))
+    mode = str(getattr(args, "option_overlay_mode", None) or "current").strip().lower()
+    if mode not in OPTION_OVERLAY_MODES:
+        raise ValueError("option_overlay_mode must be current, enabled, or disabled")
     if mode == "current":
         return {}
     if mode == "disabled":
@@ -478,109 +314,54 @@ def _option_overlay_extra_variables(args: argparse.Namespace, strategy_profile: 
     raise ValueError("option overlay is retired; migrate existing option settings and obligations explicitly")
 
 
-def _dca_extra_variables(
-    args: argparse.Namespace,
-    strategy_profile: str,
-    controls: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    controls = dict(controls or {})
-    is_dca_profile = strategy_profile in DCA_PROFILES
-    dca_mode = args.dca_mode if str(args.dca_mode or "").strip() else controls.get(DCA_MODE_CONTROL_FIELD, "")
-    dca_base_investment_usd = (
-        args.dca_base_investment_usd
-        if str(args.dca_base_investment_usd or "").strip()
-        else controls.get(DCA_BASE_INVESTMENT_CONTROL_FIELD, "")
-    )
-    has_dca_mode = bool(str(dca_mode or "").strip())
-    has_dca_base = bool(str(dca_base_investment_usd or "").strip())
-    if not is_dca_profile:
-        if has_dca_mode or has_dca_base:
+def _dca_extra_variables(profile: str, mode: str, base: str) -> dict[str, str]:
+    if profile not in DCA_PROFILES:
+        if mode or base:
             raise ValueError("DCA settings are only supported for DCA strategy profiles")
         return {variable: "" for variable in DCA_RUNTIME_VARIABLES}
-
-    extra_variables: dict[str, Any] = {}
-    if has_dca_mode:
-        extra_variables[DCA_MODE_VARIABLE] = _normalize_dca_mode(dca_mode)
-    if has_dca_base:
-        extra_variables[DCA_BASE_INVESTMENT_VARIABLE] = _normalize_positive_decimal(
-            dca_base_investment_usd,
-            field_name="dca_base_investment_usd",
+    values = {}
+    if mode:
+        values[DCA_MODE_VARIABLE] = mode
+    if base:
+        values[DCA_BASE_INVESTMENT_VARIABLE] = _normalize_positive_decimal(
+            base, field_name=DCA_BASE_INVESTMENT_CONTROL_FIELD,
         )
-    return extra_variables
+    return values
 
 
-def _effective_dca_mode(
-    args: argparse.Namespace,
-    strategy_profile: str,
-    controls: dict[str, Any] | None = None,
-) -> str:
-    if strategy_profile not in DCA_PROFILES:
-        return ""
-    controls = dict(controls or {})
-    raw_mode = args.dca_mode if str(args.dca_mode or "").strip() else controls.get(DCA_MODE_CONTROL_FIELD, "")
-    return _normalize_dca_mode(raw_mode) if str(raw_mode or "").strip() else "fixed"
-
-
-def _reject_direct_dca_extra_variables(extra_variables: dict[str, Any]) -> None:
-    provided = [
-        variable
-        for variable in DCA_RUNTIME_VARIABLES
-        if variable in extra_variables and str(extra_variables.get(variable) or "").strip()
-    ]
-    if provided:
-        names = ", ".join(provided)
-        raise ValueError(
-            f"use dca_mode and dca_base_investment_usd control fields instead of extra_variables_json for {names}"
-        )
-
-
-def _reject_direct_ibit_zscore_exit_extra_variables(extra_variables: dict[str, Any]) -> None:
-    provided = [
-        variable
-        for variable in IBIT_ZSCORE_EXIT_RUNTIME_VARIABLES
-        if variable in extra_variables and str(extra_variables.get(variable) or "").strip()
-    ]
-    if provided:
-        names = ", ".join(provided)
-        raise ValueError(
-            "IBIT_ZSCORE_EXIT variables are derived from ibit_smart_dca smart DCA mode; "
-            f"do not set them directly: {names}"
-        )
-
-
-def _reject_research_only_extra_variables(extra_variables: dict[str, Any]) -> None:
-    blocked = [
-        name
-        for name in (
-            *OPTION_OVERLAY_CONTROL_FIELDS,
-            *OPTION_OVERLAY_VARIABLES,
-            *LEGACY_INCOME_LAYER_CONTROL_FIELDS,
-            *LEGACY_INCOME_LAYER_VARIABLES,
-        )
-        if name in extra_variables
-    ]
+def _reject_direct_variables(variables: dict[str, Any]) -> None:
+    # Blank derived values can clear stale settings. Retired controls are forbidden even when blank.
+    for names, message in (
+        (DCA_RUNTIME_VARIABLES,
+         "use dca_mode and dca_base_investment_usd control fields instead of extra_variables_json for "),
+        (IBIT_ZSCORE_EXIT_RUNTIME_VARIABLES,
+         "IBIT_ZSCORE_EXIT variables are derived from ibit_smart_dca smart DCA mode; do not set them directly: "),
+    ):
+        provided = [name for name in names if name in variables and str(variables[name] or "").strip()]
+        if provided:
+            raise ValueError(message + ", ".join(provided))
+    retired = (*OPTION_OVERLAY_CONTROL_FIELDS, *OPTION_OVERLAY_VARIABLES,
+               *LEGACY_INCOME_LAYER_CONTROL_FIELDS, *LEGACY_INCOME_LAYER_VARIABLES)
+    blocked = [name for name in retired if name in variables]
     if blocked:
-        names = ", ".join(blocked)
         raise ValueError(
             "direct option overlay settings and legacy income controls are research-only "
-            f"and are not supported by live strategy switch settings: {names}"
+            f"and are not supported by live strategy switch settings: {', '.join(blocked)}"
         )
 
 
 def _ibit_zscore_exit_extra_variables(
-    args: argparse.Namespace,
     strategy_profile: str,
     plugin_mode: str,
     dca_mode: str,
 ) -> dict[str, Any]:
-    is_ibit_profile = strategy_profile == IBIT_ZSCORE_EXIT_STRATEGY_PROFILE
-    if not is_ibit_profile:
+    if strategy_profile != IBIT_ZSCORE_EXIT_STRATEGY_PROFILE:
         return {variable: "" for variable in IBIT_ZSCORE_EXIT_RUNTIME_VARIABLES}
 
-    mode = "live" if plugin_mode != "none" and dca_mode == "smart" else "disabled"
+    enabled = plugin_mode not in {"none", "auto"} and dca_mode == "smart"
     return {
-        IBIT_ZSCORE_EXIT_ENABLED_VARIABLE: "true" if mode != "disabled" else "false",
-        IBIT_ZSCORE_EXIT_MODE_VARIABLE: "paper" if mode == "disabled" else mode,
+        IBIT_ZSCORE_EXIT_ENABLED_VARIABLE: "true" if enabled else "false",
+        IBIT_ZSCORE_EXIT_MODE_VARIABLE: "live" if enabled else "paper",
         IBIT_ZSCORE_EXIT_PARKING_SYMBOL_VARIABLE: _normalize_symbol_text(
             "BOXX",
             field_name="ibit_zscore_exit_parking_symbol",
@@ -817,10 +598,10 @@ def _build_runtime_target(args: argparse.Namespace) -> dict[str, Any]:
         if args.deployment_selector
         else _deployment_selector_default(platform, target_name)
     )
-    account_scope = (
-        args.account_scope.strip() if args.account_scope else _account_scope_default(platform, deployment_selector)
-    )
-    account_selector = _split_csv(args.account_selector) or _account_selector_default(platform, account_scope)
+    default_scope = "US" if platform == "firstrade" else deployment_selector
+    account_scope = args.account_scope.strip() if args.account_scope else default_scope
+    default_selector = platform if platform == "firstrade" else account_scope
+    account_selector = _split_csv(args.account_selector) or [default_selector]
     service_name = args.service_name.strip() if args.service_name else _default_service_name(platform, target_name)
     validate_service_name(service_name)
     strategy_profile = args.strategy_profile.strip().lower()
@@ -900,12 +681,7 @@ def _build_target_entry(
     return entry
 
 
-def _preserve_reserved_cash_fields(
-    *,
-    platform: str,
-    current_entry: dict[str, Any],
-    replacement: dict[str, Any],
-) -> None:
+def _merge_service_entry(platform, current_entry, replacement):
     for variable in (
         PLATFORM_MIN_RESERVED_CASH_VARIABLES.get(platform),
         PLATFORM_RESERVED_CASH_RATIO_VARIABLES.get(platform),
@@ -920,6 +696,17 @@ def _preserve_reserved_cash_fields(
     ):
         if variable and variable not in replacement and variable in current_entry:
             replacement[variable] = current_entry[variable]
+
+    # Keep migrated environment values nested. Top-level overrides would shadow them at deploy time.
+    current_env = current_entry.get("env")
+    if isinstance(current_env, dict):
+        structural = {"service", "service_name", "cloud_run_service", "runtime_target", "ACCOUNT_GROUP"}
+        nested = dict(current_env)
+        for name in tuple(replacement):
+            if name not in structural:
+                nested[name] = replacement.pop(name)
+        current_entry = {**current_entry, "env": nested}
+    return {**current_entry, **replacement}
 
 
 def _patch_service_targets(
@@ -943,45 +730,14 @@ def _patch_service_targets(
         raise ValueError("service target entries must be objects")
     entries = [dict(item) for item in raw_entries]
     replacement = _build_target_entry(
-        platform=platform,
-        runtime_target=runtime_target,
-        mounts_variable=mounts_variable,
-        mounts=mounts,
-        extra_variables=extra_variables,
+        platform=platform, runtime_target=runtime_target, mounts_variable=mounts_variable,
+        mounts=mounts, extra_variables=extra_variables,
     )
-
     matched_index = select_service_target_entry_index(
-        runtime_target,
-        entries,
-        allow_account_scope_fallback=not allow_create,
+        runtime_target, entries, allow_account_scope_fallback=not allow_create,
     )
     if matched_index is not None:
-        current_entry = entries[matched_index]
-        _preserve_reserved_cash_fields(
-            platform=platform,
-            current_entry=current_entry,
-            replacement=replacement,
-        )
-        current_env = current_entry.get("env")
-        if isinstance(current_env, dict):
-            # Preserve the source shape of migrated inventories.  A top-level
-            # override would take precedence over env.* at deploy time while
-            # leaving a stale nested value for consoles and future edits.
-            nested_env = dict(current_env)
-            structural_fields = {
-                "service",
-                "service_name",
-                "cloud_run_service",
-                "runtime_target",
-                "ACCOUNT_GROUP",
-            }
-            for name, value in tuple(replacement.items()):
-                if name in structural_fields:
-                    continue
-                nested_env[name] = value
-                replacement.pop(name)
-            current_entry = {**current_entry, "env": nested_env}
-        entries[matched_index] = {**current_entry, **replacement}
+        entries[matched_index] = _merge_service_entry(platform, entries[matched_index], replacement)
     elif not allow_create:
         platform_label = "IBKR " if platform == "ibkr" else ""
         raise ValueError(
@@ -996,22 +752,18 @@ def _patch_service_targets(
     return payload
 
 
-def _switch_variables(args, platform, runtime_target):
-    extra_variables = _parse_extra_variables(args.extra_variable, args.extra_variables_json)
-    cash_only_controls = _extract_cash_only_control_fields(extra_variables)
-    dca_controls = _extract_dca_control_fields(extra_variables)
-    _extract_ibit_zscore_exit_control_fields(extra_variables)
-    effective_dca_mode = _effective_dca_mode(args, runtime_target["strategy_profile"], dca_controls)
-    mounts = _plugin_mounts(args, runtime_target["strategy_profile"], effective_dca_mode)
-    runtime_target["scheduler"] = _scheduler_plan_for_strategy(runtime_target["strategy_profile"], mounts)
-    mounts_variable = f"{SUPPORTED_PLATFORMS[platform]['plugin_mounts_prefix']}STRATEGY_PLUGIN_MOUNTS_JSON"
-    if cash_only_controls.get(CASH_ONLY_EXECUTION_CONTROL_FIELD):
-        args.cash_only_execution_mode = str(cash_only_controls[CASH_ONLY_EXECUTION_CONTROL_FIELD]).strip().lower()
-    _reject_direct_dca_extra_variables(extra_variables)
-    _reject_direct_ibit_zscore_exit_extra_variables(extra_variables)
-    _reject_research_only_extra_variables(extra_variables)
-    extra_variables.update(_feature_snapshot_extra_variables(platform, runtime_target["strategy_profile"], extra_variables))
+def _dca_modes(profile, requested, fallback):
+    # Mounts need a default mode, but only an explicit mode should be written.
+    mode = str(requested or "").strip() or str(fallback or "").strip()
+    if profile not in DCA_PROFILES:
+        return mode, ""
+    if mode:
+        mode = _normalize_dca_mode(mode)
+    return mode, mode or "fixed"
 
+
+def _platform_execution_variables(args, platform, runtime_target):
+    extra_variables = {}
     if args.set_platform_dry_run_variable and platform in PLATFORM_DRY_RUN_VARIABLES:
         extra_variables[PLATFORM_DRY_RUN_VARIABLES[platform]] = env_string(runtime_target["dry_run_only"])
     if args.reserved_cash_ratio:
@@ -1022,20 +774,34 @@ def _switch_variables(args, platform, runtime_target):
         extra_variables["INCOME_LAYER_START_USD"] = args.income_layer_start_usd
     if args.income_layer_max_ratio:
         extra_variables["INCOME_LAYER_MAX_RATIO"] = args.income_layer_max_ratio
+    return extra_variables
+
+
+def _switch_variables(args, platform, runtime_target):
+    extra_variables = _parse_extra_variables(args.extra_variable, args.extra_variables_json)
+    profile = runtime_target["strategy_profile"]
+    cash_mode = extra_variables.pop(CASH_ONLY_EXECUTION_CONTROL_FIELD, None)
+    mode = extra_variables.pop(DCA_MODE_CONTROL_FIELD, "")
+    base = extra_variables.pop(DCA_BASE_INVESTMENT_CONTROL_FIELD, "")
+    for name in IBIT_ZSCORE_EXIT_CONTROL_FIELDS:
+        extra_variables.pop(name, None)
+
+    mode, effective_mode = _dca_modes(profile, args.dca_mode, mode)
+    mounts = _plugin_mounts(args, profile, effective_mode)
+    runtime_target["scheduler"] = _scheduler_plan_for_strategy(profile, mounts)
+    mounts_variable = f"{SUPPORTED_PLATFORMS[platform]['plugin_mounts_prefix']}STRATEGY_PLUGIN_MOUNTS_JSON"
+    if cash_mode:
+        args.cash_only_execution_mode = str(cash_mode).strip().lower()
+    _reject_direct_variables(extra_variables)
+    extra_variables.update(_feature_snapshot_extra_variables(platform, profile, extra_variables))
+
+    extra_variables.update(_platform_execution_variables(args, platform, runtime_target))
     extra_variables.update(_cash_only_extra_variables(args, platform))
-    extra_variables.update(_option_overlay_extra_variables(args, runtime_target["strategy_profile"]))
-    extra_variables.update(_dca_extra_variables(args, runtime_target["strategy_profile"], dca_controls))
-    effective_plugin_mode = str(args.plugin_mode or "none").strip().lower()
-    if effective_plugin_mode == "auto":
-        effective_plugin_mode = "none"
-    extra_variables.update(
-        _ibit_zscore_exit_extra_variables(
-            args,
-            runtime_target["strategy_profile"],
-            effective_plugin_mode,
-            effective_dca_mode,
-        )
-    )
+    extra_variables.update(_option_overlay_extra_variables(args, profile))
+    base = str(args.dca_base_investment_usd or "").strip() or str(base or "").strip()
+    extra_variables.update(_dca_extra_variables(profile, mode, base))
+    plugin_mode = str(args.plugin_mode or "none").strip().lower()
+    extra_variables.update(_ibit_zscore_exit_extra_variables(profile, plugin_mode, effective_mode))
     return extra_variables, mounts, mounts_variable
 
 
@@ -1048,32 +814,22 @@ def build_switch_target(args: argparse.Namespace) -> dict[str, Any]:
     github_environment = args.github_environment or _default_github_environment(platform, target_name, variable_scope)
     runtime_target = _build_runtime_target(args)
     extra_variables, mounts, mounts_variable = _switch_variables(args, platform, runtime_target)
-    top_level_mounts = mounts
-    plugin_mounts_variable: str | None = mounts_variable
-    repository_variables: dict[str, Any] = {}
+    repository_variables = {}
     if args.existing_service_targets_json_file:
         service_targets = _load_json_from_file(
-            args.existing_service_targets_json_file,
-            field_name="existing_service_targets_json_file",
+            args.existing_service_targets_json_file, field_name="existing_service_targets_json_file",
         )
-        patched_service_targets = _patch_service_targets(
-            current_payload=service_targets,
-            platform=platform,
-            runtime_target=runtime_target,
-            mounts_variable=mounts_variable,
-            mounts=mounts,
-            extra_variables=extra_variables,
+        patched = _patch_service_targets(
+            current_payload=service_targets, platform=platform, runtime_target=runtime_target,
+            mounts_variable=mounts_variable, mounts=mounts, extra_variables=extra_variables,
             allow_create=args.allow_create_service_target,
         )
-        if (
-            variable_scope == "environment"
-            and platform in REPOSITORY_SCOPED_SERVICE_INVENTORY_PLATFORMS
-        ):
-            repository_variables = {"CLOUD_RUN_SERVICE_TARGETS_JSON": patched_service_targets}
+        inventory = {"CLOUD_RUN_SERVICE_TARGETS_JSON": patched}
+        if variable_scope == "environment" and platform in REPOSITORY_SCOPED_SERVICE_INVENTORY_PLATFORMS:
+            repository_variables = inventory
         else:
-            extra_variables = {"CLOUD_RUN_SERVICE_TARGETS_JSON": patched_service_targets}
-            top_level_mounts = []
-            plugin_mounts_variable = None
+            extra_variables = inventory
+            mounts_variable = None
 
     target: dict[str, Any] = {
         "target_id": f"{platform}/{target_name}",
@@ -1087,9 +843,9 @@ def build_switch_target(args: argparse.Namespace) -> dict[str, Any]:
     }
     if github_environment:
         target["github"]["environment"] = github_environment
-    if plugin_mounts_variable:
-        target["plugin_mounts_variable"] = plugin_mounts_variable
-        target["plugin_mounts"] = top_level_mounts
+    if mounts_variable:
+        target["plugin_mounts_variable"] = mounts_variable
+        target["plugin_mounts"] = mounts
     if repository_variables:
         target["repository_variables"] = repository_variables
     for variables in (extra_variables, repository_variables):
@@ -1111,10 +867,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--strategy-profile", required=True)
     parser.add_argument("--execution-mode", choices=("live", "paper", "dry_run"), default="live")
     parser.add_argument("--variable-scope", choices=("repository", "environment"))
-    parser.add_argument("--github-environment", default="")
-    parser.add_argument("--deployment-selector", default="")
-    parser.add_argument("--account-selector", default="")
-    parser.add_argument("--account-scope", default="")
+    for option in ("github-environment", "deployment-selector", "account-selector", "account-scope"):
+        parser.add_argument(f"--{option}", default="")
     parser.add_argument(
         "--service-name", default="",
         help="Exact service name; must fit the 46-character budget with cand-{sha8} (13 characters).",
@@ -1152,9 +906,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--income-layer-start-usd", default="")
     parser.add_argument("--income-layer-max-ratio", default="")
     parser.add_argument("--option-overlay-mode", choices=sorted(OPTION_OVERLAY_MODES), default="current")
-    parser.add_argument("--dca-mode", default="")
-    parser.add_argument("--dca-base-investment-usd", default="")
-    parser.add_argument("--existing-service-targets-json-file", default="")
+    for option in ("dca-mode", "dca-base-investment-usd", "existing-service-targets-json-file"):
+        parser.add_argument(f"--{option}", default="")
     parser.add_argument("--allow-create-service-target", action="store_true")
     parser.add_argument("--no-platform-dry-run-variable", dest="set_platform_dry_run_variable", action="store_false")
     parser.set_defaults(set_platform_dry_run_variable=True)
