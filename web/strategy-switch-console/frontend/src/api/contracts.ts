@@ -403,25 +403,6 @@ export interface HistoryCoverage {
   excluded_accounts?: string[];
   fx?: string;
 }
-export interface CalendarCell {
-  date?: string;
-  month?: string;
-  amount: number | null;
-  return_percent: number | null;
-  currency: string | null;
-  status: Status;
-  value_kind: "pnl" | "asset_change";
-  unavailable_reason: Reason | null;
-  observed_amount?: number | null;
-  coverage?: { observed_days: number; expected_weekdays: number };
-}
-export interface CalendarResponse extends PerformanceMeta {
-  per_account?: (CalendarResponse & { platform: string; account_alias: string })[];
-  year: number;
-  month: number | null;
-  cells: CalendarCell[];
-  available_currencies?: string[];
-}
 export interface DailyChange {
   date: string;
   amount: number | null;
@@ -499,99 +480,11 @@ export interface ReturnsResponse extends PerformanceMeta, CashflowMethodMeta {
     as_of: string | null;
   }[];
 }
-export interface AssetsResponse extends PerformanceMeta {
-  curve_status?: Status;
-  curve_unavailable_reason?: Reason | null;
-  curve_coverage?: HistoryCoverage | null;
-  per_currency?: CurrencyTotal[];
-  points: Point[];
-  history_per_currency?: {
-    currency: string;
-    as_of: string | null;
-    coverage: HistoryCoverage;
-    status: Status;
-    unavailable_reason: Reason | null;
-    points: Point[];
-  }[];
-}
-export interface HoldingsResponse extends PerformanceMeta {
-  label_key: "performance.current_holdings_unrealized";
-  rows: {
-    account_alias: string;
-    platform: string;
-    symbol: string;
-    quantity: number | null;
-    market_value: number | null;
-    currency: string;
-    avg_cost: number | null;
-    broker_cost_price?: string | null;
-    broker_cost_method?: "broker_configured" | string | null;
-    unrealized_pnl: number | null;
-    /**
-     * Server-computed unrealized P/L percentage of cost basis (percentage
-     * points, not a ratio). Optional and nullable: an older response omits it,
-     * and the producer returns null when cost, quantity or currency are not
-     * eligible. Missing/null means unavailable — never zero, never re-derived.
-     */
-    unrealized_pnl_percent?: number | null;
-    unavailable_reason: Reason | null;
-    coverage: string;
-    status: Status;
-  }[];
-}
-/**
- * Broker executions are observed facts, not orders or a complete P/L ledger.
- * quantity/price are decimal strings and commission/taxes are nullable signed
- * decimal strings; they stay strings end-to-end so display never re-rounds them.
- */
-export interface ExecutionRow {
-  platform: string;
-  account_alias: string;
-  execution_ref: string;
-  report_ref: string;
-  trade_date: string;
-  local_time: string | null;
-  time_zone: string | null;
-  symbol: string;
-  asset_category: string;
-  side: "BUY" | "SELL";
-  quantity: string;
-  price: string;
-  currency: string;
-  commission: string | null;
-  commission_currency: string | null;
-  taxes: string | null;
-}
-export interface ExecutionsResponse {
-  schema_version: "console_api.v1";
-  scope: string;
-  range: Range;
-  status: Status;
-  unavailable_reason: Reason | null;
-  as_of: string | null;
-  coverage: unknown[];
-  value_kind: "pnl";
-  rows: ExecutionRow[];
-  /** Equals rows.length for the current range; never a complete-history count. */
-  reported_execution_count: number | null;
-  per_currency: {
-    currency: string;
-    reported_execution_count: number;
-    buy_execution_count: number;
-    sell_execution_count: number;
-  }[];
-  win_rate_percent: null;
-  realized_pnl: null;
-}
 export interface ApiError {
   ok: false;
   error: string;
   no_order?: true;
   execution_authority_granted?: false;
-}
-
-export interface PerformanceUnavailable extends PerformanceMeta {
-  status: "unavailable";
 }
 
 export interface ReadOnlyProjection {

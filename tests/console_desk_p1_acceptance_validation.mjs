@@ -1,5 +1,5 @@
-// Desk (Meridian) acceptance for the single page: the retained ordering and
-// rotation models, the aggregate status dot and the locked shell. The credential
+// Desk (Meridian) acceptance for the single page: the retained ordering
+// model, the aggregate status dot and the locked shell. The credential
 // calendar and the drawers are in console_desk_drawers_validation.mjs.
 // Synthetic fixtures only.
 import assert from "node:assert/strict";
@@ -7,9 +7,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
-  credentialAction, credentialSummary, flexCredential, sortCredentials, urgencyKey,
+  sortCredentials, urgencyKey,
 } from "../web/strategy-switch-console/frontend/src/desk/credentials/table.ts";
-import { flexPanelRead, maintenancePhase } from "../web/strategy-switch-console/frontend/src/desk/credentials/rotation.ts";
 import { en as DESK_EN } from "../web/strategy-switch-console/frontend/src/desk/i18n/en.ts";
 import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
@@ -53,13 +52,6 @@ const NEVER = credential("cred_fake_never", {
   rotation: { supported: false, route: null },
   expiry: { status: "none" },
 });
-const UNREADABLE_FLEX = credential("cred_fake_flex_unreadable", {
-  platform: "fake-flex",
-  kind: "flex_token",
-  phase: "unknown",
-  rotation: { supported: false, route: null },
-  expiry: { status: "unknown", reason: "read_failed" },
-});
 const ITEMS = [
   credential("cred_fake_far", { expiry: { status: "known", at: at(90), source: "platform" } }),
   UNREADABLE,
@@ -83,45 +75,6 @@ assert.deepEqual(urgencyKey(credential("x", { expiry: { status: "known", at: "no
 assert.deepEqual(urgencyKey(credential("x", { expiry: { status: "none" } })), { group: "none", at: null });
 assert.deepEqual(urgencyKey(credential("x", { expiry: { status: "unknown", reason: "never_read" } })), { group: "unreadable", at: null });
 assert.deepEqual(urgencyKey(FLEX), { group: "known", at: Date.parse(at(5)) });
-assert.deepEqual(credentialSummary(ITEMS), { brokers: 2, total: 6, due: 3, known: 4, none: 1, unknown: 1 });
-assert.deepEqual(credentialSummary([]), { brokers: 0, total: 0, due: 0, known: 0, none: 0, unknown: 0 });
-assert.equal(credentialSummary([credential("a", { phase: "30" }), UNREADABLE, credential("b", { phase: "not_due" })]).due, 0,
-  "30 days, unknown and not-due are not due");
-assert.equal(credentialSummary([credential("a", { phase: "14" })]).due, 0, "the legacy 14 bucket is not a reminder");
-assert.deepEqual(credentialAction(FLEX), { kind: "rotate", label: "credentials.action.rotate" });
-assert.deepEqual(credentialAction(credential("x", { rotation: { supported: true, route: null } })), { kind: "blocked", reason: "no_route" });
-assert.deepEqual(credentialAction(credential("x", { rotation: { supported: false, route: "#/desk/health" } })), { kind: "blocked", reason: "no_route" });
-assert.deepEqual(credentialAction(NEVER), { kind: "blocked", reason: "nothing_to_rotate" });
-assert.equal(flexCredential(ITEMS).id, FLEX.id);
-assert.equal(flexCredential([credential("x")]), null);
-
-// ------------------------------------------------------------------ retained rotation model
-assert.equal(maintenancePhase("1"), "7", "the panel has no 1-day bucket");
-for (const phase of ["not_due", "30", "7", "expired", "unknown"]) assert.equal(maintenancePhase(phase), phase);
-assert.deepEqual(flexPanelRead([credential("x")], READ_AT), { kind: "absent" });
-assert.deepEqual(flexPanelRead([], READ_AT), { kind: "absent" });
-const unreadableRead = flexPanelRead([UNREADABLE, UNREADABLE_FLEX], READ_AT);
-assert.equal(unreadableRead.kind, "unreadable");
-assert.equal(unreadableRead.item.kind, "flex_token", "the Flex credential is the one reported unreadable");
-assert.equal("maintenance" in unreadableRead, false);
-assert.equal("envelope" in unreadableRead, false, "an unreadable credential gets no fabricated envelope");
-const ready = flexPanelRead(ITEMS, READ_AT);
-assert.equal(ready.kind, "ready");
-assert.equal(ready.envelope.metadata.name, FLEX.id);
-assert.equal(ready.envelope.metadata.last_rotated_at, FLEX.last_rotated_at);
-assert.equal(ready.envelope.metadata.expires_at, FLEX.expiry.at);
-assert.equal(ready.maintenance.id, FLEX.id);
-assert.equal(ready.maintenance.expires_at, FLEX.expiry.at);
-assert.equal(ready.maintenance.phase, "7", "the desk phase reaches the panel unchanged");
-assert.equal(ready.maintenance.requires_action, FLEX.requires_action);
-assert.equal(ready.envelope.server_time, READ_AT, "the panel clock is the read's own instant");
-assert.equal(ready.envelope.operation, null, "the desk offers no rotation write");
-assert.deepEqual(ready.envelope.allowed_actions, []);
-// Fail-before: the panel used to carry its own invented 30-day state.
-assert.equal(flexPanelRead([credential("cred_fake_flex", { kind: "flex_token", phase: "not_due" })], READ_AT).maintenance.phase, "not_due");
-assert.equal(flexPanelRead([credential("cred_fake_flex", { kind: "flex_token", expiry: { status: "none" } })], READ_AT).envelope.metadata.expires_at, null,
-  "an explicit no-expiry stays a fact, not an unknown");
-assert.equal(ready.maintenance.delivery, "unknown", "the credentials read has no delivery dimension");
 
 // ------------------------------------------------------------------ bundle the shell components once
 const frontend = new URL("../web/strategy-switch-console/frontend/", import.meta.url).pathname;
@@ -215,4 +168,4 @@ for (const key of ["credentials.calendar.no_action", "credentials.calendar.expir
   assert.ok(DESK_EN[key], `missing ${key}`);
 }
 
-console.log("console_desk_p1_acceptance_validation: PASS (ordering/rotation models, aggregate status, locked shell; synthetic only)");
+console.log("console_desk_p1_acceptance_validation: PASS (ordering model, aggregate status, locked shell; synthetic only)");

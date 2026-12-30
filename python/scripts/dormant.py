@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from decimal import InvalidOperation
 
-from account_daily_digest import _format_money_amount
+from account_digest_assets import _format_money_amount
 from display_names import display_name
 
 

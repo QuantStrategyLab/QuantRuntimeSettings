@@ -27,8 +27,6 @@ from schema_check import (
     is_dict,
     is_list,
     is_list_of_dicts,
-    is_nonempty_str,
-    is_nonempty_str_list,
     is_sha256_str,
     is_str,
     is_strict_int,
@@ -42,6 +40,7 @@ RUNTIME_CONTROL_WORKFLOWS = {
     "ibkr": "sync-cloud-run-env.yml",
     "schwab": "pilot-metadata-readback.yml",
 }
+STOP_IDENTITY_ERROR = "stop requires an unambiguous current target with matching identity"
 STOP_CORRELATION_RULES = {
     "request_id": FieldRule(kind="custom", predicate=is_uuid_str),
     "source_revision": FieldRule(kind="strict_int", min_value=0, max_value=9007199254740991),
@@ -61,7 +60,7 @@ def _optional_stop_correlation(request: dict[str, Any], target_id: str) -> None:
     if "correlation" not in request:
         return
     if target_id != "longbridge/hk" or not matches_mapping_rules(request["correlation"], STOP_CORRELATION_RULES):
-        raise ValueError("stop requires an unambiguous current target with matching identity")
+        raise ValueError(STOP_IDENTITY_ERROR)
 
 
 def _stop_request_identity(
@@ -71,7 +70,7 @@ def _stop_request_identity(
     platform_repository_fn: Callable[[str], str],
     validate_github_fn: Callable[[dict[str, Any], list[str]], None],
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
-    error = "stop requires an unambiguous current target with matching identity"
+    error = STOP_IDENTITY_ERROR
     allowed = {"target_id", "github", "runtime_target"}
     if not is_dict(request) or set(request) not in (allowed, allowed | {"correlation"}):
         raise ValueError(error)
@@ -145,7 +144,7 @@ def build_stop_assignments(
     if type(enabled) is not bool or (enabled and identity["platform_id"] not in {"ibkr", "schwab"}):
         raise ValueError("runtime_control_target_unsupported")
     enabled_value = "true" if enabled else "false"
-    error = "stop requires an unambiguous current target with matching identity"
+    error = STOP_IDENTITY_ERROR
     if not is_dict(current_variables):
         raise ValueError(error)
 
@@ -273,10 +272,9 @@ def _disabled_profile_target_pair(
         if not is_dict(target):
             raise ValueError("invalid_target")
         runtime_target = target.get("runtime_target")
-        identity_fields = {"platform_id", "deployment_selector", "account_selector", "account_scope", "service_name"}
         if not is_dict(runtime_target):
             raise ValueError("invalid_target")
-        identity = {field: runtime_target.get(field) for field in identity_fields}
+        identity = {field: runtime_target.get(field) for field in STOP_IDENTITY_RULES}
         try:
             stop_identity_fn({
                 "target_id": target.get("target_id"),
@@ -292,25 +290,19 @@ def _disabled_profile_target_pair(
                 error for error in errors
                 if error != f"runtime_target.strategy_profile {old_profile} is frozen for new selection"
             ]
-        if errors:
-            raise ValueError("invalid_target")
-        if "enabled" in runtime_target:
+        if errors or "enabled" in runtime_target:
             raise ValueError("invalid_target")
 
-    old_runtime = old_target["runtime_target"]
-    new_runtime = new_target["runtime_target"]
-    if old_target["target_id"] != new_target["target_id"]:
+    def without_profile(target):
+        runtime = dict(target["runtime_target"])
+        runtime.pop("strategy_profile", None)
+        return {**target, "runtime_target": runtime}
+
+    if (old_target["target_id"] != new_target["target_id"]
+            or without_profile(old_target) != without_profile(new_target)):
         raise ValueError("target_identity_changed")
-    old_without_profile = dict(old_target)
-    new_without_profile = dict(new_target)
-    old_without_profile["runtime_target"] = dict(old_runtime)
-    new_without_profile["runtime_target"] = dict(new_runtime)
-    old_without_profile["runtime_target"].pop("strategy_profile", None)
-    new_without_profile["runtime_target"].pop("strategy_profile", None)
-    if old_without_profile != new_without_profile:
-        raise ValueError("target_identity_changed")
-    old_profile = old_runtime.get("strategy_profile")
-    new_profile = new_runtime.get("strategy_profile")
+    old_profile = old_target["runtime_target"].get("strategy_profile")
+    new_profile = new_target["runtime_target"].get("strategy_profile")
     if not is_str(old_profile) or not old_profile or not is_str(new_profile) or not new_profile:
         raise ValueError("invalid_strategy_profile")
     if old_profile == new_profile:
@@ -324,10 +316,7 @@ def _disabled_profile_target_pair(
         raise ValueError("duplicate_assignment")
     if old_assignments.keys() != new_assignments.keys():
         raise ValueError("assignment_set_changed")
-    changed = {
-        name for name in old_assignments
-        if old_assignments[name].value != new_assignments[name].value
-    }
+    changed = {name for name, old in old_assignments.items() if old.value != new_assignments[name].value}
     if changed != {"RUNTIME_TARGET_JSON", "STRATEGY_PROFILE"}:
         raise ValueError("assignment_scope_changed")
     for name in old_assignments:
@@ -346,11 +335,7 @@ def _disabled_profile_expected_variables(
     existing_disabled: bool = False,
     build_assignments_fn: Callable[..., list[Any]],
 ) -> dict[str, dict[str, str]]:
-    if (
-        not is_dict(snapshot)
-        or not is_dict(snapshot.get("repository"))
-        or not is_dict(snapshot.get("target"))
-    ):
+    if not is_dict(snapshot) or not all(is_dict(snapshot.get(key)) for key in ("repository", "target")):
         raise ValueError("target_source_unavailable")
     repository = snapshot["repository"]
     scoped = snapshot["target"]
@@ -360,7 +345,8 @@ def _disabled_profile_expected_variables(
         assignment.name: assignment
         for assignment in build_assignments_fn(target, _existing_disabled=existing_disabled)
     }
-    current_scope = repository if target["github"]["variable_scope"] == "repository" else scoped
+    scope = "repository" if target["github"]["variable_scope"] == "repository" else "target"
+    current_scope = snapshot[scope]
     observed_json = current_scope.get("RUNTIME_TARGET_JSON")
     observed_profile = current_scope.get("STRATEGY_PROFILE")
     if not is_str(observed_json) or not is_str(observed_profile):
@@ -388,9 +374,8 @@ def _disabled_profile_expected_variables(
         raise ValueError("target_source_changed")
     expected = {"repository": dict(repository), "target": dict(scoped)}
     for name in ("RUNTIME_TARGET_JSON", "STRATEGY_PROFILE"):
-        expected_scope = "repository" if target["github"]["variable_scope"] == "repository" else "target"
-        expected[expected_scope][name] = assignments[name].value
-    if target["github"]["variable_scope"] == "repository":
+        expected[scope][name] = assignments[name].value
+    if scope == "repository":
         expected["target"] = dict(expected["repository"])
     return expected
 
@@ -659,13 +644,19 @@ def dispatch_runtime_control(
             if re.search(r"HTTP (?:400|401|403|404|422)\b", result.stderr):
                 return {"status": "rejected", "run_id": None}
             return {"status": "unknown", "run_id": None}
-        body = json.loads(result.stdout)
-        run_id = body.get("workflow_run_id")
+        run_id = json.loads(result.stdout).get("workflow_run_id")
         if is_strict_int(run_id, min_value=1):
             return {"status": "accepted", "run_id": run_id}
         return {"status": "unknown", "run_id": None}
     except (OSError, subprocess_mod.SubprocessError, ValueError, TypeError, AttributeError):
         return {"status": "unknown", "run_id": None}
+
+
+def _matches_receipt(receipt, request_id, run_id, operation):
+    return (
+        receipt.get("request_id") == request_id and str(receipt.get("run_id")) == str(run_id)
+        and str(receipt.get("attempt")) == "1" and receipt.get("operation") == operation
+    )
 
 
 def validate_runtime_control_receipt(
@@ -679,51 +670,48 @@ def validate_runtime_control_receipt(
 ) -> str:
     """Only a matching platform receipt can prove adoption of this request."""
     _, identity, _ = stop_identity_fn(request)
-    if (
-        not is_dict(receipt)
-        or receipt.get("request_id") != request_id
-        or str(receipt.get("run_id")) != str(run_id)
-        or str(receipt.get("attempt")) != "1"
-        or receipt.get("operation") != operation
-        or operation not in {"enable", "disable"}
-    ):
+    if not is_dict(receipt) or not _matches_receipt(receipt, request_id, run_id, operation):
         return "unknown"
-    if identity["platform_id"] == "ibkr":
-        if receipt.get("target_sha256") != hashlib.sha256(identity["service_name"].encode("utf-8")).hexdigest():
+    if operation not in {"enable", "disable"}:
+        return "unknown"
+    platform = identity["platform_id"]
+    if platform not in ("ibkr", "schwab"):
+        return "unknown"
+    if platform == "ibkr":
+        target_hash = hashlib.sha256(identity["service_name"].encode("utf-8")).hexdigest()
+        if receipt.get("target_sha256") != target_hash:
             return "unknown"
-    elif identity["platform_id"] != "schwab":
-        return "unknown"
     status = receipt.get("status")
     if is_str(status) and status in {"partial", "protected", "unknown"}:
         return status
     if status != "applied":
         return "unknown"
-    if identity["platform_id"] == "ibkr":
+    enabling = operation == "enable"
+    if platform == "ibkr":
         if (
-            receipt.get("target_sha256") != hashlib.sha256(identity["service_name"].encode("utf-8")).hexdigest()
-            or receipt.get("platform_applied") is not True
-            or receipt.get("enabled") is not (operation == "enable")
+            receipt.get("platform_applied") is not True
+            or receipt.get("enabled") is not enabling
             or not is_sha256_str(receipt.get("revision_sha256") or "", lowercase_only=True, strip=False)
         ):
             return "unknown"
-        if operation == "enable" and receipt.get("continuity") not in {"ACTIVE_LKG", "ROLLBACK_LKG"}:
-            return "protected" if receipt.get("continuity") in {"PAUSED", "RECONCILE_ONLY"} else "unknown"
-        if receipt.get("scheduler_state") != ("ENABLED" if operation == "enable" else "PAUSED"):
-            return "partial"
-    elif identity["platform_id"] == "schwab":
-        expected_state = "enabled" if operation == "enable" else "disabled"
+        continuity = receipt.get("continuity")
+        allowed = {"ACTIVE_LKG", "ROLLBACK_LKG"}
+        scheduler = "ENABLED" if enabling else "PAUSED"
+    else:
+        expected_state = "enabled" if enabling else "disabled"
         if (
             receipt.get("operator_state") != expected_state
             or receipt.get("effective_state") != expected_state
             or not is_sha256_str(receipt.get("serving_revision_sha256") or "", lowercase_only=True, strip=False)
         ):
             return "unknown"
-        if operation == "enable" and receipt.get("continuity_state") != "ACTIVE_LKG":
-            return "protected" if receipt.get("continuity_state") in {"PAUSED", "RECONCILE_ONLY"} else "unknown"
-        if operation == "enable" and receipt.get("scheduler_state") != "enabled":
-            return "partial"
-    else:
-        return "unknown"
+        continuity = receipt.get("continuity_state")
+        allowed = ("ACTIVE_LKG",)
+        scheduler = "enabled" if enabling else None
+    if enabling and continuity not in allowed:
+        return "protected" if continuity in {"PAUSED", "RECONCILE_ONLY"} else "unknown"
+    if scheduler and receipt.get("scheduler_state") != scheduler:
+        return "partial"
     return "applied"
 
 
@@ -751,6 +739,17 @@ def read_runtime_control_receipt_zip(archive: bytes, platform: str) -> dict[str,
         raise ValueError("runtime_control_receipt_invalid") from None
 
 
+def _run_title(identity, request_id):
+    return ("Runtime switch " if identity["platform_id"] == "ibkr" else "Schwab runtime switch ") + request_id
+
+
+def _matches_dispatch(run, title):
+    return (
+        run.get("display_title") == title and run.get("event") == "workflow_dispatch"
+        and run.get("head_branch") == "main" and run.get("run_attempt") == 1
+    )
+
+
 def recover_runtime_control_run(
     request: dict[str, Any],
     request_id: str,
@@ -764,7 +763,7 @@ def recover_runtime_control_run(
     _, identity, github = stop_identity_fn(request)
     if not is_uuid_str(request_id) or RUNTIME_CONTROL_WORKFLOWS.get(identity["platform_id"]) != workflow:
         return None
-    title = ("Runtime switch " if identity["platform_id"] == "ibkr" else "Schwab runtime switch ") + request_id
+    title = _run_title(identity, request_id)
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", since):
         return None
     endpoint = f"repos/{github['repository']}/actions/workflows/{workflow}/runs?event=workflow_dispatch&branch=main&per_page=100&created={quote('>=' + since, safe='')}"
@@ -791,18 +790,108 @@ def recover_runtime_control_run(
                 return None
         if len(runs) != total:
             return None
-        matches = [
-            run for run in runs
-            if run.get("display_title") == title
-            and run.get("event") == "workflow_dispatch"
-            and run.get("head_branch") == "main"
-            and run.get("run_attempt") == 1
-        ]
+        matches = [run for run in runs if _matches_dispatch(run, title)]
         if len(matches) != 1 or not is_strict_int(matches[0].get("id"), min_value=1):
             return None
         return matches[0]["id"]
     except (OSError, subprocess_mod.SubprocessError, ValueError, TypeError, AttributeError, UnicodeError):
         return None
+
+
+def _gh_version(subprocess_mod):
+    version = subprocess_mod.run(["gh", "--version"], capture_output=True, timeout=10, check=False)
+    match = re.match(rb"gh version (\d+\.\d+\.\d+)(?:\s|$)", version.stdout or b"")
+    return match.group(1).decode("ascii") if version.returncode == 0 and match else None
+
+
+def _command_failure(response, diagnostics, subprocess_mod):
+    """Expose only fixed categories, bounded codes and the CLI version."""
+    stderr = (response.stderr or b"").lower()
+    diagnostics["exit_code"] = response.returncode if -255 <= response.returncode <= 255 else None
+    diagnostics["stderr_empty"] = not bool(stderr)
+    categories = (
+        (b"redirect", "redirect"), (b"no such host", "dns"),
+        (b"resolve host", "dns"), (b"tls", "tls"),
+        (b"certificate", "tls"), (b"unexpected eof", "eof"),
+        (b"unauthorized", "auth"), (b"not logged", "auth"),
+        (b"authentication", "auth"), (b"forbidden", "auth"),
+        (b"rate limit", "rate_limit"), (b"connection", "network"),
+        (b"network", "network"), (b"timeout", "timeout"),
+        (b"unknown flag", "cli"), (b"unknown command", "cli"),
+        (b"command not found", "cli"), (b"not found", "not_found"),
+    )
+    diagnostics["error_category"] = next((name for marker, name in categories if marker in stderr), "other")
+    match = re.search(rb"http ([1-5][0-9]{2})", stderr)
+    if match:
+        diagnostics["http_status"] = int(match.group(1))
+    try:
+        version = _gh_version(subprocess_mod)
+        if version:
+            diagnostics["gh_version"] = version
+    except (OSError, subprocess_mod.SubprocessError, TypeError):
+        pass
+
+
+def _unique_failed_job(jobs, run_id):
+    if not is_list(jobs.get("jobs")) or jobs.get("total_count", 101) > 100:
+        return None
+    candidates = [
+        job for job in jobs["jobs"]
+        if job.get("conclusion") == "failure"
+        and job.get("run_id") == run_id
+        and job.get("run_attempt") == 1
+    ]
+    if len(candidates) != 1 or type(candidates[0].get("id")) is not int:
+        return None
+    return candidates[0]
+
+
+def _traffic_failure_window(steps):
+    if not is_list(steps):
+        return None
+    traffic_step = "Reconcile Cloud Run traffic"
+    required_steps = (
+        (traffic_step, "failure"),
+        ("Reconcile existing runtime switch scheduler", "skipped"),
+        ("Prepare env-only revision and runtime switch", "success"),
+    )
+    checked = {}
+    for name, conclusion in required_steps:
+        matches = [step for step in steps if step.get("name") == name]
+        if len(matches) != 1 or matches[0].get("conclusion") != conclusion:
+            return None
+        checked[name] = matches[0]
+    traffic = checked[traffic_step]
+    start = parse_utc_iso_timestamp(traffic.get("started_at"))
+    end = parse_utc_iso_timestamp(traffic.get("completed_at"))
+    if start is None or end is None or end < start:
+        return None
+    return start, end
+
+
+def _reviewed_failure(get, run_id, message, progress):
+    jobs = get("jobs", f"runs/{run_id}/jobs?per_page=100")
+    job = _unique_failed_job(jobs, run_id)
+    if job is None:
+        return "unknown"
+    window = _traffic_failure_window(job.get("steps"))
+    if window is None:
+        return "unknown"
+    start, end = window
+    raw_log = get("job_log", f"jobs/{job['id']}/logs", binary=True, allow_log_colours=True)
+    progress["stage"] = "job_log_decode"
+    if raw_log.startswith(b"PK\x03\x04"):
+        progress["failure_kind"] = "unexpected_zip"
+        return "unknown"
+    log = raw_log.decode("utf-8")
+    progress["stage"] = "log_match"
+    pattern = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?Z " + re.escape(message) + r"$")
+    found = [match for line in log.splitlines() if (match := pattern.fullmatch(line))]
+    if len(found) == 1:
+        when = datetime.fromisoformat(found[0].group(1) + "+00:00")
+        if start.replace(microsecond=0) <= when <= end.replace(microsecond=0):
+            return "rejected"
+    return "unknown"
 
 
 def read_runtime_control_result(
@@ -820,95 +909,59 @@ def read_runtime_control_result(
 ) -> str:
     """Read only this run and its uniquely named safe artifact, with no side effects."""
     _, identity, github = stop_identity_fn(request)
-    if (
-        not is_strict_int(run_id, min_value=1)
-        or RUNTIME_CONTROL_WORKFLOWS.get(identity["platform_id"]) != workflow
-    ):
+    if not is_strict_int(run_id, min_value=1):
         return "unknown"
-    prefix = f"repos/{github['repository']}"
+    platform = identity["platform_id"]
+    if RUNTIME_CONTROL_WORKFLOWS.get(platform) != workflow:
+        return "unknown"
+    prefix = f"repos/{github['repository']}/actions"
+    progress = diagnostics if diagnostics is not None else {}
 
-    def get(path: str, binary: bool = False, allow_log_colours: bool = False) -> Any:
+    def get(stage, path, binary=False, allow_log_colours=False):
+        progress["stage"] = stage
         try:
             command = ["gh", "api", "--method", "GET"]
             if allow_log_colours:
-                version = subprocess_mod.run(["gh", "--version"], capture_output=True, timeout=10, check=False)
-                match = re.match(rb"gh version (\d+)\.(\d+)\.(\d+)(?:\s|$)", version.stdout or b"")
-                if version.returncode == 0 and match and tuple(map(int, match.groups())) >= (2, 97, 0):
+                version = _gh_version(subprocess_mod)
+                if version and tuple(map(int, version.split("."))) >= (2, 97, 0):
                     command.append("--allow-escape-sequences")
             response = subprocess_mod.run(
                 [*command, f"{prefix}/{path}"],
                 capture_output=True, timeout=30, check=False,
             )
             if response.returncode or len(response.stdout) > (262144 if binary else 524288):
-                if diagnostics is not None:
-                    diagnostics["failure_kind"] = "command_failed" if response.returncode else "response_too_large"
-                    if response.returncode:
-                        stderr = (response.stderr or b"").lower()
-                        diagnostics["exit_code"] = response.returncode if -255 <= response.returncode <= 255 else None
-                        diagnostics["stderr_empty"] = not bool(stderr)
-                        categories = (
-                            (b"redirect", "redirect"), (b"no such host", "dns"),
-                            (b"resolve host", "dns"), (b"tls", "tls"),
-                            (b"certificate", "tls"), (b"unexpected eof", "eof"),
-                            (b"unauthorized", "auth"), (b"not logged", "auth"),
-                            (b"authentication", "auth"), (b"forbidden", "auth"),
-                            (b"rate limit", "rate_limit"), (b"connection", "network"),
-                            (b"network", "network"), (b"timeout", "timeout"),
-                            (b"unknown flag", "cli"), (b"unknown command", "cli"),
-                            (b"command not found", "cli"), (b"not found", "not_found"),
-                        )
-                        diagnostics["error_category"] = next((name for marker, name in categories if marker in stderr), "other")
-                        match = re.search(rb"http ([1-5][0-9]{2})", stderr)
-                        if match:
-                            diagnostics["http_status"] = int(match.group(1))
-                        try:
-                            version = subprocess_mod.run(["gh", "--version"], capture_output=True, timeout=10, check=False)
-                            match = re.match(rb"gh version (\d+\.\d+\.\d+)(?:\s|$)", version.stdout or b"")
-                            if version.returncode == 0 and match:
-                                diagnostics["gh_version"] = match.group(1).decode("ascii")
-                        except (OSError, subprocess_mod.SubprocessError, TypeError):
-                            pass
+                progress["failure_kind"] = "command_failed" if response.returncode else "response_too_large"
+                if response.returncode and diagnostics is not None:
+                    _command_failure(response, diagnostics, subprocess_mod)
                 raise ValueError("runtime_control_read_unavailable")
             return response.stdout if binary else json.loads(response.stdout)
         except subprocess_mod.TimeoutExpired:
-            if diagnostics is not None:
-                diagnostics["failure_kind"] = "timeout"
-            raise ValueError("runtime_control_read_unavailable") from None
+            progress["failure_kind"] = "timeout"
         except (OSError, subprocess_mod.SubprocessError, TypeError, UnicodeError, json.JSONDecodeError):
-            if diagnostics is not None:
-                diagnostics["failure_kind"] = "read_failed"
-            raise ValueError("runtime_control_read_unavailable") from None
+            progress["failure_kind"] = "read_failed"
+        raise ValueError("runtime_control_read_unavailable") from None
 
     try:
-        if diagnostics is not None:
-            diagnostics["stage"] = "workflow"
-        meta = get(f"actions/workflows/{workflow}")
-        if diagnostics is not None:
-            diagnostics["stage"] = "run"
-        run = get(f"actions/runs/{run_id}")
-        title = ("Runtime switch " if identity["platform_id"] == "ibkr" else "Schwab runtime switch ") + request_id
+        meta = get("workflow", f"workflows/{workflow}")
+        run = get("run", f"runs/{run_id}")
+        title = _run_title(identity, request_id)
         if (
             meta.get("path") != f".github/workflows/{workflow}"
             or run.get("workflow_id") != meta.get("id")
             or run.get("id") != run_id
-            or run.get("run_attempt") != 1
-            or run.get("event") != "workflow_dispatch"
-            or run.get("head_branch") != "main"
-            or run.get("display_title") != title
+            or not _matches_dispatch(run, title)
             or run.get("status") != "completed"
         ):
             return "unknown"
-        if diagnostics is not None:
-            diagnostics["stage"] = "artifacts"
-        listing = get(f"actions/runs/{run_id}/artifacts?per_page=100")
+        listing = get("artifacts", f"runs/{run_id}/artifacts?per_page=100")
         artifact_name = (
-            f"ibkr-runtime-switch-result-{run_id}-1"
-            if identity["platform_id"] == "ibkr"
-            else "schwab-runtime-switch-safe"
+            f"ibkr-runtime-switch-result-{run_id}-1" if platform == "ibkr" else "schwab-runtime-switch-safe"
         )
         if not is_list(listing.get("artifacts")) or listing.get("total_count", 101) > 100:
             return "unknown"
-        matches = [item for item in listing["artifacts"] if item.get("name") == artifact_name and not item.get("expired")]
+        matches = [
+            item for item in listing["artifacts"] if item.get("name") == artifact_name and not item.get("expired")
+        ]
         if (
             len(matches) != 1
             or type(matches[0].get("id")) is not int
@@ -916,13 +969,10 @@ def read_runtime_control_result(
             or matches[0]["size_in_bytes"] > 262144
         ):
             return "unknown"
-        if diagnostics is not None:
-            diagnostics["stage"] = "receipt"
-        archive = get(f"actions/artifacts/{matches[0]['id']}/zip", binary=True)
-        receipt = read_receipt_zip_fn(archive, identity["platform_id"])
+        archive = get("receipt", f"artifacts/{matches[0]['id']}/zip", binary=True)
+        receipt = read_receipt_zip_fn(archive, platform)
         result = validate_receipt_fn(request, operation, request_id, run_id, receipt)
-        if diagnostics is not None:
-            diagnostics["stage"] = "receipt_match"
+        progress["stage"] = "receipt_match"
         reviewed_failures = {
             "49af5187aabace9dec41059620ecc4f16aa76daf": "error: switch candidate changed service annotations or labels",
             "c0bd4c01b9db95d61785e9e20dceea8f750c72a2": "ValueError: traffic candidate has not passed its application startup probe",
@@ -930,68 +980,15 @@ def read_runtime_control_result(
         }
         if (
             result == "unknown"
-            and identity["platform_id"] == "ibkr"
+            and platform == "ibkr"
             and operation == "enable"
             and run.get("head_sha") in reviewed_failures
             and run.get("conclusion") == "failure"
             and receipt.get("status") == "unknown"
-            and receipt.get("request_id") == request_id
-            and str(receipt.get("run_id")) == str(run_id)
-            and str(receipt.get("attempt")) == "1"
-            and receipt.get("operation") == operation
+            and _matches_receipt(receipt, request_id, run_id, operation)
             and receipt.get("target_sha256") == hashlib.sha256(identity["service_name"].encode("utf-8")).hexdigest()
         ):
-            if diagnostics is not None:
-                diagnostics["stage"] = "jobs"
-            jobs = get(f"actions/runs/{run_id}/jobs?per_page=100")
-            if not is_list(jobs.get("jobs")) or jobs.get("total_count", 101) > 100:
-                return "unknown"
-            candidates = [
-                job for job in jobs["jobs"]
-                if job.get("conclusion") == "failure"
-                and job.get("run_id") == run_id
-                and job.get("run_attempt") == 1
-            ]
-            if len(candidates) != 1 or type(candidates[0].get("id")) is not int:
-                return "unknown"
-            steps = candidates[0].get("steps")
-            if not is_list(steps):
-                return "unknown"
-            traffic = [step for step in steps if step.get("name") == "Reconcile Cloud Run traffic"]
-            scheduler = [step for step in steps if step.get("name") == "Reconcile existing runtime switch scheduler"]
-            prepare = [step for step in steps if step.get("name") == "Prepare env-only revision and runtime switch"]
-            if (
-                len(traffic) != 1 or traffic[0].get("conclusion") != "failure"
-                or len(scheduler) != 1 or scheduler[0].get("conclusion") != "skipped"
-                or len(prepare) != 1 or prepare[0].get("conclusion") != "success"
-            ):
-                return "unknown"
-            start = parse_utc_iso_timestamp(traffic[0].get("started_at"))
-            end = parse_utc_iso_timestamp(traffic[0].get("completed_at"))
-            if start is None or end is None or end < start:
-                return "unknown"
-            if diagnostics is not None:
-                diagnostics["stage"] = "job_log"
-            raw_log = get(f"actions/jobs/{candidates[0]['id']}/logs", binary=True, allow_log_colours=True)
-            if diagnostics is not None:
-                diagnostics["stage"] = "job_log_decode"
-            if raw_log.startswith(b"PK\x03\x04"):
-                if diagnostics is not None:
-                    diagnostics["failure_kind"] = "unexpected_zip"
-                return "unknown"
-            log = raw_log.decode("utf-8")
-            if diagnostics is not None:
-                diagnostics["stage"] = "log_match"
-            pattern = re.compile(
-                r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?Z "
-                + re.escape(reviewed_failures[run["head_sha"]])
-                + r"$"
-            )
-            found = [match for line in log.splitlines() if (match := pattern.fullmatch(line))]
-            if len(found) == 1:
-                when = datetime.fromisoformat(found[0].group(1) + "+00:00")
-                if start.replace(microsecond=0) <= when <= end.replace(microsecond=0):
-                    return "rejected"
+            return _reviewed_failure(get, run_id, reviewed_failures[run["head_sha"]], progress)
         return result
     except (ValueError, TypeError, AttributeError, KeyError):
         return "unknown"
@@ -1033,6 +1030,27 @@ def _control_request(operation, request_id, load):
     return request
 
 
+def _control_summary(args, *, readback=False):
+    return {
+        "request_id": args.request_id,
+        **({"check_id": args.check_id} if readback else {}),
+        "operation": args.operation,
+        "status": "unknown",
+        "platform_run_id": args.platform_run_id if readback else None,
+        "run_id": os.environ.get("GITHUB_RUN_ID"),
+        "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+        "reason": None,
+    }
+
+
+def _finish_control(summary):
+    result_path = os.environ.get("RUNTIME_CONTROL_RESULT_PATH")
+    if result_path:
+        with open(result_path, "w", encoding="utf-8") as output:
+            json.dump(summary, output)
+    return 0 if summary["status"] == "applied" else 1
+
+
 def command_runtime_control(
     args: argparse.Namespace,
     *,
@@ -1047,15 +1065,7 @@ def command_runtime_control(
     """Run one already-authorized request through the existing protected writer."""
     request_id = args.request_id
     operation = args.operation
-    summary = {
-        "request_id": request_id,
-        "operation": operation,
-        "status": "unknown",
-        "platform_run_id": None,
-        "run_id": os.environ.get("GITHUB_RUN_ID"),
-        "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
-        "reason": None,
-    }
+    summary = _control_summary(args)
     stage = "request"
     try:
         request = _control_request(operation, request_id, load_stop_request_fn)
@@ -1100,11 +1110,7 @@ def command_runtime_control(
         )
         if stage in {"request", "workflow_preflight"}:
             summary["status"] = "rejected"
-    result_path = os.environ.get("RUNTIME_CONTROL_RESULT_PATH")
-    if result_path:
-        with open(result_path, "w", encoding="utf-8") as output:
-            json.dump(summary, output)
-    return 0 if summary["status"] == "applied" else 1
+    return _finish_control(summary)
 
 
 def command_runtime_control_readback(
@@ -1115,16 +1121,7 @@ def command_runtime_control_readback(
     read_result_fn: Callable[..., str],
 ) -> int:
     """Read the persisted original platform run without changing configuration or dispatching it."""
-    summary = {
-        "request_id": args.request_id,
-        "check_id": args.check_id,
-        "operation": args.operation,
-        "status": "unknown",
-        "platform_run_id": args.platform_run_id,
-        "run_id": os.environ.get("GITHUB_RUN_ID"),
-        "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
-        "reason": None,
-    }
+    summary = _control_summary(args, readback=True)
     try:
         for value in (args.request_id, args.check_id):
             if not is_uuid_str(value):
@@ -1140,19 +1137,11 @@ def command_runtime_control_readback(
         if summary["status"] == "unknown":
             summary["reason"] = "platform_result_unavailable"
             summary["readback_stage"] = diagnostics.get("stage")
-            summary["http_status"] = diagnostics.get("http_status")
-            summary["failure_kind"] = diagnostics.get("failure_kind")
-            summary["error_category"] = diagnostics.get("error_category")
-            summary["gh_version"] = diagnostics.get("gh_version")
-            summary["exit_code"] = diagnostics.get("exit_code")
-            summary["stderr_empty"] = diagnostics.get("stderr_empty")
+            for field in ("http_status", "failure_kind", "error_category", "gh_version", "exit_code", "stderr_empty"):
+                summary[field] = diagnostics.get(field)
     except (OSError, ValueError, TypeError, KeyError):
         summary["reason"] = "platform_result_unavailable"
-    result_path = os.environ.get("RUNTIME_CONTROL_RESULT_PATH")
-    if result_path:
-        with open(result_path, "w", encoding="utf-8") as output:
-            json.dump(summary, output)
-    return 0 if summary["status"] == "applied" else 1
+    return _finish_control(summary)
 
 
 def command_stop(
@@ -1199,7 +1188,7 @@ def command_stop(
             "stop_platform_apply_requires_saved_stop",
         }
         reason = str(error)
-        if reason == "stop requires an unambiguous current target with matching identity":
+        if reason == STOP_IDENTITY_ERROR:
             reason = "stop_identity_mismatch"
         elif reason not in safe_reasons:
             reason = "stop_event_unverified" if stage == "event" else "stop_configuration_unverified"

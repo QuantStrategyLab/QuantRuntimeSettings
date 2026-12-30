@@ -31,9 +31,12 @@ except ImportError:  # pragma: no cover - package import fallback
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "platform-config.json"
 STRATEGY_PROFILES_PATH = ROOT / "web" / "strategy-switch-console" / "strategy-profiles.example.json"
-STRATEGY_PROFILES_ASSET = ROOT / "web" / "strategy-switch-console" / "strategy_profiles_asset.js"
-INDEX_HTML = ROOT / "web" / "strategy-switch-console" / "index.html"
-LIVE_CANDIDATE_QUEUE_STAGES = {"ai_monitored_candidate", "shadow_candidate", "live_candidate"}
+_CANDIDATE_STAGES = {
+    "live_candidate": (0, "verify_preauthorized_policy_and_evidence"),
+    "shadow_candidate": (1, "collect_shadow_evidence"),
+    "ai_monitored_candidate": (2, "continue_ai_monitoring"),
+}
+LIVE_CANDIDATE_QUEUE_STAGES = set(_CANDIDATE_STAGES)
 AUTOMATION_REGISTRY_SCHEMA_VERSION = "strategy_automation_registry.v2"
 CRITICAL_STRATEGY_PROFILE_FIELDS = {
     "profile",
@@ -107,51 +110,59 @@ def validate(config: dict) -> list[str]:
     if not isinstance(platforms, dict):
         errors.append("platforms must be an object")
         platforms = {}
+    scheduler_profiles = _validate_scheduling(config, errors)
+    _validate_platforms(platforms, errors)
+    domains = config.get("domains", {})
+    _validate_domains(domains, scheduler_profiles, errors)
+    for sid, sdata in config.get("strategies", {}).items():
+        _validate_strategy(sid, sdata, platforms, domains, scheduler_profiles, errors)
+    return errors
+
+
+def _validate_scheduling(config: dict, errors: list[str]) -> dict:
     scheduling = config.get("scheduling")
     scheduler_profiles = scheduling.get("profiles") if isinstance(scheduling, dict) else None
     if not isinstance(scheduler_profiles, dict) or not scheduler_profiles:
         errors.append("scheduling.profiles must be a non-empty object")
-        scheduler_profiles = {}
+        return {}
     for profile, scheduler in scheduler_profiles.items():
         if not isinstance(scheduler, dict):
             errors.append(f"scheduler profile {profile}: must be an object")
             continue
         if set(scheduler) != SCHEDULER_FIELDS:
-            errors.append(
-                f"scheduler profile {profile}: fields must be {sorted(SCHEDULER_FIELDS)}"
-            )
+            errors.append(f"scheduler profile {profile}: fields must be {sorted(SCHEDULER_FIELDS)}")
             continue
         timezone = scheduler.get("timezone")
         try:
             ZoneInfo(str(timezone or ""))
         except (ZoneInfoNotFoundError, ValueError):
             errors.append(f"scheduler profile {profile}: invalid timezone {timezone!r}")
-        for field in SCHEDULER_FIELDS - {"timezone"}:
-            value = scheduler.get(field)
-            if not isinstance(value, str) or len(value.split()) not in {2, 5}:
-                errors.append(
-                    f"scheduler profile {profile}: {field} must have 2 time fields or 5 cron fields"
-                )
-                continue
-            if profile.startswith("us_23x5_"):
-                cron = value.split()
-                if len(cron) != 5 or cron[2] != "*" or cron[4] not in {"1-5", "0-5", "0,1-5"}:
-                    errors.append(
-                        f"scheduler profile {profile}: {field} must be Sun-Fri 23x5 cron with day-of-month '*'"
-                    )
-            elif profile.startswith("us_"):
-                cron = value.split()
-                if len(cron) != 5 or cron[2] != "*" or cron[4] != "1-5":
-                    errors.append(
-                        f"scheduler profile {profile}: {field} must be Mon-Fri cron with day-of-month '*'"
-                    )
+        _validate_scheduler_times(profile, scheduler, errors)
+    return scheduler_profiles
+
+
+def _validate_scheduler_times(profile, scheduler, errors):
+    for field in SCHEDULER_FIELDS - {"timezone"}:
+        value = scheduler.get(field)
+        cron = value.split() if isinstance(value, str) else []
+        if len(cron) not in {2, 5}:
+            errors.append(f"scheduler profile {profile}: {field} must have 2 time fields or 5 cron fields")
+            continue
+        if profile.startswith("us_23x5_"):
+            days, label = {"1-5", "0-5", "0,1-5"}, "Sun-Fri 23x5"
+        elif profile.startswith("us_"):
+            days, label = {"1-5"}, "Mon-Fri"
+        else:
+            continue
+        if len(cron) != 5 or cron[2] != "*" or cron[4] not in days:
+            errors.append(f"scheduler profile {profile}: {field} must be {label} cron with day-of-month '*'")
+
+
+def _validate_platforms(platforms: dict, errors: list[str]) -> None:
     for pid, pdata in platforms.items():
-        if "capabilities" not in pdata:
-            errors.append(f"platform {pid}: missing capabilities")
-        if "default_account" not in pdata:
-            errors.append(f"platform {pid}: missing default_account")
-        if "supported_domains" not in pdata:
-            errors.append(f"platform {pid}: missing supported_domains")
+        for field in ("capabilities", "default_account", "supported_domains"):
+            if field not in pdata:
+                errors.append(f"platform {pid}: missing {field}")
         deployment = pdata.get("deployment")
         if not isinstance(deployment, dict):
             errors.append(f"platform {pid}: missing deployment")
@@ -161,58 +172,62 @@ def validate(config: dict) -> list[str]:
         if runtime_model not in RUNTIME_MODELS:
             errors.append(f"platform {pid}: unsupported runtime_model {runtime_model!r}")
         if settings_activation not in SETTINGS_ACTIVATION_MODES:
-            errors.append(
-                f"platform {pid}: unsupported settings_activation {settings_activation!r}"
-            )
+            errors.append(f"platform {pid}: unsupported settings_activation {settings_activation!r}")
         if not isinstance(deployment.get("live_configured"), bool):
             errors.append(f"platform {pid}: live_configured must be boolean")
-        supported_execution_modes = deployment.get("supported_execution_modes")
-        if not isinstance(supported_execution_modes, list) or not supported_execution_modes:
-            errors.append(f"platform {pid}: supported_execution_modes must be a non-empty list")
-            supported_execution_modes = []
-        elif any(
-            not isinstance(mode, str) or mode not in CONTROL_EXECUTION_MODES
-            for mode in supported_execution_modes
-        ):
-            errors.append(
-                f"platform {pid}: supported_execution_modes must only contain "
-                f"{sorted(CONTROL_EXECUTION_MODES)}"
-            )
-        elif len(set(supported_execution_modes)) != len(supported_execution_modes):
-            errors.append(f"platform {pid}: supported_execution_modes must not contain duplicates")
-        default_execution_mode = deployment.get("default_execution_mode")
-        if default_execution_mode not in EXECUTION_MODES:
-            errors.append(f"platform {pid}: unsupported default_execution_mode {default_execution_mode!r}")
-        elif default_execution_mode not in supported_execution_modes:
-            errors.append(
-                f"platform {pid}: default_execution_mode {default_execution_mode!r} "
-                "must be listed in supported_execution_modes"
-            )
-        if deployment.get("live_configured") is False and "live" in supported_execution_modes:
-            errors.append(f"platform {pid}: live_configured false cannot advertise live execution")
-        if deployment.get("dry_run_only") is True and supported_execution_modes != ["dry_run"]:
-            errors.append(
-                f"platform {pid}: dry_run_only true requires supported_execution_modes ['dry_run']"
-            )
+        _validate_execution_modes(pid, deployment, errors)
         if settings_activation == "cloud_run_sync_workflow" and runtime_model != "cloud_run":
             errors.append(
                 f"platform {pid}: settings_activation {settings_activation!r} "
                 "requires runtime_model 'cloud_run'"
             )
         if settings_activation == "not_wired" and deployment.get("live_configured") is not False:
-            errors.append(
-                f"platform {pid}: settings_activation 'not_wired' requires live_configured false"
-            )
-    domains = config.get("domains", {})
+            errors.append(f"platform {pid}: settings_activation 'not_wired' requires live_configured false")
+
+
+def _validate_execution_modes(pid, deployment, errors):
+    supported_execution_modes = deployment.get("supported_execution_modes")
+    if not isinstance(supported_execution_modes, list) or not supported_execution_modes:
+        errors.append(f"platform {pid}: supported_execution_modes must be a non-empty list")
+        supported_execution_modes = []
+    elif any(
+        not isinstance(mode, str) or mode not in CONTROL_EXECUTION_MODES
+        for mode in supported_execution_modes
+    ):
+        errors.append(
+            f"platform {pid}: supported_execution_modes must only contain "
+            f"{sorted(CONTROL_EXECUTION_MODES)}"
+        )
+    elif len(set(supported_execution_modes)) != len(supported_execution_modes):
+        errors.append(f"platform {pid}: supported_execution_modes must not contain duplicates")
+    default_execution_mode = deployment.get("default_execution_mode")
+    if default_execution_mode not in EXECUTION_MODES:
+        errors.append(f"platform {pid}: unsupported default_execution_mode {default_execution_mode!r}")
+    elif default_execution_mode not in supported_execution_modes:
+        errors.append(
+            f"platform {pid}: default_execution_mode {default_execution_mode!r} "
+            "must be listed in supported_execution_modes"
+        )
+    if deployment.get("live_configured") is False and "live" in supported_execution_modes:
+        errors.append(f"platform {pid}: live_configured false cannot advertise live execution")
+    if deployment.get("dry_run_only") is True and supported_execution_modes != ["dry_run"]:
+        errors.append(f"platform {pid}: dry_run_only true requires supported_execution_modes ['dry_run']")
+
+
+def _check_scheduler_timezone(owner, scheduler, market_timezone, errors):
+    timezone = scheduler.get("timezone") if isinstance(scheduler, dict) else None
+    if isinstance(timezone, str) and isinstance(market_timezone, str) and timezone != market_timezone:
+        errors.append(f"{owner} scheduler timezone {timezone!r} must match market_timezone {market_timezone!r}")
+
+
+def _validate_domains(domains: dict, scheduler_profiles: dict, errors: list[str]) -> None:
     for domain, domain_data in domains.items():
         if not isinstance(domain_data, dict):
             errors.append(f"domain {domain}: must be an object")
             continue
         scheduler_profile = domain_data.get("scheduler_profile")
         if not isinstance(scheduler_profile, str) or scheduler_profile not in scheduler_profiles:
-            errors.append(
-                f"domain {domain}: unknown scheduler_profile {scheduler_profile!r}"
-            )
+            errors.append(f"domain {domain}: unknown scheduler_profile {scheduler_profile!r}")
         for field in MARKET_FIELDS:
             value = domain_data.get(field)
             if not isinstance(value, str) or not value.strip():
@@ -222,195 +237,146 @@ def validate(config: dict) -> list[str]:
             ZoneInfo(str(market_timezone or ""))
         except (ZoneInfoNotFoundError, ValueError):
             errors.append(f"domain {domain}: invalid market_timezone {market_timezone!r}")
-        scheduler_data = (
-            scheduler_profiles.get(scheduler_profile)
-            if isinstance(scheduler_profile, str)
-            else None
+        if isinstance(scheduler_profile, str):
+            scheduler = scheduler_profiles.get(scheduler_profile)
+            _check_scheduler_timezone(f"domain {domain}:", scheduler, market_timezone, errors)
+
+
+def _validate_strategy(sid, sdata, platforms, domains, scheduler_profiles, errors):
+    if "frozen" in sdata and not isinstance(sdata["frozen"], bool):
+        errors.append(f"strategy {sid}: frozen must be boolean")
+    validate_live_continuity_policy(sid, sdata, platforms, errors)
+    if "domain" not in sdata:
+        errors.append(f"strategy {sid}: missing domain")
+        return
+    domain_data = _strategy_domain(sid, sdata, domains, errors)
+    _validate_strategy_schedule(sid, sdata, domain_data, scheduler_profiles, errors)
+    allowed_execution_modes = _normalize_allowed_execution_modes(sdata.get("allowed_execution_modes"))
+    if not allowed_execution_modes:
+        errors.append(f"strategy {sid}: allowed_execution_modes must be a non-empty list")
+    elif any(mode not in EXECUTION_MODES for mode in allowed_execution_modes):
+        errors.append(f"strategy {sid}: allowed_execution_modes must only contain {sorted(EXECUTION_MODES)}")
+    elif "dry_run" not in allowed_execution_modes:
+        errors.append(f"strategy {sid}: allowed_execution_modes must include dry_run for the universal no-order path")
+    _validate_candidate_identity(sid, sdata, allowed_execution_modes, errors)
+    _validate_plugin_schedules(sid, sdata, scheduler_profiles, domain_data.get("market_timezone"), errors)
+    _validate_artifacts(sid, sdata, errors)
+
+
+def _strategy_domain(sid, sdata, domains, errors):
+    domain_ref = sdata["domain"]
+    if not isinstance(domain_ref, str):
+        errors.append(f"strategy {sid}: domain must be a string")
+        return {}
+    if domain_ref not in domains:
+        errors.append(f"strategy {sid}: unknown domain {domain_ref!r}")
+        return {}
+    domain_data = domains[domain_ref]
+    return domain_data if isinstance(domain_data, dict) else {}
+
+
+def _validate_strategy_schedule(sid, sdata, domain_data, scheduler_profiles, errors):
+    market_timezone = domain_data.get("market_timezone")
+    strategy_scheduler_profile = sdata.get("scheduler_profile")
+    if strategy_scheduler_profile is not None and not isinstance(strategy_scheduler_profile, str):
+        errors.append(f"strategy {sid}: scheduler_profile must be a string")
+        scheduler_profile = None
+    else:
+        scheduler_profile = strategy_scheduler_profile or domain_data.get("scheduler_profile")
+    if not isinstance(scheduler_profile, str) or scheduler_profile not in scheduler_profiles:
+        errors.append(f"strategy {sid}: unknown scheduler_profile {scheduler_profile!r}")
+    else:
+        _check_scheduler_timezone(
+            f"strategy {sid}:", scheduler_profiles.get(scheduler_profile), market_timezone, errors
         )
-        if isinstance(scheduler_data, dict):
-            scheduler_timezone = scheduler_data.get("timezone")
-            if (
-                isinstance(scheduler_timezone, str)
-                and isinstance(market_timezone, str)
-                and scheduler_timezone != market_timezone
-            ):
-                errors.append(
-                    f"domain {domain}: scheduler timezone {scheduler_timezone!r} "
-                    f"must match market_timezone {market_timezone!r}"
-                )
-    for sid, sdata in config.get("strategies", {}).items():
-        if "frozen" in sdata and not isinstance(sdata["frozen"], bool):
-            errors.append(f"strategy {sid}: frozen must be boolean")
-        validate_live_continuity_policy(sid, sdata, platforms, errors)
-        if "domain" not in sdata:
-            errors.append(f"strategy {sid}: missing domain")
-            continue
-        domain_ref = sdata["domain"]
-        if not isinstance(domain_ref, str):
-            errors.append(f"strategy {sid}: domain must be a string")
-            domain_data = {}
-        elif domain_ref not in domains:
-            errors.append(f"strategy {sid}: unknown domain {domain_ref!r}")
-            domain_data = {}
-        else:
-            domain_data = domains[domain_ref]
-            if not isinstance(domain_data, dict):
-                domain_data = {}
-        strategy_scheduler_profile = sdata.get("scheduler_profile")
-        if strategy_scheduler_profile is not None and not isinstance(strategy_scheduler_profile, str):
-            errors.append(
-                f"strategy {sid}: scheduler_profile must be a string"
+
+
+def _validate_plugin_schedules(sid, sdata, scheduler_profiles, market_timezone, errors):
+    plugin_overrides = sdata.get("scheduler_profile_by_plugin", {})
+    if not isinstance(plugin_overrides, dict):
+        errors.append(f"strategy {sid}: scheduler_profile_by_plugin must be an object")
+    else:
+        for plugin, override in plugin_overrides.items():
+            if not isinstance(override, str) or override not in scheduler_profiles:
+                errors.append(f"strategy {sid}: plugin {plugin} references unknown scheduler_profile {override!r}")
+                continue
+            _check_scheduler_timezone(
+                f"strategy {sid}: plugin {plugin}", scheduler_profiles.get(override), market_timezone, errors
             )
-            scheduler_profile = None
-        else:
-            scheduler_profile = strategy_scheduler_profile or domain_data.get("scheduler_profile")
-        if not isinstance(scheduler_profile, str) or scheduler_profile not in scheduler_profiles:
-            errors.append(
-                f"strategy {sid}: unknown scheduler_profile {scheduler_profile!r}"
-            )
-        else:
-            scheduler_data = scheduler_profiles.get(scheduler_profile)
-            scheduler_timezone = (
-                scheduler_data.get("timezone")
-                if isinstance(scheduler_data, dict)
-                else None
-            )
-            market_timezone = domain_data.get("market_timezone")
-            if (
-                isinstance(scheduler_timezone, str)
-                and isinstance(market_timezone, str)
-                and scheduler_timezone != market_timezone
-            ):
-                errors.append(
-                    f"strategy {sid}: scheduler timezone {scheduler_timezone!r} "
-                    f"must match market_timezone {market_timezone!r}"
-                )
-        allowed_execution_modes = _normalize_allowed_execution_modes(sdata.get("allowed_execution_modes"))
-        if not allowed_execution_modes:
-            errors.append(f"strategy {sid}: allowed_execution_modes must be a non-empty list")
-        elif any(mode not in EXECUTION_MODES for mode in allowed_execution_modes):
-            errors.append(
-                f"strategy {sid}: allowed_execution_modes must only contain {sorted(EXECUTION_MODES)}"
-            )
-        elif "dry_run" not in allowed_execution_modes:
-            errors.append(
-                f"strategy {sid}: allowed_execution_modes must include dry_run for the universal no-order path"
-            )
-        candidate_identity = sdata.get("research_candidate_identity")
-        if candidate_identity is not None:
-            if not isinstance(candidate_identity, dict):
-                errors.append(f"strategy {sid}: research_candidate_identity must be an object")
-            else:
-                unsupported_identity = sorted(set(candidate_identity) - RESEARCH_CANDIDATE_IDENTITY_FIELDS)
-                if unsupported_identity:
-                    errors.append(
-                        f"strategy {sid}: unsupported research_candidate_identity fields {unsupported_identity}"
-                    )
-                candidate_id = candidate_identity.get("candidate_id")
-                config_sha256 = candidate_identity.get("config_sha256")
-                if candidate_id != sid:
-                    errors.append(f"strategy {sid}: research_candidate_identity.candidate_id must match profile")
-                if (
-                    not isinstance(config_sha256, str)
-                    or len(config_sha256) != 64
-                    or any(char not in "0123456789abcdefABCDEF" for char in config_sha256)
-                ):
-                    errors.append(
-                        f"strategy {sid}: research_candidate_identity.config_sha256 must be a 64-character sha256"
-                    )
-                if sdata.get("runtime_enabled") is True or sdata.get("can_switch_live") is True or "live" in allowed_execution_modes:
-                    errors.append(
-                        f"strategy {sid}: research_candidate_identity requires a non-live research-only profile"
-                    )
-        plugin_overrides = sdata.get("scheduler_profile_by_plugin", {})
-        if not isinstance(plugin_overrides, dict):
-            errors.append(f"strategy {sid}: scheduler_profile_by_plugin must be an object")
-        else:
-            for plugin, override in plugin_overrides.items():
-                if not isinstance(override, str) or override not in scheduler_profiles:
-                    errors.append(
-                        f"strategy {sid}: plugin {plugin} references unknown scheduler_profile {override!r}"
-                    )
-                    continue
-                scheduler_data = scheduler_profiles.get(override)
-                scheduler_timezone = (
-                    scheduler_data.get("timezone")
-                    if isinstance(scheduler_data, dict)
-                    else None
-                )
-                market_timezone = domain_data.get("market_timezone")
-                if (
-                    isinstance(scheduler_timezone, str)
-                    and isinstance(market_timezone, str)
-                    and scheduler_timezone != market_timezone
-                ):
-                    errors.append(
-                        f"strategy {sid}: plugin {plugin} scheduler timezone "
-                        f"{scheduler_timezone!r} must match market_timezone "
-                        f"{market_timezone!r}"
-                    )
-        runtime_artifacts = sdata.get("runtime_artifacts")
-        if runtime_artifacts is None:
-            continue
-        if not isinstance(runtime_artifacts, dict):
-            errors.append(f"strategy {sid}: runtime_artifacts must be an object")
-            continue
-        unsupported_artifacts = sorted(set(runtime_artifacts) - {"feature_snapshot"})
-        if unsupported_artifacts:
-            errors.append(
-                f"strategy {sid}: unsupported runtime_artifacts {unsupported_artifacts}"
-            )
-        feature_snapshot = runtime_artifacts.get("feature_snapshot")
-        if feature_snapshot is None:
-            continue
-        if not isinstance(feature_snapshot, dict):
-            errors.append(
-                f"strategy {sid}: runtime_artifacts.feature_snapshot must be an object"
-            )
-            continue
-        unsupported_fields = sorted(set(feature_snapshot) - FEATURE_SNAPSHOT_FIELDS)
-        if unsupported_fields:
-            errors.append(
-                f"strategy {sid}: unsupported feature snapshot fields {unsupported_fields}"
-            )
-        required = feature_snapshot.get("required")
-        if not isinstance(required, bool):
-            errors.append(
-                f"strategy {sid}: runtime_artifacts.feature_snapshot.required must be boolean"
-            )
-        snapshot_path = feature_snapshot.get("path")
-        manifest_path = feature_snapshot.get("manifest_path")
-        for field, value in (("path", snapshot_path), ("manifest_path", manifest_path)):
-            if value is not None and (
-                not isinstance(value, str) or not value.startswith("gs://")
-            ):
-                errors.append(
-                    f"strategy {sid}: runtime_artifacts.feature_snapshot.{field} must be a gs:// URI"
-                )
-        has_snapshot_path = isinstance(snapshot_path, str) and bool(snapshot_path.strip())
-        has_manifest_path = isinstance(manifest_path, str) and bool(manifest_path.strip())
-        if has_snapshot_path != has_manifest_path:
-            errors.append(
-                f"strategy {sid}: feature snapshot path and manifest_path must be configured together"
-            )
-        if required is True and sdata.get("can_switch_live") is True and not (
-            has_snapshot_path and has_manifest_path
+
+
+def _validate_candidate_identity(sid, sdata, allowed_execution_modes, errors):
+    candidate_identity = sdata.get("research_candidate_identity")
+    if candidate_identity is None:
+        return
+    if not isinstance(candidate_identity, dict):
+        errors.append(f"strategy {sid}: research_candidate_identity must be an object")
+        return
+    unsupported_identity = sorted(set(candidate_identity) - RESEARCH_CANDIDATE_IDENTITY_FIELDS)
+    if unsupported_identity:
+        errors.append(f"strategy {sid}: unsupported research_candidate_identity fields {unsupported_identity}")
+    candidate_id = candidate_identity.get("candidate_id")
+    config_sha256 = candidate_identity.get("config_sha256")
+    if candidate_id != sid:
+        errors.append(f"strategy {sid}: research_candidate_identity.candidate_id must match profile")
+    if (
+        not isinstance(config_sha256, str)
+        or len(config_sha256) != 64
+        or any(char not in "0123456789abcdefABCDEF" for char in config_sha256)
+    ):
+        errors.append(f"strategy {sid}: research_candidate_identity.config_sha256 must be a 64-character sha256")
+    live = sdata.get("runtime_enabled") is True or sdata.get("can_switch_live") is True
+    if live or "live" in allowed_execution_modes:
+        errors.append(f"strategy {sid}: research_candidate_identity requires a non-live research-only profile")
+
+
+def _validate_artifacts(sid, sdata, errors):
+    runtime_artifacts = sdata.get("runtime_artifacts")
+    if runtime_artifacts is None:
+        return
+    if not isinstance(runtime_artifacts, dict):
+        errors.append(f"strategy {sid}: runtime_artifacts must be an object")
+        return
+    unsupported_artifacts = sorted(set(runtime_artifacts) - {"feature_snapshot"})
+    if unsupported_artifacts:
+        errors.append(f"strategy {sid}: unsupported runtime_artifacts {unsupported_artifacts}")
+    feature_snapshot = runtime_artifacts.get("feature_snapshot")
+    if feature_snapshot is None:
+        return
+    if not isinstance(feature_snapshot, dict):
+        errors.append(f"strategy {sid}: runtime_artifacts.feature_snapshot must be an object")
+        return
+    unsupported_fields = sorted(set(feature_snapshot) - FEATURE_SNAPSHOT_FIELDS)
+    if unsupported_fields:
+        errors.append(f"strategy {sid}: unsupported feature snapshot fields {unsupported_fields}")
+    required = feature_snapshot.get("required")
+    if not isinstance(required, bool):
+        errors.append(f"strategy {sid}: runtime_artifacts.feature_snapshot.required must be boolean")
+    _validate_snapshot_paths(sid, feature_snapshot, sdata.get("can_switch_live"), errors)
+    max_age_days = feature_snapshot.get("max_age_days")
+    if required is True and not isinstance(max_age_days, int):
+        errors.append(f"strategy {sid}: required feature snapshot max_age_days must be an integer")
+    elif isinstance(max_age_days, bool) or (
+        isinstance(max_age_days, int) and max_age_days < 1
+    ):
+        errors.append(f"strategy {sid}: feature snapshot max_age_days must be at least 1")
+
+
+def _validate_snapshot_paths(sid, feature_snapshot, can_switch_live, errors):
+    snapshot_path = feature_snapshot.get("path")
+    manifest_path = feature_snapshot.get("manifest_path")
+    for field, value in (("path", snapshot_path), ("manifest_path", manifest_path)):
+        if value is not None and (
+            not isinstance(value, str) or not value.startswith("gs://")
         ):
-            errors.append(
-                f"strategy {sid}: live feature snapshot requires path and manifest_path"
-            )
-        max_age_days = feature_snapshot.get("max_age_days")
-        if required is True and not isinstance(max_age_days, int):
-            errors.append(
-                f"strategy {sid}: required feature snapshot max_age_days must be an integer"
-            )
-        elif isinstance(max_age_days, bool) or (
-            isinstance(max_age_days, int) and max_age_days < 1
-        ):
-            errors.append(
-                f"strategy {sid}: feature snapshot max_age_days must be at least 1"
-            )
-    return errors
+            errors.append(f"strategy {sid}: runtime_artifacts.feature_snapshot.{field} must be a gs:// URI")
+    has_snapshot_path = isinstance(snapshot_path, str) and bool(snapshot_path.strip())
+    has_manifest_path = isinstance(manifest_path, str) and bool(manifest_path.strip())
+    if has_snapshot_path != has_manifest_path:
+        errors.append(f"strategy {sid}: feature snapshot path and manifest_path must be configured together")
+    needs_paths = feature_snapshot.get("required") is True and can_switch_live is True
+    if needs_paths and not (has_snapshot_path and has_manifest_path):
+        errors.append(f"strategy {sid}: live feature snapshot requires path and manifest_path")
 
 
 def validate_live_continuity_policy(
@@ -439,13 +405,27 @@ def validate_live_continuity_policy(
     if not isinstance(allowed_platforms, list) or not all(
         isinstance(platform, str) and platform in platforms for platform in allowed_platforms
     ):
-        errors.append(
-            f"strategy {strategy_id}: live_continuity.allowed_platforms must contain configured platforms"
-        )
+        errors.append(f"strategy {strategy_id}: live_continuity.allowed_platforms must contain configured platforms")
     elif len(set(allowed_platforms)) != len(allowed_platforms):
         errors.append(f"strategy {strategy_id}: live_continuity.allowed_platforms must not contain duplicates")
     elif eligible is True and not allowed_platforms:
         errors.append(f"strategy {strategy_id}: live_continuity.eligible requires allowed_platforms")
+
+
+def _buildable_routes(strategy: dict, declared: list[str]) -> tuple[list[str], str]:
+    artifacts = strategy.get("runtime_artifacts")
+    snapshot = artifacts.get("feature_snapshot") if isinstance(artifacts, dict) else None
+    if not isinstance(snapshot, dict) or snapshot.get("required") is not True:
+        return declared.copy(), ""
+    for field in ("path", "manifest_path"):
+        path = snapshot.get(field)
+        if not isinstance(path, str) or not path.startswith("gs://"):
+            return [], "required_feature_snapshot_artifact_unconfigured"
+    unwired = sorted(platform for platform in declared if platform not in FEATURE_SNAPSHOT_RUNTIME_PLATFORMS)
+    if not unwired:
+        return declared.copy(), ""
+    wired = [platform for platform in declared if platform in FEATURE_SNAPSHOT_RUNTIME_PLATFORMS]
+    return wired, "required_feature_snapshot_platform_unwired: " + ", ".join(unwired)
 
 
 def build_strategy_platform_dry_run_coverage(config: dict | None = None) -> dict[str, object]:
@@ -490,43 +470,9 @@ def build_strategy_platform_dry_run_coverage(config: dict | None = None) -> dict
             if "dry_run" in strategy_modes and "dry_run" in platform_modes:
                 declared_platforms.append(str(platform_id))
 
-        required_artifact_reason = ""
-        runtime_artifacts = strategy.get("runtime_artifacts")
-        feature_snapshot = (
-            runtime_artifacts.get("feature_snapshot")
-            if isinstance(runtime_artifacts, dict)
-            else None
-        )
-        if isinstance(feature_snapshot, dict) and feature_snapshot.get("required") is True:
-            snapshot_path = feature_snapshot.get("path")
-            manifest_path = feature_snapshot.get("manifest_path")
-            has_snapshot_path = isinstance(snapshot_path, str) and snapshot_path.startswith("gs://")
-            has_manifest_path = isinstance(manifest_path, str) and manifest_path.startswith("gs://")
-            if not (has_snapshot_path and has_manifest_path):
-                required_artifact_reason = "required_feature_snapshot_artifact_unconfigured"
-
-        buildable_platforms = declared_platforms.copy()
-        if required_artifact_reason:
-            buildable_platforms = []
-            if declared_platforms:
-                artifact_blocked_profiles.append(str(profile))
-        elif isinstance(feature_snapshot, dict) and feature_snapshot.get("required") is True:
-            unwired_platforms = sorted(
-                platform_id
-                for platform_id in declared_platforms
-                if platform_id not in FEATURE_SNAPSHOT_RUNTIME_PLATFORMS
-            )
-            if unwired_platforms:
-                required_artifact_reason = (
-                    "required_feature_snapshot_platform_unwired: "
-                    + ", ".join(unwired_platforms)
-                )
-                buildable_platforms = [
-                    platform_id
-                    for platform_id in declared_platforms
-                    if platform_id in FEATURE_SNAPSHOT_RUNTIME_PLATFORMS
-                ]
-                artifact_blocked_profiles.append(str(profile))
+        buildable_platforms, required_artifact_reason = _buildable_routes(strategy, declared_platforms)
+        if declared_platforms and required_artifact_reason:
+            artifact_blocked_profiles.append(str(profile))
 
         if strategy.get("frozen") is True:
             frozen_profiles.append(str(profile))
@@ -589,38 +535,26 @@ def validate_notification_references(config: dict, errors: list[str]) -> None:
             errors.append(f"{path} must be an object")
             continue
         if "telegram_chat_id" in notification:
-            errors.append(
-                f"{path} must not contain telegram_chat_id; use telegram_chat_id_ref"
-            )
+            errors.append(f"{path} must not contain telegram_chat_id; use telegram_chat_id_ref")
         if "telegram_chat_id_ref" not in notification:
             continue
         reference = notification["telegram_chat_id_ref"]
         if not isinstance(reference, dict):
             errors.append(f"{path}.telegram_chat_id_ref must be an object")
             continue
-        if reference.get("source") != TELEGRAM_CHAT_ID_ROUTE_SOURCE:
-            errors.append(
-                f"{path}.telegram_chat_id_ref.source must be "
-                f"{TELEGRAM_CHAT_ID_ROUTE_SOURCE!r}"
-            )
-        if reference.get("preferred_env") != TELEGRAM_CHAT_ID_PREFERRED_ENV:
-            errors.append(
-                f"{path}.telegram_chat_id_ref.preferred_env must be "
-                f"{TELEGRAM_CHAT_ID_PREFERRED_ENV!r}"
-            )
-        if reference.get("fallback_envs") != list(TELEGRAM_CHAT_ID_FALLBACK_ENVS):
-            errors.append(
-                f"{path}.telegram_chat_id_ref.fallback_envs must be "
-                f"{list(TELEGRAM_CHAT_ID_FALLBACK_ENVS)!r}"
-            )
+        for field, expected in (
+            ("source", TELEGRAM_CHAT_ID_ROUTE_SOURCE),
+            ("preferred_env", TELEGRAM_CHAT_ID_PREFERRED_ENV),
+            ("fallback_envs", list(TELEGRAM_CHAT_ID_FALLBACK_ENVS)),
+        ):
+            if reference.get(field) != expected:
+                errors.append(f"{path}.telegram_chat_id_ref.{field} must be {expected!r}")
         aliases = notification.get("env_aliases")
         if not isinstance(aliases, dict) or aliases.get("chat_id") != [
             TELEGRAM_CHAT_ID_PREFERRED_ENV,
             *TELEGRAM_CHAT_ID_FALLBACK_ENVS,
         ]:
-            errors.append(
-                f"{path}.env_aliases.chat_id must match telegram_chat_id_ref"
-            )
+            errors.append(f"{path}.env_aliases.chat_id must match telegram_chat_id_ref")
 
         bot_secret = notification.get("telegram_bot_token_secret_name")
         execution_secret = notification.get("execution_telegram_bot_token_secret_name")
@@ -630,45 +564,35 @@ def validate_notification_references(config: dict, errors: list[str]) -> None:
                 "telegram_bot_token_secret_name"
             )
         daily = notification.get("daily_digest")
-        if daily is not None:
-            if not isinstance(daily, dict):
-                errors.append(f"{path}.daily_digest must be an object")
-            else:
-                digest_secret = daily.get("telegram_bot_token_secret_name")
-                if bot_secret is not None and digest_secret is not None and digest_secret != bot_secret:
-                    errors.append(
-                        f"{path}.daily_digest.telegram_bot_token_secret_name must match "
-                        "telegram_bot_token_secret_name"
-                    )
-                locales = daily.get("locales")
-                if locales is not None and locales != ["zh", "en"]:
-                    errors.append(f"{path}.daily_digest.locales must be ['zh', 'en']")
-                inclusion = daily.get("inclusion")
-                if isinstance(inclusion, dict):
-                    if inclusion.get("require_actual_run") is not True:
-                        errors.append(
-                            f"{path}.daily_digest.inclusion.require_actual_run must be true"
-                        )
-                    if inclusion.get("heartbeat_only_when_no_runs_or_no_fills") is not True:
-                        errors.append(
-                            f"{path}.daily_digest.inclusion.heartbeat_only_when_no_runs_or_no_fills "
-                            "must be true"
-                        )
-                aggregator = daily.get("aggregator")
-                if aggregator is not None:
-                    if not isinstance(aggregator, dict):
-                        errors.append(f"{path}.daily_digest.aggregator must be an object")
-                    else:
-                        if aggregator.get("schema_version") != "qsl.daily_digest_aggregator.v1":
-                            errors.append(
-                                f"{path}.daily_digest.aggregator.schema_version must be "
-                                "'qsl.daily_digest_aggregator.v1'"
-                            )
-                        if aggregator.get("counts_policy") != "never_invent_fills_or_orders":
-                            errors.append(
-                                f"{path}.daily_digest.aggregator.counts_policy must be "
-                                "'never_invent_fills_or_orders'"
-                            )
+        if daily is None:
+            continue
+        if not isinstance(daily, dict):
+            errors.append(f"{path}.daily_digest must be an object")
+            continue
+        path += ".daily_digest"
+        digest_secret = daily.get("telegram_bot_token_secret_name")
+        if bot_secret is not None and digest_secret is not None and digest_secret != bot_secret:
+            errors.append(f"{path}.telegram_bot_token_secret_name must match telegram_bot_token_secret_name")
+        locales = daily.get("locales")
+        if locales is not None and locales != ["zh", "en"]:
+            errors.append(f"{path}.locales must be ['zh', 'en']")
+        inclusion = daily.get("inclusion")
+        if isinstance(inclusion, dict):
+            for field in ("require_actual_run", "heartbeat_only_when_no_runs_or_no_fills"):
+                if inclusion.get(field) is not True:
+                    errors.append(f"{path}.inclusion.{field} must be true")
+        aggregator = daily.get("aggregator")
+        if aggregator is None:
+            continue
+        if not isinstance(aggregator, dict):
+            errors.append(f"{path}.aggregator must be an object")
+            continue
+        for field, expected in (
+            ("schema_version", "qsl.daily_digest_aggregator.v1"),
+            ("counts_policy", "never_invent_fills_or_orders"),
+        ):
+            if aggregator.get(field) != expected:
+                errors.append(f"{path}.aggregator.{field} must be {expected!r}")
 
 
 def validate_runtime_authority_status(config: dict, errors: list[str]) -> None:
@@ -727,24 +651,13 @@ def build_live_candidate_queue(strategy_catalog: object | None = None) -> list[d
     """Build a control-plane queue of profiles that need policy-and-evidence verification."""
     catalog = _strategy_catalog_by_profile(strategy_catalog)
     queue: list[dict[str, object]] = []
-    stage_rank = {
-        "live_candidate": 0,
-        "shadow_candidate": 1,
-        "ai_monitored_candidate": 2,
-    }
-
     for profile, strategy in catalog.items():
         lifecycle_stage = str(strategy.get("lifecycle_stage") or "").strip()
         if lifecycle_stage not in LIVE_CANDIDATE_QUEUE_STAGES:
             continue
         can_switch_live = strategy.get("can_switch_live") is True
         blocked_reason = str(strategy.get("blocked_live_reason") or "").strip()
-        if lifecycle_stage == "live_candidate":
-            recommended_action = "verify_preauthorized_policy_and_evidence"
-        elif lifecycle_stage == "shadow_candidate":
-            recommended_action = "collect_shadow_evidence"
-        else:
-            recommended_action = "continue_ai_monitoring"
+        _, recommended_action = _CANDIDATE_STAGES[lifecycle_stage]
         queue.append(
             {
                 "profile": profile,
@@ -760,7 +673,9 @@ def build_live_candidate_queue(strategy_catalog: object | None = None) -> list[d
             }
         )
 
-    return sorted(queue, key=lambda item: (stage_rank.get(str(item["lifecycle_stage"]), 99), str(item["domain"]), str(item["profile"])))
+    return sorted(queue, key=lambda item: (
+        _CANDIDATE_STAGES[item["lifecycle_stage"]][0], str(item["domain"]), str(item["profile"])
+    ))
 
 
 def _automation_policy_for_strategy(profile: str, strategy: dict) -> dict[str, object]:
@@ -781,31 +696,23 @@ def _automation_policy_for_strategy(profile: str, strategy: dict) -> dict[str, o
         # scheduled_retest: allow drift/human-gated retest on this lane — not blind cron reopt
         triggers = ["health_degradation", "parameter_drift", "scheduled_retest", "market_regime_shift"]
         max_autonomy = "auto_pr_or_trusted_live_equivalent"
-        operating_policy_required = True
-        operating_policy_status = "UNVERIFIED"
         evidence_required = ["backtest", "shadow_or_regression", "rollback_plan"]
     elif lifecycle_stage == "live_candidate":
         lane = "promotion_review"
         triggers = ["evidence_package_ready"]
         max_autonomy = "preauthorized_policy_and_evidence_required"
-        operating_policy_required = True
-        operating_policy_status = "UNVERIFIED"
         evidence_required = ["live_candidate_evidence", "preauthorized_operating_policy_receipt"]
     elif lifecycle_stage in {"shadow_candidate", "ai_monitored_candidate"}:
         lane = "shadow_research"
         # scheduled_retest: lane may accept drift/human retest — not a reopt calendar
         triggers = ["shadow_disagreement", "web_research_signal", "scheduled_retest"]
         max_autonomy = "auto_pr_research_only"
-        operating_policy_required = True
-        operating_policy_status = "UNVERIFIED"
         evidence_required = ["shadow_metrics", "preauthorized_operating_policy_receipt"]
     else:
         lane = "research_backlog"
         # scheduled_research: backlog may queue human/drift research — not blind optimize
         triggers = ["web_research_signal", "manual_request", "scheduled_research"]
         max_autonomy = "auto_pr_research_only"
-        operating_policy_required = False
-        operating_policy_status = "NOT_APPLICABLE_RESEARCH_ONLY"
         evidence_required = ["backtest", "design_review"]
     return {
         "profile": profile,
@@ -814,8 +721,8 @@ def _automation_policy_for_strategy(profile: str, strategy: dict) -> dict[str, o
         "lifecycle_stage": lifecycle_stage,
         "automation_lane": lane,
         "max_autonomy": max_autonomy,
-        "operating_policy_required": operating_policy_required,
-        "operating_policy_status": operating_policy_status,
+        "operating_policy_required": lane != "research_backlog",
+        "operating_policy_status": "NOT_APPLICABLE_RESEARCH_ONLY" if lane == "research_backlog" else "UNVERIFIED",
         "can_switch_live": can_switch_live,
         "blocked_live_reason": blocked_reason,
         "live_continuity": {
@@ -904,55 +811,32 @@ def build_platform_health_report(
         for profile, strategy in catalog.items()
         if strategy.get("runtime_enabled") is True and strategy.get("can_switch_live") is True
     ]
+    uncovered = dry_run_coverage["uncovered_profiles"]
+    blocked = dry_run_coverage["artifact_blocked_profiles"]
+    coverage_messages = []
+    if uncovered:
+        coverage_messages.append("no default-buildable no-order platform route for: " + ", ".join(uncovered))
+    if blocked:
+        coverage_messages.append("required external runtime artifact is not configured for: " + ", ".join(blocked))
     checks = [
-        {
-            "name": "platform_config_schema",
-            "status": "fail" if config_errors else "pass",
-            "severity": "critical",
-            "messages": config_errors,
-        },
-        {
-            "name": "strategy_profile_derivation",
-            "status": "fail" if derivation_errors else "pass",
-            "severity": "critical",
-            "messages": derivation_errors,
-        },
-        {
-            "name": "strategy_platform_dry_run_coverage",
-            "status": "fail" if dry_run_coverage["uncovered_profiles"] else "pass",
-            "severity": "critical",
-            "messages": (
-                [
-                    "no default-buildable no-order platform route for: "
-                    + ", ".join(dry_run_coverage["uncovered_profiles"])
-                ]
-                if dry_run_coverage["uncovered_profiles"]
-                else []
-            )
-            + (
-                [
-                    "required external runtime artifact is not configured for: "
-                    + ", ".join(dry_run_coverage["artifact_blocked_profiles"])
-                ]
-                if dry_run_coverage["artifact_blocked_profiles"]
-                else []
-            ),
-        },
-        {
-            "name": "live_candidate_queue",
-            "status": "warn" if live_candidate_queue else "pass",
-            "severity": "warning",
-            "messages": [
-                f"{len(live_candidate_queue)} profiles require promotion/shadow review"
-            ]
-            if live_candidate_queue
-            else [],
-        },
+        {"name": name, "status": "fail" if failed else "pass", "severity": "critical", "messages": messages}
+        for name, failed, messages in (
+            ("platform_config_schema", config_errors, config_errors),
+            ("strategy_profile_derivation", derivation_errors, derivation_errors),
+            ("strategy_platform_dry_run_coverage", uncovered, coverage_messages),
+        )
     ]
+    queue_message = f"{len(live_candidate_queue)} profiles require promotion/shadow review"
+    checks.append({
+        "name": "live_candidate_queue",
+        "status": "warn" if live_candidate_queue else "pass",
+        "severity": "warning",
+        "messages": [queue_message] if live_candidate_queue else [],
+    })
     failed_checks = [check for check in checks if check["status"] == "fail"]
     warning_checks = [check for check in checks if check["status"] == "warn"]
     status = "unhealthy" if failed_checks else "attention_required" if warning_checks else "healthy"
-    external_artifact_blocked = bool(dry_run_coverage["artifact_blocked_profiles"])
+    external_artifact_blocked = bool(blocked)
     repairable_config_failure = bool(
         config_errors
         or derivation_errors
@@ -982,7 +866,7 @@ def build_platform_health_report(
             "dry_run_route_count": dry_run_coverage["summary"]["dry_run_route_count"],
             "declared_dry_run_route_count": dry_run_coverage["summary"]["declared_dry_run_route_count"],
             "buildable_dry_run_route_count": dry_run_coverage["summary"]["buildable_dry_run_route_count"],
-            "artifact_blocked_strategy_count": len(dry_run_coverage["artifact_blocked_profiles"]),
+            "artifact_blocked_strategy_count": len(blocked),
             "automation_lane_counts": automation_registry["summary"]["lane_counts"],
         },
         "live_candidate_queue": live_candidate_queue,
@@ -1009,8 +893,12 @@ def build_platform_health_report(
 
 def strategy_to_json_compat(strategies: dict) -> list[dict]:
     """Convert internal config format to strategy-profiles.example.json format."""
+    def sort_key(item):
+        strategy = item[1]
+        return strategy.get("domain") != "us_equity", strategy.get("label", "")
+
     out = []
-    for sid, s in sorted(strategies.items(), key=lambda x: _sort_key(x[1])):
+    for sid, s in sorted(strategies.items(), key=sort_key):
         entry = {
             "profile": sid,
             "label": s.get("label_en", s["label"]),
@@ -1041,16 +929,16 @@ def strategy_to_json_compat(strategies: dict) -> list[dict]:
             od = s.get("option_overlay_defaults", {})
             entry["option_overlay_live_gate"] = od.get("live_gate", "promotion_required")
             entry["option_overlay_live_status"] = od.get("live_status", "research_only")
-            if od.get("growth_enabled"):
-                entry["option_growth_overlay_enabled"] = True
-                entry["option_growth_overlay_recipe"] = od["growth_recipe"]
-                entry["option_growth_overlay_start_usd"] = od.get("growth_start_usd", "250000")
-                entry["option_growth_overlay_nav_budget_ratio"] = od.get("nav_budget_ratio", 0.03)
-            if od.get("income_enabled"):
-                entry["option_income_overlay_enabled"] = True
-                entry["option_income_overlay_recipe"] = od["income_recipe"]
-                entry["option_income_overlay_start_usd"] = od.get("income_start_usd", "150000")
-                entry["option_income_overlay_nav_risk_ratio"] = od.get("nav_risk_ratio", 0.01)
+            for family, start, ratio, default in (
+                ("growth", "250000", "nav_budget_ratio", 0.03),
+                ("income", "150000", "nav_risk_ratio", 0.01),
+            ):
+                if od.get(f"{family}_enabled"):
+                    prefix = f"option_{family}_overlay_"
+                    entry[prefix + "enabled"] = True
+                    entry[prefix + "recipe"] = od[f"{family}_recipe"]
+                    entry[prefix + "start_usd"] = od.get(f"{family}_start_usd", start)
+                    entry[prefix + ratio] = od.get(ratio, default)
         if f.get("dca"):
             entry["dca_enabled"] = True
             dca_defaults = s.get("dca_defaults", {})
@@ -1064,25 +952,14 @@ def strategy_to_json_compat(strategies: dict) -> list[dict]:
     return out
 
 
-def _sort_key(sdata: dict) -> tuple[int, str]:
-    return (0 if sdata.get("domain") == "us_equity" else 1, sdata.get("label", ""))
-
-
 def _normalize_allowed_execution_modes(raw_modes: object) -> list[str]:
-    if raw_modes is None:
-        return ["paper", "dry_run"]
     if isinstance(raw_modes, str):
-        modes = [raw_modes.strip()]
-    elif isinstance(raw_modes, list):
-        modes = [str(mode).strip() for mode in raw_modes]
-    elif isinstance(raw_modes, tuple):
-        modes = [str(mode).strip() for mode in raw_modes]
+        raw_modes = [raw_modes]
     elif isinstance(raw_modes, set):
-        modes = [str(mode).strip() for mode in sorted(raw_modes)]
-    else:
-        modes = ["paper", "dry_run"]
-    modes = [mode for mode in modes if mode]
-    return modes if modes else ["paper", "dry_run"]
+        raw_modes = sorted(raw_modes)
+    elif not isinstance(raw_modes, (list, tuple)):
+        raw_modes = []
+    return [mode for value in raw_modes if (mode := str(value).strip())] or ["paper", "dry_run"]
 
 
 def _strategy_profile_gate_fields(sdata: dict) -> dict[str, object]:
@@ -1110,112 +987,11 @@ def _strategy_profile_gate_fields(sdata: dict) -> dict[str, object]:
     }
 
 
-def build_css_vars(config: dict) -> str:
-    """Generate :root CSS variables block for index.html."""
-    lines = []
-    for pid, pdata in config.get("platforms", {}).items():
-        css_var = pdata.get("css_var", "")
-        if css_var:
-            lines.append(f"      {css_var};")
-    return "\n".join(lines) if lines else ""
-
-
-def build_platform_meta_js(config: dict) -> str:
-    """Generate platformMeta + capabilities + domain labels + default repos."""
-    platforms = config.get("platforms", {})
-    domains = config.get("domains", {})
-    lines = []
-    lines.append("    let platformMeta = {")
-    for pid, pdata in sorted(platforms.items()):
-        lines.append(
-            f'      {pid}: {{ label: "{pdata["label"]}", code: "{pdata["code"]}", accent: "{pdata["accent_color"]}" }},'
-        )
-    lines.append("    };")
-    lines.append("")
-    lines.append("    const platformRepositories = {")
-    for pid, pdata in sorted(platforms.items()):
-        lines.append(f'      {pid}: "{pdata["repository"]}",')
-    lines.append("    };")
-    lines.append("    // Alias for backward compatibility")
-    lines.append("    const defaultRepositories = platformRepositories;")
-    lines.append("")
-    lines.append("    const defaultAccountOptions = {")
-    for pid, pdata in sorted(platforms.items()):
-        acct = dict(pdata["default_account"])
-        dep = pdata.get("deployment", {})
-        # Inject service_name into each account
-        if dep.get("service_name") and "service_name" not in acct:
-            acct["service_name"] = dep["service_name"]
-        lines.append(f"      {pid}: [{json.dumps(acct, ensure_ascii=False)}],")
-    lines.append("    };")
-    # Domain labels for i18n
-    lines.append("")
-    lines.append("    const domainLabels = {")
-    for did, ddata in sorted(domains.items()):
-        lines.append(f'      {did}: {{ zh: "{ddata["label_zh"]}", en: "{ddata["label_en"]}" }},')
-    lines.append("    };")
-    # Platform capabilities for behavior functions
-    lines.append("")
-    lines.append("    const platformConfig = {")
-    for pid, pdata in sorted(platforms.items()):
-        caps = pdata.get("capabilities", {})
-        dep = pdata.get("deployment", {})
-        lines.append(f"      {pid}: {{")
-        lines.append(f"        dry_run_only: {'true' if dep.get('dry_run_only') else 'false'},")
-        lines.append(f"        margin_policy: {'true' if caps.get('margin_policy') else 'false'},")
-        lines.append(f"        reserved_cash: {'true' if caps.get('reserved_cash') else 'false'},")
-        lines.append(f"        income_layer: {'true' if caps.get('income_layer') else 'false'},")
-        lines.append(f"        option_overlay: {'true' if caps.get('option_overlay') else 'false'},")
-        lines.append(f"        dca: {'true' if caps.get('dca') else 'false'},")
-        lines.append(f'        execution_mode: "{dep.get("default_execution_mode", "live")}",')
-        lines.append(f'        service_name: "{dep.get("service_name", "")}",')
-        lines.append(f'        default_execution_mode: "{dep.get("default_execution_mode", "live")}"')
-        lines.append("      },")
-    lines.append("    };")
-    return "\n".join(lines)
-
-
 def write_strategy_profiles(strategies: list[dict]) -> None:
     with open(STRATEGY_PROFILES_PATH, "w") as f:
         json.dump(strategies, f, ensure_ascii=False, separators=(",", ":"))
         f.write("\n")
     print(f"  Generated: {STRATEGY_PROFILES_PATH.relative_to(ROOT)} ({len(strategies)} profiles)")
-
-
-def inject_into_index_html(config: dict) -> None:
-    """Generate and inject platform JS blocks into index.html."""
-    import re
-
-    with open(INDEX_HTML) as f:
-        html = f.read()
-
-    # Generate platform JS
-    js_block = build_platform_meta_js(config)
-
-    # Remove ALL old hardcoded platform blocks (count=0 = replace all).
-    for pattern in [
-        r"    const defaultRepositories = \{[\s\S]*?\n    \};\n(?:\s*// Alias for backward compatibility\n\s*const defaultRepositories = platformRepositories;\n)?",
-        r"    const platformRepositories = \{[\s\S]*?\n    \};\n(?:\s*// Alias for backward compatibility\n\s*const defaultRepositories = platformRepositories;\n)?",
-        r"    let platformMeta = \{[\s\S]*?\n    \};\n",
-        r"    const defaultAccountOptions = \{[\s\S]*?\n    \};\n",
-        r"    const domainLabels = \{[\s\S]*?\n    \};\n",
-        r"    const platformConfig = \{[\s\S]*?\n    \};\n",
-    ]:
-        html = re.sub(pattern, "", html, count=0)
-
-    # Collapse runs of 3+ blank lines to 2 so builds are idempotent.
-    html = re.sub(r"\n{4,}", "\n\n\n", html)
-
-    # Insert generated JS: right after the <script> tag opening
-    script_marker = "\n  <script>\n"
-    insert_pos = html.find(script_marker)
-    if insert_pos >= 0:
-        eol = insert_pos + len(script_marker)
-        html = html[:eol] + "\n" + js_block + "\n" + html[eol:]
-
-    with open(INDEX_HTML, "w") as f:
-        f.write(html)
-    print(f"  Updated: {INDEX_HTML.relative_to(ROOT)}")
 
 
 def run_sync_script() -> None:
