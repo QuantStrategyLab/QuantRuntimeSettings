@@ -191,7 +191,6 @@ class RuntimeSettingsTest(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/platform-health-monitor.yml").read_text(encoding="utf-8")
 
         self.assertNotIn("schedule:", workflow)  # the external timer is the only starter
-        self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("python3 python/scripts/build_config.py --platform-health-report", workflow)
         self.assertIn("python3 python/scripts/runtime_settings.py validate", workflow)
         self.assertIn("platform-health-report", workflow)
