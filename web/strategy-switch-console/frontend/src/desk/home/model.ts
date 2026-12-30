@@ -68,7 +68,7 @@ export function accountIdentifier(
 
 /**
  * Full canonical account display name:
- * - IBKR: `IBKR U18308207` (validated U/DU numeric ID)
+ * - IBKR: `IBKR U00000001` (validated U/DU numeric ID)
  * - LongBridge: `LongBridge SG`, `LongBridge HK`, `LongBridge Paper`
  * - Other brokers: `Schwab Live`, `Firstrade Live`
  */
