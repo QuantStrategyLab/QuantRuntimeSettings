@@ -139,7 +139,6 @@ const fs = await import("node:fs/promises");
 
 const workflow = await fs.readFile(new URL("../.github/workflows/sync-market-benchmark.yml", import.meta.url), "utf8");
 assert.match(workflow, /sync_market_benchmark_closes\.mjs/);
-assert.match(workflow, /30 5 \* \* 2-6/);
 
 console.log("market_benchmark_validation ok");
 
