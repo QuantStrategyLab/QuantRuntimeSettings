@@ -378,7 +378,7 @@ for (const key of ["mock.badge", "mock.badge_partial", "mock.banner", "mock.bann
   const mockLoss = area(mock, "settings");
   assert.match(mockLoss, /data-blocked="true">Sample data</, "the setting gives the sample-data reason");
   assert.equal(/<input [^>]*type="radio"[^>]*checked/.test(mockLoss), false, "no saved level is invented for sample data");
-  assert.equal((mockLoss.match(/<input [^>]*type="radio"[^>]*disabled=""/g) ?? []).length, 3, "every level is disabled for sample data");
+  assert.equal((mockLoss.match(/<input [^>]*type="radio"[^>]*disabled=""/g) ?? []).length, 6, "every level is disabled for sample data");
   delete globalThis.document;
 }
 
@@ -398,13 +398,13 @@ for (const key of ["mock.badge", "mock.badge_partial", "mock.banner", "mock.bann
   new Function("require", "module", "exports", compiled)(feRequire, mod, mod.exports);
   const { LossSetting, readRiskSettings, loadRiskState, saveRiskTier, riskBlockedReason, RiskChangeDrawer, todoPlace } = mod.exports;
   const results = [
-    ["ibkr/a", { operations: { save_risk_preference: true }, risk: { preference: "BALANCED_COMPOUNDING", revision: 3 }, identity: { k: 1 } }],
-    ["schwab/b", { operations: { save_risk_preference: false }, risk: { preference: "GROWTH_COMPOUNDING", revision: 1 }, identity: { k: 2 } }],
+    ["ibkr/a", { operations: { save_risk_preference: true }, risk: { preference: "LOSS_LIMIT_25", revision: 3 }, identity: { k: 1 } }],
+    ["schwab/b", { operations: { save_risk_preference: false }, risk: { preference: "LOSS_LIMIT_30", revision: 1 }, identity: { k: 2 } }],
     ["firstrade/c", null],
   ];
   const parsed = readRiskSettings(results);
   assert.deepEqual(parsed.allowed, { "ibkr/a": true, "schwab/b": false }, "the gate is tracked per account; an unreadable account is not allowed");
-  assert.deepEqual(parsed.saved, { "ibkr/a": "BALANCED_COMPOUNDING", "schwab/b": "GROWTH_COMPOUNDING" });
+  assert.deepEqual(parsed.saved, { "ibkr/a": "LOSS_LIMIT_25", "schwab/b": "LOSS_LIMIT_30" });
   const overview = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8"));
   const home = readFileSync(new URL("../web/strategy-switch-console/frontend/src/desk/home/HomePage.tsx", import.meta.url), "utf8");
   // Mock mode: the load path itself yields no saved tier and no permission (restoring a fabricated tier fails here).
@@ -419,20 +419,20 @@ for (const key of ["mock.badge", "mock.badge_partial", "mock.banner", "mock.bann
   // The chosen account's permission reaches the choices, with the reason.
   const setting = (target, risk) => feRequire("react-dom/server").renderToStaticMarkup(h(LossSetting, { t: deskTranslate, account: target, onAccount() {}, risk, mock: false, report: null, hidden: false, onReview() {},
     book: ["ibkr/a", "schwab/b", "firstrade/c"].map(target_id => ({ ...overview.book.value[0], target_id, platform: target_id.split("/")[0] })) }));
-  for (const [target, disabled] of [["ibkr/a", 0], ["schwab/b", 3], ["firstrade/c", 3]]) {
+  for (const [target, disabled] of [["ibkr/a", 0], ["schwab/b", 6], ["firstrade/c", 6]]) {
     const html = setting(target, live);
     assert.equal((html.match(/<input [^>]*type="radio"[^>]*disabled=""/g) ?? []).length, disabled, `${target}: the choices follow that account's permission`);
-    assert.equal(html.includes("Risk level changes are not allowed for this account"), disabled > 0, "a blocked account says why");
+    assert.equal(html.includes("The limit cannot be changed for this account"), disabled > 0, "a blocked account says why");
   }
   assert.equal(riskBlockedReason({ mock: false, target: "ibkr/a", allowed: live.allowed, loading: true }), "Loading account settings", "fails closed while settings are still being read");
   assert.equal(riskBlockedReason({ mock: true, target: "ibkr/a", allowed: { "ibkr/a": true }, loading: false }), "Sample data");
   // saveTier with a stub: a disallowed account with identity and revision present never posts.
   const posts = [];
   const post = async (path, body) => { posts.push([path, body]); };
-  const base = { tier: "GROWTH_COMPOUNDING", mock: false, post, loadSettings: liveLoad };
+  const base = { tier: "LOSS_LIMIT_30", mock: false, post, loadSettings: liveLoad };
   const refused = await saveRiskTier({ ...base, target: "schwab/b", risk: live });
   assert.equal(refused.ok, false);
-  assert.ok(refused.risk.error.includes("not allowed"), "the refusal says why");
+  assert.ok(refused.risk.error.includes("cannot be changed"), "the refusal says why");
   assert.equal(live.identity["schwab/b"] !== undefined && live.revision["schwab/b"] !== undefined, true, "the account has identity and revision");
   assert.equal(posts.length, 0, "no request for a disallowed account");
   assert.equal((await saveRiskTier({ ...base, mock: true, target: "ibkr/a", risk: live })).ok, false);
@@ -464,7 +464,7 @@ for (const key of ["mock.badge", "mock.badge_partial", "mock.banner", "mock.bann
   // A drawer opened by route in mock mode shows the sample reason and cannot be confirmed.
   {
     const reason = "Sample data";
-    const props = { open: true, targetName: "Fake", from: null, to: "BALANCED_COMPOUNDING", busy: false, error: null, onClose() {}, onConfirm() {} };
+    const props = { open: true, targetName: "Fake", from: null, to: "LOSS_LIMIT_25", busy: false, error: null, onClose() {}, onConfirm() {} };
     const blocked = feRequire("react-dom/server").renderToStaticMarkup(h(RiskChangeDrawer, { ...props, blockedReason: reason }));
     assert.ok(blocked.includes(reason) && blocked.includes('data-blocked="true"'), `the drawer shows the sample-data reason`);
     assert.match(blocked, /<input type="checkbox"[^>]*disabled=""/, `the acknowledgement cannot be ticked`);

@@ -27,7 +27,8 @@ import { Headline } from "./Headline";
 import { headlineId, type HeadlineFacts, type TradingBrief } from "./headlineModel.ts";
 import { CaseLoading, Sample } from "./Loading";
 import { LossSetting } from "./LossSetting";
-import { accountName, accountRoleBadge, attentionCredentials, RISK_TIERS, type RiskTierId } from "./model.ts";
+import { accountName, accountRoleBadge, attentionCredentials } from "./model.ts";
+import { lossLimitById, type LossLimitId } from "../../lib/riskTiers.ts";
 import { Parts } from "./Parts";
 import { Overview } from "./Overview";
 import { accountLines, shownSeries } from "./portfolioModel.ts";
@@ -68,13 +69,10 @@ export function modeErrorText(error: unknown, next: AccountModeId, pilotRow: boo
   return `The change is not confirmed (${code}). Refresh the page, then try again.`;
 }
 
-/** The level a link asks for: only an explicit ?tier=N or ?final=risk preselects one. */
-function linkedTier(): RiskTierId | null {
+/** The limit a link asks for: only an explicit ?tier=<percent> preselects one. Older links used 0, 1 and 2, which name no limit. */
+function linkedLimit(): LossLimitId | null {
   if (typeof window === "undefined") return null;
-  const query = new URLSearchParams(window.location.search);
-  const raw = query.get("tier");
-  const index = raw !== null && /^\d+$/.test(raw) ? Number(raw) : query.get("final") === "risk" ? 0 : NaN;
-  return RISK_TIERS[index]?.id ?? null;
+  return lossLimitById(`LOSS_LIMIT_${new URLSearchParams(window.location.search).get("tier")}`)?.id ?? null;
 }
 
 const isMock = (load: Loadable<DeskResult<unknown>>) => load.state === "ready" && load.result.source === "mock";
@@ -136,9 +134,9 @@ export function HomePage({ api, t, route, onRoute, masked, theme, timeZone, cons
   const [hiddenNeeds, setHiddenNeeds] = useState<ReadonlySet<string>>(new Set());
   const [risk, setRisk] = useState<RiskState>(EMPTY_RISK);
   const [lossAccount, setLossAccount] = useState<string | null>(route.focus === "loss" ? route.account : null);
-  // A link may preselect a level, but only together with the account it is for.
-  const [pending, setPending] = useState<{ tier: RiskTierId; target: string } | null>(() => {
-    const tier = linkedTier();
+  // A link may preselect a limit, but only together with the account it is for.
+  const [pending, setPending] = useState<{ tier: LossLimitId; target: string } | null>(() => {
+    const tier = linkedLimit();
     return tier && route.account ? { tier, target: route.account } : null;
   });
   const [saving, setSaving] = useState(false);
@@ -161,7 +159,7 @@ export function HomePage({ api, t, route, onRoute, masked, theme, timeZone, cons
   const count = stopOpen ? (todo ?? 0) + 1 : todo;
   useEffect(() => { onTodo(count); }, [count, onTodo]);
 
-  // Each account's saved level comes from its own settings, never inferred from the page.
+  // Each account's saved limit comes from its own settings, never inferred from the page.
   const targets = book.map(row => row.target_id).join(",");
   useEffect(() => {
     if (!targets) return;
@@ -188,7 +186,7 @@ export function HomePage({ api, t, route, onRoute, masked, theme, timeZone, cons
   if (openRow) lastRow.current = openRow;
 
   // The reviewed account stays the chosen one, also when its changes are paused after the save.
-  const review = (tier: RiskTierId, target: string) => {
+  const review = (tier: LossLimitId, target: string) => {
     setRisk(prev => ({ ...prev, error: null }));
     setLossAccount(target);
     setPending({ tier, target });

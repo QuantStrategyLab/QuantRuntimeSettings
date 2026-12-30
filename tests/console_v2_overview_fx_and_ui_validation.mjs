@@ -90,7 +90,7 @@ try {
 }
 
 
-// Unmasked clear account refs on authenticated Overview (no •••• masking or free-form/numeric leaks).
+// Unmasked clear account refs on authenticated Overview (no masking, no free-form labels).
 assert.equal(overviewAccountRef("ibkr", { account_selector: "U00001234" }, "tqqq", "IBKR").account_ref, "U00001234");
 assert.equal(overviewAccountRef("longbridge", { account_scope: "SG" }, "sg", "LongBridge").account_ref, "SG");
 assert.equal(overviewAccountRef("longbridge", { label: "LB 88776655", account_scope: "HK" }, "hk", "LongBridge").account_ref, "HK", "free-form label with numbers is never leaked");
@@ -98,8 +98,8 @@ assert.equal(overviewAccountRef("longbridge", { label: "Custom Sim", account_sco
 assert.equal(overviewAccountRef("schwab", { account_scope: "live" }, "live", "Schwab").account_ref, "live");
 assert.equal(overviewAccountRef("schwab", { broker_environment: "paper", account_scope: "live" }, "sim", "Schwab").account_ref, "paper", "broker_environment=paper overrides non-paper scope");
 assert.equal(overviewAccountRef("ibkr", { broker_environment: "paper", account_selector: "U00001234" }, "sim", "IBKR").account_ref, "paper", "IBKR broker_environment=paper with non-DU selector maps to paper");
-assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "main", "Schwab").account_ref, "main", "arbitrary non-IBKR numeric selector is not leaked unmasked");
-assert.equal(overviewAccountRef("firstrade", { label: "Private 99887766", account_selector: "99887766" }, "custom-slot", "Firstrade").account_ref, "Firstrade ••••7766", "unlisted scope/key with selector falls back to maskedAccount");
+assert.equal(overviewAccountRef("schwab", { account_selector: "99887766" }, "main", "Schwab").account_ref, "main", "a known scope word comes before the number");
+assert.equal(overviewAccountRef("firstrade", { label: "Private 99887766", account_selector: "99887766" }, "custom-slot", "Firstrade").account_ref, "99887766", "without a scope word the account number is shown in full, never the free label");
 assert.ok(!overviewAccountRef("firstrade", { account_selector: "firstrade" }, "live", "Firstrade").account_ref.includes("••••"));
 
 // End-to-end: application-layer overviewTotals projects observed_live from authoritative

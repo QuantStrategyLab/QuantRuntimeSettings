@@ -9,6 +9,7 @@ import {
   calendarState, credentialItemsFromCalendar, effectiveCredentialItems, renewalLine, renewalHidesControls,
 } from "../web/strategy-switch-console/frontend/src/desk/home/calendar.ts";
 import { overviewProjection } from "../web/strategy-switch-console/application/desk/overview.js";
+import { checkLossSetting } from "./helpers/loss-setting.mjs";
 import { deskTranslate } from "../web/strategy-switch-console/frontend/src/desk/i18n/index.ts";
 
 const src = path => readFileSync(new URL(`../web/strategy-switch-console/frontend/src/desk/${path}`, import.meta.url), "utf8");
@@ -314,7 +315,7 @@ for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://por
 
 // Saving a loss level: the acknowledgement starts unchecked and gates the next step; the confirm dialog gates on it too.
 {
-  const html = render(h(RiskChangeDrawer, { open: true, targetName: "Fake", from: null, to: "BALANCED_COMPOUNDING", busy: false, error: null, onClose: () => {}, onConfirm: () => {} }));
+  const html = render(h(RiskChangeDrawer, { open: true, targetName: "Fake", from: null, to: "LOSS_LIMIT_25", busy: false, error: null, onClose: () => {}, onConfirm: () => {} }));
   assert.doesNotMatch(html, /<input type="checkbox"[^>]*checked/, "the acknowledgement starts unchecked");
   assert.match(html, /<button[^>]*disabled=""[^>]*>Next</, "the next step is disabled until ticked");
   assert.match(html, /<button[^>]*disabled=""[^>]*>Confirm change</);
@@ -381,7 +382,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     { target_id: "longbridge/hk", platform: "longbridge", platform_label: "LongBridge", account_ref: "HK", account_suffix: "HK", expectedId: "HK", expectedName: "LongBridge HK" },
     { target_id: "longbridge/custom", platform: "longbridge", platform_label: "LongBridge", account_ref: "unknown_scope", account_suffix: "", expectedId: "", expectedName: "LongBridge" },
     { target_id: "schwab/live", platform: "schwab", platform_label: "Schwab", account_ref: "live", account_suffix: "live", expectedId: "Live", expectedName: "Schwab Live" },
-    { target_id: "schwab/custom", platform: "schwab", platform_label: "Schwab", account_ref: "Schwab ••••", account_suffix: "", expectedId: "", expectedName: "Schwab" },
+    { target_id: "schwab/custom", platform: "schwab", platform_label: "Schwab", account_ref: "44556677", account_suffix: "6677", expectedId: "44556677", expectedName: "Schwab 44556677" },
     { target_id: "firstrade/live", platform: "firstrade", platform_label: "Firstrade", account_ref: "live", account_suffix: "rade", expectedId: "Live", expectedName: "Firstrade Live" },
   ];
   for (const row of syntheticRows) {
@@ -495,29 +496,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
   assert.ok(marginDrawer.includes("Program mode Live") && marginDrawer.includes("Account type Margin"), "the account type the broker reports is listed");
   assert.match(accountDrawer(null), /role="status">The account is not in the list any more\./, "a link to an unknown account says so");
 
-  // The loss setting: every level in money and percent, what it means, the cash reserve under Details, nothing readable when hidden.
-  const known = value => ({ status: "known", value });
-  const riskState = (over = {}) => ({ saved: { "longbridge/sg": "BALANCED_COMPOUNDING" }, revision: {}, allowed: { "longbridge/sg": true }, identity: {}, notices: {}, loading: false, error: null,
-    settings: { "longbridge/sg": { reservedCashFloor: known("500"), reservedCashRatio: known("0.05"), brokerEnvironment: known("live"), strategyProfile: { status: "unknown" } } }, ...over });
-  const loss = (risk = riskState(), extra = {}) => render(h(LossSetting, { t, book: [sgdRow], account: null, onAccount() {}, risk, mock: false, report: null, hidden: false, onReview() {}, ...extra }));
-  const lossText = plain(loss());
-  assert.match(lossText, /SGD 58\.50 15% .*SGD 117\.00 30%, now .*SGD 195\.00 50%, test only/);
-  assert.match(lossText, /In a bad stretch, SGD 390\.00 could show as about SGD 273\.00 for a while/);
-  assert.match(lossText, /The signed limit could not be read/, "a missing report never looks like a signed limit");
-  assert.match(lossText, /Cash reserve 5%, SGD 500/);
-  assert.match(loss(), /<input [^>]*value="BALANCED_COMPOUNDING"[^>]*checked=""|<input [^>]*checked=""[^>]*value="BALANCED_COMPOUNDING"/);
-  assert.doesNotMatch(loss(), />Review and save</, "the saved level cannot be saved again");
-  assert.match(plain(loss(riskState({ settings: { "longbridge/sg": { reservedCashFloor: { status: "unknown" }, reservedCashRatio: { status: "unknown" }, brokerEnvironment: known("live"), strategyProfile: { status: "unknown" } } } }))), /Cash reserve Strategy default/);
-  assert.match(plain(loss(riskState({ settings: {} }))), /Cash reserve Not read/);
-  const hiddenLoss = loss(riskState(), { hidden: true });
-  assert.ok(/30% Balanced, now|30% now/.test(plain(hiddenLoss)) && hiddenLoss.includes("••••") && !/390|117|273|500/.test(plain(hiddenLoss)), "hidden amounts are hidden here too");
-  for (const risk of [riskState({ allowed: {} }), riskState({ loading: true })]) {
-    const html = loss(risk);
-    assert.equal((html.match(/<input [^>]*type="radio"[^>]*disabled=""/g) ?? []).length, 3, "an account that may not change its level offers no choice");
-    assert.match(html, /data-blocked="true"/);
-  }
-  assert.match(plain(loss(riskState(), { book: [{ ...sgdRow, nav: { status: "unknown", reason: "read_failed", observed_at: null } }] })), / 30% now .*100 could show as about 70/, "without a value only percentages are shown");
-  assert.match(plain(loss(riskState(), { book: [] })), /There is no account to set this for yet/);
+  checkLossSetting({ render, h, plain, t, LossSetting, RiskChangeDrawer, sgdRow });
 
   // Activity: roles reconcile, a partial count says so, and an earlier day's runs are not today's.
   const overviewTotals = JSON.parse(readFileSync(new URL("./fixtures/desk/n1-overview.ok.json", import.meta.url), "utf8")).totals;

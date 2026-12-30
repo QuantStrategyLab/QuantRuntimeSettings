@@ -396,7 +396,7 @@ export async function saveRiskProfileBindings(request, env, deps) {
   if (raw.expected_revision !== observed.revision) return json({ ok: false, error: "risk_profile_revision_conflict" }, 409);
   let bindings;
   try {
-    bindings = await buildRiskProfileBindings({ bindings: raw.bindings }, observed.account_options, session.login);
+    bindings = await buildRiskProfileBindings({ bindings: raw.bindings }, observed.account_options, session.login, observed.bindings);
   } catch (error) {
     return json({ ok: false, error: error.message || "risk profile bindings are invalid" }, 400);
   }

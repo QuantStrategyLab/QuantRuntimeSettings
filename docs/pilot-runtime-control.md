@@ -304,3 +304,12 @@ on subsequent requests. Any mismatch, malformed response, non-200 status,
 timeout or missing evidence blocks the batch. The client must independently
 verify the central halt and runtime target before every submission. This
 observation grants no trading authority and does not cancel orders.
+
+`risk_tier` is the saved preference of the account: a loss limit
+(`LOSS_LIMIT_15`, `_20`, `_25`, `_30`, `_35` or `_40`, the largest bearable
+loss in percent) or one of the earlier names `CAPITAL_PRESERVATION`,
+`BALANCED_COMPOUNDING` and `GROWTH_COMPOUNDING`. An earlier name stays
+readable and is answered unchanged, but only a loss limit can be saved. A
+consumer must know the loss limits before one is saved for its account. A
+saved limit that differs from the signed approval fails the check above
+until an approval for the new limit is signed.

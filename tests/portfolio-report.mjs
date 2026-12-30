@@ -218,8 +218,9 @@ test("Desk, daily context and review share verified histories and isolate paper"
   assert.equal(named("ibkr", "private-key"), undefined);
   assert.equal(named("longbridge", "sg"), "SG");
   assert.equal(named("longbridge", "private-key", { account_scope: "HK" }), "HK");
+  assert.equal(named("longbridge", "private-key", { account_selector: "PAPER" }), "PAPER");
   assert.equal(named("schwab", "live"), undefined);
-  assert.equal(named("schwab", "private-key", { account_selector: "00001234" }), "••1234");
+  assert.equal(named("schwab", "private-key", { account_selector: "00001234" }), "00001234");
   // The configured base currency applies; an account without a rate keeps its own amount only.
   const own = { platform: "new-broker2", kind: "live", currency: "USD", amount: 10 };
   const converted = accountRowsContext([own, { ...own, currency: "JPY" }], { base_currency: "EUR", fx_to_base: { USD: 0.9 } });

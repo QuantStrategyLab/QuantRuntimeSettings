@@ -1,4 +1,4 @@
-import { riskTierPolicy } from "./risk_tiers.js";
+import { RISK_TIER_POLICY_BINDINGS, riskTierPolicy } from "./risk_tiers.js";
 
 /** Stable decision review projection shared by the inbox and /api/decisions. */
 export const DECISION_REVIEW_SCHEMA_VERSION = "qsl.decision_review.v1";
@@ -194,7 +194,7 @@ export function decisionActionList(category, actions) {
 }
 
 export function decisionRiskImpact(category, data, affectsLive, tier = null) {
-  const selectedTier = ["CAPITAL_PRESERVATION", "BALANCED_COMPOUNDING", "GROWTH_COMPOUNDING"].includes(tier) ? tier : null;
+  const selectedTier = typeof tier === "string" && Object.hasOwn(RISK_TIER_POLICY_BINDINGS, tier) ? tier : null;
   return {
     affects_live: affectsLive === true,
     tier: selectedTier,

@@ -64,7 +64,7 @@ assert.deepEqual([live.account_ref, live.account_suffix], ["U00000001", "0001"])
 assert.equal(IBKR_ACCOUNT_ID_UNAVAILABLE, "账户号不可用 / Account ID unavailable", "the unavailable reference is bilingual");
 assert.deepEqual([invalid.account_ref, invalid.account_suffix], [IBKR_ACCOUNT_ID_UNAVAILABLE, "1234"],
   "an invalid IBKR selector is unavailable, never a suffix-derived name; the suffix field is unchanged");
-assert.deepEqual([schwab.account_ref, schwab.account_suffix], ["Schwab ••••0009", "0009"], "other platforms keep the mask");
+assert.deepEqual([schwab.account_ref, schwab.account_suffix], ["U00000009", "0009"], "other platforms show their number too");
 assert.deepEqual([unbound.account_ref, unbound.account_suffix], [IBKR_ACCOUNT_ID_UNAVAILABLE, ""],
   "a missing selector is not replaced by a key, strategy name or mask");
 // Every missing or invalid IBKR selector form is unavailable; target IDs and
@@ -76,7 +76,6 @@ for (const [selector, suffix] of [[undefined, ""], ["", ""], ["   ", ""], ["tqqq
   assert.deepEqual([row.target_id, row.account_ref, row.account_suffix], ["ibkr/tqqq", IBKR_ACCOUNT_ID_UNAVAILABLE, suffix], `unavailable for ${JSON.stringify(selector)}`);
   assert.ok(!row.account_ref.includes("••••"), "no masked account name for IBKR");
 }
-assert.ok(!JSON.stringify(targets).includes("U00000009"), "no unmasked non-IBKR selector");
 for (const row of targets) assert.ok(!/tqqq|soxl/.test(row.account_ref), "account references are never strategy-derived");
 assert.ok(!JSON.stringify(targets).includes("revision"), "no configuration bookkeeping in the payload");
 

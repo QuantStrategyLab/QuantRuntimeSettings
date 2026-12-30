@@ -20,7 +20,7 @@ const syntheticSettings = key => {
   const identity = { platform:'longbridge', key, target_name:key, broker_environment:'paper', account_selector:key, deployment_selector:key, account_scope:key, service_name:'synthetic' };
   return { ok:true, adopted:false, platform:'longbridge', key, identity, draft:{status:'current',revision:2,identity,current_identity:identity,overrides:{}},
     declaration:syntheticDeclarations.get(key) || {status:"empty",revision:0,environment:null,account_type:null,source:"user_declared"},
-    risk:syntheticRisks.get(key) || {revision:4,preference:'BALANCED_COMPOUNDING',scope_id:`longbridge--${key}`}, operations:{save_risk_preference:true,save_declaration:true}, no_order:true,execution_authority_granted:false };
+    risk:syntheticRisks.get(key) || {revision:4,preference:'LOSS_LIMIT_25',scope_id:`longbridge--${key}`}, operations:{save_risk_preference:true,save_declaration:true}, no_order:true,execution_authority_granted:false };
 };
 
 // Desk read projections come from the same fixtures the Desk's own ?mock= mode uses, passed through the

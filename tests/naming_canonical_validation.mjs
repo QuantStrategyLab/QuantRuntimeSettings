@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-import { RISK_TIER_POLICY_BINDINGS } from "../web/strategy-switch-console/application/console_api/risk_tiers.js";
+import { LOSS_LIMIT_TIERS, RISK_TIER_POLICY_BINDINGS } from "../web/strategy-switch-console/application/console_api/risk_tiers.js";
 import {
   CANONICAL_ENVIRONMENTS,
   CANONICAL_MARKETS,
@@ -88,8 +88,8 @@ assert.equal(
   "registry must contain zero private locators",
 );
 
-// 2. Exact key equality between CANONICAL_RISK_TIER_MAP and RISK_TIER_POLICY_BINDINGS.
-assert.deepEqual(Object.keys(CANONICAL_RISK_TIER_MAP), Object.keys(RISK_TIER_POLICY_BINDINGS));
+// 2. The policy bindings are exactly the named tiers of CANONICAL_RISK_TIER_MAP plus the loss limits.
+assert.deepEqual([...Object.keys(CANONICAL_RISK_TIER_MAP), ...LOSS_LIMIT_TIERS], Object.keys(RISK_TIER_POLICY_BINDINGS));
 
 // 3. Platform slugs exclude unsupported venues.
 assert.deepEqual(CANONICAL_PLATFORM_SLUGS, ["schwab", "firstrade", "ibkr", "longbridge"]);

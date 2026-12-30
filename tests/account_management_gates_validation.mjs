@@ -11,7 +11,7 @@ import {
 
 const CONSOLE = new URL("../web/strategy-switch-console/", import.meta.url);
 const { canonicalResearchTaskJson, riskProfileScopeId } = await import(new URL("application/worker/runtime_support.js", CONSOLE));
-const { RISK_TIER_POLICY_BINDINGS } = await import(new URL("application/console_api/risk_tiers.js", CONSOLE));
+const { LOSS_LIMIT_TIERS, RISK_TIER_POLICY_BINDINGS } = await import(new URL("application/console_api/risk_tiers.js", CONSOLE));
 
 const result = evidence("GATES");
 const ok = (row, outcome, value) => { assert.ok(value, `${row}: ${outcome}`); result.record(row, outcome); };
@@ -434,7 +434,7 @@ const entrances = {
   same("B2-A09", "http_settings_save_display_only_denied", [displayDenied.status, displayDenied.body.error], [409, "management_not_under_management"]);
   same("B2-A09", "http_denials_write_nothing", before(), snapshot);
   actions.length = 0;
-  const riskDenied = await call("/api/risk-profiles", { body: { expected_revision: 0, bindings: [(() => { const [platform, key] = ref(DISABLED); return { platform, target_name: store.instance(platform, key).config.target_name, risk_preference: Object.keys(RISK_TIER_POLICY_BINDINGS)[0] }; })()] } });
+  const riskDenied = await call("/api/risk-profiles", { body: { expected_revision: 0, bindings: [(() => { const [platform, key] = ref(DISABLED); return { platform, target_name: store.instance(platform, key).config.target_name, risk_preference: LOSS_LIMIT_TIERS[0] }; })()] } });
   ok("B2-A21", "http_risk_replace_denied_409", riskDenied.status === 409 && DENIALS.includes(riskDenied.body.error));
   ok("B2-A21", "http_risk_replace_stops_before_replace_command", !actions.includes("risk_profile_replace"));
   const approveDenied = await call("/api/account-settings/profile-application/approve", { body: { platform: ref(DISABLED)[0], key: ref(DISABLED)[1], request_key: uuid(), identity: store.identity(...ref(DISABLED)),

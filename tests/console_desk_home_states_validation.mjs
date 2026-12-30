@@ -107,17 +107,17 @@ const tokens = html => { const part = area(html, "settings"); return part.slice(
 
 // 3. After a successful save, anything wrong with the re-read pauses changes and says so; a failed POST is a plain failed save.
 {
-  const settings = { operations: { save_risk_preference: true }, risk: { preference: "BALANCED_COMPOUNDING", revision: 3 }, identity: { k: 1 } };
+  const settings = { operations: { save_risk_preference: true }, risk: { preference: "LOSS_LIMIT_25", revision: 3 }, identity: { k: 1 } };
   const state = await loadRiskState(["ibkr/a"], false, async () => structuredClone(settings));
   const book = [{ ...fixture("n1-overview.ok").book.value[0], target_id: "ibkr/a", platform: "ibkr" }];
   const cardOf = risk => renderToStaticMarkup(h(LossSetting, { t: deskTranslate, book, account: "ibkr/a", onAccount() {}, risk, mock: false, report: null, hidden: false, onReview() {} }));
-  const save = (risk, post, loadSettings) => saveRiskTierSafely({ target: "ibkr/a", tier: "GROWTH_COMPOUNDING", risk, mock: false, post, loadSettings });
+  const save = (risk, post, loadSettings) => saveRiskTierSafely({ target: "ibkr/a", tier: "LOSS_LIMIT_30", risk, mock: false, post, loadSettings });
   const rereads = {
     "the re-read rejects": async () => { throw Error("read failed"); },
     "the re-read returns null": async () => null,
     "the re-read returns {}": async () => ({}),
-    "the re-read lacks the revision": async () => ({ operations: { save_risk_preference: true }, risk: { preference: "GROWTH_COMPOUNDING" }, identity: { k: 1 } }),
-    "the re-read lacks the permission": async () => ({ risk: { preference: "GROWTH_COMPOUNDING", revision: 4 }, identity: { k: 1 } }),
+    "the re-read lacks the revision": async () => ({ operations: { save_risk_preference: true }, risk: { preference: "LOSS_LIMIT_30" }, identity: { k: 1 } }),
+    "the re-read lacks the permission": async () => ({ risk: { preference: "LOSS_LIMIT_30", revision: 4 }, identity: { k: 1 } }),
     "reading the re-read throws after the save": async () => ({ get operations() { throw Error("boom"); } }),
   };
   for (const [name, loadSettings] of Object.entries(rereads)) {
@@ -146,7 +146,7 @@ const tokens = html => { const part = area(html, "settings"); return part.slice(
     assert.equal(posts, 2, "a failed POST may be retried");
   }
   // A good re-read clears the notice and keeps saving possible.
-  const good = await save(state, async () => {}, async () => ({ ...structuredClone(settings), risk: { preference: "GROWTH_COMPOUNDING", revision: 4 } }));
+  const good = await save(state, async () => {}, async () => ({ ...structuredClone(settings), risk: { preference: "LOSS_LIMIT_30", revision: 4 } }));
   assert.deepEqual([good.ok, good.risk.notices["ibkr/a"], good.risk.allowed["ibkr/a"], good.risk.revision["ibkr/a"]], [true, undefined, true, 4]);
   // The notice is a code that renders as the saved-but-unread copy.
   const paused = await save(state, async () => {}, rereads["the re-read returns {}"]);
@@ -157,16 +157,16 @@ const tokens = html => { const part = area(html, "settings"); return part.slice(
 
 // 3b. The notice belongs to its account: B shows none while A is paused, and B's save leaves A's notice alone.
 {
-  const settingsFor = revision => ({ operations: { save_risk_preference: true }, risk: { preference: "BALANCED_COMPOUNDING", revision }, identity: { k: revision } });
+  const settingsFor = revision => ({ operations: { save_risk_preference: true }, risk: { preference: "LOSS_LIMIT_25", revision }, identity: { k: revision } });
   const two = await loadRiskState(["ibkr/a", "schwab/b"], false, async (platform) => settingsFor(platform === "ibkr" ? 3 : 5));
   const book = ["ibkr/a", "schwab/b"].map(target_id => ({ ...fixture("n1-overview.ok").book.value[0], target_id, platform: target_id.split("/")[0] }));
   const card = (risk, account) => renderToStaticMarkup(h(LossSetting, { t: deskTranslate, book, account, onAccount() {}, risk, mock: false, report: null, hidden: false, onReview() {} }));
   const savedUnread = "Saved, but the account settings could not be re-read";
-  const a = await saveRiskTierSafely({ target: "ibkr/a", tier: "GROWTH_COMPOUNDING", risk: two, mock: false, post: async () => {}, loadSettings: async () => ({}) });
+  const a = await saveRiskTierSafely({ target: "ibkr/a", tier: "LOSS_LIMIT_30", risk: two, mock: false, post: async () => {}, loadSettings: async () => ({}) });
   assert.equal(a.risk.allowed["schwab/b"], true, "B is still allowed");
   assert.ok(card(a.risk, "ibkr/a").includes(savedUnread), "A shows its pause");
   assert.equal(card(a.risk, "schwab/b").includes(savedUnread), false, "B shows no notice");
-  const b = await saveRiskTierSafely({ target: "schwab/b", tier: "GROWTH_COMPOUNDING", risk: a.risk, mock: false, post: async () => {}, loadSettings: async () => settingsFor(6) });
+  const b = await saveRiskTierSafely({ target: "schwab/b", tier: "LOSS_LIMIT_30", risk: a.risk, mock: false, post: async () => {}, loadSettings: async () => settingsFor(6) });
   assert.equal(b.ok, true);
   assert.ok(card(b.risk, "ibkr/a").includes(savedUnread), "A still shows its notice after B saved");
   assert.equal(card(b.risk, "schwab/b").includes(savedUnread), false);

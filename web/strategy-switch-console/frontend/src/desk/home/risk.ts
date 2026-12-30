@@ -1,5 +1,5 @@
 /**
- * Risk-level state for the single page, kept free of React so the real load and save paths run in tests.
+ * Loss-limit state for the single page, kept free of React so the real load and save paths run in tests.
  * Permission is per account: it comes from that account's own settings and is refreshed after every save.
  */
 import { readRiskSettings, type AccountAdvancedSettings } from "./model";
@@ -46,7 +46,7 @@ export function saveFailedReason(): string {
 }
 
 export function notAllowedReason(): string {
-  return "Risk level changes are not allowed for this account";
+  return "The limit cannot be changed for this account";
 }
 
 /** Sample data has no saved level and no account that can save one; otherwise each account is read on its own. */

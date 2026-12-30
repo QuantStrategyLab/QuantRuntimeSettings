@@ -199,6 +199,18 @@ try {
     strategy_profile: config.default_strategy_profile, updated_at: JSON.parse(kv.get(roleKey)).updated_at,
     source: "durable_object", role_source: "account_observation_role",
   });
+  // The strict read answers a loss limit as saved and refuses an unknown value or a foreign profile.
+  const saveTier = (risk_preference, profile_id) => store.db.prepare("UPDATE risk_profile_authority SET bindings_json = ? WHERE id = 1")
+    .run(JSON.stringify([{ ...bindings[0], profile_selection: { risk_preference, profile_id } }]));
+  for (const percent of [15, 20, 25, 30, 35, 40]) {
+    saveTier(`LOSS_LIMIT_${percent}`, `loss_limit_${percent}_v1`);
+    assert.deepEqual((await read()).control, { ...permit.control, risk_tier: `LOSS_LIMIT_${percent}` });
+  }
+  for (const wrong of [["LOSS_LIMIT_50", "loss_limit_50_v1"], ["LOSS_LIMIT_25", "loss_limit_30_v1"]]) {
+    saveTier(...wrong);
+    await denied(read(), "pilot_risk_invalid");
+  }
+  store.db.prepare("UPDATE risk_profile_authority SET bindings_json = ? WHERE id = 1").run(JSON.stringify(bindings));
   for (const query of [{ expected_revision: 6 }, { expected_risk_revision: 4 }, { expected_stop_revision: 3 }]) {
     await denied(read(query), "pilot_revision_conflict");
   }

@@ -1,5 +1,6 @@
 import { PLATFORM_CONFIG } from "../../config.js";
 import { cleanGithubLogin } from "../auth/identity_lists.js";
+import { LOSS_LIMIT_TIERS } from "../console_api/risk_tiers.js";
 import {
   canonicalResearchTaskJson,
   normalizeResearchTaskDigest,
@@ -135,7 +136,11 @@ export async function normalizeRiskProfileBindingRegistry(payload, fieldName = R
   return bindings.sort((left, right) => left.scope_id.localeCompare(right.scope_id));
 }
 
-export async function buildRiskProfileBindings(payload, accountOptions, updatedBy) {
+/**
+ * Only a loss limit can be saved. An earlier named tier in `stored` may stay in a full replacement: its
+ * binding is carried over unchanged, so changing one account never forces a choice on another.
+ */
+export async function buildRiskProfileBindings(payload, accountOptions, updatedBy, stored = []) {
   const value = assertExactObject(payload, ["bindings"], "risk profile bindings request");
   const rawBindings = cleanBoundedArray(value.bindings, "risk profile bindings request.bindings", {
     maxLength: SUPPORTED_PLATFORMS.length * 20,
@@ -159,9 +164,15 @@ export async function buildRiskProfileBindings(payload, accountOptions, updatedB
     const scopeId = riskProfileScopeId(platform, targetName);
     if (scopes.has(scopeId)) throw new Error("risk profile bindings request contains duplicate target");
     scopes.add(scopeId);
+    const kept = stored.find((binding) => binding.scope_id === scopeId);
+    const keptPreference = kept?.profile_selection?.risk_preference;
+    if (keptPreference && keptPreference === itemValue.risk_preference && !LOSS_LIMIT_TIERS.includes(keptPreference)) {
+      bindings.push(kept);
+      continue;
+    }
     const riskPreference = cleanChoice(
       itemValue.risk_preference,
-      RISK_PROFILE_PREFERENCES,
+      LOSS_LIMIT_TIERS,
       `risk profile bindings request.bindings[${index}].risk_preference`,
     );
     const profileSelection = {

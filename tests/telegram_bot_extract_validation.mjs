@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import worker, { __test } from "../web/strategy-switch-console/worker.js";
+import { shortAccountName } from "../web/strategy-switch-console/application/desk/account_name.js";
 import { formatAsOf, resolveDisplayTimeZone, renderPerformance, renderPositions, safeDisplayText, num } from "../web/strategy-switch-console/application/telegram_bot/helpers.js";
 import { BOT_READ_SESSION, DEFAULT_TIME_ZONE, TELEGRAM_WEBHOOK_PATH } from "../web/strategy-switch-console/application/telegram_bot/constants.js";
 
@@ -47,7 +48,7 @@ const PROFILES = {
   },
   "http.js": {
     imports: new Map([["./constants.js", "*"], ["./helpers.js", "*"], ["./assistant.js", "*"], ["./budget.js", "*"], ["./budget_store.js", "*"],
-      ["./reads.js", "*"], ["./transport.js", "*"]]),
+      ["./reads.js", "*"], ["./transport.js", "*"], ["../desk/account_name.js", ["shortAccountName"]]]),
     env: [...HTTP_ENV], methods: ["callGateway", "searchOpenPullRequests", "sendTelegramMessage", "loadBudget", "reserveQuestion", "addCost", "waitUntil"],
   },
 };
@@ -302,12 +303,12 @@ assert.equal(num("0.014925"), 0.014925);
 assert.equal(num("abc"), null);
 assert.equal(num("1e9"), null);
 assert.equal(num(null), null);
-const pos = renderPositions({ book: known([{ platform_label: "IBKR", account_suffix: "0001", account_ref: "U•••0001", target_id: "ibkr/tqqq",
+const pos = renderPositions({ book: known([{ platform_label: "IBKR", account_suffix: "0001", account_ref: "U00000001", target_id: "ibkr/tqqq",
   nav: { amount: "123456", usd: "123456", observed_at: "2030-01-08T10:00:00Z" }, mode: known("live"), strategy: known({ profile: "tqqq_growth_income", label: "TQQQ Growth Income" }),
-  day_change: { ratio: "0.01" }, last_run: known({ outcome: "filled" }) }]) }, []);
+  day_change: { ratio: "0.01" }, last_run: known({ outcome: "filled" }) }]) }, [], shortAccountName);
 const posText = pos.lines.join("\n");
-assert.ok(posText.includes("IBKR #1: mode live, strategy TQQQ Growth Income, day 1.00%, last run filled"));
-assert.ok(!/123456|0001|tqqq|U•/.test(posText), "amount or identifier leaked");
+assert.ok(posText.includes("IBKR U00000001: mode live, strategy TQQQ Growth Income, day 1.00%, last run filled"));
+assert.ok(!/123456|tqqq/.test(posText), "amount or key leaked");
 // Same label rule as the digest's safe_display_text.
 for (const bad of ["U1234567", "DU1234567 main", "12345678", "1234 5678 90", "https://x.invalid/a", "deadbeef-dead-beef", "a\u0000b", "", null]) {
   assert.equal(safeDisplayText(bad), "", `unsafe label passed: ${bad}`);

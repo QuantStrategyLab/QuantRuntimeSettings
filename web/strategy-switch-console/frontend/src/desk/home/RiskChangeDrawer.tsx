@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import { ConfirmDialog, Drawer } from "./Drawer";
-import { tierById, type RiskTierId } from "./model.ts";
+import { isEarlierRiskTier, lossLimitById, type LossLimitId } from "../../lib/riskTiers.ts";
 
 /** The two steps before a loss preference is saved: review with an acknowledgement, then a final confirmation. */
 export function RiskChangeDrawer({ open, targetName, from, to, busy, error, blockedReason = null, onClose, onConfirm }: {
   open: boolean;
   targetName: string;
   from: string | null;
-  to: RiskTierId | null;
+  to: LossLimitId | null;
   busy: boolean;
   error: string | null;
-  /** Sample data or an account that may not change its level: the change cannot be confirmed. */
+  /** Sample data or an account that may not change its limit: the change cannot be confirmed. */
   blockedReason?: string | null;
   onClose: () => void;
   onConfirm: () => void;
@@ -24,25 +24,26 @@ export function RiskChangeDrawer({ open, targetName, from, to, busy, error, bloc
       setConfirm(false);
     }
   }, [open]);
-  const fromTier = tierById(from);
-  const toTier = tierById(to);
+  const saved = lossLimitById(from);
+  const now = saved ? `${saved.percent}%` : isEarlierRiskTier(from) ? "Earlier setting" : "—";
+  const next = lossLimitById(to);
+  const after = next ? `${next.percent}%` : "—";
   return (
     <>
-      <Drawer open={open} title={toTier ? `Save ${toTier.en} preference` : "Risk level"}
+      <Drawer open={open} title={next ? `Save ${after} as the largest loss` : "Largest loss"}
         subtitle={`${targetName}`} onClose={onClose}
         footer={<><button type="button" className="mrd-v5pill" onClick={onClose}>Cancel</button><button type="button" className="mrd-v5pill mrd-v5solid" disabled={!checked || busy || blockedReason !== null} onClick={() => setConfirm(true)}>Next</button></>}>
         <table className="mrd-v5diff"><thead><tr><th /><th>Now</th><th>After</th></tr></thead>
           <tbody>
-            <tr><td>Risk level</td><td>{fromTier ? fromTier.en : "—"}</td><td className="mrd-v5now">{toTier ? toTier.en : "—"}</td></tr>
-            <tr><td>Drawdown budget</td><td>{fromTier?.budget ?? "—"}</td><td className="mrd-v5now">{toTier?.budget ?? "—"}</td></tr>
+            <tr><td>Largest loss</td><td>{now}</td><td className="mrd-v5now">{after}</td></tr>
           </tbody></table>
-        <label className="mrd-v5check"><input type="checkbox" checked={checked} disabled={blockedReason !== null} onChange={event => setChecked(event.target.checked)} /><span>I understand this saves a preference. The signed trading tier stays in effect.</span></label>
+        <label className="mrd-v5check"><input type="checkbox" checked={checked} disabled={blockedReason !== null} onChange={event => setChecked(event.target.checked)} /><span>I understand that a real-money account sends no orders until the new limit is approved.</span></label>
         {blockedReason ? <p className="mrd-v5note" role="status" data-blocked="true">{blockedReason}</p> : null}
         {error ? <p className="mrd-v5blk" role="alert">{error}</p> : null}
         {busy ? <p className="mrd-v5note" role="status">Saving…</p> : null}
       </Drawer>
-      <ConfirmDialog open={confirm} title={toTier ? `Save ${toTier.en} preference?` : ""}
-        body={`Save ${toTier?.en ?? "the new level"} (${toTier?.budget ?? "—"} comparison budget) for ${targetName}? This does not change trading weights or place orders.`}
+      <ConfirmDialog open={confirm} title={next ? `Save ${after} as the largest loss?` : ""}
+        body={`Save ${after} for ${targetName}? This does not change trading weights or place orders.`}
         confirmLabel="Confirm change" confirmClass="mrd-v5act-tier" cancelLabel="Back"
         onConfirm={() => { setConfirm(false); onConfirm(); }} onCancel={() => setConfirm(false)} confirmDisabled={!checked || busy || blockedReason !== null} />
     </>

@@ -1,4 +1,19 @@
-/** Closed risk-tier policy bindings. These are owner intent, never execution authority. */
+/** Loss limits a user may choose: the largest bearable loss in percent of the account. */
+const LOSS_LIMIT_POLICIES = Object.freeze(Object.fromEntries([15, 20, 25, 30, 35, 40].map((percent) => [
+  `LOSS_LIMIT_${percent}`,
+  Object.freeze({
+    policy_id: `loss_limit_${percent}_v1`,
+    profile_id: `loss_limit_${percent}_v1`,
+    composer_mdd_multiple: percent < 30 ? 1.0 : 1.25,
+    promotion_size_scale: percent < 30 ? 0.5 : 0.75,
+  }),
+])));
+export const LOSS_LIMIT_TIERS = Object.freeze(Object.keys(LOSS_LIMIT_POLICIES));
+
+/**
+ * Closed risk-tier policy bindings, the only list of accepted identifiers. These are owner intent,
+ * never execution authority. The three named tiers stay readable for accounts that saved one.
+ */
 export const RISK_TIER_POLICY_BINDINGS = Object.freeze({
   CAPITAL_PRESERVATION: Object.freeze({
     policy_id: "capital_preservation_v1",
@@ -18,6 +33,7 @@ export const RISK_TIER_POLICY_BINDINGS = Object.freeze({
     composer_mdd_multiple: 1.5,
     promotion_size_scale: 1.0,
   }),
+  ...LOSS_LIMIT_POLICIES,
 });
 
 export const RISK_TIER_BINDING_SCHEMA_VERSION = "qsl.risk_tier_binding.v1";

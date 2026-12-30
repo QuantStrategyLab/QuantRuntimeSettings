@@ -301,7 +301,7 @@ def validate_account_domain(domain: Any, errors: list[str]) -> None:
     ) and policy["account_type"] in {"CASH", "MARGIN"}
     if not (ftmo or own):
         errors.append("runtime_target.account_domain policy combination is invalid")
-    if policy["preference"] not in {"CAPITAL_PRESERVATION", "BALANCED_COMPOUNDING", "GROWTH_COMPOUNDING"}:
+    if not re.fullmatch(r"CAPITAL_PRESERVATION|(BALANCED|GROWTH)_COMPOUNDING|LOSS_LIMIT_(15|20|25|30|35|40)", policy["preference"]):
         errors.append("runtime_target.account_domain preference is invalid")
     if not re.fullmatch(r"[A-Z]{3}", policy["currency"]):
         errors.append("runtime_target.account_domain currency is invalid")

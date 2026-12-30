@@ -4150,7 +4150,13 @@
           "enum": [
             "CAPITAL_PRESERVATION",
             "BALANCED_COMPOUNDING",
-            "GROWTH_COMPOUNDING"
+            "GROWTH_COMPOUNDING",
+            "LOSS_LIMIT_15",
+            "LOSS_LIMIT_20",
+            "LOSS_LIMIT_25",
+            "LOSS_LIMIT_30",
+            "LOSS_LIMIT_35",
+            "LOSS_LIMIT_40"
           ]
         },
         "policy_id": {

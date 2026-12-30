@@ -2,6 +2,7 @@
 // so a row carries the same short account name as the console. Configuration keys and free labels stay here.
 import { isPlatformRetired } from "../../platform_adapters.js";
 import { factsObservedAt, factsRowFor, overviewAccountRef } from "../desk/accounts.js";
+import { shortAccountName } from "../desk/account_name.js";
 import { isPaperTarget } from "../desk/dormant.js";
 
 function amountOf(row) {
@@ -14,12 +15,9 @@ function amountOf(row) {
     ? { currency: code, amount: Number(amount.toFixed(2)), date: at.slice(0, 10) } : null;
 }
 
-// "Live" and "paper" say nothing here: the report already groups by them.
 function nameOf({ platform, config, key }) {
-  const { account_ref: ref, account_suffix: suffix } = overviewAccountRef(platform, config, key, "");
-  if (/^(?:DU|U)\d+$/i.test(ref) || /^(?:sg|hk|us|eu|uk|jp)$/i.test(ref)) return { name: ref.toUpperCase() };
-  if (/^(?:spot|margin|crypto|futures|primary|secondary)$/i.test(ref)) return { name: ref.toLowerCase() };
-  return /^\d{4}$/.test(suffix) ? { name: `••${suffix}` } : null;
+  const name = shortAccountName(overviewAccountRef(platform, config, key, "").account_ref);
+  return name ? { name } : null;
 }
 
 function rowFor(target, model, parked, status) {
