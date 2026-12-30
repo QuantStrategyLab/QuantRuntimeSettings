@@ -1,5 +1,5 @@
 import { AccessError, HttpError, getJson, postJson } from "./client";
-import type { Category, InboxItem, InboxResponse, NotificationSendLog, StrategySummary } from "./contracts";
+import type { Category, InboxItem, InboxResponse } from "./contracts";
 import { isRiskTier, type RiskTier } from "../lib/riskTiers";
 
 /**
@@ -11,7 +11,6 @@ import { isRiskTier, type RiskTier } from "../lib/riskTiers";
  */
 
 export type ProductStage = "research" | "paper" | "small_live" | "full_live";
-export type StageAxis = ProductStage | "unclassified";
 export type DecisionState = "pending" | "approved" | "rejected" | "expired" | "superseded" | "withdrawn" | "unknown";
 /** The server owns this vocabulary; action ids are opaque strings bounded by the API. */
 export type DecisionAction = string;
@@ -111,43 +110,6 @@ export interface OperationRecord {
   server_time: string | null;
 }
 
-export interface LifecycleBinding {
-  profile: string;
-  account_alias: string | null;
-  platform: string | null;
-  target_id: string | null;
-  release_id: string | null;
-  /** False when the payload carried no lifecycle record; axes are then not inferred. */
-  present: boolean;
-  research_stage: StageAxis;
-  authorized_stage: StageAxis;
-  effective_stage: StageAxis;
-  operating_state: OperatingState;
-  application_state: ApplicationState;
-  observed_at: string | null;
-  evidence: EvidenceSummary | null;
-  regime_effect: string | null;
-}
-
-export interface DigestTargetCount {
-  label: string;
-  known: boolean;
-}
-
-export interface DigestStatus {
-  business_day: string | null;
-  timezone: string | null;
-  expected_targets: number | null;
-  covered_targets: number | null;
-  unavailable_targets: number | null;
-  delivery_state: "accepted" | "delivered" | "failed" | "unknown" | "unavailable";
-  accepted_at: string | null;
-  acknowledged_at: string | null;
-  source_as_of: string | null;
-  legacy_receipts: boolean;
-  targets: DigestTargetCount[];
-}
-
 export interface AuditSubject {
   kind: string;
   id: string;
@@ -241,10 +203,6 @@ export function decisionStateFromRecord(
 
 export function isProductStage(value: unknown): value is ProductStage {
   return value === "research" || value === "paper" || value === "small_live" || value === "full_live";
-}
-
-export function asStage(value: unknown): StageAxis {
-  return isProductStage(value) ? value : "unclassified";
 }
 
 export function asDecisionAction(value: unknown): DecisionAction | null {
@@ -342,26 +300,6 @@ function asAuditSubject(value: unknown): AuditSubject | null {
   const separator = text.indexOf(":");
   if (separator < 0) return { kind: "unknown", id: text };
   return { kind: text.slice(0, separator).trim() || "unknown", id: text.slice(separator + 1).trim() };
-}
-
-function normalizeEvidence(value: unknown): EvidenceSummary | null {
-  const raw = asRecord(value);
-  if (!raw) return null;
-  const state = raw.state === "current" || raw.state === "stale" || raw.state === "missing"
-    || raw.state === "expired" || raw.state === "unavailable" ? raw.state : "unavailable";
-  const qualification = raw.qualification === "qualified" || raw.qualification === "unqualified"
-    ? raw.qualification : "unknown";
-  const limitations = Array.isArray(raw.limitations)
-    ? raw.limitations.filter((item): item is string => typeof item === "string") : [];
-  return {
-    evidence_id: asString(raw.evidence_id),
-    label_key: asString(raw.label_key),
-    observed_at: asString(raw.observed_at),
-    valid_until: asString(raw.valid_until),
-    state,
-    qualification,
-    limitations,
-  };
 }
 
 function normalizeValues(value: unknown): PolicyValue[] {
@@ -663,82 +601,6 @@ export async function loadPolicyBinding(scope: string, synthetic = false): Promi
   }
 }
 
-/** Per-release lifecycle axes; absent axes stay unclassified rather than inferred. */
-export async function loadLifecycles(summary: StrategySummary, synthetic = false): Promise<CockpitRead<LifecycleBinding[]>> {
-  if (synthetic) return { status: "ready", synthetic: true, data: syntheticLifecycles() };
-  const lifecycles: LifecycleBinding[] = [];
-  for (const strategy of summary.strategies) {
-    const raw = asRecord((strategy as unknown as Record<string, unknown>).lifecycle);
-    for (const account of strategy.configured_accounts) {
-      const perTarget = asRecord((account as unknown as Record<string, unknown>).lifecycle) ?? raw;
-      lifecycles.push({
-        profile: strategy.profile,
-        account_alias: account.account_alias,
-        platform: account.platform,
-        target_id: asString(perTarget?.target_id),
-        release_id: asString(perTarget?.release_id),
-        present: Boolean(perTarget),
-        research_stage: asStage(perTarget?.research_stage),
-        authorized_stage: asStage(perTarget?.authorized_stage),
-        effective_stage: asStage(perTarget?.effective_stage),
-        operating_state: ["running", "paused", "reduction_only", "reconcile_only", "unknown"]
-          .includes(perTarget?.operating_state as string) ? perTarget?.operating_state as OperatingState : "unknown",
-        application_state: ["pending", "applying", "applied", "rejected", "failed", "unknown"]
-          .includes(perTarget?.application_state as string) ? perTarget?.application_state as ApplicationState : "unknown",
-        observed_at: asString(perTarget?.observed_at),
-        evidence: normalizeEvidence(perTarget?.evidence),
-        regime_effect: asString(perTarget?.regime_effect),
-      });
-    }
-  }
-  return { status: "ready", data: lifecycles, synthetic: false };
-}
-
-/** Production digest projection; legacy GitHub Actions receipts are labeled, not merged. */
-export async function loadDigestStatus(log: NotificationSendLog, synthetic = false): Promise<CockpitRead<DigestStatus>> {
-  if (synthetic) return { status: "ready", synthetic: true, data: syntheticDigest() };
-  const raw = asRecord((log as unknown as Record<string, unknown>).digest);
-  if (!raw) {
-    return {
-      status: "ready",
-      synthetic: false,
-      data: {
-        business_day: null,
-        timezone: null,
-        expected_targets: null,
-        covered_targets: null,
-        unavailable_targets: null,
-        delivery_state: "unavailable",
-        accepted_at: null,
-        acknowledged_at: null,
-        source_as_of: log.as_of,
-        legacy_receipts: true,
-        targets: [],
-      },
-    };
-  }
-  const state = raw.delivery_state;
-  const delivery = state === "accepted" || state === "delivered" || state === "failed" || state === "unknown"
-    ? state : "unavailable";
-  return {
-    status: "ready",
-    synthetic: false,
-    data: {
-      business_day: asString(raw.business_day),
-      timezone: asString(raw.timezone),
-      expected_targets: asNumber(raw.expected_targets),
-      covered_targets: asNumber(raw.covered_targets),
-      unavailable_targets: asNumber(raw.unavailable_targets),
-      delivery_state: delivery,
-      accepted_at: asString(raw.accepted_at),
-      acknowledged_at: asString(raw.acknowledged_at),
-      source_as_of: asString(raw.source_as_of),
-      legacy_receipts: false,
-      targets: [],
-    },
-  };
-}
-
 /** Audit `ref` segments are URL-encoded decision/operation ids; a bad escape stays null. */
 function decodeRefSegment(segment: string): string | null {
   try {
@@ -896,49 +758,6 @@ function syntheticBinding(scope: string): PolicyBinding {
       { key: "max_gross_exposure", label_key: null, value: 45, unit: "percent", status: "known", source: "server" },
       { key: "cash_floor", label_key: null, value: 20, unit: "percent", status: "known", source: "server" },
     ],
-  };
-}
-
-function syntheticLifecycles(): LifecycleBinding[] {
-  return [{
-    profile: "demo_trend",
-    account_alias: "demo_account",
-    platform: "ibkr",
-    target_id: "demo-target",
-    release_id: "demo-release-2026.10",
-    present: true,
-    research_stage: "paper",
-    authorized_stage: "paper",
-    effective_stage: "paper",
-    operating_state: "running",
-    application_state: "applied",
-    observed_at: "2026-11-01T09:30:00Z",
-    evidence: {
-      evidence_id: "synthetic-evidence",
-      label_key: null,
-      observed_at: "2026-10-31T13:00:00Z",
-      valid_until: "2026-11-02T13:00:00Z",
-      state: "current",
-      qualification: "qualified",
-      limitations: [],
-    },
-    regime_effect: "risk_reduction_only",
-  }];
-}
-
-function syntheticDigest(): DigestStatus {
-  return {
-    business_day: "2026-11-01",
-    timezone: "America/New_York",
-    expected_targets: 4,
-    covered_targets: 3,
-    unavailable_targets: 1,
-    delivery_state: "accepted",
-    accepted_at: "2026-11-01T13:05:00Z",
-    acknowledged_at: null,
-    source_as_of: "2026-11-01T13:00:00Z",
-    legacy_receipts: false,
-    targets: [],
   };
 }
 

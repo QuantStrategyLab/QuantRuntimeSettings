@@ -1,4 +1,3 @@
-import { performanceScope } from "../lib/accountDirectory";
 import { AccessError, HttpError, getJson, postJson, readRevision } from "./client";
 import { MutationOutcomeUnknown } from "./cockpit";
 import type {
@@ -7,8 +6,6 @@ import type {
   AccountManagementDraftSaveRequest,
   AccountManagementReceipt,
   AccountsResponse,
-  AssetsResponse,
-  CalendarResponse,
   CombinedDraftRequest,
   CombinedDraftResponse,
   CredentialRotationCancelRequest,
@@ -23,18 +20,10 @@ import type {
   CredentialRotationState,
   CredentialRotationStepUp,
   DecisionHistoryResponse,
-  ExecutionsResponse,
-  HoldingsResponse,
   InboxResponse,
-  NotificationSendLog,
-  Range,
-  ReturnsResponse,
   RunControlAvailability,
   SettingsDiffResponse,
   SettingsHistoryResponse,
-  StrategySummary,
-  SummaryResponse,
-  TodayRunSummary,
 } from "./contracts";
 import { CREDENTIAL_ROTATION_CREDENTIAL, CREDENTIAL_ROTATION_SCHEMA_VERSION } from "./contracts";
 
@@ -120,60 +109,10 @@ export function applyManagementDraft(request: AccountManagementApplyRequest): Pr
   return postJson<AccountManagementReceipt>("/api/account-settings/management/apply", request);
 }
 
-export function loadTodayRuns(): Promise<TodayRunSummary> {
-  return getJson<TodayRunSummary>("/api/runtime/today");
-}
-
-export function loadStrategySummary(): Promise<StrategySummary> {
-  return getJson<StrategySummary>("/api/strategies/summary");
-}
-
-export function loadNotificationLog(limit = 25, cursor?: string | null): Promise<NotificationSendLog> {
-  const params = new URLSearchParams({ limit: String(limit) });
-  if (cursor) params.set("cursor", cursor);
-  return getJson<NotificationSendLog>(`/api/notifications/send-log?${params}`);
-}
-
 export function loadRunControls(account: string, platform?: string): Promise<RunControlAvailability> {
   const params = new URLSearchParams({ account });
   if (platform) params.set("platform", platform);
   return getJson<RunControlAvailability>(`/api/accounts/run-controls?${params}`);
-}
-
-function performanceQuery(scope: string, range: Range, platform?: string): string {
-  const selected = performanceScope(scope, platform);
-  const params = new URLSearchParams({ scope: selected.scope, range });
-  if (selected.platform) params.set("platform", selected.platform);
-  return String(params);
-}
-
-export function loadPerformanceSummary(scope: string, range: Range, platform?: string): Promise<SummaryResponse> {
-  return getJson<SummaryResponse>(`/api/performance/summary?${performanceQuery(scope, range, platform)}`);
-}
-
-export function loadPerformanceReturns(scope: string, range: Range, platform?: string): Promise<ReturnsResponse> {
-  return getJson<ReturnsResponse>(`/api/performance/returns?${performanceQuery(scope, range, platform)}`);
-}
-
-export function loadPerformanceAssets(scope: string, range: Range, platform?: string): Promise<AssetsResponse> {
-  return getJson<AssetsResponse>(`/api/performance/assets?${performanceQuery(scope, range, platform)}`);
-}
-
-export function loadPerformanceHoldings(scope: string, range: Range, platform?: string): Promise<HoldingsResponse> {
-  return getJson<HoldingsResponse>(`/api/performance/holdings?${performanceQuery(scope, range, platform)}`);
-}
-
-export function loadPerformanceTrades(scope: string, range: Range, platform?: string): Promise<ExecutionsResponse> {
-  return getJson<ExecutionsResponse>(`/api/performance/trades?${performanceQuery(scope, range, platform)}`);
-}
-
-export function loadPerformanceCalendar(scope: string, range: Range, year: number, month?: number | null, platform?: string, currency?: string): Promise<CalendarResponse> {
-  const selected = performanceScope(scope, platform);
-  const params = new URLSearchParams({ scope: selected.scope, range, year: String(year) });
-  if (month !== null && month !== undefined) params.set("month", String(month));
-  if (selected.platform) params.set("platform", selected.platform);
-  if (currency) params.set("currency", currency);
-  return getJson<CalendarResponse>(`/api/performance/calendar?${params}`);
 }
 
 export interface RuntimeDailyRecord {

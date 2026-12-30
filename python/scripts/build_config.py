@@ -31,8 +31,6 @@ except ImportError:  # pragma: no cover - package import fallback
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "platform-config.json"
 STRATEGY_PROFILES_PATH = ROOT / "web" / "strategy-switch-console" / "strategy-profiles.example.json"
-STRATEGY_PROFILES_ASSET = ROOT / "web" / "strategy-switch-console" / "strategy_profiles_asset.js"
-INDEX_HTML = ROOT / "web" / "strategy-switch-console" / "index.html"
 LIVE_CANDIDATE_QUEUE_STAGES = {"ai_monitored_candidate", "shadow_candidate", "live_candidate"}
 AUTOMATION_REGISTRY_SCHEMA_VERSION = "strategy_automation_registry.v2"
 CRITICAL_STRATEGY_PROFILE_FIELDS = {
@@ -1110,112 +1108,11 @@ def _strategy_profile_gate_fields(sdata: dict) -> dict[str, object]:
     }
 
 
-def build_css_vars(config: dict) -> str:
-    """Generate :root CSS variables block for index.html."""
-    lines = []
-    for pid, pdata in config.get("platforms", {}).items():
-        css_var = pdata.get("css_var", "")
-        if css_var:
-            lines.append(f"      {css_var};")
-    return "\n".join(lines) if lines else ""
-
-
-def build_platform_meta_js(config: dict) -> str:
-    """Generate platformMeta + capabilities + domain labels + default repos."""
-    platforms = config.get("platforms", {})
-    domains = config.get("domains", {})
-    lines = []
-    lines.append("    let platformMeta = {")
-    for pid, pdata in sorted(platforms.items()):
-        lines.append(
-            f'      {pid}: {{ label: "{pdata["label"]}", code: "{pdata["code"]}", accent: "{pdata["accent_color"]}" }},'
-        )
-    lines.append("    };")
-    lines.append("")
-    lines.append("    const platformRepositories = {")
-    for pid, pdata in sorted(platforms.items()):
-        lines.append(f'      {pid}: "{pdata["repository"]}",')
-    lines.append("    };")
-    lines.append("    // Alias for backward compatibility")
-    lines.append("    const defaultRepositories = platformRepositories;")
-    lines.append("")
-    lines.append("    const defaultAccountOptions = {")
-    for pid, pdata in sorted(platforms.items()):
-        acct = dict(pdata["default_account"])
-        dep = pdata.get("deployment", {})
-        # Inject service_name into each account
-        if dep.get("service_name") and "service_name" not in acct:
-            acct["service_name"] = dep["service_name"]
-        lines.append(f"      {pid}: [{json.dumps(acct, ensure_ascii=False)}],")
-    lines.append("    };")
-    # Domain labels for i18n
-    lines.append("")
-    lines.append("    const domainLabels = {")
-    for did, ddata in sorted(domains.items()):
-        lines.append(f'      {did}: {{ zh: "{ddata["label_zh"]}", en: "{ddata["label_en"]}" }},')
-    lines.append("    };")
-    # Platform capabilities for behavior functions
-    lines.append("")
-    lines.append("    const platformConfig = {")
-    for pid, pdata in sorted(platforms.items()):
-        caps = pdata.get("capabilities", {})
-        dep = pdata.get("deployment", {})
-        lines.append(f"      {pid}: {{")
-        lines.append(f"        dry_run_only: {'true' if dep.get('dry_run_only') else 'false'},")
-        lines.append(f"        margin_policy: {'true' if caps.get('margin_policy') else 'false'},")
-        lines.append(f"        reserved_cash: {'true' if caps.get('reserved_cash') else 'false'},")
-        lines.append(f"        income_layer: {'true' if caps.get('income_layer') else 'false'},")
-        lines.append(f"        option_overlay: {'true' if caps.get('option_overlay') else 'false'},")
-        lines.append(f"        dca: {'true' if caps.get('dca') else 'false'},")
-        lines.append(f'        execution_mode: "{dep.get("default_execution_mode", "live")}",')
-        lines.append(f'        service_name: "{dep.get("service_name", "")}",')
-        lines.append(f'        default_execution_mode: "{dep.get("default_execution_mode", "live")}"')
-        lines.append("      },")
-    lines.append("    };")
-    return "\n".join(lines)
-
-
 def write_strategy_profiles(strategies: list[dict]) -> None:
     with open(STRATEGY_PROFILES_PATH, "w") as f:
         json.dump(strategies, f, ensure_ascii=False, separators=(",", ":"))
         f.write("\n")
     print(f"  Generated: {STRATEGY_PROFILES_PATH.relative_to(ROOT)} ({len(strategies)} profiles)")
-
-
-def inject_into_index_html(config: dict) -> None:
-    """Generate and inject platform JS blocks into index.html."""
-    import re
-
-    with open(INDEX_HTML) as f:
-        html = f.read()
-
-    # Generate platform JS
-    js_block = build_platform_meta_js(config)
-
-    # Remove ALL old hardcoded platform blocks (count=0 = replace all).
-    for pattern in [
-        r"    const defaultRepositories = \{[\s\S]*?\n    \};\n(?:\s*// Alias for backward compatibility\n\s*const defaultRepositories = platformRepositories;\n)?",
-        r"    const platformRepositories = \{[\s\S]*?\n    \};\n(?:\s*// Alias for backward compatibility\n\s*const defaultRepositories = platformRepositories;\n)?",
-        r"    let platformMeta = \{[\s\S]*?\n    \};\n",
-        r"    const defaultAccountOptions = \{[\s\S]*?\n    \};\n",
-        r"    const domainLabels = \{[\s\S]*?\n    \};\n",
-        r"    const platformConfig = \{[\s\S]*?\n    \};\n",
-    ]:
-        html = re.sub(pattern, "", html, count=0)
-
-    # Collapse runs of 3+ blank lines to 2 so builds are idempotent.
-    html = re.sub(r"\n{4,}", "\n\n\n", html)
-
-    # Insert generated JS: right after the <script> tag opening
-    script_marker = "\n  <script>\n"
-    insert_pos = html.find(script_marker)
-    if insert_pos >= 0:
-        eol = insert_pos + len(script_marker)
-        html = html[:eol] + "\n" + js_block + "\n" + html[eol:]
-
-    with open(INDEX_HTML, "w") as f:
-        f.write(html)
-    print(f"  Updated: {INDEX_HTML.relative_to(ROOT)}")
 
 
 def run_sync_script() -> None:
