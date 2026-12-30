@@ -6,7 +6,9 @@ import { addDays } from "./n1.js";
 
 // Compared next to QQQ. Only QQQ, SPY and SHY can restart a report; a missing DIA or IWM just has no line.
 const COMPARED = [["spy", "SPY"], ["dia", "DIA"], ["iwm", "IWM"]];
-const MIX_WEIGHTS = new Map([[0.30, 0.35], [0.15, 0.15]]);
+// Share of QQQ per loss limit: a fall of QQQ by 83% (2000 to 2002) keeps the loss within the limit,
+// rounded down to 5%. The rest is SHY.
+export const MIX_WEIGHTS = new Map([[0.15, 0.15], [0.20, 0.20], [0.25, 0.30], [0.30, 0.35], [0.35, 0.40], [0.40, 0.45]]);
 
 // Only dedicated raw prices with verified corporate actions can supply total returns.
 export function marketDays(points) {

@@ -12,7 +12,7 @@ import { normalizeExternalFlow } from "../web/strategy-switch-console/applicatio
 import { deskPortfolioResponse, drawdownLevel, quarterlyResponse } from "../web/strategy-switch-console/application/desk/portfolio.js";
 import { syncPilotStatusResponseImpl } from "../web/strategy-switch-console/application/pilot_status/http.js";
 import { accountHoldings, holdingGroups, holdingsOf, sumHoldings } from "../web/strategy-switch-console/application/desk/holdings.js";
-import { marketDays, portfolioSeries } from "../web/strategy-switch-console/application/desk/portfolio-series.js";
+import { marketDays, MIX_WEIGHTS, portfolioSeries } from "../web/strategy-switch-console/application/desk/portfolio-series.js";
 import { readColdSafePortfolioSnapshot } from "../web/strategy-switch-console/application/digest_portfolio_context/live_snapshot.js";
 import { normalizeMarketBenchmarkSyncPayload, publicMarketBenchmarkReadModel } from "../web/strategy-switch-console/infrastructure/market_benchmark/market_benchmark.js";
 
@@ -147,6 +147,15 @@ test("each action must be sourced and report inputs stay off old price curves", 
   assert.equal(point.mix, null);
   near(point.spy.index, 1.02);
   near(point.index, 1.1);
+});
+
+test("every loss limit has a mix that stays within it in a fall of 83%", () => {
+  const limits = [15, 20, 25, 30, 35, 40];
+  assert.deepEqual([...MIX_WEIGHTS.keys()].map(limit => Math.round(limit * 100)), limits);
+  for (const [limit, weight] of MIX_WEIGHTS) {
+    assert.ok(weight * 0.83 <= limit && (weight + 0.05) * 0.83 > limit, `${limit}`);
+    assert.equal(run([member([100, 110])], limit).weight, weight);
+  }
 });
 
 test("governed boundaries, including equality and latched stages", () => {

@@ -154,7 +154,7 @@ def _net_line(report):
     if _is_number(earned):
         net += f' (${earned:,.2f})'
     comparison = 'mix unavailable'
-    if weight in (0.35, 0.15) and _is_number(mix):
+    if _is_number(weight) and 0 < weight < 1 and _is_number(mix):
         comparison = f'{weight:.0%} QQQ / {1-weight:.0%} SHY {portfolio_pct((mix - 1) * 100, "Unavailable")}'
     return f'{label} net {net} vs {comparison}'
 

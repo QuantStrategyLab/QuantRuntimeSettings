@@ -11,7 +11,7 @@ import { isPaperTarget, isPausedTarget, optionsForTargets, portfolioScope } from
 import { DeskError, deskJson } from "./http.js";
 import { addDays, n1Response, n1Route, readOnce, validDate } from "./n1.js";
 import { readCohortHistories } from "./performance.js";
-import { completeMarket, marketDays, portfolioSeries } from "./portfolio-series.js";
+import { completeMarket, marketDays, MIX_WEIGHTS, portfolioSeries } from "./portfolio-series.js";
 
 export function drawdownLevel({ stage, drawdown, dd_eff_current: budget }) {
   if (stage === "ended") return "ended";
@@ -106,7 +106,7 @@ function quarterly(source, budget, days, members) {
 function options(env, source, now, end) {
   const budget = Number(env[`PORTFOLIO_${source}_BUDGET`]);
   const start = env[`PORTFOLIO_${source}_START`];
-  return { now, end, budget: [0.15, 0.30].includes(budget) ? budget : null,
+  return { now, end, budget: MIX_WEIGHTS.has(budget) ? budget : null,
     start: !start || validDate(start) ? start : "invalid" };
 }
 
