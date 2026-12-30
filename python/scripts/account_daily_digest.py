@@ -585,13 +585,11 @@ def render_account_daily_unavailable(day, locale):
 
 
 _PORTFOLIO_RISK_TIERS = {
-    'capital_preservation': 'Conservative',
-    'conservative': 'Conservative',
-    'balanced_compounding': 'Balanced',
-    'balanced': 'Balanced',
-    'growth_compounding': 'Growth',
-    'growth': 'Growth',
+    'capital_preservation': 'Conservative', 'conservative': 'Conservative',
+    'balanced_compounding': 'Balanced', 'balanced': 'Balanced',
+    'growth_compounding': 'Growth', 'growth': 'Growth',
 }
+_LOSS_LIMITS = {f'loss_limit_{percent}': f'{percent}%' for percent in (15, 20, 25, 30, 35, 40)}
 
 _PORTFOLIO_RISK_STATES = {
     'normal': 'Normal',
@@ -603,8 +601,8 @@ _PORTFOLIO_RISK_STATES = {
 def _portfolio_risk_line(portfolio_context):
     raw_tier = portfolio_context.get('risk_tier') if isinstance(portfolio_context, Mapping) else None
     tier_key = str(raw_tier).strip().lower() if isinstance(raw_tier, str) else ''
-    tier_pair = _PORTFOLIO_RISK_TIERS.get(tier_key)
-    label = '🛡️ Configured risk tier: '
+    tier_pair = _PORTFOLIO_RISK_TIERS.get(tier_key) or _LOSS_LIMITS.get(tier_key)
+    label = '🛡️ Largest bearable loss: ' if tier_key in _LOSS_LIMITS else '🛡️ Configured risk tier: '
     if not tier_pair:
         return '🛡️ Risk tier: Unavailable'
     parts = []

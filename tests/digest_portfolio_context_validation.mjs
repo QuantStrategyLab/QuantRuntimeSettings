@@ -174,6 +174,8 @@ assert.deepEqual(buildPortfolioContext({
   risk: { exposure_pct: 100 }, performance: {}, fx: {}, credentialExpiryDays: [],
 }), { exposure_pct: 100 });
 assert.deepEqual(buildPortfolioContext({ risk: { exposure_pct: 101 }, fx: { USD: 0 } }), {});
+assert.deepEqual(buildPortfolioContext({ risk: { risk_tier: "loss_limit_25" } }), { risk_tier: "loss_limit_25" });
+assert.deepEqual(buildPortfolioContext({ risk: { risk_tier: "loss_limit_50" } }), {});
 const capped = buildPortfolioContext({
   credentialExpiryDays: Array.from({ length: 15 }, (_, index) => 29 - index),
 });

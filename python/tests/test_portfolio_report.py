@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from account_daily_digest import render_portfolio_daily
+from account_daily_digest import _portfolio_risk_line, render_portfolio_daily
 from portfolio_digest_text import account_lines, fit_report
 from unified_daily_digest import _units
 
@@ -21,6 +21,15 @@ class PortfolioReportTests(unittest.TestCase):
                        risk_tier='balanced', exposure_pct=65, risk_state='normal')
         payload = SimpleNamespace(business_day=day, runs=[])
         return render_portfolio_daily(payload, [], [], portfolio_context=context, max_units=limit)
+
+    def test_every_loss_limit_names_its_own_mix(self):
+        self.assertIn('vs 30% QQQ / 70% SHY +3.50%', self.render(weight=0.3))
+        self.assertIn('vs mix unavailable', self.render(weight=None))
+
+    def test_loss_limit_is_named_in_percent(self):
+        self.assertIn('Largest bearable loss: 25% (Exposure 65%', _portfolio_risk_line(
+            {'risk_tier': 'loss_limit_25', 'exposure_pct': 65}))
+        self.assertIn('Unavailable', _portfolio_risk_line({'risk_tier': 'loss_limit_50'}))
 
     def test_long_account_list_never_hides_a_warning(self):
         lines = ['title', *(f'account {i}: $1' for i in range(500))]

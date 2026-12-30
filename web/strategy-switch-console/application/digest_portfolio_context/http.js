@@ -11,6 +11,7 @@ const READ_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,256}$/;
 const RISK_TIERS = new Set([
   "capital_preservation", "conservative", "balanced_compounding",
   "balanced", "growth_compounding", "growth",
+  "loss_limit_15", "loss_limit_20", "loss_limit_25", "loss_limit_30", "loss_limit_35", "loss_limit_40",
 ]);
 const RISK_STATES = new Set(["normal", "derisking", "halted"]);
 
