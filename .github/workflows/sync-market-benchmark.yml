@@ -3,13 +3,10 @@ name: Sync Market Benchmark Closes
 # Run after New York midnight so the producer's prior-date filter includes the
 # completed US session, including Friday. 05:30 UTC is after midnight in both
 # EST and EDT; Tuesday–Saturday UTC collects Monday–Friday without extra runs.
-# Empty scheduled pre-close runs exit soft-success without fabricating points.
+# Empty timed pre-close runs exit soft-success without fabricating points.
 
 on:
-  schedule:
-    - cron: "30 5 * * 2-6"
-    # Backup daily run (19:15 CST) in case GitHub Actions delays or drops the 05:30 UTC schedule.
-    - cron: "15 11 * * 2-6"
+  # Started by the external timer at 05:30 UTC, and at 11:15 UTC as a backup, Tuesday to Saturday.
   workflow_dispatch:
     inputs:
       dry_run:

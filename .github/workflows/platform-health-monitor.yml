@@ -1,6 +1,7 @@
 name: Platform Health Monitor
 
 on:
+  # Started daily by the external timer.
   workflow_dispatch:
     inputs:
       attempt_codex_fix:
@@ -8,8 +9,6 @@ on:
         required: true
         type: boolean
         default: true
-  schedule:
-    - cron: "17 2 * * *"
 
 permissions:
   contents: read
@@ -114,7 +113,7 @@ jobs:
             || steps.web_validation.outcome == 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
-          ATTEMPT_CODEX_FIX: ${{ github.event_name == 'schedule' && 'true' || inputs.attempt_codex_fix }}
+          ATTEMPT_CODEX_FIX: ${{ inputs.attempt_codex_fix }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
