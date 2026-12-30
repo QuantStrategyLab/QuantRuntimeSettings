@@ -1,6 +1,7 @@
-// One row for every account in the configuration, whatever its platform. No keys, labels or identifiers leave the console.
+// One row for every account in the configuration, whatever its platform. The report goes to the owner's private chat,
+// so a row carries the same short account name as the console. Configuration keys and free labels stay here.
 import { isPlatformRetired } from "../../platform_adapters.js";
-import { factsObservedAt, factsRowFor } from "../desk/accounts.js";
+import { factsObservedAt, factsRowFor, overviewAccountRef } from "../desk/accounts.js";
 import { isPaperTarget } from "../desk/dormant.js";
 
 function amountOf(row) {
@@ -13,11 +14,19 @@ function amountOf(row) {
     ? { currency: code, amount: Number(amount.toFixed(2)), date: at.slice(0, 10) } : null;
 }
 
+// "Live" and "paper" say nothing here: the report already groups by them.
+function nameOf({ platform, config, key }) {
+  const { account_ref: ref, account_suffix: suffix } = overviewAccountRef(platform, config, key, "");
+  if (/^(?:DU|U)\d+$/i.test(ref) || /^(?:sg|hk|us|eu|uk|jp)$/i.test(ref)) return { name: ref.toUpperCase() };
+  if (/^(?:spot|margin|crypto|futures|primary|secondary)$/i.test(ref)) return { name: ref.toLowerCase() };
+  return /^\d{4}$/.test(suffix) ? { name: `••${suffix}` } : null;
+}
+
 function rowFor(target, model, parked, status) {
   const facts = model ? factsRowFor(model, target) : null;
   if (status === "duplicate") return null;
   const kind = isPaperTarget(target, facts) ? "paper" : parked ? "idle" : "live";
-  return { platform: target.platform, kind, ...(status === "conflict" ? null : amountOf(facts)) };
+  return { platform: target.platform, kind, ...nameOf(target), ...(status === "conflict" ? null : amountOf(facts)) };
 }
 
 // `groups`: [targets, facts model, not traded by the system]. `shared` names targets on one broker account.

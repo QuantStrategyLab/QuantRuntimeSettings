@@ -1,4 +1,4 @@
-import { accountRowsContext } from "../web/strategy-switch-console/application/digest_portfolio_context/account_rows.js";
+import { accountRows, accountRowsContext } from "../web/strategy-switch-console/application/digest_portfolio_context/account_rows.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -212,6 +212,14 @@ test("Desk, daily context and review share verified histories and isolate paper"
   assert.equal(snapshot.report.manual_trades, 1);
   near(snapshot.report.index, 1.1);
   assert.deepEqual(snapshot.accounts.map(row => row.kind), ["live", "paper"]);
+  // Accounts of one broker are told apart by the name the console shows. Keys and free labels never leave it.
+  const named = (platform, key, config = {}) => accountRows([[[{ id: `${platform}/${key}`, platform, key, config }], null, false]])[0].name;
+  assert.equal(named("ibkr", "private-key", { account_selector: "U0000001" }), "U0000001");
+  assert.equal(named("ibkr", "private-key"), undefined);
+  assert.equal(named("longbridge", "sg"), "SG");
+  assert.equal(named("longbridge", "private-key", { account_scope: "HK" }), "HK");
+  assert.equal(named("schwab", "live"), undefined);
+  assert.equal(named("schwab", "private-key", { account_selector: "00001234" }), "••1234");
   // The configured base currency applies; an account without a rate keeps its own amount only.
   const own = { platform: "new-broker2", kind: "live", currency: "USD", amount: 10 };
   const converted = accountRowsContext([own, { ...own, currency: "JPY" }], { base_currency: "EUR", fx_to_base: { USD: 0.9 } });
