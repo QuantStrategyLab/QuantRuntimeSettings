@@ -123,7 +123,7 @@ export const enAreas = {
   "acct.paper_note": "Not real and never part of the total.",
   "acct.numbered": "{name}, account {index} of {count}",
   "acct.retired": "Balances only",
-  "acct.mode.retired": "This account is read for balances. The portfolio run is separate.",
+  "acct.mode.retired": "Read for balances only. The portfolio run is separate.",
   "acct.traded": "Trades",
   "acct.paused": "Paused",
   "acct.watched": "Read-only",
