@@ -97,6 +97,15 @@ const baseInput = (extra) => ({ question: "how are my accounts today?", config, 
   assert.ok(/-40\.00%/.test(toolText), "the drawdown is reported");
   assert.ok(!/U1234567|12345678\b|firstrade\/target|tqqq_growth_income|account_ref|account_suffix|target_id/.test(toolText), `identifier leaked: ${toolText}`);
   assert.ok(!/12345678(?!\.)/.test(toolText.replace("123456.78", "")));
+  // Simulated money is named as such, whatever mode the assigned strategy has; balances survive a missing total.
+  const mixed = structuredClone(overview);
+  mixed.totals = { ...mixed.totals, nav: null, observed_live: { by_currency: [{ currency: "HKD", amount: "3000" }], included: 1, eligible: 1 } };
+  Object.assign(mixed.book.value[0], { platform_label: "LongBridge", account_ref: "HK", mode: known("paper"), runtime_enabled: false });
+  Object.assign(mixed.book.value[1], { platform_label: "LongBridge", account_ref: "paper" });
+  const view = JSON.parse((await runTool("get_overview", { read: { overview: async () => mixed } })).content).data;
+  assert.deepEqual(view.accounts.slice(0, 2).map((a) => [a.account, a.account_kind]), [["LongBridge HK", "real"], ["LongBridge PAPER", "simulated"]]);
+  assert.equal(view.accounts[0].strategy_enabled, false);
+  assert.deepEqual(view.real_accounts, { total_nav: null, nav_by_currency: [{ amount: "3000", currency: "HKD" }], accounts_with_balance: { included: 1, total: 1 } });
   // Tool definitions go out on every call; no tool takes an argument.
   assert.ok(gateway.requests.every((r) => r.maxOutput === ASSISTANT_MAX_OUTPUT));
   assert.equal(gateway.requests[0].model, "cheap_text");
@@ -302,6 +311,11 @@ try {
   assert.equal(chatCall.headers.Authorization, "Bearer synthetic-grant");
   assert.equal(JSON.parse(chatCall.body).max_tokens, 700);
   assert.ok([grantCall, chatCall].every((call) => call.method === "POST" && call.redirect === "manual"));
+  for (const [gateway, model] of [[{ model: "demo-model-1" }, "demo-model-1"], [{ model: "demo-model-2", fallback: true }, "demo-model-2 (fallback)"], [{ model: "a b\nc" }, ""], [undefined, ""]]) {
+    routes = gatewayRoute(() => json({ ...answer, gateway }));
+    assert.equal((await callGateway(remote, modelRequest)).model, model);
+  }
+  fetchCalls.length = 0;
   routes = gatewayRoute(() => Response.json({ error: { type: "quota_exhausted" } }, { status: 429 }));
   assert.deepEqual(await callGateway(remote, modelRequest), { ok: false, code: "quota_exhausted" });
   fetchCalls.length = 0;

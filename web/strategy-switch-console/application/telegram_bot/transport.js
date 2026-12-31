@@ -29,6 +29,9 @@ function parseArguments(raw) {
   try { const parsed = JSON.parse(raw || "{}"); return parsed && typeof parsed === "object" ? parsed : {}; } catch { return {}; }
 }
 
+/** The model the gateway says it used, or "". */
+const servedModel = (served) => (/^[A-Za-z0-9._-]{1,60}$/.test(served?.model ?? "") ? `${served.model}${served.fallback ? " (fallback)" : ""}` : "");
+
 /** One POST to the gateway origin. A redirect is returned as a failed response and never followed. */
 const gatewayPost = (origin, path, headers, body, signal) => fetch(`${origin}${path}`, { method: "POST", headers, body, signal, redirect: "manual" });
 
@@ -75,7 +78,7 @@ export async function callGateway(env, request) {
     const output = data?.usage?.completion_tokens;
     const usage = Number.isFinite(input) && Number.isFinite(output) ? { input, output } : null;
     const text = typeof message.content === "string" ? message.content : "";
-    return { ok: true, text, calls, usage, message: { role: "assistant", content: text || null, ...(calls.length ? { tool_calls: message.tool_calls } : {}) } };
+    return { ok: true, text, calls, usage, model: servedModel(data.gateway), message: { role: "assistant", content: text || null, ...(calls.length ? { tool_calls: message.tool_calls } : {}) } };
   } catch { return { ok: false }; }
 }
 

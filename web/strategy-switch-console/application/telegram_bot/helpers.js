@@ -124,7 +124,7 @@ export function finishReply(lines, asOf, timeZone, maxChars = REPLY_MAX_CHARS) {
 }
 
 /** The account's own name; a number only tells accounts without one apart. */
-const accountLabels = (rows, nameOf) => {
+export const accountLabels = (rows, nameOf) => {
   const seen = new Map();
   return rows.map((row) => {
     const name = label(row.platform_label ?? row.label, "Account");

@@ -3,13 +3,13 @@
 // amounts are kept (Owner decision), account identifiers never are. Tool output is data;
 // it is wrapped so the model is told it is not an instruction.
 import { LIST_LIMIT, PR_LIMIT, TOOL_ESCALATE, TOOL_RESULT_MAX_CHARS } from "./constants.js";
-import { num, oldestInstant, percent, readTime, readValue, safeDisplayText, strategyLabel } from "./helpers.js";
+import { accountLabels, num, oldestInstant, percent, readTime, readValue, safeDisplayText, strategyLabel } from "./helpers.js";
 
 const noArguments = { type: "object", properties: {}, additionalProperties: false };
 const spec = (name, description) => ({ type: "function", function: { name, description, parameters: noArguments } });
 
 const DATA_SPECS = Object.freeze([
-  spec("get_overview", "Portfolio overview: total NAV, day change, current drawdown, runs today, and one row per account (platform label with an ordinal, mode, strategy label, NAV, day change, drawdown, last run)."),
+  spec("get_overview", "Portfolio overview: balances of the real accounts (total_nav, or nav_by_currency when no exchange rate is available), day change, current drawdown, runs today, and one row per account. account_kind says whether the money is real or simulated. strategy_mode is only the setting of the assigned strategy, and strategy_enabled whether it runs at all; neither says anything about the money. A null value means the console does not collect it, not that something is wrong."),
   spec("get_accounts", "Broker rows: per-broker data freshness and whether a credential needs action."),
   spec("get_performance", "Return, max drawdown, best and worst day over the default range, plus the portfolio day change."),
   spec("get_ribbon", "Recent runs and failures: outcome counts and failed runs with their times."),
@@ -30,30 +30,35 @@ const pct = (ratio) => (num(ratio) === null ? null : percent(ratio));
 const clean = (value, max = 120) => String(value ?? "").replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ").split(/\s+/).filter(Boolean).join(" ").slice(0, max);
 const money = (change) => (change ? { amount: amount(change.amount), ratio: pct(change.ratio), currency: clean(change.currency, 8) || null } : null);
 
-function ordinals(rows) {
-  const seen = new Map();
-  return rows.map((row) => {
-    const name = safeDisplayText(row.platform_label ?? row.label) || "Account";
-    const next = (seen.get(name) || 0) + 1;
-    seen.set(name, next);
-    return `${name} #${next}`;
-  });
+/** Only region and PAPER names reach the model; an account number is replaced by an ordinal. */
+const REGION = /^(?:sg|hk|us|eu|uk|jp|paper)$/i;
+const publicName = (ref) => (REGION.test(String(ref ?? "")) ? String(ref).toUpperCase() : "");
+const simulated = (ref) => /^(?:paper$|DU\d)/i.test(String(ref ?? ""));
+
+/** The exact total when the console has one, otherwise what it observed on real accounts, by currency. */
+function realAccounts(totals) {
+  const seen = totals.observed_live;
+  return {
+    total_nav: amount(totals.nav),
+    nav_by_currency: (seen?.by_currency || []).map((entry) => ({ amount: amount(entry.amount), currency: clean(entry.currency, 8) })),
+    accounts_with_balance: seen ? { included: seen.included ?? null, total: seen.eligible ?? null } : null,
+  };
 }
 
 function overviewData(overview) {
   const rows = readValue(overview.book) || [];
-  const names = ordinals(rows);
+  const names = accountLabels(rows, publicName);
   const drawdownSeries = readValue(overview.equity_curve)?.drawdown;
   const totals = overview.totals || {};
   return {
     data: {
       data_status: clean(overview.freshness?.data_status, 16), reporting_currency: clean(overview.reporting_currency, 8),
-      total_nav: amount(totals.nav), day_change: money(totals.day_change),
+      real_accounts: realAccounts(totals), day_change: money(totals.day_change),
       current_drawdown: pct(Array.isArray(drawdownSeries) ? drawdownSeries.at(-1) : null),
-      coverage: totals.coverage ? { included: totals.coverage.included ?? null, total: totals.coverage.total ?? null } : null,
       runs_done_today: readValue(totals.runs_today)?.done ?? null,
       accounts: cap(rows).map((row, index) => ({
-        account: names[index], mode: clean(readValue(row.mode), 12) || null, strategy: strategyLabel(readValue(row.strategy)),
+        account: names[index], account_kind: simulated(row.account_ref) ? "simulated" : "real",
+        strategy_mode: clean(readValue(row.mode), 12) || null, strategy_enabled: row.runtime_enabled ?? null, strategy: strategyLabel(readValue(row.strategy)),
         nav: row.nav ? { amount: amount(row.nav.amount), currency: clean(row.nav.currency, 8) || null } : null,
         day_change: money(row.day_change),
         drawdown: row.drawdown ? { current: pct(row.drawdown.ratio), limit: pct(row.drawdown.limit_ratio), state: clean(row.drawdown.state, 16) } : null,
