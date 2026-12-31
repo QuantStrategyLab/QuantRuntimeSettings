@@ -57,6 +57,9 @@ assert.equal(
   "ready",
   "old rows of paused accounts do not make the page late",
 );
+const partialTape = reasons => ({ state: "ready", result: { data: { freshness: { data_status: "stale", age_seconds: 90177 }, tape: { status: "partial", value: [], coverage: { state: "partial", included: 0, total: 0, reasons } } } } });
+assert.equal(effectiveRibbonFreshness(partialTape(["coverage_incomplete", "time_basis_unavailable"])).data_status, "ready", "some readable old rows of paused accounts do not make the page late");
+assert.equal(effectiveRibbonFreshness(partialTape(["coverage_incomplete", "read_failed"])).data_status, "stale", "a failed read among them still does");
 assert.equal(
   effectiveRibbonFreshness({
     state: "ready",
