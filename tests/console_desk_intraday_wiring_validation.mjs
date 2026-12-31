@@ -54,7 +54,7 @@ import { readFileSync, assert } from "./helpers/desk-home-harness.mjs";
     const status = { ...structuredClone(base.services.paper), intraday: friday };
     return seen(part(pilotCard("paper", none, requests(), { generated_at: own, status }, false, { intradayOps: requests(), nowIso: own, session: "closed" })));
   };
-  for (const at of ["2030-01-05T15:00:00Z", "2030-01-07T14:18:00Z"]) assert.match(evening(at), /Running normally.*On Jan 4/, at);
+  for (const at of ["2030-01-05T15:00:00Z", "2030-01-07T14:18:00Z"]) assert.match(evening(at), /Running normally.*On 4 Jan/, at);
   assert.match(text(friday), /State unknown/, "nothing since the last session although this one is open");
 
   // The pause: asked first, told that it closes the position, confirmed only by a later report.

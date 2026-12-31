@@ -2,13 +2,13 @@
   "name": "QuantStrategyLab Console",
   "short_name": "QSL Console",
   "description": "QuantStrategyLab strategy console",
-  "lang": "zh-CN",
+  "lang": "en",
   "dir": "ltr",
   "start_url": "/v2/",
   "scope": "/v2/",
   "display": "standalone",
-  "background_color": "#F3F4F6",
-  "theme_color": "#2563EB",
+  "background_color": "#EFF3F1",
+  "theme_color": "#22483E",
   "icons": [
     {
       "src": "icon-192.png",

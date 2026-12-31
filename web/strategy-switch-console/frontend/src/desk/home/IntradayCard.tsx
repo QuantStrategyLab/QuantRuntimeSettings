@@ -29,7 +29,7 @@ const instructions = {
   resume: "This does not start it yet. You get an approval card in the GitHub Telegram bot. It starts again only after you approve the card, within 24 hours.",
 };
 
-const dayName = (at: string) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" });
+const dayName = (at: string) => new Date(at).toLocaleDateString("en-GB", { month: "short", day: "numeric", timeZone: "America/New_York" });
 const number = (value: number | null) => value === null ? null : formatDecimal(value.toFixed(2), 2);
 /** The report names no currency, so the page shows none. */
 const result = (value: number | null) => {
