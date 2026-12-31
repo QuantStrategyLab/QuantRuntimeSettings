@@ -20,7 +20,7 @@
 - [Market benchmark revision policy](market-benchmark-revision-policy.md)
 - [Pilot runtime control](pilot-runtime-control.md)
 - [Producer receiver contract](producer-receiver-contract.md)
-- [Dependency and bundle upgrades](qsl-compat-upgrade.md)
+- [Dependency pins](qsl-compat-upgrade.md)
 - [Runtime target lifecycle](runtime-target-lifecycle.md)
 - [Configuration and credential storage](secrets-architecture.md)
 - [Snapshot completeness](snapshot-completeness.md)

@@ -1,18 +1,15 @@
-# Compatibility and dependency pins
+# Dependency pins
 
 | Source | Meaning |
 | --- | --- |
-| `qsl.toml` | Bundle selected by this repository |
-| `compat/bundles/<bundle>.toml` | Compatibility target for participating repositories |
-| `compat/repo-tiers.toml` | Repository classification |
+| `qsl.toml` in a consumer | Pins the consumer declares |
 | `internal_dependency_matrix.json` | Saved dependency snapshot of consumer files |
 | `QuantPlatformKit/QPK_PIN` | Candidate pin in the library checkout |
 
 A generated projection or candidate pin cannot prove which revision a
 consumer installed. Inspect its dependency files and lock together.
-The weekly exception workflow reads the selected bundle and runs
-`python/scripts/qslctl.py report`. Its frozen scope checks the declared
-revisions. Its current scope checks the participating main branches.
+Each platform repository checks in its own CI that its manifest, lock and
+`qsl.toml` agree.
 
 With the consumer checkouts beside this repository, run
 

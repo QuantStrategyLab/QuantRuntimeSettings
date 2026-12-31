@@ -193,7 +193,6 @@ dependencies = [
     def test_upgrade_document_distinguishes_target_candidate_and_observed_pins(self):
         document = (ROOT / "docs" / "qsl-compat-upgrade.md").read_text(encoding="utf-8")
 
-        self.assertIn("compat/bundles/<bundle>.toml", document)
         self.assertIn("internal_dependency_matrix.json", document)
         self.assertIn("QuantPlatformKit/QPK_PIN", document)
         self.assertIn("Saved dependency snapshot", document)
