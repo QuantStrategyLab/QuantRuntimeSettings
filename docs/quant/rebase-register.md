@@ -109,7 +109,6 @@ What this worktree itself shows about repository layout:
   - `web/` — `web/strategy-switch-console/` and `web/secret-rotation-proxy/`.
   - `schemas/` — JSON Schemas for runtime targets, Desk projections, reconciliation, research tasks/ledgers, and risk controls.
   - `docs/` — architecture documentation, ADRs, workflows, images, contracts, and `docs/quant/`.
-  - `compat/` — CalVer compatibility bundles (`bundles/`) and `compat/repo-tiers.toml` (which assigns strategy libraries and plugins to `strategy-lib` and research/snapshot pipelines to `pipeline`).
   - `authority/` — `candidates/`, `evidence/`, and `receipts/`.
   - `actions/`, `examples/`, `prompts/`, `scripts/`, `tests/`, plus tracked projections and manifests (`platform-config.json`, `display-names.config.json`, `internal_dependency_matrix.json`, `qsl.toml`, `uv.lock`).
 - **External code:** Strategy bodies, backtest engines, and standalone offline research pipelines do not live in this worktree; `internal_dependency_matrix.json` pins external repositories (including `QuantPlatformKit`, `CryptoStrategies`, and broker platform repositories), whose contents are **not verified** in this worktree.
