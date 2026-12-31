@@ -253,7 +253,7 @@ const fetchCalls = [];
 let routes = {};
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === "string" ? input : input.href ?? input.url);
-  fetchCalls.push({ url: url.href, host: url.host, method: init.method, headers: init.headers, body: init.body });
+  fetchCalls.push({ url: url.href, host: url.host, method: init.method, headers: init.headers, body: init.body, redirect: init.redirect });
   const route = routes[url.host];
   assert.ok(route, `unexpected network host ${url.host}`);
   return route(url, init);
@@ -283,7 +283,42 @@ try {
     { fetch: async () => new Response("nope", { status: 500 }) },
     { fetch: async () => Response.json({ error: { type: "busy" } }, { status: 429 }) },
   ]) assert.deepEqual(await callGateway({ ...ENV, AI_GATEWAY }, modelRequest), { ok: false });
-  assert.equal(fetchCalls.length, 0, "no gateway call or fallback may use global fetch");
+  assert.equal(fetchCalls.length, 0, "a call through the binding never uses global fetch");
+
+  // By origin: the caller secret goes to the token route only, the short-lived grant to the model route only.
+  const remote = { ...ENV, AI_GATEWAY_URL: "https://gateway.example", QSL_TELEGRAM_GATEWAY_SECRET: "synthetic-caller-secret" };
+  const answer = { choices: [{ message: { role: "assistant", content: "hello" } }] };
+  const gatewayRoute = (chat, grant = () => json({ token: "synthetic-grant" })) => ({
+    "gateway.example": async (url) => url.pathname === "/v1/token/machine" ? grant() : chat(),
+  });
+  routes = gatewayRoute(() => json(answer));
+  const refusing = { fetch: async () => { throw new Error("the binding must not be used"); } };
+  assert.equal((await callGateway({ ...remote, AI_GATEWAY: refusing }, modelRequest)).text, "hello");
+  const [grantCall, chatCall] = fetchCalls.splice(0);
+  assert.equal(grantCall.url, "https://gateway.example/v1/token/machine");
+  assert.deepEqual(grantCall.headers, { Authorization: "Bearer synthetic-caller-secret", "x-caller-id": "qsl-telegram-console" });
+  assert.equal(grantCall.body, undefined);
+  assert.equal(chatCall.url, "https://gateway.example/v1/chat/completions");
+  assert.equal(chatCall.headers.Authorization, "Bearer synthetic-grant");
+  assert.equal(JSON.parse(chatCall.body).max_tokens, 700);
+  assert.ok([grantCall, chatCall].every((call) => call.method === "POST" && call.redirect === "manual"));
+  routes = gatewayRoute(() => Response.json({ error: { type: "quota_exhausted" } }, { status: 429 }));
+  assert.deepEqual(await callGateway(remote, modelRequest), { ok: false, code: "quota_exhausted" });
+  fetchCalls.length = 0;
+  for (const refused of [
+    () => Response.json({ error: { type: "invalid_token" } }, { status: 401 }),
+    () => new Response(null, { status: 302, headers: { Location: "https://elsewhere.example/" } }),
+  ]) {
+    routes = gatewayRoute(() => json(answer), refused);
+    assert.deepEqual(await callGateway(remote, modelRequest), { ok: false });
+    assert.equal(fetchCalls.splice(0).length, 1, "no model call without a grant");
+  }
+  // An incomplete or unsafe setting keeps the binding.
+  for (const change of [
+    { QSL_TELEGRAM_GATEWAY_SECRET: "" }, { AI_GATEWAY_URL: undefined }, { AI_GATEWAY_URL: "http://gateway.example" },
+    { AI_GATEWAY_URL: "https://gateway.example/path" }, { AI_GATEWAY_URL: "https://user:pass@gateway.example" },
+  ]) assert.equal((await callGateway({ ...remote, AI_GATEWAY: binding, ...change }, modelRequest)).ok, true);
+  assert.equal(fetchCalls.length, 0);
 
   // GitHub: no token, no request.
   const none = fetchCalls.length;
