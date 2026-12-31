@@ -1,21 +1,45 @@
 // The only bot module with outbound network access. Three fixed calls:
-//   1. the AI gateway service binding (OpenAI-compatible chat completions),
+//   1. the AI gateway (OpenAI-compatible chat completions), by HTTPS origin and caller secret when both
+//      are set, otherwise by service binding,
 //   2. GitHub issue search (GET, read-only token, fixed host),
 //   3. Telegram sendMessage (fixed host, the bot token is part of the URL and is never logged).
 // Failures return fixed codes. No error text, URL, header or body is ever logged or returned.
 import { PR_LABEL, PR_LIMIT, PR_ORGS } from "./constants.js";
 
-const GATEWAY_TIMEOUT_MS = 20_000;
+const GATEWAY_TIMEOUT_MS = 20_000; // for the whole call, including the grant
+const GATEWAY_CALLER = "qsl-telegram-console";
 const SIDE_TIMEOUT_MS = 8_000;
 
 const secret = (value) => (typeof value === "string" ? value.trim() : "");
 
-export const gatewayConfigured = (env) => typeof env.AI_GATEWAY?.fetch === "function";
+/** The configured gateway origin, or "" unless a bare HTTPS origin and the caller secret are both set. */
+function gatewayOrigin(env) {
+  if (!secret(env.QSL_TELEGRAM_GATEWAY_SECRET)) return "";
+  try {
+    const url = new URL(secret(env.AI_GATEWAY_URL));
+    return url.protocol === "https:" && url.href === `${url.origin}/` ? url.origin : "";
+  } catch { return ""; }
+}
+
+export const gatewayConfigured = (env) => Boolean(gatewayOrigin(env)) || typeof env.AI_GATEWAY?.fetch === "function";
 export const sendConfigured = (env) => /^[0-9]{3,20}:[A-Za-z0-9_-]{20,80}$/.test(secret(env.TELEGRAM_BOT_TOKEN));
 
 function parseArguments(raw) {
   if (raw && typeof raw === "object") return raw;
   try { const parsed = JSON.parse(raw || "{}"); return parsed && typeof parsed === "object" ? parsed : {}; } catch { return {}; }
+}
+
+/** One POST to the gateway origin. A redirect is returned as a failed response and never followed. */
+const gatewayPost = (origin, path, headers, body, signal) => fetch(`${origin}${path}`, { method: "POST", headers, body, signal, redirect: "manual" });
+
+/** The caller secret buys a short-lived grant, and only the grant accompanies the model call. */
+async function callByOrigin(env, origin, body, signal) {
+  const issued = await gatewayPost(origin, "/v1/token/machine", {
+    Authorization: `Bearer ${secret(env.QSL_TELEGRAM_GATEWAY_SECRET)}`, "x-caller-id": GATEWAY_CALLER,
+  }, undefined, signal);
+  if (!issued.ok) return issued;
+  const { token: grant } = await issued.json();
+  return gatewayPost(origin, "/v1/chat/completions", { Authorization: `Bearer ${grant}`, "Content-Type": "application/json" }, body, signal);
 }
 
 /**
@@ -27,15 +51,17 @@ function parseArguments(raw) {
  */
 export async function callGateway(env, request) {
   if (!gatewayConfigured(env)) return { ok: false };
+  const origin = gatewayOrigin(env);
   const body = { model: request.model, messages: request.messages, max_tokens: request.maxOutput, temperature: 0 };
   if (request.tools.length) { body.tools = request.tools; body.tool_choice = "auto"; }
   try {
+    const signal = AbortSignal.timeout(GATEWAY_TIMEOUT_MS);
     // The binding selects the Worker and caller identity. Only the path is routed.
-    const response = await env.AI_GATEWAY.fetch(new Request("https://gateway.invalid/v1/chat/completions", {
+    const response = origin ? await callByOrigin(env, origin, JSON.stringify(body), signal) : await env.AI_GATEWAY.fetch(new Request("https://gateway.invalid/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+      signal,
     }));
     const data = await response.json();
     if (data?.error?.type === "quota_exhausted") return { ok: false, code: "quota_exhausted" };

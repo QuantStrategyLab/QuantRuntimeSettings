@@ -43,7 +43,7 @@ const PROFILES = {
   "budget_store.js": { imports: new Map([["./constants.js", "*"], ["./budget.js", "*"]]), env: ["STRATEGY_SWITCH_CONFIG"], methods: ["put", "get"] },
   "transport.js": {
     imports: new Map([["./constants.js", "*"]]), allowFetch: true, httpMethods: ["GET", "POST"],
-    env: ["AI_GATEWAY", "ASSISTANT_GITHUB_READ_TOKEN", "TELEGRAM_BOT_TOKEN"],
+    env: ["AI_GATEWAY", "AI_GATEWAY_URL", "QSL_TELEGRAM_GATEWAY_SECRET", "ASSISTANT_GITHUB_READ_TOKEN", "TELEGRAM_BOT_TOKEN"],
     urls: [GATEWAY_PATH, "https://api.github.com/search/issues", "https://api.telegram.org/bot"],
   },
   "http.js": {
@@ -183,9 +183,10 @@ const closure = new Set();
 (function walk(name) { if (closure.has(name)) return; closure.add(name); for (const spec of importsOf(name)) { assert.ok(spec.startsWith("./"), `${name} imports outside the bot: ${spec}`); walk(spec.slice(2)); } })("assistant.js");
 assert.deepEqual([...closure].sort(), ["assistant.js", "budget.js", "constants.js", "helpers.js", "tools.js"]);
 for (const name of ["transport.js", "budget_store.js", "reads.js", "http.js"]) assert.ok(!closure.has(name), `assistant can import ${name}`);
-// Only transport.js touches the network (three fixed calls); only budget_store.js writes (two counters).
-for (const name of files) assert.equal((sources[name].match(/\bfetch\(/g) ?? []).length, name === "transport.js" ? 3 : 0, `${name}: fetch count`);
+// Only transport.js touches the network (gateway by origin or binding, GitHub, Telegram); only budget_store.js writes (two counters).
+for (const name of files) assert.equal((sources[name].match(/\bfetch\(/g) ?? []).length, name === "transport.js" ? 4 : 0, `${name}: fetch count`);
 assert.equal((sources["transport.js"].match(/env\.AI_GATEWAY\.fetch\(/g) ?? []).length, 1);
+assert.equal((sources["transport.js"].match(/fetch\(`\$\{origin\}\$\{path\}`/g) ?? []).length, 1);
 for (const name of files) assert.equal((sources[name].match(/\.put\(/g) ?? []).length, name === "budget_store.js" ? 2 : 0, `${name}: storage write count`);
 assert.ok(!/\.delete\(|\.list\(/.test(sources["budget_store.js"]));
 
@@ -214,6 +215,7 @@ const canaries = {
   "post read": `${base}\nconst r = new Request("https://x.invalid/api/desk/ribbon", { method: "POST" });`,
   "token env": `${base}\nconst t = env.RUNTIME_SETTINGS_DISPATCH_TOKEN;`,
   "gateway binding in the webhook module": `${base}\nconst t = env.AI_GATEWAY;`,
+  "gateway secret in the webhook module": `${base}\nconst t = env.QSL_TELEGRAM_GATEWAY_SECRET;`,
   "env destructuring": `${base}\nfunction leak7(env) { const { SESSION_SECRET } = env; return SESSION_SECRET; }`,
   "desk write module": `import { deskReadbackResponse } from "../desk/readback.js";\n${base}`,
   "desk handler in the webhook module": `import { deskRibbonResponse } from "../desk/ribbon.js";\n${base}`,
