@@ -66,13 +66,9 @@ CONTROL_PLANE_STALE_TTL_SECONDS = "129600"
 [triggers]
 crons = ["*/20 * * * *"]
 
-# The named entrypoint identifies the read-only Telegram assistant to the gateway.
-# For a gateway in another account set the variable AI_GATEWAY_URL to its HTTPS origin and
-# the secret QSL_TELEGRAM_GATEWAY_SECRET. Both together replace this binding.
-[[services]]
-binding = "AI_GATEWAY"
-service = "cgl-ai-gateway"
-entrypoint = "QslTelegramAssistant"
+# The read-only Telegram assistant reaches the AI gateway by address. Set two Worker secrets:
+# AI_GATEWAY_URL (a bare HTTPS origin) and QSL_TELEGRAM_GATEWAY_SECRET (the caller secret).
+# A gateway in the same account can be bound as the service AI_GATEWAY instead.
 
 # Bind this namespace to enable editable /admin login and account management.
 # Without it, /admin is read-only and the Worker falls back to secrets.

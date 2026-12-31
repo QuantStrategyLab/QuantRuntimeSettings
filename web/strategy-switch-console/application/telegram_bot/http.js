@@ -86,7 +86,7 @@ async function assistantTurn(request, env, deps, question, chatId) {
       counters = { micros: result.micros, toolCalls: result.toolCalls, modelCalls: result.modelCalls };
       if (result.code === "quota_exhausted") reply = null;
       await io.addCost(env, state, result.micros);
-      if (reply) reply = { text: result.text, asOf: result.asOf };
+      if (reply) reply = { text: result.model ? `${result.text}\nModel: ${result.model}` : result.text, asOf: result.asOf };
       code = result.code;
     }
   } catch { code = "error"; }
