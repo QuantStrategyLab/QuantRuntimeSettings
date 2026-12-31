@@ -880,7 +880,7 @@ assert.equal(src("home/Drawer.tsx").match(/typeof dialog\.showModal === "functio
     assert.match(plain(activity(untracked)), /Notifications Not tracked/);
     const ribbon = { ...untracked.ribbon, tape: { ...untracked.ribbon.tape, value: [], coverage: { state: "complete", included: 0, total: 0, reasons: [] } } };
     assert.match(plain(activity({ ...untracked, ribbon })), /No recent runs or notifications yet.*Not tracked/);
-    assert.match(plain(activity({ ...untracked, ribbon: null })), /The run list could not be read/, "a failed read is not an empty list");
+    assert.match(plain(activity({ ...untracked, ribbon: null })), /No run list is reported yet, or it could not be read/, "a failed read is not an empty list");
   }
   const weekend = activity(weekendProps);
   assert.match(plain(weekend), /Telegram: notification sent.*IBKR U00000001: Checked, nothing to do.*Next run Market closed, opens Dec 7, 22:30.*Notifications Last one sent.*Settings that differ from the broker Not checked/);

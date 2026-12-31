@@ -15,7 +15,7 @@ export function checkLossSetting({ render, h, plain, t, LossSetting, RiskChangeD
   const lossText = plain(loss());
   assert.match(lossText, /SGD 58\.50 15% SGD 78\.00 20% SGD 97\.50 25%, now SGD 117\.00 30% SGD 136\.50 35% SGD 156\.00 40%/);
   assert.match(lossText, /In a bad stretch, SGD 390\.00 could show as about SGD 292\.50 for a while/);
-  assert.match(lossText, /The signed limit could not be read/, "a missing report never looks like a signed limit");
+  assert.match(lossText, /No signed limit is reported yet, or it could not be read/, "a missing report never looks like a signed limit");
   assert.match(lossText, /Cash reserve 5%, SGD 500/);
   assert.match(loss(), /<input [^>]*value="LOSS_LIMIT_25"[^>]*checked=""|<input [^>]*checked=""[^>]*value="LOSS_LIMIT_25"/);
   assert.equal(lossText.match(/A new limit starts with the next approved run\./g)?.length, 1, "said once");
