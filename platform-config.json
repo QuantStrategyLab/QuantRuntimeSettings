@@ -151,7 +151,7 @@
       }
     }
   },
-  "retired_runtime_targets": ["schwab.primary"],
+  "retired_runtime_targets": ["schwab.primary", "longbridge.hk", "longbridge.paper", "longbridge.sg"],
   "targets": {
     "schwab.primary": {"desired_state": "managed"},
     "firstrade.primary": {"desired_state": "managed"},

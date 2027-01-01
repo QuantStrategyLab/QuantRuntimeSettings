@@ -22,7 +22,7 @@
   "schema_version": "qsl.runtime_catalog_projection.v1",
   "source": {
     "catalog_as_of": "2026-08-19",
-    "content_sha256": "sha256:9873e250cc984f8f58a620f7c12c24c6f22332887adf30021b34a82b86b4e18a",
+    "content_sha256": "sha256:1eb44994400e57e67c2862ec563cbb2a05565f0a063972fa5d433db963860324",
     "path": "platform-config.json"
   },
   "strategies": [
